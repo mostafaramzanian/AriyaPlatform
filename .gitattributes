@@ -1,0 +1,12 @@
+# PHASE 8.6.1 (C-3) — MIGRATION FILES ARE BYTES, NOT TEXT WITH A STYLE PREFERENCE.
+#
+# Prisma records a SHA-256 checksum of each `migration.sql` when it applies it, and
+# `prisma migrate deploy` re-reads that file and compares. On this workstation
+# `core.autocrlf=true`, which rewrites LF to CRLF on checkout: the file then has
+# different bytes and a different checksum, and a database migrated from a Linux
+# checkout is reported as drifted when the same migrations are deployed again from a
+# Windows checkout. Pinning SQL to LF keeps one migration one file, byte-identical on
+# every platform. (Measured, not assumed: the checksum of
+# `20261025170000_leave_attachment/migration.sql` recorded in `hr_db._prisma_migrations`
+# equals the SHA-256 of the LF file on disk.)
+*.sql text eol=lf

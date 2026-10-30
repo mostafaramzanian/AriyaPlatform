@@ -204,6 +204,9 @@ model OrganizationUnit {
 
   employmentRecords EmploymentRecord[] @relation("EmploymentRecordOrganizationUnit")
 
+  /// Per-user attendance visibility policies that name this unit as their scope.
+  attendanceVisibilityPolicies AttendanceVisibilityPolicy[]
+
   /// Tenant-aware code uniqueness: two tenants may each own a "FIN" unit, but one
   /// tenant may not own two. A global `@unique` on `code` would make tenants
   /// collide with each other, which is a tenancy bug, not a data-integrity win.
@@ -252,6 +255,17 @@ model Position {
   code               String         @db.VarChar(64)
   title              String         @db.VarChar(200)
   status             HrRecordStatus @default(ACTIVE)
+
+  /// The seniority band the slot belongs to (رده ارشدیت): one of EXECUTIVE,
+  /// MANAGERIAL, SPECIALIST, STAFF — a VarChar, not a DB enum, so adding a band
+  /// never needs a migration.
+  seniorityBand      String?        @map("seniority_band") @db.VarChar(32)
+  /// The job grade (گرید شغلی) within the tenant's grading scale — free integer,
+  /// the banding rule itself lives outside HR's scope.
+  grade              Int?
+  /// Approved headcount for this slot (ظرفیت مصوب); a vacant seat is a position
+  /// whose open intervals are fewer than this number.
+  capacity           Int            @default(1)
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -489,6 +503,12 @@ model Employee {
   /// Phase 55: runtime mission steps this person decided. RESTRICT, as above.
   decidedMissionApprovalSteps            MissionApprovalStepInstance[]   @relation("MissionApprovalStepInstanceDecider")
 
+  /// The person's personal-profile record (HR-owned PII): name, parents, birth
+  /// date, marital status, national code, education, contact numbers, home
+  /// address. Captured at registration; RESTRICT, so retiring the personnel
+  /// record can never silently orphan a profile that still references it.
+  profile EmployeeProfile? @relation("EmployeeProfileEmployee")
+
   /// Tenant-aware employee-code uniqueness (see normalization note above).
   @@unique([tenantId, employeeCode], map: "Employee_tenantId_employeeCode_key")
   /// Composite-key target for `EmploymentRecord`'s `(tenant_id, employee_id)` and
@@ -644,6 +664,14 @@ model LeaveRequest {
   /// The LAST day the request covers — INCLUSIVE. `end_date = start_date` is a
   /// single-day request, which is the ordinary case rather than a special one.
   endDate     DateTime           @map("end_date") @db.Date
+  /// The hour the leave starts, `HH:MM` 24h — set ONLY on a `HOURLY` type's request, where
+  /// it names the clock-time window inside `start_date`/`end_date`; `NULL` on a daily one.
+  /// A daily request and a range longer than one day are both valid: an hourly request
+  /// is a window INSIDE one day, so its range is `start_date = end_date`.
+  startTime   String?            @map("start_time") @db.VarChar(5)
+  /// The hour the leave ends, `HH:MM` 24h — `NULL` on a daily request; on an hourly one
+  /// it is REQUIRED and MUST be after `start_time` (`LeaveRequest_hourly_check`).
+  endTime     String?            @map("end_time") @db.VarChar(5)
   /// The requester's stated reason, non-blank. Written by the creating call and editable
   /// only while the request is PENDING.
   reason      String             @db.VarChar(500)
@@ -682,6 +710,8 @@ model LeaveRequest {
   /// flow followed by a corrected request's flow is two rows, which is what keeps the first
   /// flow's history intact.
   approvalInstances LeaveApprovalInstance[] @relation("LeaveApprovalInstanceRequest")
+  /// The ONE optional evidence file (medical certificate etc.) uploaded with the request.
+  attachments LeaveAttachment[]
 
   /// Composite-key target for the two same-tenant foreign keys in the migration. Not
   /// used by any query on its own.
@@ -719,6 +749,13 @@ model LeaveRequest {
 /// `src/modules/hr/domain/leave-status.ts`, the permission that gates the route and its Core
 /// seed row move TOGETHER — otherwise the new state is unreachable or the transition table
 /// silently disagrees with the database.
+/// Granularity of a leave type's counting unit. `DAILY` covers whole-day ranges; `HOURLY`
+/// covers a time window within a single day — the unit the limit engine counts on.
+enum LeaveGranularity {
+  DAILY
+  HOURLY
+}
+
 enum LeaveRequestStatus {
   PENDING
   APPROVED
@@ -754,6 +791,10 @@ model LeaveType {
   name      String         @db.VarChar(200)
   /// ACTIVE (assignable to a new request) / INACTIVE (historical only).
   status    HrRecordStatus @default(ACTIVE)
+  /// Whether this kind is asked for by the DAY (the default) or by the HOUR: an hourly
+  /// type's request carries `start_time`/`end_time` instead of a second day, and its
+  /// balance is expressed in hours rather than whole days.
+  granularity LeaveGranularity @default(DAILY)
   createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -2135,4 +2176,124 @@ model AuditOutbox {
   @@index([tenantId, nextAt], map: "HrAuditOutbox_tenant_nextAt_idx")
   @@index([tenantId, createdAt], map: "HrAuditOutbox_tenant_createdAt_idx")
   @@map("AuditOutbox")
+}
+
+/// Marital status of a person, as recorded on their personnel file.
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+  DIVORCED
+  WIDOWED
+}
+
+/// The highest completed education credential, as stated at registration.
+enum EducationDegree {
+  DIPLOMA
+  ASSOCIATE
+  BACHELOR
+  MASTER
+  DOCTORATE
+  OTHER
+}
+
+/// The personal profile of an employee — HR-owned PII captured when the
+/// personnel record is registered (Phase: HR onboarding). Kept OUT of
+/// `core_db."User"` on purpose: national code, birth date and family details
+/// are HR-domain personal data, not organization-directory attributes.
+model EmployeeProfile {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Text
+  employeeId String   @unique @map("employee_id") @db.Uuid
+  employee   Employee @relation("EmployeeProfileEmployee", fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  firstName       String?          @map("first_name") @db.VarChar(128)
+  lastName        String?          @map("last_name") @db.VarChar(128)
+  fatherName      String?          @map("father_name") @db.VarChar(128)
+  motherName      String?          @map("mother_name") @db.VarChar(128)
+  birthDate       DateTime?        @map("birth_date") @db.Date
+  maritalStatus   MaritalStatus?   @map("marital_status")
+  nationalCode    String?          @map("national_code") @db.VarChar(10)
+  educationDegree EducationDegree? @map("education_degree")
+  phoneLandline   String?          @map("phone_landline") @db.VarChar(32)
+  phoneMobile     String?          @map("phone_mobile") @db.VarChar(32)
+  homeAddress     String?          @map("home_address") @db.VarChar(512)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  /// One profile per employee per tenant — the row's identity.
+  @@unique([tenantId, employeeId], map: "EmployeeProfile_tenantId_employeeId_key")
+  @@unique([tenantId, id], map: "EmployeeProfile_tenantId_id_key")
+  @@map("EmployeeProfile")
+}
+
+/// Per-user attendance visibility policy (unified personnel-traffic scope).
+///
+/// WHAT A ROW MEANS: account `userId` (a Core identity id, TEXT — no cross-database
+/// FK, matching the module's identity-boundary rule) may read attendance rows for
+/// the employee set its `scope` resolves to. The resolved set is COMPUTED at read
+/// time from current employment facts, never stored here: a policy names a rule,
+/// not a member list, so a transfer changes effective visibility with no rewrite.
+///
+/// `TENANT` scope returns ALL employees of this tenant — for the Head of HR when
+/// that authority is explicitly configured. `ORGANIZATION_UNIT` names one unit;
+/// `includeDescendants` widens it to the unit's subtree. `DIRECT_REPORTS` and
+/// `REPORTING_TREE` walk `EmploymentRecord.managerEmployeeId`. `SELF` is the
+/// linked-employee resolution the self-service endpoints already use — so an
+/// explicit row can also NARROW a broad role grant, and a missing policy fails
+/// closed for cross-employee reads.
+model AttendanceVisibilityPolicy {
+  id             String @id @default(uuid()) @db.Uuid
+  tenantId       String @map("tenant_id") @db.Text
+  /// The Core user this policy governs — TEXT, resolved through the identity
+  /// boundary at read time. The server never lets a client choose this value.
+  userId         String @map("user_id") @db.Text
+  scope          AttendanceVisibilityScope
+  /// Required when `scope = ORGANIZATION_UNIT`, null otherwise — enforced by the
+  /// `AttendanceVisibilityPolicy_scope_unit_check` CHECK in the migration.
+  organizationUnitId String? @map("organization_unit_id") @db.Uuid
+  /// Include the unit's descendant units (its subtree) in the resolved set.
+  includeDescendants Boolean @default(false) @map("include_descendants")
+  /// Export authority is a SEPARATE capability from the data scope: a scoped
+  /// manager may read without exporting. `false` means export buttons are 403.
+  canExport    Boolean @default(false) @map("can_export")
+  /// The administrator who last wrote this policy — TEXT, not a FK.
+  updatedBy    String? @map("updated_by") @db.Text
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organizationUnit OrganizationUnit? @relation(fields: [organizationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// ONE policy per account per tenant.
+  @@unique([tenantId, userId], map: "AttendanceVisibilityPolicy_tenantId_userId_key")
+  @@map("AttendanceVisibilityPolicy")
+}
+
+enum AttendanceVisibilityScope {
+  SELF
+  DIRECT_REPORTS
+  REPORTING_TREE
+  ORGANIZATION_UNIT
+  TENANT
+}
+
+
+/// Optional evidence file attached to a leave request — the upload lives IN hr_db as
+/// bytes, so reads need no second store and tenant scoping is one predicate.
+model LeaveAttachment {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Text
+  leaveRequestId String       @map("leave_request_id") @db.Uuid
+  fileName       String       @map("file_name") @db.VarChar(300)
+  mimeType       String       @map("mime_type") @db.VarChar(120)
+  sizeBytes      Int          @map("size_bytes")
+  content        Bytes        @db.ByteA
+  uploadedBy     String       @map("uploaded_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  request LeaveRequest @relation(fields: [tenantId, leaveRequestId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, leaveRequestId], map: "LeaveAttachment_tenant_request_idx")
+  @@map("LeaveAttachment")
 }

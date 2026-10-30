@@ -14,6 +14,114 @@ generator client {
   binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
+enum AnnouncementStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AnnouncementAudienceMode {
+  /// Whole organization (tenant) — the legacy default for all existing rows.
+  ALL
+  /// Selected organizational groups/units only.
+  GROUPS
+  /// Individually selected users only.
+  USERS
+}
+
+enum AnnouncementAttachmentStatus {
+  /// Object stored but not yet bound to a published/draft announcement.
+  STAGED
+  /// Bound to the announcement row.
+  LINKED
+}
+
+model Announcement {
+  id            String                  @id @default(uuid())
+  tenantId      String
+  title         String
+  body          String
+  status        AnnouncementStatus      @default(DRAFT)
+  publisherId   String?
+  publisherName String?
+  startsAt      DateTime?
+  endsAt        DateTime?
+  publishedAt   DateTime?
+  /// Audience mode. Existing rows are ALL by default — preserving their
+  /// current tenant-wide visibility without a data rewrite.
+  audienceMode  AnnouncementAudienceMode @default(ALL)
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  version       Int                     @default(1)
+
+  userRecipients  AnnouncementUserRecipient[]
+  groupRecipients AnnouncementGroupRecipient[]
+  attachments     AnnouncementAttachment[]
+  readStates      AnnouncementReadState[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, status, publishedAt(sort: Desc), id])
+  @@index([tenantId, status, audienceMode])
+}
+
+/// A directly selected user recipient — user_id is an opaque Core user id,
+/// always validated against the same tenant on write.
+model AnnouncementUserRecipient {
+  announcementId String  
+  tenantId       String  
+  userId         String  
+
+  announcement Announcement @relation(fields: [announcementId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([announcementId, userId])
+  @@index([tenantId, userId])
+}
+
+/// A selected organizational group/unit recipient. groupKey is an opaque
+/// reference resolved by the directory contract (e.g. an org-unit id); kept
+/// as text because Core does not own the HR directory schema.
+model AnnouncementGroupRecipient {
+  announcementId String
+  tenantId       String
+  groupKey       String
+
+  announcement Announcement @relation(fields: [announcementId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([announcementId, groupKey])
+  @@index([tenantId, groupKey])
+}
+
+/// Per-recipient read state — belongs to the user, never the message.
+model AnnouncementReadState {
+  announcementId String  
+  tenantId       String  
+  userId         String  
+  readAt         DateTime
+
+  announcement Announcement @relation(fields: [announcementId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([announcementId, userId])
+  @@index([tenantId, userId])
+}
+
+/// Attachment metadata only — binary content lives in the storage service.
+model AnnouncementAttachment {
+  id             String                      @id @default(uuid())
+  announcementId String                     
+  tenantId       String                     
+  uploaderId     String                     
+  fileName       String                     
+  mimeType       String                     
+  sizeBytes      Int                        
+  storageKey     String                      @unique
+  status         AnnouncementAttachmentStatus @default(STAGED)
+  createdAt      DateTime                    @default(now())
+
+  announcement Announcement @relation(fields: [announcementId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([tenantId, announcementId])
+}
+
 enum UserStatus {
   VISITOR
   LEAD
@@ -171,6 +279,14 @@ model Tenant {
   featureGrants      ModuleFeatureGrant[]
   moduleMemberships  ModuleRegistrationTenant[]
 
+  /// PHASE 8.2 back-relation. NO DDL AGAINST THIS TABLE: the foreign key lives on
+  /// `PricingCatalog.tenantId`, exactly as the two relations above carry no column
+  /// here. A price list negotiated with a tenant is a fact ABOUT that tenant, so
+  /// deleting the tenant removes it (CASCADE) — while the ESTIMATES it produced
+  /// keep their `tenantId` as a plain string, because a commercial record that a
+  /// customer has seen must not disappear with the tenant row.
+  pricingCatalogs    PricingCatalog[]
+
   @@index([status])
 }
 
@@ -199,6 +315,11 @@ model User {
   jobTitle   String?
   extension  String?
 
+  /// Persistent «last seen»: written when the user's LAST live messaging
+  /// socket closes (multi-tab safe — closing one tab of several never writes
+  /// it). Nullable forever for users who never connected.
+  lastSeenAt DateTime?
+
   tenantId String?
   tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
 
@@ -224,6 +345,7 @@ model User {
   conversationMemberships ConversationMember[]
   conversationsCreated    Conversation[]        @relation("ConversationCreatedBy")
   messagesSent            Message[]
+  messagesPinned          Message[]             @relation("MessagePinnedBy")
   messageAttachments      MessageAttachment[]   @relation("MessageAttachmentUploadedBy")
   // Phase 49G: support/ticketing.
   ticketsRequested        Ticket[]              @relation("TicketRequester")
@@ -397,12 +519,27 @@ model PasswordReset {
 model Lead {
   id                String   @id @default(uuid())
   email             String
-  name              String
+  /// PHASE 8.1: NULLABLE, because a newsletter opt-in supplies an address and nothing else. Before
+  /// this phase nothing wrote to this table, so no row depends on the old NOT NULL; the API's DTO
+  /// still requires a name for every source OTHER than `website:newsletter`.
+  name              String?
   company           String?
   phone             String?
   industry          String?
   companySize       String?
   modulesInterested String?
+  /// PHASE 8.1: the prospect's OWN WORDS — the "additional details" of a demo request and the
+  /// message of the contact form. Nullable and additive: it is null for a lead whose form had no
+  /// free-text field, and null for every row written before this column existed. It exists so that
+  /// the public forms never have to discard what a person typed, and never have to pretend a
+  /// paragraph is a module list.
+  notes             String?
+  /// PHASE 8.1: the sender's role ("مدیر عملیات") and their stated timeline ("1-3-months"). Both
+  /// are asked by the marketing site's existing demo form, so both have a column here rather than
+  /// being discarded or folded into `notes`. Nullable: a contact message or a newsletter
+  /// subscription supplies neither.
+  jobTitle          String?
+  timeline          String?
   leadSource        String
   status            String   @default("new")
   tenantId          String
@@ -477,6 +614,25 @@ model AuditLog {
   tenantId      String?
   correlationId String?
   userId        String?
+
+  /// PHASE 7.13 - THE ACTOR'S HISTORICAL IDENTITY (immutable).
+  ///
+  /// `userId` above is a RELATION: `ON DELETE SET NULL` means deleting a user ERASES the actor
+  /// from every row that names them, and the trail - the one artefact whose purpose is to outlive
+  /// its subjects - would then be unable to say who acted. This column holds the producer's own
+  /// `actorId` for every new-format row, written by the SAME insert as the row (no lookup, no
+  /// extra round trip) and never updated afterwards.
+  ///
+  /// NULLABLE ON PURPOSE, AND THAT NULL IS MEANINGFUL: it is the format marker. `NULL` = written
+  /// before this column existed (legacy: the relation is all the row can prove); non-NULL = this
+  /// row's actor identity is authoritative and survives the user's deletion. A separate version
+  /// or format column would be a second source of the same fact.
+  ///
+  /// DELIBERATELY NOT INDEXED. Nothing queries "rows by actor snapshot": the digest comparison
+  /// reads it off a row already found by `auditId`, and the read projection is index-backed by
+  /// `(resourceType, resourceId)`. An index here would be a write cost with no reader.
+  actorIdSnapshot String?
+
   ipAddress     String?
   userAgent     String?
   sessionId     String?
@@ -660,16 +816,25 @@ model Message {
   /// never collide.
   clientMessageId String?
 
+  /// Pin state — `pinnedAt` doubles as the flag (NULL = unpinned) and the
+  /// banner's ordering key. `pinnedBy` records the member who pinned it;
+  /// SET_NULL on user delete keeps the message (and its pin) intact.
+  pinnedAt DateTime?
+  pinnedBy String?
+
   createdAt DateTime @default(now())
 
   conversation Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender       User                @relation(fields: [senderId], references: [id], onDelete: Cascade)
   attachments  MessageAttachment[]
+  pinner       User?               @relation("MessagePinnedBy", fields: [pinnedBy], references: [id], onDelete: SetNull)
 
   @@unique([conversationId, senderId, clientMessageId])
   // Serves the message page: WHERE conversationId ORDER BY createdAt DESC, id DESC.
   @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([senderId])
+  // Serves the pinned banner: pinned messages of one conversation, newest pin first.
+  @@index([conversationId, pinnedAt(sort: Desc)])
 }
 
 // One stored file. Uploaded FIRST (so the upload can be validated and stored
@@ -3276,4 +3441,720 @@ model LetterArchive {
   @@unique([letterId, userId])
   /// Serves the archive page: my entries, per folder, not unarchived.
   @@index([userId, folderId, archivedAt(sort: Desc), id(sort: Desc)])
+}
+
+// ===========================================================================
+// PHASE 8.2 — VENDOR-SIDE PRICING ENGINE (price lists, versions, snapshots).
+//
+// WHAT THIS IS NOT. `commerce_db.PriceQuotation` / `PaymentPlan` already exist
+// and are NOT this: those are a TENANT's own PURCHASE documents (a supplier's
+// quotation, a purchase's instalments) inside the ERP that Aria ships. This
+// block is the operator's SELLING price list for Aria itself: global commercial
+// configuration, or a tenant-negotiated override. §2 of
+// docs/reports/PHASE-8.2-SERVER-SIDE-PRICING-ENGINE.md records the comparison.
+//
+// MONEY IS `Decimal(18, 4)`, this repository's single money convention. NO
+// COLUMN HERE IS A FLOAT, and the engine refuses to read money out of a JS
+// number at all.
+//
+// A RATE IS NOT MONEY. `PricingDiscount.value` is an AMOUNT when
+// `kind = FIXED` and a FRACTION when `kind = PERCENT` (`0.1250` = 12.5%);
+// `PricingTax.rate` is always a fraction and gets six decimals, because a rate
+// is not an amount.
+//
+// NOTHING HERE HOLDS A PRICE THE BUSINESS HAS NOT APPROVED. Every catalogue
+// starts empty and every version starts DRAFT, so the schema cannot express a
+// published price nobody configured; `PricingCurrency.enabled` defaults to FALSE
+// so not even a currency is offered by omission.
+// ===========================================================================
+
+/// Who owns a price list. GLOBAL = the operator's own list, valid for every
+/// tenant. TENANT = terms negotiated with ONE tenant, and therefore unreadable
+/// by everybody else (§10 of the report).
+enum PricingCatalogScope {
+  GLOBAL
+  TENANT
+}
+
+/// A version's lifecycle. DRAFT is editable and never priceable; PUBLISHED is
+/// priceable; ARCHIVED is never selected again while every estimate it produced
+/// survives.
+enum PricingVersionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+/// What a priced row IS. The engine resolves selections by (kind, refCode),
+/// which is why a request cannot turn a service into a package.
+enum PricingItemKind {
+  BASE_PACKAGE
+  MODULE
+  SERVICE
+  SUPPORT
+}
+
+/// HOW a row is charged — the distinction the whole engine turns on. ONE_TIME is
+/// payable once, PERPETUAL is a one-time licence with no expiry, SUBSCRIPTION
+/// recurs for as long as the contract runs. One-time and recurring amounts are
+/// never added to each other without naming the period they cover.
+enum PricingChargeModel {
+  PERPETUAL
+  SUBSCRIPTION
+  ONE_TIME
+}
+
+/// The period a SUBSCRIPTION recurs on. NONE belongs to the non-recurring
+/// models; the pairing is a CHECK constraint, not a convention.
+enum PricingRecurrence {
+  NONE
+  MONTHLY
+  ANNUAL
+}
+
+/// What a line's quantity MEANS. FLAT = one unit (a service, a support level).
+/// PER_LICENSED_USER = the requested licensed-user count minus the users the row
+/// already includes. This is the ONLY thing that multiplies a price: there is no
+/// employee-count dimension, because no approved rule makes an employee a priced
+/// user (§4 of the report).
+enum PricingQuantityBasis {
+  FLAT
+  PER_LICENSED_USER
+}
+
+enum PricingDiscountKind {
+  PERCENT
+  FIXED
+}
+
+/// Which bucket a discount or tax is computed against. ONE_TIME and RECURRING
+/// name a BUCKET, never a sum of buckets.
+enum PricingDiscountBase {
+  ONE_TIME
+  RECURRING
+  ALL
+}
+
+enum PricingTaxBase {
+  ONE_TIME
+  RECURRING
+  ALL
+}
+
+/// Who asked for an estimate. PUBLIC = the marketing site, tenant-less, gated by
+/// PUBLIC_PRICING_ENABLED. INTERNAL = an authenticated operator inside a tenant.
+enum PricingEstimateSource {
+  PUBLIC
+  INTERNAL
+}
+
+/// The currencies this deployment may quote in, and the SCALE each one needs.
+///
+/// WHY THE CURRENCY CODE IS THE PRIMARY KEY: a currency is a fact about the
+/// world, not a row anybody creates twice, and every price, snapshot and error
+/// message can then name a code that is guaranteed to exist — the same reason
+/// `Tenant.code` is unique.
+///
+/// WHY `enabled` DEFAULTS TO FALSE: which currencies this business invoices in is
+/// a commercial decision, so the schema refuses to offer one until an operator
+/// says so. The scales that ARE seeded are ISO-4217 exponents: facts, not prices.
+model PricingCurrency {
+  code String @id
+
+  /// Decimal places this currency's amounts are rounded to: 0 for IRR/IRT, 2 for
+  /// USD/EUR, and never more than the money columns can hold.
+  scale Int
+
+  /// Operator-facing label. Presentation only; nothing resolves by it.
+  displayName String
+
+  /// Whether this currency may be quoted in. FALSE by default — fail-closed.
+  enabled Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  versions PricingCatalogVersion[]
+
+  @@index([enabled])
+}
+
+/// A price list: the identity a version belongs to.
+///
+/// IT HAS NO STATUS OF ITS OWN, deliberately. "Is this priceable?" is a question
+/// about a VERSION (drafts are not, published ones are), and a status here would
+/// be a second answer that could disagree with the first.
+model PricingCatalog {
+  id String @id @default(uuid())
+
+  /// The stable slug the admin API and the public configuration name it by, e.g.
+  /// `aria-erp-standard`. Unique, because two lists with one code would make
+  /// "which list priced this?" unanswerable.
+  code String @unique
+
+  displayName String
+
+  scope PricingCatalogScope @default(GLOBAL)
+
+  /// Set exactly when `scope = TENANT` (CHECK `PricingCatalog_scope_tenant_consistent`).
+  /// A GLOBAL list has no tenant: it is the operator's own list.
+  tenantId String?
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  versions PricingCatalogVersion[]
+
+  @@index([scope, tenantId])
+}
+
+/// One version of a price list: the unit that is published, selected and
+/// snapshotted.
+///
+/// A VERSION IS ONE OFFER IN ONE CURRENCY OVER ONE PERIOD. The currency lives
+/// here and not on the items, so "add these amounts together" can never cross a
+/// currency; the effective window lives here because "the price as of the
+/// signature date" is exactly what a quotation has to be able to reproduce.
+model PricingCatalogVersion {
+  id String @id @default(uuid())
+
+  catalogId String
+  catalog   PricingCatalog @relation(fields: [catalogId], references: [id], onDelete: Cascade)
+
+  /// Operator-facing sequence, unique per catalogue. Never reused: a published
+  /// version's number appears inside every snapshot it priced.
+  version Int
+
+  status PricingVersionStatus @default(DRAFT)
+
+  /// The ONE currency every amount in this version is expressed in. No conversion
+  /// happens anywhere in this system (§8).
+  currencyCode String
+  currency     PricingCurrency @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+
+  /// How amounts are rounded, recorded so a snapshot can be reproduced even if
+  /// the engine's default changes. `HALF_UP` is the seeded default.
+  roundingMode String @default("HALF_UP")
+
+  /// Effective window, half-open `[effectiveFrom, effectiveTo)`. NULLABLE while
+  /// DRAFT (a draft may be incomplete) and required once PUBLISHED — the CHECK
+  /// `PricingCatalogVersion_publish_requires_effective_from` makes publishing a
+  /// version with no start date unrepresentable rather than merely invalid.
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+
+  publishedAt DateTime?
+  publishedBy String?
+  archivedAt  DateTime?
+  notes       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items     PricingItem[]
+  discounts PricingDiscount[]
+  taxes     PricingTax[]
+
+  /// Back-relation for the snapshots this version priced. NO DDL here: the FK
+  /// lives on PricingEstimate and is RESTRICT, so a version that produced a
+  /// commercial record cannot be deleted out from under it.
+  estimates PricingEstimate[]
+
+  @@unique([catalogId, version])
+  @@index([catalogId, status, effectiveFrom])
+  @@index([status, effectiveFrom])
+  @@index([currencyCode])
+}
+
+/// A priced row of a version: one thing a customer can select, and what it costs.
+///
+/// AN ITEM IS THE PRICE. The engine never joins "a module" to "its price" —
+/// selecting `hr` means selecting the row whose `refCode` is `hr`, and if no such
+/// row exists the request fails with PRICING_MODULE_NOT_FOUND. That is why the
+/// catalogue cannot accidentally price something nobody priced, and why the
+/// browser cannot supply a price: there is no field for one.
+///
+/// ONE ROW PER REF CODE PER VERSION (`@@unique([versionId, refCode])`). A
+/// catalogue that offered both a perpetual and a subscription price for `hr`
+/// would make "the price of hr" ambiguous, so that offer is two versions, not two
+/// rows.
+model PricingItem {
+  id String @id @default(uuid())
+
+  versionId String
+  version   PricingCatalogVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  kind PricingItemKind
+
+  /// The stable identifier a request selects: `core`, `hr`, `implementation`,
+  /// `standard-support`. Slug-shaped and validated by the DTO.
+  refCode String
+
+  /// Operator- and quotation-facing label. Presentation only; nothing resolves by it.
+  displayName String
+
+  chargeModel PricingChargeModel
+
+  /// Meaningful exactly when `chargeModel = SUBSCRIPTION` (CHECK
+  /// `PricingItem_recurrence_matches_charge_model`). At most one recurrence may
+  /// appear among a version's subscriptions, or the engine would have to add a
+  /// monthly amount to an annual one.
+  recurrence PricingRecurrence @default(NONE)
+
+  quantityBasis PricingQuantityBasis @default(FLAT)
+
+  /// Unit price in the version's currency. MONEY: `Decimal(18, 4)`.
+  unitPrice Decimal @db.Decimal(18, 4)
+
+  /// Users this row already covers, deducted from the licensed-user count before
+  /// it becomes a quantity. 0 means "every licensed user is chargeable here". The
+  /// deduction is applied by the engine and recorded in the line, so a quotation
+  /// can show it.
+  includedUsers Int @default(0)
+
+  /// Bounds the row may be sold in. NULL means no bound — a decision, not an
+  /// oversight, and never read as a bound of zero.
+  minUsers Int?
+  maxUsers Int?
+
+  /// What one unit IS, in the operator's words ("per named user / month").
+  /// Presentation only; the engine never reads it.
+  unitLabel String?
+
+  /// Other `refCode`s this row REQUIRES, from trusted configuration only. A
+  /// request that selects `hr` without `core` is refused when the version says
+  /// `hr` requires `core`; nothing infers a dependency the configuration did not
+  /// state (§4).
+  requiresRefs String[] @default([])
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([versionId, refCode])
+  @@index([versionId, kind])
+}
+
+/// A configured discount on a version.
+///
+/// DISCOUNTS DO NOT COMPOUND, AND THEIR SUM IS CAPPED. Each row is computed
+/// against the ORIGINAL subtotal of the lines it names, the amounts are added, and
+/// the total is capped at that subtotal — so the order in which rows are listed
+/// cannot change the price, which is what makes the calculation reproducible from
+/// the snapshot alone.
+model PricingDiscount {
+  id String @id @default(uuid())
+
+  versionId String
+  version   PricingCatalogVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  code        String
+  displayName String
+
+  kind PricingDiscountKind
+
+  /// MONEY when `kind = FIXED`; a FRACTION when `kind = PERCENT` (`0.1250` =
+  /// 12.5%, bounded by a CHECK). `Decimal(18, 4)` because the same column carries
+  /// both, and money is not the smaller of the two.
+  value Decimal @db.Decimal(18, 4)
+
+  /// The bucket this discount reduces. ALL is not "everything at once": it is the
+  /// same rule applied to each bucket separately.
+  appliesTo PricingDiscountBase @default(ALL)
+
+  /// Applies only when the request's licensed-user count reaches this. NULL means
+  /// it always applies — an unconditional rule, stated.
+  minUsers Int?
+
+  /// Empty means "every line in the bucket"; otherwise only the named ref codes,
+  /// and a code that is not selected simply does not apply.
+  appliesToRefs String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([versionId, code])
+}
+
+/// A configured tax or statutory charge on a version.
+///
+/// A RATE, NOT AN AMOUNT: `rate` is a fraction (`0.090000` = 9%) with a CHECK that
+/// it is in `[0, 1)`. What is taxable, and at what rate, is a business and
+/// jurisdiction decision (§19) — so a version with no tax row produces a zero tax
+/// total AND an explicit `NO_TAX_CONFIGURED` assumption, rather than a silent
+/// default rate.
+model PricingTax {
+  id String @id @default(uuid())
+
+  versionId String
+  version   PricingCatalogVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  code        String
+  displayName String
+
+  rate Decimal @db.Decimal(9, 6)
+
+  appliesTo PricingTaxBase @default(ALL)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([versionId, code])
+}
+
+/// ONE ESTIMATE, FROZEN. An append-only calculation record.
+///
+/// WHY IT MUST BE IMMUTABLE. A price list is edited; an estimate a customer has
+/// already seen is not. Every input the engine read and every amount it produced is
+/// copied in here — the version it came from, the currency scale, the rounding
+/// mode, the engine version and the exact lines — so the number can be reproduced
+/// years later without the price list that produced it still existing. A database
+/// trigger (`PricingEstimate_append_only`, in migration
+/// `20261030090000_pricing_catalog_and_estimates`) refuses UPDATE and DELETE, and
+/// the repository exposes no method that would attempt either.
+///
+/// THERE IS NO `updatedAt`, and that is the same statement once more: an updated
+/// estimate is not an estimate.
+///
+/// IT IS NOT A QUOTATION. `PricingEstimate` carries no status column at all — the
+/// only commercial document this phase can produce is an ESTIMATE, and an approved
+/// quotation is Phase 8.4's work, which will reference this record rather than
+/// rewrite it.
+model PricingEstimate {
+  id String @id @default(uuid())
+
+  source PricingEstimateSource
+
+  /// The tenant this estimate was computed FOR — a plain string with no relation,
+  /// deliberately. Who ran the calculation is an audit fact that must outlive the
+  /// tenant row: a foreign key with CASCADE would delete the commercial history of
+  /// a tenant that is removed, and RESTRICT would make tenant deletion fail. NULL
+  /// for a PUBLIC estimate, which has no tenant.
+  tenantId String?
+
+  /// The lead this estimate was offered to, when the website supplied one.
+  leadReference String?
+
+  /// The version reference, copied as well as linked: a snapshot must stay readable
+  /// even if an operator later removes the catalogue row.
+  catalogCode       String
+  catalogVersion    Int
+  catalogVersionId  String?
+  catalogVersionRow PricingCatalogVersion? @relation(fields: [catalogVersionId], references: [id], onDelete: Restrict)
+
+  currencyCode  String
+  currencyScale Int
+  roundingMode  String
+  engineVersion String
+
+  /// The formula this result was produced with, in the snapshot: 8.3's ROI model
+  /// reads it, and a result whose formula is unrecorded is not reproducible.
+  formulaVersion String
+
+  /// sha256 over the canonical selection + the version reference. Identical inputs
+  /// against an unchanged version produce the same fingerprint, which is what lets a
+  /// repeated PUBLIC request be answered with the row already stored rather than a
+  /// duplicate snapshot.
+  requestFingerprint String
+
+  /// The selection as received, the lines as calculated, the discount and tax
+  /// applications, and the assumptions that qualify the result. Amounts inside these
+  /// documents are STRINGS at the currency's scale — never JSON numbers — so no value
+  /// can acquire a binary-float tail on its way through JSON.
+  input       Json
+  lines       Json
+  adjustments Json
+  assumptions String[] @default([])
+
+  subtotalAmount        Decimal @db.Decimal(18, 4)
+  discountAmount        Decimal @db.Decimal(18, 4)
+  taxAmount             Decimal @db.Decimal(18, 4)
+  oneTimeTotal          Decimal @db.Decimal(18, 4)
+  recurringMonthlyTotal Decimal @db.Decimal(18, 4)
+  recurringAnnualTotal  Decimal @db.Decimal(18, 4)
+  firstYearTotal        Decimal @db.Decimal(18, 4)
+
+  createdAt DateTime @default(now())
+
+  /// PHASE 8.4: the commercial documents priced BY this snapshot (a proposal, a pro
+  /// forma invoice). A BACK-RELATION ONLY — it adds no column here and, like every
+  /// other relation to this table, it does not make the snapshot editable: the
+  /// append-only trigger still refuses UPDATE and DELETE on this row.
+  commercialDocuments CommercialDocument[]
+
+  @@index([createdAt])
+  @@index([source, createdAt])
+  @@index([tenantId])
+  @@index([requestFingerprint, createdAt])
+  @@index([catalogCode, catalogVersion])
+}
+
+// ============================================================================
+// PHASE 8.4 — COMMERCIAL DOCUMENTS: proposals and pro forma invoices.
+//
+// WHAT IS NOT HERE, ON PURPOSE: an OFFICIAL TAX INVOICE type. The jurisdiction, the
+// seller's tax identity, the applicable tax rules and the fiscal requirements are
+// business facts nobody has approved, and a schema that offered the type would let a
+// caller issue a document claiming a tax status this system cannot substantiate. A
+// pro forma invoice says on its face that it is not a tax invoice.
+//
+// WHERE THE MONEY COMES FROM. Every amount on a document is COPIED, at creation,
+// from a `PricingEstimate` (PHASE 8.2), and the document keeps a FOREIGN KEY to that
+// snapshot with ON DELETE RESTRICT: a price list may be edited or pruned, and the
+// document still says exactly what it said. Nothing in this domain recalculates a
+// price, a discount or a tax — the pricing engine remains the authority (§4).
+//
+// WHY `tenantId` HAS NO FOREIGN KEY, exactly as `PricingEstimate.tenantId` has none:
+// who issued a commercial document is a fact that must outlive the tenant row. A
+// CASCADE would delete an organisation's commercial history with its account, and a
+// RESTRICT would make deleting a tenant impossible.
+// ============================================================================
+
+enum CommercialDocumentType {
+  COMMERCIAL_PROPOSAL
+  PRO_FORMA_INVOICE
+}
+
+/// The lifecycle states. Every transition between them is validated server-side
+/// (`commercial-document.lifecycle.ts`) and the database refuses the ones that would
+/// rewrite history (see the immutability trigger in the PHASE 8.4 migration).
+enum CommercialDocumentStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  ISSUED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+/// Who caused a lifecycle event. A customer's decision is not a staff action and the
+/// event log records which it was.
+enum CommercialDocumentActorType {
+  STAFF
+  CUSTOMER
+  SYSTEM
+}
+
+/// One counter per (document type, four-digit year), e.g. `PRO_FORMA_INVOICE:2026`.
+///
+/// WHY A TABLE AND NOT `COUNT(*) + 1`: two concurrent issuances would both read the same
+/// count and write the same number. The service takes this row `FOR UPDATE` inside the
+/// issuing transaction, so the second waiter reads the FIRST one's result (§6). The
+/// unique constraint on `(documentType, documentNumber)` below is the second line of
+/// defence, in case a future caller forgets the lock.
+model CommercialDocumentNumberSequence {
+  /// `${documentType}:${year}` — the primary key IS the scope, so a duplicate scope
+  /// cannot exist.
+  scope String @id
+
+  /// The last number HANDED OUT. Zero means "none yet"; the next allocation is
+  /// `lastNumber + 1`, and a number is never reused (§6).
+  lastNumber Int @default(0)
+
+  updatedAt DateTime @updatedAt
+}
+
+/// A commercial document: a proposal or a pro forma invoice.
+///
+/// IT IS A COPY, NOT A VIEW. The amounts, the selection reference and the priced lines
+/// are written ONCE, from the snapshot named by `estimateId`, at creation; an issued
+/// document is never recalculated, and the immutability trigger in the PHASE 8.4
+/// migration refuses any UPDATE of an issued row's frozen columns. A change to an
+/// issued document is a NEW ROW (`supersedesDocumentId`, `version`), which is why
+/// `version` exists rather than an edited total (§4, §5).
+model CommercialDocument {
+  id String @id @default(uuid())
+
+  /// The organisation issuing it. NO FOREIGN KEY, for the reason recorded above the
+  /// PHASE 8.4 block: commercial history outlives the account row.
+  tenantId String?
+
+  documentType CommercialDocumentType
+  status       CommercialDocumentStatus @default(DRAFT)
+
+  /// NULL until ISSUED. Allocated from `CommercialDocumentNumberSequence` inside the
+  /// issuing transaction, and unique per type by the constraint below (§6).
+  documentNumber String?
+
+  /// 1 for the first document of a chain; `n + 1` for a replacement, which points at
+  /// the document it supersedes. A version is a NEW row — never an edit.
+  version              Int     @default(1)
+  rootDocumentId       String?
+  supersedesDocumentId String?
+  /// Set on the OLD document when a replacement is created, so the chain is readable
+  /// from either end. An opaque id, not a foreign key: a replaced document may be
+  /// archived long before its replacement.
+  replacedByDocumentId String?
+
+  /// The immutable pricing snapshot this document's amounts were copied from (§4).
+  estimateId String
+  estimate   PricingEstimate @relation(fields: [estimateId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  /// Copied from the snapshot as well as linked, so a document stays explicable even if
+  /// the catalogue row is later removed. A snapshot's own version references are
+  /// RESTRICT-protected, and this is the readable half of the same guarantee.
+  catalogCode    String
+  catalogVersion Int
+  engineVersion  String
+  formulaVersion String
+
+  currencyCode  String
+  currencyScale Int
+
+  /// The contract the offer is written for, and the period its recurring amounts use.
+  contractMonths Int
+  recurrence     PricingRecurrence
+
+  /// WHO THE DOCUMENT IS FOR. A prospective customer is not a verified legal entity:
+  /// these are the details a SALES PERSON typed, kept as text, and `customerName` is the
+  /// only one required to issue (§9).
+  customerName      String
+  customerCompany   String?
+  customerEmail     String?
+  customerPhone     String?
+  customerAddress   String?
+  customerReference String?
+
+  /// Free-text terms the issuer added. Payment terms are NOT modelled here: no approved
+  /// payment-term configuration exists yet, and inventing deposit percentages or
+  /// instalment schedules would be inventing a contractual commitment (§10, §13).
+  notes String?
+
+  /// Validity. `@db.Date` because a validity date is a DAY, not an instant, and printing
+  /// a date from a timestamp is how an offer expires a day early in another timezone.
+  validUntil DateTime  @db.Date
+  issueDate  DateTime? @db.Date
+  issuedAt   DateTime?
+
+  /// THE MONEY, copied from the snapshot at the snapshot's scale (§4). Never recalculated
+  /// and never converted; the view and the PDF only format these (§10).
+  subtotalAmount        Decimal @db.Decimal(18, 4)
+  discountAmount        Decimal @db.Decimal(18, 4)
+  taxAmount             Decimal @db.Decimal(18, 4)
+  oneTimeTotal          Decimal @db.Decimal(18, 4)
+  recurringMonthlyTotal Decimal @db.Decimal(18, 4)
+  recurringAnnualTotal  Decimal @db.Decimal(18, 4)
+  firstYearTotal        Decimal @db.Decimal(18, 4)
+
+  /// How many TAX adjustments the snapshot applied. Zero means "no tax treatment was
+  /// configured", which is a different claim from a zero tax amount, and the document
+  /// says which one it is (§10).
+  taxLinesApplied Int @default(0)
+
+  /// THE ISSUED ARTIFACT (§8). The bytes live in object storage; the row keeps the key,
+  /// the content hash, the size and the renderer version, so a re-render can be proven
+  /// identical to — or different from — what was handed to a customer.
+  pdfObjectKey       String?
+  pdfSha256          String?
+  pdfBytes           Int?
+  pdfGeneratedAt     DateTime?
+  pdfRendererVersion String?
+
+  /// Actor ids, never asserted to exist here (the same opaque-reference rule as
+  /// `supplierId` in the commerce schema). The event log names WHO did each step.
+  createdByActorId  String?
+  approvedByActorId String?
+  issuedByActorId   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lines  CommercialDocumentLine[]
+  events CommercialDocumentEvent[]
+
+  /// A document number may appear ONCE per type. This is what makes a concurrent
+  /// allocation a refusal rather than two documents with one number (§6).
+  @@unique([documentType, documentNumber])
+  /// The list an operator reads: their tenant's documents, newest first.
+  @@index([tenantId, status, createdAt])
+  /// "Which documents came from this snapshot?" — the question §4 makes answerable.
+  @@index([estimateId])
+  @@index([rootDocumentId])
+}
+
+/// One priced line of a document, COPIED from the pricing snapshot at creation.
+///
+/// WHY THE LINE IS PERSISTED WHEN THE SNAPSHOT ALREADY HOLDS IT AS JSON. §4 asks whether the existing
+/// snapshot can safely support the document lifecycle; it can, for the AMOUNTS, and it is not
+/// enough for the DOCUMENT: a PDF must be reproducible from the document's own row, and a line the
+/// customer queried ("which line was the 25 licences?") must be answerable by a query rather than by
+/// parsing JSONB. Both copies come from the same snapshot in the same transaction, so they cannot
+/// disagree at rest — and nothing ever writes a line after creation.
+model CommercialDocumentLine {
+  id String @id @default(uuid())
+
+  documentId String
+  document   CommercialDocument @relation(fields: [documentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// 1-based position. Unique per document, so a duplicated position is a refusal.
+  lineNumber Int
+
+  /// The price list's own reference (`PricingItem.refCode`) — what the selection selected.
+  refCode     String
+  /// `PricingItemKind` as text: the kind vocabulary belongs to PHASE 8.2 and is copied verbatim.
+  kind        String
+  displayName String
+
+  chargeModel String
+  /// `ONE_TIME` or `RECURRING`. The two buckets are NEVER merged, so the column is not nullable (§10).
+  bucket      String
+  /// `NONE` | `MONTHLY` | `ANNUAL` — a recurring amount always states its period (§10).
+  recurrence  String
+
+  quantity     Decimal @db.Decimal(18, 4)
+  unitPrice    Decimal @db.Decimal(18, 4)
+  includedUsers Int    @default(0)
+  unitLabel    String?
+  /// `quantity x unitPrice`, computed by PHASE 8.2's money helpers when the snapshot was written.
+  /// Copied here, never recomputed by this domain.
+  lineTotal    Decimal @db.Decimal(18, 4)
+
+  createdAt DateTime @default(now())
+
+  @@unique([documentId, lineNumber])
+  @@index([documentId, bucket])
+}
+
+/// The lifecycle event log: what happened, to which document, by whom, and when (§12).
+///
+/// WHY A TABLE ON THIS SCHEMA RATHER THAN ONLY THE PLATFORM AUDIT STREAM. The platform's audit
+/// infrastructure exists (`src/common/audit.service.ts`, `src/platform/audit/`) and this domain does
+/// not claim to replace it: it records the DOCUMENT's own history, which is what a reviewer opens
+/// beside the document ("approved by whom, on what date, from which state"), and which must survive
+/// independently of any log pipeline. `platformAuditWritten` says whether the same event was also
+/// handed to the platform, so the report can state the truth rather than implying full coverage.
+model CommercialDocumentEvent {
+  id String @id @default(uuid())
+
+  documentId String
+  document   CommercialDocument @relation(fields: [documentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// The state the document was in, or NULL for the creating event.
+  fromStatus CommercialDocumentStatus?
+  toStatus   CommercialDocumentStatus
+
+  /// WHO. `actorType = CUSTOMER` for a customer's own acceptance/rejection, so a customer's decision
+  /// is never recorded as a staff action.
+  actorType CommercialDocumentActorType
+  actorId   String?
+
+  /// A machine-readable reason for the step (`SUBMITTED`, `APPROVED`, `ISSUED`, `REPLACED_BY_NEW_VERSION`,
+  /// …). Text rather than an enum: this is a log, and adding a reason must not need a migration.
+  action String
+
+  /// Free-text note supplied with the step, bounded by the DTO. NEVER an amount and never customer
+  /// data: §12 asks for no unnecessary sensitive payload in an audit record.
+  note String?
+
+  /// Whether the same event was also written to the platform's audit stream. FALSE is a fact this
+  /// domain reports rather than hides.
+  platformAuditWritten Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([documentId, createdAt])
 }

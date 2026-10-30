@@ -1,0 +1,35 @@
+-- PHASE 7.13 - HISTORICAL ACTOR IDENTITY.
+--
+-- WHY A NEW COLUMN AND NOT A CHANGED RELATION. "AuditLog"."userId" is a FOREIGN KEY to
+-- "User"(id) with ON DELETE SET NULL: the right INTEGRITY shape (a trail row must neither block
+-- deleting a user nor be deleted with one) but the wrong IDENTITY shape, because the moment a
+-- user is deleted the actor disappears from every audit row that named them. This column holds
+-- the producer's own actor id, written in the SAME INSERT as the row, so the trail can still say
+-- WHO acted after the referent is gone.
+--
+-- ADDITIVE AND METADATA-ONLY. The column is NULLABLE with no DEFAULT, so PostgreSQL 11+ performs
+-- no table rewrite: a catalog entry is added and nothing else is touched. Existing rows keep
+-- NULL, which is the documented meaning of "written before this phase" - no actor identity is
+-- fabricated for rows whose user is already gone, and no historical value is invented.
+--
+-- NO BACKFILL HERE. Copying "userId" into "actorIdSnapshot" for existing rows is a separate,
+-- bounded, resumable operation (docs/reports/PHASE-7.13-ACTOR-IDENTITY-PERFORMANCE.md); a
+-- migration must not become an unbounded UPDATE over the whole trail under a deploy lock.
+--
+-- NO INDEX HERE. Nothing queries by this column: the digest comparison reads it off a row already
+-- found by the unique "auditId", and the read projection is index-backed by
+-- (resourceType, resourceId). An index would be a write cost with no reader.
+--
+-- ROLLBACK: forward-only, like every other Prisma migration in this repository.
+--   `prisma migrate resolve --rolled-back <name>` is NOT the tool for an APPLIED migration - it
+--   answers P3012 ("cannot roll back because it is not in a failed state"); that command exists for
+--   a FAILED deploy only, and this was measured on the disposable cluster, not assumed.
+--   To revert a deployed 7.13, add a NEW migration that drops the column:
+--
+--     ALTER TABLE "AuditLog" DROP COLUMN "actorIdSnapshot";
+--
+--   The previous code keeps working against the reverted schema (it never names the column), which
+--   is what makes the pairable downgrade safe; the cost of reverting is that actor identities
+--   recorded in the meantime lose their snapshot again.
+
+ALTER TABLE "AuditLog" ADD COLUMN "actorIdSnapshot" TEXT;
