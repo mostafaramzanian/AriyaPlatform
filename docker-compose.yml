@@ -1,5 +1,31 @@
 version: '3.8'
 
+# ================================================================================================
+# PHASE 8.6 (HS-6) — NETWORK EXPOSURE, DECIDED ONCE, FOR EVERY SERVICE.
+#
+# MEASURED BEFORE THE CHANGE (Phase 8.5, re-measured in 8.6): all nine services published their
+# ports on 0.0.0.0 — Postgres, Redis, RabbitMQ (incl. its management UI), MinIO, Mailpit and the raw
+# api/web processes, in addition to the edge. Anything that could route to the host reached the
+# database and the object store directly, which contradicts the model this file states elsewhere
+# ("everything behind nginx").
+#
+# WHAT CHANGES: every port except the edge is bound to the LOOPBACK interface. The services are not
+# removed from the host's reach — that is what makes them useful for local development, `psql -h
+# localhost`, and the E2E suite — but they are no longer reachable from the network. Service-to-
+# service traffic is untouched: it never used published ports, it uses `aria-network` and the
+# service names (postgres:5432, redis:6379, minio:9000, ...).
+#
+# WHY 80 STAYS ON 0.0.0.0: nginx IS the deployment's public surface. In production this is the only
+# port that should be published at all, and the loopback bindings above are what make that claim
+# true rather than aspirational. TLS termination stays outside this file (docs/DEPLOYMENT.md), which
+# is also why no HSTS header is declared anywhere in infrastructure/nginx.
+#
+# `no-new-privileges:true` IS SET ON EVERY SERVICE. It costs nothing at runtime and closes the
+# setuid/setgid escalation path: a process inside these containers cannot gain privileges it was not
+# started with, whatever it execs. It is the one hardening measure that is safe for a database image
+# and an application image alike, so it is applied to both rather than only where it was convenient.
+# ================================================================================================
+
 services:
   postgres:
     # Phase 49J-A: pgvector-capable PostgreSQL 16.
@@ -30,7 +56,10 @@ services:
       POSTGRES_PASSWORD: aria_password
       POSTGRES_DB: aria_erp
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
+    # HS-6: no-new-privileges (see the file-level note above `services:`).
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - postgres_data_pgv:/var/lib/postgresql/data
       # GAP-ENV-1: creates the SEVEN owned databases on FIRST init of a fresh volume
@@ -54,7 +83,10 @@ services:
     image: redis:7.4
     container_name: aria-erp-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    # HS-6: no-new-privileges (see the file-level note above `services:`).
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - redis_data:/data
     healthcheck:
@@ -73,8 +105,11 @@ services:
       RABBITMQ_DEFAULT_USER: aria
       RABBITMQ_DEFAULT_PASS: aria_password
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    # HS-6: no-new-privileges (see the file-level note above `services:`).
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -101,8 +136,11 @@ services:
       - MINIO_ROOT_PASSWORD
     command: server /data
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    # HS-6: no-new-privileges (see the file-level note above `services:`).
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - minio_data:/data
     healthcheck:
@@ -118,8 +156,11 @@ services:
     image: axllent/mailpit:v1.27
     container_name: aria-erp-mailpit
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    # HS-6: no-new-privileges (see the file-level note above `services:`).
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - mailpit_data:/data
     healthcheck:
@@ -229,6 +270,19 @@ services:
       # Combined runtime only: core, cms and future-hr mark Financial `not-used`, so no
       # other image needs this variable.
       FINANCE_DATABASE_URL: postgresql://aria_user:aria_password@postgres:5432/finance_db
+      # Phase W1 — WAREHOUSE / INVENTORY FOUNDATION: Inventory owns `inventory_db`.
+      #
+      # INVENTORY_DATABASE_URL MUST NOT POINT AT core_db, commerce_db, finance_db or any
+      # other owner's database: the stock ledger has a lifecycle independent of procurement
+      # and of finance, and sharing another owner's database would make the module's
+      # "no other owner's Prisma client" boundary check meaningless. The combined runtime
+      # marks Inventory `required` and `InventoryPrismaService` connects on module init, so
+      # a missing variable is a BOOT FAILURE (not a degraded probe): create `inventory_db`
+      # and apply `npm run prisma:migrate:inventory` BEFORE the api container starts.
+      #
+      # This value is the same development default its sibling datasources carry; the
+      # deployed value comes from the operator's environment, never from this tracked file.
+      INVENTORY_DATABASE_URL: postgresql://aria_user:aria_password@postgres:5432/inventory_db
       # Phase 49M-2: the observability platform's own database.
       #
       # SAME postgres service, THIRD database — registered here rather than by adding a
@@ -333,6 +387,25 @@ services:
       # administrator-configurable URL and those services. Metadata endpoints
       # (169.254.169.254) stay blocked regardless.
       INTEGRATION_ALLOW_PRIVATE_TARGETS: "true"
+      # PHASE 8.5.1 (HS-4): THE TENANT THAT OWNS LEADS SUBMITTED THROUGH THE PUBLIC WEBSITE.
+      #
+      # `/api/v1/public/leads` resolves its tenant from THIS configuration and never from the
+      # request body -- that is the tenancy guarantee, and it is why the site's four form handlers
+      # can be public without accepting a tenant from the visitor. When it is unset the endpoint
+      # answers 503 LEAD_INTAKE_NOT_CONFIGURED and the handlers render an honest "intake is not
+      # enabled on this deployment" message instead of pretending a lead was kept.
+      #
+      # As-deployed until Phase 8.5.1 that 503 was the ONLY possible outcome: the variable was
+      # documented in `apps/api/.env.example` alone and plumbed nowhere in this file, so no
+      # deployment could set it without editing the manifest. The value must also name an EXISTING
+      # `core_db."Tenant"."code"`; a code that matches no row yields 503
+      # LEAD_INTAKE_TENANT_NOT_FOUND. Both halves belong in the first-install procedure
+      # (docs/DEPLOYMENT.md), because provisioning that tenant row is an operator act.
+      #
+      # Interpolated rather than hard-coded: a tenant code is a deployment fact, and committing one
+      # to this template would put one deployment's identity in every other. Empty (`:-`) keeps the
+      # fail-closed behaviour on a host that has not configured it.
+      PUBLIC_LEAD_TENANT_CODE: ${PUBLIC_LEAD_TENANT_CODE:-}
     secrets:
       - JWT_SIGNING_KEYS
       - JWT_ACTIVE_KEY_ID
@@ -341,7 +414,19 @@ services:
       - MINIO_ROOT_USER
       - MINIO_ROOT_PASSWORD
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
+    # HS-6: no-new-privileges, plus NO LINUX CAPABILITIES AT ALL for the application process.
+    #
+    # `cap_drop: [ALL]` is safe HERE and was not assumed to be: the image now runs as 1000:1000 (see
+    # Dockerfile.backend), so it does not need the setuid/setgid pair that a root process dropping
+    # privileges would, and the bundled Chromium is launched with `--no-sandbox --single-process` by
+    # the PDF renderer, so it never asks the kernel for a namespace. The runtime proof — health,
+    # PDF rendering and MinIO access all still working under this configuration — is in the report's
+    # HS-6 section.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     depends_on:
       postgres:
         condition: service_healthy
@@ -402,9 +487,36 @@ services:
         # is appended by the code, not stored here).
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001/api}
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+    # PHASE 8.5.1 (HS-4): THE NEXT.JS SERVER REACHES THE API BY SERVICE NAME, NOT BY localhost.
+    #
+    # `submitPublicLead` and `requestRoiEstimate` POST to `<base>/public/leads` and
+    # `<base>/public/roi/estimate`. With `INTERNAL_API_URL` unset they fall back to the
+    # NEXT_PUBLIC_API_URL build argument, which is BY DESIGN the BROWSER-visible origin -- in this
+    # deployment `http://localhost:8080/api`, i.e. the WEB CONTAINER ITSELF, where no such route
+    # exists. The public forms therefore answered 503 (the handler's "API unreachable" path) even
+    # though the API was healthy. Measured: a subscription POST to the web container directly
+    # returned 503 before this variable existed.
+    #
+    # The value is the API's base INSIDE this network: service name, container port, and the
+    # `/api/v1` segment the API's global prefix requires (so `<base>/public/leads` resolves to
+    # http://api:3001/api/v1/public/leads).
+    #
+    # It is deliberately NOT a NEXT_PUBLIC_* variable and NOT a build argument. `NEXT_PUBLIC_*` is
+    # inlined into the browser bundle, and this is an internal address with no meaning in a browser:
+    # publishing it would leak the deployment's topology. Being runtime-only also means an operator
+    # can correct it on a running deployment without rebuilding the image.
+    environment:
+      INTERNAL_API_URL: http://api:3001/api/v1
     container_name: aria-erp-web
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
+    # HS-6: no-new-privileges + no capabilities. The image runs as 1000:1000 (Dockerfile.frontend);
+    # `next start` needs to open a port and read its build output, neither of which requires a
+    # capability.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     depends_on:
       api:
         condition: service_healthy
@@ -431,11 +543,37 @@ services:
       # infrastructure/nginx listens on 443, so publishing it only answered a port
       # that could never complete a handshake.
       - "80:80"
+    # HS-6: no-new-privileges, and a READ-ONLY root filesystem for the edge.
+    #
+    # nginx is the safest service in this file to make read-only: it has no data of its own, and the
+    # three paths it genuinely writes — its pid file, its proxy temp/cache directories and its logs —
+    # are exactly the ones nginx expects an operator to relocate. They are provided as tmpfs, so
+    # nothing the edge writes survives a restart, which is the property wanted from a reverse proxy
+    # that only ever holds other people's bytes in flight.
+    #
+    # NOT applied to postgres, redis, rabbitmq or minio in this phase, and that is a deliberate
+    # scope line rather than an oversight: each of those images' entrypoints takes ownership of its
+    # data directory and writes into /etc or /var at start-up, so a read-only rootfs there needs a
+    # per-image writable-path map and a way to re-initialise an already-initialised volume. Recorded
+    # as a follow-up in the release-readiness register instead of being attempted blind.
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /var/log/nginx
     volumes:
       # The authoritative proxy configuration is infrastructure/nginx/.
       # ./nginx/ was a stock placeholder (welcome page) that proxied nothing.
       - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./infrastructure/nginx/conf.d:/etc/nginx/conf.d:ro
+      # PHASE 8.6 (HS-5): the security-header snippet. It lives OUTSIDE conf.d on purpose:
+      # `/etc/nginx/conf.d/*.conf` is glob-included into the `http` context by nginx.conf, and a file
+      # that is both auto-included there AND explicitly included per location would reintroduce the
+      # "two sources of truth, one of them shadowed" shape HS-5 removed. `/etc/nginx/snippets/` is
+      # nginx's conventional home for exactly this, and it is read-only like the rest of the config.
+      - ./infrastructure/nginx/snippets:/etc/nginx/snippets:ro
     healthcheck:
       # infrastructure/nginx/conf.d/api.conf maps /health -> /api/v1/health.
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null 2>&1 || exit 1"]
@@ -462,7 +600,11 @@ services:
     container_name: aria-erp-e2e-dbproxy
     command: TCP-LISTEN:5544,fork,reuseaddr TCP:postgres:5432
     ports:
-      - "5544:5544"
+      - "127.0.0.1:5544:5544"
+    # HS-6: this proxy exists so host tooling and the E2E suite can reach the database; loopback plus
+    # no-new-privileges keeps it from being a route INTO the database from the network.
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy

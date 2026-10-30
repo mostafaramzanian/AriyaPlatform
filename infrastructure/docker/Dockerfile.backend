@@ -17,6 +17,14 @@ COPY apps/api/package.json ./apps/api/
 COPY apps/api/tsconfig*.json ./apps/api/
 COPY packages ./packages
 
+# PHASE 8.4.1 — NO BROWSER IS DOWNLOADED DURING `npm ci`.
+#
+# `puppeteer` (a declared dependency of apps/api since PHASE 8.4) runs a postinstall that fetches a
+# host-architecture Chrome build: roughly 170 MB this stage does not use, plus a build-time
+# dependency on a third-party CDN. The RUNNER stage installs Chromium from Alpine's own repository
+# instead, so the browser is the same engine versioned with the distribution.
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+
 # Install all dependencies (including dev)
 RUN npm ci --prefer-offline --no-audit
 
@@ -44,6 +52,33 @@ FROM base AS runner
 
 ENV NODE_ENV=production
 
+# PHASE 8.4.1 — THE BROWSER THE PDF RENDERER NEEDS, IN THE IMAGE THAT RUNS IT.
+#
+# `PuppeteerPdfRenderer` fails CLOSED when it can find no browser: it answers
+# `503 PDF_RENDERER_UNAVAILABLE`, a deliberate, reportable deployment fact rather than a crash or a
+# half-rendered document. This line is what turns that answer into a working document.
+#
+# WHY THIS IMAGE: it runs `dist/main.js`, whose composition root (`app.module.ts`) registers
+# `CommercialDocumentsModule`. `Dockerfile.cms` is deliberately NOT changed — its root does not
+# register the module, so a browser there would be dead weight.
+#
+# WHY THE EXPLICIT PATH: `apk add chromium` provides `/usr/bin/chromium-browser`, which the renderer's
+# candidate list already includes; setting it makes the deployment's choice visible in the image
+# rather than implied by a list in a TypeScript file.
+#
+# `--no-sandbox` IS ALREADY PASSED BY THE RENDERER, and it is a container requirement rather than a
+# preference: Chromium's sandbox needs kernel capabilities this image does not grant. What compensates
+# is the renderer's NETWORK POLICY, not the flag — JavaScript is disabled and every request that is
+# not a `data:` URI is aborted, so the browser cannot reach the cluster, object storage or the
+# metadata service however the template is changed later.
+#
+# NOTE ON IDENTITY: this image has no `USER` line (unlike Dockerfile.runtime, which runs as `node`),
+# so the browser runs as root here. That is a pre-existing property of this lineage, recorded rather
+# than changed in a phase about PDF rendering.
+RUN apk add --no-cache chromium
+
+ENV COMMERCIAL_PDF_BROWSER_PATH=/usr/bin/chromium-browser
+
 COPY package.json package-lock.json* tsconfig*.json ./
 COPY apps/api/package.json apps/api/tsconfig*.json ./apps/api/
 COPY packages ./packages
@@ -51,7 +86,61 @@ COPY packages ./packages
 # Install all dependencies, dev included: this image is the target of the
 # repository's in-image migration orchestration (`npm run db:migrate` →
 # `prisma migrate deploy` for every owner), and the Prisma CLI is a devDependency.
-RUN npm ci --prefer-offline --no-audit --omit=optional
+# PHASE 8.6 (HS-6) — THE RUNNER STAGE MUST NOT DOWNLOAD A SECOND BROWSER.
+#
+# The builder stage above sets PUPPETEER_SKIP_DOWNLOAD, and its comment reads "NO BROWSER IS
+# DOWNLOADED DURING npm ci". That was true of the BUILDER only: this stage installs the same
+# dependency tree, and without the variable `puppeteer`'s postinstall fetched ~170 MB of
+# host-architecture Chrome into /root/.cache/puppeteer — measured in the running 8.5.1 image, which
+# carried both that download and the distribution Chromium this stage installs.
+#
+# Two reasons that matters, and the second one is why it is fixed in a HARDENING phase rather than a
+# cleanup:
+#   * ~170 MB of dead weight in an image that is already 4 GB;
+#   * it is an unreadable fallback. /root is mode 0700, so once this stage drops to USER 1000:1000
+#     (below) that cache is unreachable, and `resolveExecutable()` — which asks
+#     `puppeteer.executablePath()` LAST and only after `existsSync` — would be able to SEE a path it
+#     cannot READ. The configured `/usr/bin/chromium-browser` is the first candidate and the one
+#     that must win; removing the second browser makes that deterministic instead of incidental.
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+
+# ============================================================================================
+# PHASE 8.6.2 — THE DEPENDENCY TREE IS VERIFIED, NOT ASSUMED. THIS STEP FAILS CLOSED.
+#
+# MEASURED ON THIS WORKSTATION, not hypothesised: npm 10.8.2 can exit **0** from `npm ci`
+# while leaving an incomplete `node_modules`. The failing run prints
+#     npm error Exit handler never called!
+#     npm error This is an error with npm itself.
+# and buildkit still records the step as DONE, so the broken tree is CACHED and every
+# later build replays it. One such replay (attempt 2026-10-30T19:25Z) produced an image
+# that booted but was not what this file describes:
+#   * `/app/node_modules/.bin` did not exist at all — `aria85-api:8.5.0` and `:8.5.1`
+#     each carry 45 entries there;
+#   * `/app/node_modules/prisma/build` was missing, so `node_modules/prisma` existed as a
+#     directory with no CLI in it.
+# Both Dockerfile comments below this point ("no way to bring `hr_db` to the revision the
+# running code expects (`npm run prisma:migrate:hr` inside this layout)") depend on that
+# tree being real, and `npm run admin:bootstrap` is the first-administrator path PHASE 8.6.1
+# delivered. An artifact that merely LOOKS installed is the failure mode this guard removes.
+#
+# The two assertions are the exact two things the earlier good images have
+# (verified: `node_modules/.bin/prisma -> ../prisma/build/index.js`), so this cannot pass on
+# a broken tree and cannot fail on a good one.
+#
+# IT IS THE SAME `RUN` AS THE INSTALL ON PURPOSE. As a separate step, an incomplete install
+# would still be COMMITTED to the layer cache, and every later build would replay that layer,
+# fail at the guard, and be unable to recover without editing this file — a build that fails
+# closed forever instead of once. Chained, a bad tree produces no layer at all and the next
+# build simply installs again.
+#
+# The `--fetch-retries` flags answer this phase's OTHER measured failure: attempt 1 died with
+# `ECONNRESET` inside `npm ci`, and this build container's DNS is demonstrably flaky (the same
+# session recorded `getaddrinfo EAI_AGAIN binaries.prisma.sh` during `prisma generate` and
+# `DNS: transient error` from `apk add chromium`). They change retry cadence, not the tree.
+RUN npm ci --prefer-offline --no-audit --omit=optional \
+      --fetch-retries=5 --fetch-retry-maxtimeout=120000 \
+ && test -x node_modules/.bin/prisma \
+ && test -d node_modules/prisma/build
 
 # Copy Prisma projects needed by the combined runtime.
 COPY --from=builder /app/apps/api/prisma/core ./apps/api/prisma/core
@@ -120,6 +209,44 @@ COPY --from=builder /app/apps/api/src ./apps/api/src
 #
 # apps/api/.env.e2e is deliberately NOT copied: E2E stays host-configured through
 # test/jest-setup.ts, and in-container E2E already inherits the compose environment.
+
+# ============================================================================================
+# PHASE 8.6 (HS-6) — THE APPLICATION CONTAINER DOES NOT RUN AS ROOT.
+#
+# MEASURED BEFORE THE CHANGE: `docker inspect aria85-api --format '{{.Config.User}}'` was empty, so
+# PID 1 was uid 0, as it had been for api, web and postgres in Phase 8.5's sweep. A compromise in
+# this process then owns every file it can reach — the whole 4 GB application tree, the secrets
+# mounted at /run/secrets, and anything reachable through the Docker socket if one is ever added.
+#
+# 1000:1000 IS NAMED RATHER THAN `node` ON PURPOSE. An explicit numeric pair is what
+# `docker inspect` shows, what `docker run --user` would have to agree with, and what a
+# deployment's audit can compare against without knowing this base image's /etc/passwd. The
+# node:20-alpine image already owns that pair (verified in the running container: `id node` →
+# uid=1000(node) gid=1000(node)).
+#
+# PHASE 8.6 (HS-6) — WHAT THIS IMAGE DELIBERATELY DOES *NOT* DO, AND WHY.
+#
+# The first version of this change added `RUN chown -R node:node /app`. It was reverted after the
+# build sat in that single step for more than ten minutes and starved the Docker daemon enough that
+# unrelated `docker exec` calls timed out: this image is ~4 GB and the tree is hundreds of thousands
+# of files, so a full-tree chown rewrites metadata for all of them.
+#
+# It was also unnecessary, and that is the part worth recording. Nothing in this container writes
+# into /app at runtime:
+#   * the API is NestJS with stdout logging; it has no on-disk log directory;
+#   * `prisma migrate deploy` READS apps/api/prisma/* and writes only to the database;
+#   * uploads go to MinIO over the network, never to local disk;
+#   * the PDF renderer's only writable surfaces are /tmp (Puppeteer's user-data-dir and its temp
+#     files, mode 1777) and $HOME (set below), and Chromium runs with `--no-sandbox`, which is what
+#     makes it work without a privileged user namespace.
+# The ownership change was doing nothing except burning build time. If a future feature needs to
+# write under /app, add a TARGETED `chown` for that path — never a recursive one over node_modules.
+#
+# HOME IS SET BECAUSE 1000:1000 IS NOT /root. The node base image defaults HOME=/root, which this
+# user cannot write to (mode 0700). Both Chrome and the Prisma CLI use $HOME for scratch state, and
+# /home/node is already owned by uid 1000 in this base image.
+ENV HOME=/home/node
+USER 1000:1000
 
 WORKDIR /app/apps/api
 

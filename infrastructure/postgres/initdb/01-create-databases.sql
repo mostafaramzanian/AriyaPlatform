@@ -43,6 +43,9 @@
 --   finance_db       — Financial / check requests (required by `combined`; the Financial
 --                      bounded context owns its own Prisma project and migrations,
 --                      exactly as Commerce and Production do)
+--   inventory_db     — Warehouse / Inventory stock ledger (required by `combined`; the
+--                      Inventory bounded context owns its own Prisma project and
+--                      migrations, exactly as Commerce and Financial do)
 --   observability_db — log/audit retention platform (optional; only needed when
 --                      an image ships the observability client and
 --                      OBSERVABILITY_ENABLED=true)
@@ -79,6 +82,14 @@ WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'production_db')\gexec
 -- The OWNER is `financial`; the DATABASE is `finance_db`, the phase brief's name.
 SELECT 'CREATE DATABASE finance_db OWNER aria_user'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finance_db')\gexec
+
+-- Phase W1 — WAREHOUSE / INVENTORY FOUNDATION: the Inventory bounded context owns
+-- inventory_db, its own Prisma project (prisma/inventory/schema.prisma) and its own
+-- migration history, exactly as Commerce owns commerce_db and Financial owns finance_db.
+-- Required by the `combined` runtime, which composes InventoryModule; `not-used` in
+-- `core`. Its migration is applied by `npm run prisma:migrate:inventory`.
+SELECT 'CREATE DATABASE inventory_db OWNER aria_user'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'inventory_db')\gexec
 
 SELECT 'CREATE DATABASE observability_db OWNER aria_user'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'observability_db')\gexec

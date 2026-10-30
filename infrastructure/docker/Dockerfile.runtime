@@ -21,6 +21,14 @@ COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY packages ./packages
 
+# PHASE 8.4.1 — NO BROWSER IS DOWNLOADED DURING `npm ci`.
+#
+# `puppeteer` (a declared dependency of apps/api since PHASE 8.4) runs a postinstall that fetches a
+# host-architecture Chrome build: roughly 170 MB the builder does not use, plus a build-time
+# dependency on a third-party CDN. The RUNNER stage installs Chromium from Alpine's own repository
+# instead, so the browser is the same engine versioned with the distribution.
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+
 RUN npm ci --workspace=apps/api --include-workspace-root --no-audit --prefer-offline
 
 COPY apps/api/tsconfig.json apps/api/tsconfig.build.json ./apps/api/
@@ -46,7 +54,35 @@ ENV NODE_ENV=production
 
 WORKDIR /app
 
-RUN apk add --no-cache openssl
+# PHASE 8.4.1 — THE BROWSER THE PDF RENDERER NEEDS, IN THE IMAGE THAT RUNS IT.
+#
+# `PuppeteerPdfRenderer` fails CLOSED when it can find no browser: it answers
+# `503 PDF_RENDERER_UNAVAILABLE`, a deliberate, reportable deployment fact rather than a crash or a
+# half-rendered document. This line is what turns that answer into a working document.
+#
+# WHY THIS IMAGE: it runs `dist/main.js`, whose composition root registers
+# `CommercialDocumentsModule`. It is also the RELEASE LINEAGE (`docker-artifact-guard.spec.ts` keeps
+# it level with the policy), so a browser missing here would be missing from the image that is
+# actually deployed.
+#
+# WHY THE EXPLICIT PATH: `apk add chromium` provides `/usr/bin/chromium-browser`, which the renderer's
+# candidate list already includes; setting it makes the deployment's choice visible in the image
+# rather than implied by a list in a TypeScript file.
+#
+# `--no-sandbox` IS ALREADY PASSED BY THE RENDERER, and it is a container requirement rather than a
+# preference: Chromium's sandbox needs kernel capabilities this image does not grant. What compensates
+# is the renderer's NETWORK POLICY, not the flag — JavaScript is disabled and every request that is
+# not a `data:` URI is aborted, so the browser cannot reach the cluster, object storage (MinIO
+# included) or the metadata service however the template is changed later.
+#
+# IDENTITY: this image runs as `node` (see `USER node` below), so the browser process is unprivileged
+# and its temporary profile lands in a writable `/tmp`.
+#
+# `openssl` IS PRE-EXISTING AND UNRELATED TO PDFs: it is what the Prisma engines link against, and it
+# was this stage's only `apk add` before this phase.
+RUN apk add --no-cache openssl chromium
+
+ENV COMMERCIAL_PDF_BROWSER_PATH=/usr/bin/chromium-browser
 
 COPY package.json package-lock.json .npmrc ./
 COPY apps/api/package.json ./apps/api/

@@ -13,6 +13,15 @@ COPY apps/api/package.json ./apps/api/
 COPY apps/api/tsconfig*.json ./apps/api/
 COPY packages ./packages
 
+# PHASE 8.4.1 — NO BROWSER IS DOWNLOADED DURING `npm ci`.
+#
+# `puppeteer` (a declared dependency of apps/api since PHASE 8.4) runs a postinstall that fetches a
+# host-architecture Chrome build into the image: roughly 170 MB this stage does not use, plus a
+# build-time dependency on a third-party CDN. The RUNNER stage installs Chromium from Alpine's own
+# repository instead, so the browser is the same engine versioned with the distribution, while this
+# stage installs libraries only.
+ENV PUPPETEER_SKIP_DOWNLOAD=true
+
 RUN npm ci --prefer-offline --no-audit
 
 COPY . .
@@ -36,6 +45,30 @@ RUN for client in $(node apps/api/scripts/runtime-policy.mjs prune-clients-for c
 FROM base AS runner
 
 ENV NODE_ENV=production
+
+# PHASE 8.4.1 — THE BROWSER THE PDF RENDERER NEEDS, IN THE IMAGE THAT RUNS IT.
+#
+# `PuppeteerPdfRenderer` fails CLOSED when it can find no browser: it answers
+# `503 PDF_RENDERER_UNAVAILABLE`, which is a deliberate, reportable deployment fact rather than a
+# crash or a half-rendered document. This line is what turns that answer into a working document.
+#
+# WHY THIS IMAGE: it runs `dist/core-main.js`, whose composition root (`core-app.module.ts`) registers
+# `CommercialDocumentsModule` — so this is one of the two images that can be asked to issue a
+# document. `Dockerfile.cms` is deliberately NOT changed: its root does not register the module, so a
+# browser there would be dead weight.
+#
+# WHY THE EXPLICIT PATH: `apk add chromium` provides `/usr/bin/chromium-browser`, and the renderer's
+# candidate list (`puppeteer-pdf-renderer.ts`) already includes it — this makes the deployment's
+# choice visible in the image rather than implied by a list in a TypeScript file.
+#
+# `--no-sandbox` IS ALREADY PASSED BY THE RENDERER, and it is a container requirement rather than a
+# preference: Chromium's own sandbox needs kernel capabilities this image does not grant. What
+# compensates is the renderer's network policy, not the flag — JavaScript is disabled and EVERY
+# request that is not a `data:` URI is aborted, so the browser cannot reach the cluster, object
+# storage or the metadata service however the template is changed later.
+RUN apk add --no-cache chromium
+
+ENV COMMERCIAL_PDF_BROWSER_PATH=/usr/bin/chromium-browser
 
 COPY package.json package-lock.json* tsconfig*.json ./
 COPY apps/api/package.json apps/api/tsconfig*.json ./apps/api/

@@ -37,11 +37,33 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY --from=deps /app/node_modules ./node_modules
-COPY --from=builder /app/apps/web/.next ./apps/web/.next
+COPY --from=builder --chown=node:node /app/apps/web/.next ./apps/web/.next
 COPY --from=builder /app/apps/web/package.json ./apps/web/
 COPY --from=builder /app/apps/web/public ./apps/web/public
 
 WORKDIR /app/apps/web
+
+# PHASE 8.6 (HS-6) — THE WEB CONTAINER DOES NOT RUN AS ROOT EITHER.
+#
+# `docker inspect aria85-web --config '{{.Config.User}}'` was empty before this change, so the
+# Next.js server — the process that parses every visitor's request and serves the public site — ran
+# as uid 0.
+#
+# `.next` IS OWNED BY node BECAUSE next start WRITES INTO IT: the ISR/fetch cache lives under
+# .next/cache, and the deployed app answers with `x-nextjs-cache: HIT` on prerendered routes, which
+# means that machinery is live. Leaving it root-owned would have produced a container that serves
+# pages but logs a cache-write failure on every revalidation — the sort of thing that only shows up
+# under production traffic.
+#
+# THE OWNERSHIP IS SET BY `COPY --chown` RATHER THAN BY A FOLLOWING `RUN chown -R`. Both produce the
+# same image; the difference is that the copy-time flag applies ownership while the layer is
+# written, while `RUN chown` writes the whole tree a second time just to change its metadata. That
+# second pass is what wedged the API image's build for over ten minutes in this phase (see the
+# matching note in Dockerfile.backend) — measured, not assumed. `node_modules` deliberately stays
+# root-owned and world-readable: it is read-only at runtime, so chowning a 1.6 GB tree would buy
+# nothing at all.
+ENV HOME=/home/node
+USER 1000:1000
 
 EXPOSE 3000
 

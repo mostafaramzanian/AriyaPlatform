@@ -74,3 +74,53 @@ secrets/
 
 # TypeScript incremental build cache (generated)
 *.tsbuildinfo
+
+# ---------------------------------------------------------------------------
+# PHASE 8.6.3 — LOCAL-ONLY ARTEFACTS THAT MUST NEVER ENTER A RELEASE COMMIT.
+#
+# `*.tmp` above is a SUFFIX rule; it never covered the `.tmp-*` PREFIXED harness
+# files and scratch directories that previous phases wrote beside the code they
+# measured. That gap is why a broad `git add` was unsafe: 650 of the 953
+# untracked paths at the start of 8.6.3 were `.tmp*` scratch (replay logs,
+# probe scripts, captured jest JSON). A pattern with no slash matches at ANY
+# depth, so one line covers the repository root and every workspace.
+# ---------------------------------------------------------------------------
+.tmp-*
+
+# Captured gate output, live-E2E run dumps and visual-QA screenshots — written
+# next to the source they measured, never part of the product.
+apps/api/*.err.txt
+apps/api/*-out.txt
+apps/api/postwiring-gates.result.txt
+apps/web/qa-*.txt
+apps/web/tsc-out.txt
+apps/web/p*-live-*.json
+apps/web/inventory-ui-qa-shots/
+apps/web/ui-redesign-shots/
+
+# The e2e datasource file: nine database URLs plus the MinIO access/secret pair.
+# `.dockerignore` already keeps it out of every build context, but git is a
+# second door — it is environment material, exactly like the `.env` rules above.
+apps/api/.env.e2e
+
+# Raw verification evidence is kept on disk (32 MB) and referenced by the phase
+# reports; it is not product source and is deliberately not committed.
+docs/evidence/
+
+# Loose host-run QA/probe scripts under apps/web. None is imported anywhere and
+# none is referenced by a package.json script: they drive a live browser against
+# an already-running stack, so they are not part of the build, the test suite or
+# any Docker context. Kept on disk for re-running the evidence they produced.
+apps/web/*-probe.mjs
+apps/web/*-shot.mjs
+apps/web/*-sweep.mjs
+apps/web/*-visual-qa.mjs
+apps/web/*-live-e2e.mjs
+apps/web/qa-w3-close.js
+
+# Ad-hoc exports and npm dry-run captures written at the repository root.
+/ERP_Complete_v1.xml
+/commerce_part*.txt
+/commerce_test_part*.txt
+/npm-dry.*
+/npm-real.*
