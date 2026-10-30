@@ -79,6 +79,21 @@ const list = (env: NodeJS.ProcessEnv, name: string): string[] =>
     .filter(Boolean);
 
 /**
+ * True when the value holds a control character (`< 0x20`, or `DEL`).
+ *
+ * Checked by code point rather than with a control-character regex: the regex
+ * form is `no-control-regex`-offensive for good reason, and the property being
+ * asserted here is a plain range check.
+ */
+const hasControlCharacter = (value: string): boolean => {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+};
+
+/**
  * Reads the credential from an operator-supplied source.
  *
  * BOTH sources at once is a refusal rather than a precedence rule: an operator who
@@ -116,11 +131,37 @@ function readCredential(env: NodeJS.ProcessEnv): {
     // Trailing newlines are an artefact of how secrets are written to files
     // (`echo`, `printf '%s\n'`, most secret stores). Stripping ONLY line
     // terminators leaves a deliberate leading/trailing space in the password.
-    value = fs.readFileSync(filePath, 'utf8').replace(/[\r\n]+$/, '');
+    //
+    // A UTF-8 BOM is the SAME KIND of artefact, and until PHASE 8.7 it was NOT
+    // stripped (NR-4 / CG-4.1). This platform hashes this value VERBATIM
+    // (`AdminBootstrapService.run` -> `bcrypt.hash`) and login compares the RAW
+    // typed password (`auth.service.ts` -> `bcrypt.compare`); neither side
+    // normalises. A BOM therefore made an account whose row looked perfect
+    // (`emailVerified`, valid 60-char bcrypt, tenant bound, SUPER_ADMIN)
+    // permanently unable to log in, with no error anywhere. Windows PowerShell
+    // 5.1's `Set-Content -Encoding utf8` emits exactly that BOM, and it is the
+    // writer's marker rather than part of any password.
+    value = fs
+      .readFileSync(filePath, 'utf8')
+      .replace(/^\uFEFF/, '')
+      .replace(/[\r\n]+$/, '');
     if (value.length === 0) {
       throw new BootstrapRefusal(
         'ADMIN_BOOTSTRAP_PASSWORD_FILE is empty. Refusing to bootstrap an administrator who ' +
           'cannot authenticate.',
+      );
+    }
+    // A file in another encoding (PowerShell's `-Encoding unicode` writes
+    // UTF-16LE) decodes into embedded NULs, and an embedded line break means the
+    // file held more than one line. Both would be hashed into a credential that
+    // nobody can type, so they are REFUSALS: an ambiguous secret file is a stop,
+    // not a guess.
+    if (hasControlCharacter(value)) {
+      throw new BootstrapRefusal(
+        'ADMIN_BOOTSTRAP_PASSWORD_FILE contains control characters (a NUL byte, a tab, or an ' +
+          'embedded line break), so it is not a UTF-8 secret file holding one plain-text ' +
+          'credential. Refusing to hash a password the operator cannot type. The value is not ' +
+          'echoed here.',
       );
     }
   }

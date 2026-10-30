@@ -186,6 +186,72 @@ describe('C-1 admin bootstrap — the refusals', () => {
   });
 });
 
+describe('C-1 admin bootstrap — the operator_file credential path (PHASE 8.7, NR-4)', () => {
+  /**
+   * NR-4 / CG-4.1. The defect was reproducible ONLY through the real file reader:
+   * a credential file written by Windows PowerShell 5.1 (`Set-Content -Encoding
+   * utf8` emits a UTF-8 BOM) produced a credential with a leading U+FEFF, and
+   * because the platform hashes that value verbatim while login compares the RAW
+   * typed password, the account could never log in. These tests pin the contract
+   * that makes that impossible: the value handed to `bcrypt.hash` is the value an
+   * operator types.
+   */
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aria-bootstrap-nr4-'));
+  const OPERATOR_SECRET = 'Operator-Secret-2026!';
+
+  const write = (name: string, bytes: Buffer | string): string => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, bytes);
+    return file;
+  };
+
+  afterAll(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('hashes the typed password when the file is written the way Windows PowerShell writes it', () => {
+    // `Set-Content -Encoding utf8` on Windows PowerShell 5.1: UTF-8 WITH a BOM,
+    // and (with -NoNewline omitted) a CRLF terminator.
+    const file = write(
+      'winps.txt',
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(`${OPERATOR_SECRET}\r\n`, 'utf8')]),
+    );
+
+    const parsed = config({ ADMIN_BOOTSTRAP_PASSWORD_FILE: file });
+
+    expect(parsed.credentialSource).toBe('operator_file');
+    expect(parsed.credential).toBe(OPERATOR_SECRET);
+    expect(parsed.credential?.charCodeAt(0)).not.toBe(0xfeff);
+  });
+
+  it('accepts a BOM-free file unchanged (the control case)', () => {
+    const file = write('plain.txt', `${OPERATOR_SECRET}\n`);
+    expect(config({ ADMIN_BOOTSTRAP_PASSWORD_FILE: file }).credential).toBe(OPERATOR_SECRET);
+  });
+
+  it('strips terminators only, so a deliberate leading or trailing space survives', () => {
+    const file = write('spaced.txt', ` ${OPERATOR_SECRET} \r\n\r\n`);
+    expect(config({ ADMIN_BOOTSTRAP_PASSWORD_FILE: file }).credential).toBe(` ${OPERATOR_SECRET} `);
+  });
+
+  it('refuses a non-UTF-8 file instead of hashing a credential nobody can type', () => {
+    // Windows PowerShell `-Encoding unicode`: UTF-16LE, which decodes to NULs.
+    const file = write('utf16.txt', Buffer.from(OPERATOR_SECRET, 'utf16le'));
+    expect(() => config({ ADMIN_BOOTSTRAP_PASSWORD_FILE: file })).toThrow(BootstrapRefusal);
+    expect(() => config({ ADMIN_BOOTSTRAP_PASSWORD_FILE: file })).toThrow(/control characters/);
+  });
+
+  it('refuses a file holding more than one line', () => {
+    const file = write('two-lines.txt', `${OPERATOR_SECRET}\nsecond-line\n`);
+    expect(() => config({ ADMIN_BOOTSTRAP_PASSWORD_FILE: file })).toThrow(/control characters/);
+  });
+
+  it('refuses an empty file rather than bootstrapping an administrator who cannot log in', () => {
+    const file = write('empty.txt', '\r\n');
+    expect(() => config({ ADMIN_BOOTSTRAP_PASSWORD_FILE: file })).toThrow(/is empty/);
+  });
+});
+
 describe('C-1 admin bootstrap — the guard order', () => {
   const lockFree = { match: /pg_try_advisory_xact_lock/, rows: [{ locked: true }] };
 
