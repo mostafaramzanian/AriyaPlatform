@@ -33,13 +33,30 @@ export class PositionRepository {
   /** One page of the tenant's positions as `[rows, total]`, each carrying its unit label. */
   async listPage(
     tenantId: string,
-    filter: { organizationUnitId?: string; status?: HrRecordStatus; search?: string },
+    filter: {
+      organizationUnitId?: string;
+      status?: HrRecordStatus;
+      seniorityBand?: string;
+      vacancy?: 'OCCUPIED' | 'VACANT';
+      search?: string;
+    },
     window: { skip: number; take: number }
   ) {
     const where = {
       tenantId,
       ...(filter.organizationUnitId ? { organizationUnitId: filter.organizationUnitId } : {}),
-      ...(filter.status ? { status: filter.status } : {}),
+      // A vacancy only exists among ACTIVE slots — an inactive position is
+      // retired, not "empty", so VACANT forces the ACTIVE constraint itself.
+      ...(filter.status || filter.vacancy === 'VACANT'
+        ? { status: filter.vacancy === 'VACANT' ? ('ACTIVE' as const) : filter.status }
+        : {}),
+      ...(filter.seniorityBand ? { seniorityBand: filter.seniorityBand } : {}),
+      ...(filter.vacancy === 'OCCUPIED'
+        ? { employmentRecords: { some: { status: 'ACTIVE' as const } } }
+        : {}),
+      ...(filter.vacancy === 'VACANT'
+        ? { employmentRecords: { none: { status: 'ACTIVE' as const } } }
+        : {}),
       ...(filter.search
         ? {
             OR: [
@@ -94,6 +111,73 @@ export class PositionRepository {
     });
   }
 
+  /**
+   * The CURRENT holders of a page of positions, batched: every OPEN employment
+   * interval (`status: ACTIVE` — an open interval has no end date) pointing at one
+   * of `positionIds`, with just enough of the employee/profile to render a name.
+   * One query for the whole page — a vacancy badge must not cost a query per row.
+   */
+  async listHolders(tenantId: string, positionIds: readonly string[]) {
+    if (positionIds.length === 0) return [];
+    return this.prisma.employmentRecord.findMany({
+      where: { tenantId, positionId: { in: [...positionIds] }, status: 'ACTIVE' },
+      select: {
+        positionId: true,
+        employee: {
+          select: {
+            id: true,
+            employeeCode: true,
+            profile: { select: { firstName: true, lastName: true } },
+          },
+        },
+      },
+      orderBy: { startDate: 'asc' },
+    });
+  }
+
+  /**
+   * The summary card data for the positions screen: totals by lifecycle, the band
+   * breakdown, and how many slots were defined inside the current quarter — all
+   * computed over the caller's tenant in one round trip.
+   */
+  async summary(tenantId: string, quarterStart: Date) {
+    const [total, active, createdThisQuarter] = await this.prisma.$transaction([
+      this.prisma.position.count({ where: { tenantId } }),
+      this.prisma.position.count({ where: { tenantId, status: 'ACTIVE' } }),
+      this.prisma.position.count({
+        where: { tenantId, createdAt: { gte: quarterStart } },
+      }),
+    ]);
+    const bandRows = await this.prisma.position.groupBy({
+      by: ['seniorityBand'],
+      where: { tenantId, status: 'ACTIVE' },
+      orderBy: { seniorityBand: 'asc' },
+      _count: { _all: true },
+    });
+    return {
+      total,
+      active,
+      createdThisQuarter,
+      byBand: bandRows.map((row) => ({
+        seniorityBand: row.seniorityBand ?? null,
+        count: (row._count as { _all?: number })._all ?? 0,
+      })),
+    };
+  }
+
+  /**
+   * The positions carrying at least one OPEN interval — the tenant-wide occupancy
+   * denominator for the summary (a page of holders is a different question).
+   */
+  async countOccupied(tenantId: string) {
+    const rows = await this.prisma.employmentRecord.findMany({
+      where: { tenantId, status: 'ACTIVE' },
+      select: { positionId: true },
+      distinct: ['positionId'],
+    });
+    return rows.length;
+  }
+
   /** The INSERT. A duplicate code surfaces as the driver's `P2002`, untranslated. */
   async create(
     tenantId: string,
@@ -102,6 +186,9 @@ export class PositionRepository {
       code: string;
       title: string;
       status?: HrRecordStatus;
+      seniorityBand?: string;
+      grade?: number;
+      capacity?: number;
     }
   ) {
     return this.prisma.position.create({
@@ -111,6 +198,9 @@ export class PositionRepository {
         code: data.code,
         title: data.title,
         ...(data.status ? { status: data.status } : {}),
+        ...(data.seniorityBand ? { seniorityBand: data.seniorityBand } : {}),
+        ...(data.grade !== undefined ? { grade: data.grade } : {}),
+        ...(data.capacity !== undefined ? { capacity: data.capacity } : {}),
       },
     });
   }
@@ -118,7 +208,14 @@ export class PositionRepository {
   /** Rename, move between units, or (de)activate. `id` alone: the tenant read already ran. */
   async update(
     id: string,
-    data: { title?: string; organizationUnitId?: string; status?: HrRecordStatus }
+    data: {
+      title?: string;
+      organizationUnitId?: string;
+      status?: HrRecordStatus;
+      seniorityBand?: string | null;
+      grade?: number | null;
+      capacity?: number;
+    }
   ) {
     return this.prisma.position.update({ where: { id }, data });
   }

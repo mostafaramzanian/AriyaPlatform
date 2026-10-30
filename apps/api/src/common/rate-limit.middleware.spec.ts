@@ -127,6 +127,28 @@ describe('RateLimitMiddleware', () => {
     expect(redis.del).toHaveBeenCalled();
   });
 
+  it('rate-limits the public lead intake per IP with its own budget', async () => {
+    const req = createMockRequest({
+      originalUrl: '/api/v1/public/leads',
+      body: { email: 'lead@example.com' },
+    });
+    redis = createMockRedis({ 'rl:public-lead:ip:127.0.0.1': '5' });
+    middleware = new RateLimitMiddleware(redis as unknown as Redis);
+    const res = createMockResponse();
+    const next = jest.fn();
+
+    middleware.use(req, res, () => {
+      next();
+    });
+
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // PHASE 8.1: the public form is a WRITE with no credential, so a flood is cut before the
+    // handler and before any database work.
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(429);
+  });
+
   it('ignores non-auth routes', async () => {
     const req = createMockRequest({ originalUrl: '/api/v1/users/profile' });
     const res = createMockResponse();

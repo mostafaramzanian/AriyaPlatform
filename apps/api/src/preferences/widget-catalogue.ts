@@ -44,12 +44,9 @@
  * aids.
  */
 export const WIDGET_IDS = [
-  'identity',
-  'access',
-  'notifications',
+  'action-center',
+  'communications-center',
   'reminders',
-  'quick-actions',
-  'modules',
 ] as const;
 
 export type WidgetId = (typeof WIDGET_IDS)[number];

@@ -150,6 +150,93 @@ export class LeaveApprovalRepository {
     });
   }
 
+  /**
+   * The tenant's `DIRECT_MANAGER` flow definition, with its ordered steps and the version label
+   * of the policy document it is bound to, or `null` when none has been provisioned.
+   *
+   * `code` is unique only WITHIN a version (`tenantId + policyVersionId + code`), so this read
+   * deliberately takes the FIRST match in a deterministic order: the provisioner writes at most
+   * one such definition per tenant in practice, and ordering by `createdAt` then `id` keeps the
+   * answer total even against hand-written duplicates.
+   */
+  async findDefinitionByCode(tenantId: string, code: string) {
+    return this.prisma.leaveApprovalDefinition.findFirst({
+      where: { tenantId, code },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      include: {
+        steps: { orderBy: [{ order: 'asc' }, { id: 'asc' }] },
+        policyVersion: { select: { versionLabel: true } },
+      },
+    });
+  }
+
+  /**
+   * A policy version that may CARRY a new flow definition — one that no
+   * `LeaveApprovalDefinition` is bound to yet — or `null`.
+   *
+   * WHY "UNBOUND" IS THE PREDICATE. `LeaveApprovalDefinition_tenantId_policyVersionId_key`
+   * allows ONE flow per version, so the version a lazily provisioned flow lands on must be
+   * one that still has none. A PUBLISHED version is preferred — a flow is part of the document
+   * in force — and only when no published version is unbound does this fall back to any
+   * version (a DRAFT is a legal anchor: the flow exists as configuration and gains force when
+   * its document does). `null` means the tenant has no version left to hang a flow on, which
+   * the service reports as a 409 rather than routing around the schema's NOT NULL.
+   */
+  async findFlowBindablePolicyVersion(tenantId: string) {
+    const published = await this.prisma.leavePolicyVersion.findFirst({
+      where: { tenantId, status: 'PUBLISHED', approvalDefinitions: { none: {} } },
+      orderBy: [{ effectiveFrom: 'desc' }, { id: 'asc' }],
+      select: { id: true, versionLabel: true },
+    });
+    if (published) return published;
+
+    return this.prisma.leavePolicyVersion.findFirst({
+      where: { tenantId, approvalDefinitions: { none: {} } },
+      orderBy: [{ effectiveFrom: 'desc' }, { id: 'asc' }],
+      select: { id: true, versionLabel: true },
+    });
+  }
+
+  /**
+   * Provisions the tenant's `DIRECT_MANAGER` flow — the definition and its ONE step — in a
+   * single transaction.
+   *
+   * The step names `approverRole: 'DIRECT_MANAGER'` and NO `approverEmployeeId`, which is the
+   * exactly-one-of shape `LeaveApprovalStepDefinition_approver_check` requires: the ROLE is
+   * stated and the PERSON is resolved per request at routing time (the requester's direct
+   * manager, fail-closed — see `EmploymentRepository.findDirectManagerId`).
+   *
+   * NO uniqueness is pre-checked here: the caller reads first, and a genuine race between two
+   * provisioners is decided by `LeaveApprovalDefinition_tenantId_policyVersionId_code_key` —
+   * the service translates the loser's `P2002` into a re-read rather than a 500.
+   */
+  async createDirectManagerFlow(tenantId: string, policyVersionId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const definition = await tx.leaveApprovalDefinition.create({
+        data: { tenantId, policyVersionId, code: 'DIRECT_MANAGER', name: 'مدیر مستقیم' },
+      });
+
+      await tx.leaveApprovalStepDefinition.create({
+        data: {
+          tenantId,
+          approvalDefinitionId: definition.id,
+          order: 1,
+          name: 'تأیید مدیر مستقیم',
+          approverRole: 'DIRECT_MANAGER',
+          approverEmployeeId: null,
+        },
+      });
+
+      return tx.leaveApprovalDefinition.findFirst({
+        where: { tenantId, id: definition.id },
+        include: {
+          steps: { orderBy: [{ order: 'asc' }, { id: 'asc' }] },
+          policyVersion: { select: { versionLabel: true } },
+        },
+      });
+    });
+  }
+
   // -------------------------------------------------------------------------
   // The runtime flow
   // -------------------------------------------------------------------------
@@ -461,7 +548,7 @@ export class LeaveApprovalRepository {
   }
 
   /**
-   * What is WAITING for one person — the read
+   * What is WAITING for a set of linked personnel records — the read
    * `LeaveApprovalStepInstance_tenantId_resolvedApprover_status_idx` exists to serve.
    *
    * `status: 'ACTIVE'` ONLY: a `PENDING` step is not yet that person's to decide (a predecessor
@@ -473,9 +560,18 @@ export class LeaveApprovalRepository {
    * sees the days they are being asked about, not the days the request has since been corrected
    * to — the same reason the instance copies that range at routing time.
    */
-  async listAwaitingSteps(tenantId: string, approverEmployeeId: string) {
+  async listAwaitingSteps(tenantId: string, approverEmployeeIds: readonly string[]) {
+    // An actor may be linked to SEVERAL personnel records (`Employee.userId` is non-unique by
+    // design), so the queue is asked for the SET rather than one id — and an empty set is an
+    // empty queue answered without touching the table, not an `in: []` the planner must absorb.
+    if (approverEmployeeIds.length === 0) return [];
+
     return this.prisma.leaveApprovalStepInstance.findMany({
-      where: { tenantId, resolvedApproverEmployeeId: approverEmployeeId, status: 'ACTIVE' },
+      where: {
+        tenantId,
+        resolvedApproverEmployeeId: { in: [...approverEmployeeIds] },
+        status: 'ACTIVE',
+      },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       include: {
         ...LeaveApprovalRepository.STEP_LABEL,

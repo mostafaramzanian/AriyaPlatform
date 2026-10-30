@@ -38,7 +38,9 @@ import {
   CreateMissionPolicyVersionDto,
   CreateMissionReportDto,
   CreateMissionRequestDto,
+  CreateMyMissionRequestDto,
   ListMissionRequestsQueryDto,
+  ListMyMissionRequestsQueryDto,
   UpdateMissionApprovalDefinitionDto,
   UpdateMissionOptionDto,
   UpdateMissionOptionGroupDto,
@@ -65,7 +67,49 @@ export class MissionController {
     return this.mission.list(resolveHrActor(req), query);
   }
 
+  /**
+   * The caller's OWN requests, before every parameterised route — gated on
+   * `hr.mission.read.self`, NOT `hr.mission.read`. The subject is resolved
+   * server-side; the self query DTO has no identity field, so a planted
+   * `employeeId`/`tenantId` is a 400 rather than a wider page.
+   */
+  @Get('me')
+  @Roles(Permissions.HR_MISSION_READ_SELF)
+  async listMine(
+    @Request() req: ExRequest,
+    @Query() query: ListMyMissionRequestsQueryDto
+  ) {
+    return this.mission.listMine(resolveHrActor(req), query);
+  }
+
+  /**
+   * The DIRECT REPORTS' requests — `GET /hr/missions/team`, gated on
+   * `hr.mission.read.team`. The scope is the reporting line resolved server-side: the actor's
+   * linked employee records become the manager side of the active employment edges, and the
+   * page is constrained to THEIR direct reports. Declared before the parameterised `:id`
+   * routes on the same literal-before-parameter rule `me` follows.
+   */
+  @Get('team')
+  @Roles(Permissions.HR_MISSION_READ_TEAM)
+  async listTeam(
+    @Request() req: ExRequest,
+    @Query() query: ListMissionRequestsQueryDto
+  ) {
+    return this.mission.listTeam(resolveHrActor(req), query);
+  }
+
   // -- Writes ---------------------------------------------------------------
+
+  /** The caller's OWN mission — `POST /hr/missions/me`, gated on `hr.mission.read.self`
+   *  like its sibling reads: the subject is the caller's linked employee and the DTO
+   *  has no identity field, so a planted `employeeId` is a 400, not a mission recorded
+   *  under somebody else's name. Create-and-submit happens inside the service. */
+  @Post('me')
+  @HttpCode(201)
+  @Roles(Permissions.HR_MISSION_READ_SELF)
+  async createMine(@Request() req: ExRequest, @Body() dto: CreateMyMissionRequestDto) {
+    return this.mission.createMine(resolveHrActor(req), dto);
+  }
 
   @Post()
   @HttpCode(201)

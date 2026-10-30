@@ -133,6 +133,7 @@ function fakeTable(): FakeTable {
     requestId: '',
     correlationId: null,
     userId: null,
+    actorIdSnapshot: null,
     ipAddress: null,
     userAgent: null,
     sessionId: null,
@@ -165,6 +166,7 @@ function fakeTable(): FakeTable {
           requestId: (data.requestId ?? '') as string,
           correlationId: (data.correlationId ?? null) as string | null,
           userId: (data.userId ?? null) as string | null,
+          actorIdSnapshot: (data.actorIdSnapshot ?? null) as string | null,
           ipAddress: (data.ipAddress ?? null) as string | null,
           userAgent: (data.userAgent ?? null) as string | null,
           sessionId: (data.sessionId ?? null) as string | null,
@@ -329,6 +331,7 @@ describe('PlatformAuditService — the read half (P-AUDIT-READ)', () => {
       expect(Object.keys(select).sort()).toEqual(
         [
           'action',
+          'actorIdSnapshot',
           'changedFields',
           'createdAt',
           'id',
@@ -355,6 +358,40 @@ describe('PlatformAuditService — the read half (P-AUDIT-READ)', () => {
       ]) {
         expect(select[forbidden]).toBeUndefined();
       }
+    });
+
+    it('reports the actor the row can still PROVE, not the one the relation lost (PHASE 7.13)', async () => {
+      // An UNLINKED row: the `User` it named is gone, so `userId` is NULL - and the snapshot still
+      // says who acted. Reporting `userId` here would be a lie about the trail, not a redaction.
+      table.seed({
+        auditId: 'unlinked-1',
+        tenantId: 'tenant-a',
+        userId: null,
+        actorIdSnapshot: 'user-1',
+        resourceType: 'commerce.purchase_document',
+        resourceId: 'doc-1',
+        action: 'CREATE',
+      });
+
+      const page = await readOk(query());
+
+      expect(page.items[0].actorId).toBe('user-1');
+    });
+
+    it('still reports the RELATION for a legacy row that has no snapshot', async () => {
+      table.seed({
+        auditId: 'legacy-1',
+        tenantId: 'tenant-a',
+        userId: 'user-9',
+        actorIdSnapshot: null,
+        resourceType: 'commerce.purchase_document',
+        resourceId: 'doc-1',
+        action: 'CREATE',
+      });
+
+      const page = await readOk(query());
+
+      expect(page.items[0].actorId).toBe('user-9');
     });
   });
 

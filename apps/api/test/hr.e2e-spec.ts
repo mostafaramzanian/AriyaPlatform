@@ -88,8 +88,11 @@ import { Prisma } from '@prisma/client';
  * keeps rendering its name. PostgreSQL's own refusals — BOTH composite foreign keys, the three
  * CHECKs, the catalogue's own two and its per-tenant uniqueness, and `ON DELETE RESTRICT` on both
  * sides — are measured through the ordinary client, the way §10 measures attendance's. §12.7 then
- * shows that the trail records ACTS (and that no `hr.leave.approve` exists to record: approval has
- * no route, no permission, no enum member and no column).
+ * shows that the trail records ACTS, not writes — corrected in Phase 7.20J, which found the paragraph
+ * that used to stand here describing the pre-Phase-54-E world. The approval act the section predates is
+ * real now: the enum has four members, `LeaveRequest` carries the two decision instants, the two routes
+ * exist behind their own `hr.leave.approve` permission, and the IDENTITY of the decider still lives on
+ * the step row rather than on the request.
  */
 class HrTestGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
@@ -3447,10 +3450,10 @@ describe('HR E2E (organization, positions, personnel records, effective-dated em
   });
 
   // ---------------------------------------------------------------------------
-  // 12.7 — the trail records ACTS, not writes — and there is no approval act to record
+  // 12.7 — the trail records ACTS, not writes — and the approval act, once it exists, is one of them
   // ---------------------------------------------------------------------------
 
-  it('records ACTS rather than database writes, and offers no approval act to record', async () => {
+  it('records ACTS rather than database writes, and gates the approval act on its own permission', async () => {
     // §12.6 WROTE A PERSON AND A REQUEST THROUGH THE ORDINARY CLIENT — the same client, the same
     // database and the same tables a script or a migration would use. Those rows were REAL data (the
     // RESTRICT refusals are the proof) and they are ABSENT from the trail, because no route performed
@@ -3508,20 +3511,27 @@ describe('HR E2E (organization, positions, personnel records, effective-dated em
       ).toEqual([...actions].sort());
     }
 
-    // THERE IS NO APPROVAL ACT TO RECORD, AND THE ABSENCE IS MECHANICAL RATHER THAN A CLAIM. Four
-    // declarations would have to move TOGETHER for `APPROVED` to exist; three of them are read here,
-    // and the fourth (a permission) is read with them.
+    // THE APPROVAL ACT EXISTS NOW, AND THIS HALF OF THE SECTION SAYS SO — measured against the
+    // catalogue and the schema rather than asserted from a comment. Four declarations move TOGETHER
+    // when a decision becomes possible, and all four are read here.
     const statusMembers = await hrDb.$queryRaw<{ label: string }[]>`
       SELECT e.enumlabel AS label FROM pg_enum e
       JOIN pg_type t ON t.oid = e.enumtypid
       WHERE t.typname = 'LeaveRequestStatus'
       ORDER BY e.enumsortorder
     `;
-    expect(statusMembers.map((row) => row.label)).toEqual(['PENDING', 'CANCELLED']);
+    expect(statusMembers.map((row) => row.label)).toEqual([
+      'PENDING',
+      'CANCELLED',
+      'APPROVED',
+      'REJECTED',
+    ]);
 
-    // A DECISION STATE NOBODY CAN LEGITIMATELY WRITE IS NOT A PLACEHOLDER — it is a lie with a column
-    // name — so the columns a decision would need are absent as well as the member. This is the
-    // half of the claim that a future migration would have to break visibly.
+    // ...AND THE REQUEST RECORDS WHEN, WHILE THE STEP RECORDS WHO. `approved_at` / `rejected_at` were
+    // absent when this section was written and are present now; the columns that would move the DECIDER
+    // — and with him the authority a decision must be checked against — onto the request are still
+    // absent, and that is the half worth pinning: a migration that added them would change what an
+    // approval MEANS, which is why the absence is asserted rather than assumed.
     const columns = await hrDb.$queryRaw<{ column_name: string }[]>`
       SELECT column_name FROM information_schema.columns
       WHERE table_schema = current_schema() AND table_name = 'LeaveRequest'
@@ -3540,35 +3550,36 @@ describe('HR E2E (organization, positions, personnel records, effective-dated em
         'cancelled_at',
         'created_at',
         'updated_at',
+        'approved_at',
+        'rejected_at',
       ])
     );
-    for (const forbidden of [
-      'approved_at',
-      'approver_id',
-      'decided_at',
-      'decided_by',
-      'rejected_at',
-      'rejection_reason',
-    ]) {
+    for (const forbidden of ['approver_id', 'decided_at', 'decided_by', 'rejection_reason']) {
       expect(columnNames).not.toContain(forbidden);
     }
 
-    // …AND NO ROUTE EXISTS EITHER: an approval endpoint is a 404, and the permission it would have to
-    // be gated by is not seeded in Core. `hr.leave.approve` is named in the schema's maintenance
-    // contract and in `domain/leave-status.ts` as the member that arrives TOGETHER with its
-    // authority — the point of asserting its absence here is that the day it lands, this test is the
-    // one that says so.
+    // …AND THE TWO ROUTES ARE LIVE, GATED BY THEIR OWN PERMISSION:
+    // `leave-requests.controller.ts:310` and `:329` are the routes, each `@HttpCode(200)` and each
+    // `@Roles(Permissions.HR_LEAVE_APPROVE)`; the catalogue row they name is `hr.leave.approve`,
+    // present since 2026-10-14, in a family that has grown from two to five.
+    // THE ACTOR THIS SPEC ALREADY HOLDS FOR EXACTLY THIS PURPOSE — `viewerA`,
+    // authenticated and holding no `hr.*` remit — is refused with 403, and 403 rather than 404 is itself
+    // the proof the ROUTE exists: a path with no handler is answered by the router before any guard
+    // runs. That authorisation fact is the part of this block the correction KEEPS, and it keeps it
+    // stronger than the absence it replaced.
     expect(
-      (await post(`/hr/leave-requests/${leaveRequestA.id}/approve`, adminAId).send({})).status
-    ).toBe(404);
+      (await post(`/hr/leave-requests/${leaveRequestA.id}/approve`, viewerAId).send({})).status
+    ).toBe(403);
     expect(
-      (await post(`/hr/leave-requests/${leaveRequestA.id}/reject`, adminAId).send({ reason: 'x' }))
+      (await post(`/hr/leave-requests/${leaveRequestA.id}/reject`, viewerAId).send({ reason: 'x' }))
         .status
-    ).toBe(404);
-    expect(await prisma.permission.findFirst({ where: { name: 'hr.leave.approve' } })).toBeNull();
+    ).toBe(403);
+    expect(
+      await prisma.permission.findFirst({ where: { name: 'hr.leave.approve' } })
+    ).not.toBeNull();
     // The surface stands on exactly TWO permissions — one pair, read and manage — which is why the
     // whole register is reachable by one administrator and by nobody else in this tenant.
-    expect(await prisma.permission.count({ where: { name: { startsWith: 'hr.leave.' } } })).toBe(2);
+    expect(await prisma.permission.count({ where: { name: { startsWith: 'hr.leave.' } } })).toBe(5);
 
     // THE STATE THE SECTION LEAVES BEHIND: five requests in tenant A — the four the ROUTES produced
     // (three pending and one withdrawn) plus the one §12.6 wrote through the ordinary client, which is

@@ -1,10 +1,21 @@
-import { BadRequestException, Injectable, Inject } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Inject,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../database/prisma.service';
 import type { User } from '../generated/core-client';
 import { escapeHtml } from '../common/sanitize.util';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
+import { CreateUserDto } from './dto/create-user.dto';
+import { RequestContextService } from '../common/request-context.service';
 import { IStorageProvider } from '../storage/i-storage.provider';
+import { PrincipalRevocationService } from '../auth/principal-revocation.service';
 
 /**
  * The in-memory upload multer's `memoryStorage` produces for avatars — the
@@ -32,6 +43,12 @@ export class UsersService {
   constructor(
     private prisma: PrismaService,
     @Inject('IStorageProvider') private readonly storageProvider: IStorageProvider,
+    /**
+     * Phase 7.29: the one revocation act. Injected here because the ADMINISTRATIVE revocation path
+     * is a users-surface operation ("this account's access ends now") while the identity it revokes
+     * belongs to auth — and both must run the same ordered act rather than two similar ones.
+     */
+    private readonly revocation: PrincipalRevocationService,
   ) {}
 
   /**
@@ -64,6 +81,42 @@ export class UsersService {
       },
     });
     return user;
+  }
+
+  /**
+   * Admin-provisioned account (HR onboarding). The tenant comes from the
+   * REQUEST CONTEXT, never the body; the person is created as `EMPLOYEE` —
+   * the status the directory and HR linkage actually mean. When the caller
+   * omits `password`, a strong temporary secret is generated and returned
+   * once so the registrar can hand it to the person.
+   */
+  async adminCreate(dto: CreateUserDto) {
+    const tenantId = RequestContextService.get()?.tenantId;
+    if (!tenantId) {
+      throw new BadRequestException('Tenant context is required to create a user');
+    }
+
+    const email = dto.email.trim().toLowerCase();
+    if (await this.prisma.user.findUnique({ where: { email } })) {
+      throw new ConflictException('A user with this email already exists');
+    }
+
+    const temporaryPassword = dto.password ? null : `Aria-${randomBytes(9).toString('base64url')}`;
+    const passwordHash = await bcrypt.hash(dto.password ?? (temporaryPassword as string), 12);
+
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        firstName: dto.firstName?.trim() ? escapeHtml(dto.firstName.trim()) : null,
+        lastName: dto.lastName?.trim() ? escapeHtml(dto.lastName.trim()) : null,
+        phone: dto.phone?.trim() ? dto.phone.trim() : null,
+        status: 'EMPLOYEE',
+        tenantId,
+      },
+    });
+
+    return { user: this.safeUser(user), ...(temporaryPassword ? { temporaryPassword } : {}) };
   }
 
   async findById(id: string) {
@@ -146,12 +199,80 @@ export class UsersService {
     return { revoked: true, sessionId };
   }
 
+  /**
+   * Ends every session of ONE user: refresh tokens first, then the access tokens.
+   *
+   * PHASE 7.29 — THIS USED TO REVOKE REFRESH TOKENS ONLY. That is not "log out everywhere": it is
+   * "you may not refresh", and every access token the user already held stayed valid until it
+   * expired on its own — the exact TTL window this phase exists to close. The durable identity
+   * revocation is what ends the access tokens (and evicts the sockets this process holds); the
+   * refresh revocation is what stops new ones being minted.
+   */
   async logoutAllForUser(userId: string) {
     await this.prisma.refreshToken.updateMany({
       where: { userId },
       data: { revoked: true },
     });
-    return { revokedAll: true };
+
+    const outcome = await this.revocation.revoke(userId, 'logout_all_for_user');
+
+    return { revokedAll: true, ver: outcome.ver };
+  }
+
+  /**
+   * Phase 7.29: ADMINISTRATIVE revocation — ends every session and every access token of ANOTHER
+   * user, in one act.
+   *
+   * WHY THIS EXISTS AT ALL. Until this phase the only way to end another person's access was to
+   * change their password, which is a credential change wearing a revocation's clothes: it does not
+   * tell the account owner why, it cannot be undone, and it requires knowing a secret. An
+   * administrator locking an account out after an incident needs the revocation itself, and it must
+   * be the same act every other path runs (durable commit → local deny-set + socket eviction →
+   * dissemination), not a second implementation that could rot.
+   *
+   * TENANT SCOPING IS AUTHORIZATION, NOT A FILTER. The actor's tenant comes from the verified request
+   * context (never from a body, a query or a path), and a target outside it is answered exactly like
+   * a target that does not exist. Anything else would make this endpoint answer "does this id exist?"
+   * for every id an administrator can guess.
+   *
+   * IT DOES NOT DELETE AND IT DOES NOT DISABLE. There is no product delete/deactivate path for a
+   * Core account (Phase 7.28 §D, re-verified here: no `user.delete` call site exists, and the row is
+   * referenced by messaging, letters, tickets and audit history), so ending access is the operation
+   * this product actually has. A durable "disabled" lifecycle state would need a schema field this
+   * phase did not add; see the report's PENDING DECISION.
+   */
+  async revokeAccessForUser(actorTenantId: string | null, targetUserId: string) {
+    if (!actorTenantId) {
+      throw new ForbiddenException('Tenant context is required to revoke another user');
+    }
+
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, tenantId: true },
+    });
+
+    if (!target || target.tenantId !== actorTenantId) {
+      throw new NotFoundException('User not found');
+    }
+
+    await this.prisma.refreshToken.updateMany({
+      where: { userId: target.id },
+      data: { revoked: true },
+    });
+
+    const outcome = await this.revocation.revoke(target.id, 'admin_revocation');
+
+    return {
+      userId: target.id,
+      revoked: true,
+      ver: outcome.ver,
+      // Reported so an operator can see which of the three propagation steps happened. `durable:
+      // false` can only mean the row vanished between the read above and the write — a revoked
+      // account whose tokens are refused because no row exists at all.
+      durable: outcome.durable,
+      evictedLocally: outcome.localRecord === 'applied',
+      disseminated: outcome.published,
+    };
   }
 
   private getStorageKeyFromUrl(url: string | null): string | null {

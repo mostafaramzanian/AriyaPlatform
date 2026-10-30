@@ -143,6 +143,17 @@ export class OrganizationRepository {
     return row ? stripCount(row) : null;
   }
 
+  /**
+   * The tenant's whole `{id, parentId}` edge list — the ORGANIZATION_UNIT visibility
+   * scope walks the unit subtree in memory with ONE query rather than one per level.
+   */
+  async listUnitTreeEdges(tenantId: string) {
+    return this.prisma.organizationUnit.findMany({
+      where: { tenantId },
+      select: { id: true, parentId: true },
+    });
+  }
+
   /** Existence alone, for the two guards: a row either is in this tenant or is not. */
   async findIdById(tenantId: string, id: string) {
     return this.prisma.organizationUnit.findFirst({

@@ -229,6 +229,77 @@ export class CorrespondenceQueryDto {
   @Transform(trimString)
   @IsIn(['DRAFT', 'READY_TO_SEND', 'SCHEDULED', 'SENT'])
   status?: 'DRAFT' | 'READY_TO_SEND' | 'SCHEDULED' | 'SENT';
+
+  /**
+   * Cartable filters (inbox + referral inbox). `q` matches the letter's subject or
+   * letterNumber; `state` is interpreted per endpoint — RECIPIENT rows accept
+   * UNREAD/READ (my readAt stamp), REFERRAL rows accept PENDING/VIEWED (the
+   * referral status). Values that do not apply to the endpoint are ignored there.
+   */
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(64)
+  q?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsIn(LETTER_URGENCIES)
+  urgency?: (typeof LETTER_URGENCIES)[number];
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsIn(LETTER_CLASSIFICATIONS)
+  classification?: (typeof LETTER_CLASSIFICATIONS)[number];
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsIn(['UNREAD', 'READ', 'PENDING', 'VIEWED'])
+  state?: 'UNREAD' | 'READ' | 'PENDING' | 'VIEWED';
+
+  /**
+   * Drafts filters. `from`/`to` bound `updatedAt` (the «آخرین ویرایش» column);
+   * `hasAttachment` keeps only drafts with (or without) attachments; `recent`
+   * keeps drafts touched in the last 24 hours; `order` picks the sort —
+   * all enforced on MY rows only.
+   */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'from must be a YYYY-MM-DD date' })
+  from?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'to must be a YYYY-MM-DD date' })
+  to?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === 'true' || value === true ? true : value === 'false' || value === false ? false : undefined))
+  hasAttachment?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === 'true' || value === true ? true : undefined))
+  recent?: boolean;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsIn(['createdAt_desc', 'createdAt_asc', 'updatedAt_desc', 'sentAt_desc', 'sentAt_asc'])
+  order?: 'createdAt_desc' | 'createdAt_asc' | 'updatedAt_desc' | 'sentAt_desc' | 'sentAt_asc';
+
+  /**
+   * Sent-list quick filters. `unviewed` keeps letters no recipient has read
+   * yet; `urgent` means urgency IN (URGENT, CRITICAL); `confidential` means any
+   * non-NORMAL classification (محرمانه/سرّی). All scoped to MY rows.
+   */
+  @IsOptional()
+  @Transform(({ value }) => (value === 'true' || value === true ? true : undefined))
+  unviewed?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === 'true' || value === true ? true : undefined))
+  urgent?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === 'true' || value === true ? true : undefined))
+  confidential?: boolean;
 }
 
 export class SendLetterDto {
@@ -332,6 +403,30 @@ export class ArchiveFolderQueryDto {
   @IsOptional()
   @IsUUID('4')
   folderId?: string | null;
+
+  /** «جستجو در این پوشه» — عنوان یا شمارهٔ نامه (normalized Persian contains). */
+  @IsOptional()
+  @IsString()
+  @Transform(trimString)
+  @MaxLength(200)
+  q?: string;
+
+  /** «همهٔ فوریت‌ها» select on the archive toolbar. */
+  @IsOptional()
+  @IsIn(LETTER_URGENCIES)
+  urgency?: (typeof LETTER_URGENCIES)[number];
+
+  /** پرچسب‌های پرتکرار — clicking a tag filters entries by the letter's category. */
+  @IsOptional()
+  @IsString()
+  @Transform(trimString)
+  @MaxLength(MAX_CATEGORY_LENGTH)
+  category?: string;
+
+  /** «مرتب‌سازی» on the archive panel — newest archive time is the default. */
+  @IsOptional()
+  @IsIn(['archivedAt_desc', 'archivedAt_asc', 'subject_asc'])
+  order?: 'archivedAt_desc' | 'archivedAt_asc' | 'subject_asc';
 }
 
 export class CreateArchiveFolderDto {
@@ -392,6 +487,11 @@ export class CorrSearchQueryDto {
   @IsUUID('4')
   recipientId?: string;
 
+  /** «فرستنده / گیرنده سازمانی» — matches letters where this person is EITHER side. */
+  @IsOptional()
+  @IsUUID('4')
+  partyId?: string;
+
   @IsOptional()
   @Transform(trimString)
   @IsIn(['DRAFT', 'READY_TO_SEND', 'SCHEDULED', 'SENT'])
@@ -434,6 +534,18 @@ export class CorrSearchQueryDto {
   @Transform(trimString)
   @IsIn(['any', 'yes', 'no'])
   confidential?: 'any' | 'yes' | 'no';
+
+  /** «دارای امضای دیجیتال» — letters carrying a signature. */
+  @IsOptional()
+  @Transform(trimString)
+  @IsIn(['any', 'yes', 'no'])
+  signed?: 'any' | 'yes' | 'no';
+
+  /** Result ordering: default newest; `relevant` is the same today. */
+  @IsOptional()
+  @Transform(trimString)
+  @IsIn(['relevant', 'newest', 'oldest'])
+  order?: 'relevant' | 'newest' | 'oldest';
 
   /** Scope of the search: my-visible letters (default) or tenant-wide (managers only). */
   @IsOptional()

@@ -44,9 +44,67 @@ export class CorrespondenceSignatureService {
     return { userId, tenantId: context.tenantId ?? null };
   }
 
-  async upload(userId: string, file: UploadedAttachmentFile | undefined): Promise<SignatureRefDto> {
+  /**
+   * Admin path: a privileged actor (HR registrar / user admin) registers a
+   * signature for ANOTHER user — e.g. while onboarding a new employee. The
+   * row is still scoped to the ACTOR'S tenant and to the TARGET user, so the
+   * signature is later owned by that user and resolvable only by them (or by
+   * the same admin route) — never cross-tenant.
+   */
+  async uploadForUser(
+    actorUserId: string,
+    targetUserId: string,
+    file: UploadedAttachmentFile | undefined,
+  ): Promise<SignatureRefDto> {
+    const context = RequestContextService.get();
+
+    if (!actorUserId || !context?.userId || context.userId !== actorUserId || !targetUserId) {
+      throw new NotFoundException('Correspondence context is required');
+    }
+
+    return this.persist({ userId: targetUserId, tenantId: context.tenantId ?? null }, file);
+  }
+
+  /**
+   * The caller's own most recent signature, if any — the "profile" signature
+   * captured at registration or uploaded from the composer. Used to prefill
+   * the compose preview and to attach the signature on send.
+   */
+  async latestFor(userId: string): Promise<SignatureRefDto | null> {
     const scope = this.scope(userId);
 
+    const signature = await this.prisma.letterSignature.findFirst({
+      where: { userId: scope.userId, tenantId: scope.tenantId },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, fileName: true, mimeType: true, size: true, storageKey: true },
+    });
+
+    if (!signature) {
+      return null;
+    }
+
+    const url = await this.storage.getUrl(signature.storageKey, {
+      fileName: signature.fileName,
+      mimeType: signature.mimeType,
+    });
+
+    return {
+      id: signature.id,
+      fileName: signature.fileName,
+      mimeType: signature.mimeType,
+      size: signature.size,
+      url,
+    };
+  }
+
+  async upload(userId: string, file: UploadedAttachmentFile | undefined): Promise<SignatureRefDto> {
+    return this.persist(this.scope(userId), file);
+  }
+
+  private async persist(
+    scope: { userId: string; tenantId: string | null },
+    file: UploadedAttachmentFile | undefined,
+  ): Promise<SignatureRefDto> {
     if (!file?.buffer?.length) {
       throw new BadRequestException('Signature file is required');
     }

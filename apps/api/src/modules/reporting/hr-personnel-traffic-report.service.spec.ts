@@ -51,7 +51,7 @@ function readerWith(
     ),
     getReportSummary: jest.fn(async () => ({
       total: rows.length,
-      bySource: { DEVICE: rows.length, MANUAL: 0 },
+      bySource: { DEVICE: rows.length, MANUAL: 0 }, openCount: 0,
     })),
     getReportRow: jest.fn(
       async (scope: HrPersonnelTrafficReportingScope, attendanceId: string) =>
@@ -70,7 +70,7 @@ describe('HrPersonnelTrafficReportService — the fourth Reporting business capa
     await service.list(actor('tenant-a'), {} as Parameters<HrPersonnelTrafficReportService['list']>[1]);
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].scope).toEqual({ tenantId: 'tenant-a' });
+    expect(calls[0].scope).toEqual({ tenantId: 'tenant-a', userId: 'user-1' });
   });
 
   it('passes ONLY the source-supported filters through — day window + source + search + window', async () => {
@@ -102,7 +102,7 @@ describe('HrPersonnelTrafficReportService — the fourth Reporting business capa
 
     const page = await service.list(actor('tenant-a'), {} as Parameters<HrPersonnelTrafficReportService['list']>[1]);
 
-    expect(page.summary).toEqual({ total: 1, bySource: { DEVICE: 1, MANUAL: 0 } });
+    expect(page.summary).toEqual({ total: 1, bySource: { DEVICE: 1, MANUAL: 0 }, openCount: 0 });
     expect(page.items).toHaveLength(1);
   });
 
@@ -178,7 +178,7 @@ describe('HrPersonnelTrafficReportService — the fourth Reporting business capa
       // ONE page read + ONE summary read — the same pair `list()` makes, carrying the
       // caller's query (resolved by the register's own window rules) unchanged.
       expect(calls).toHaveLength(1);
-      expect(calls[0].scope).toEqual({ tenantId: 'tenant-a' });
+      expect(calls[0].scope).toEqual({ tenantId: 'tenant-a', userId: 'user-1' });
       expect(calls[0].query).toEqual({
         from: '2026-09-18',
         to: '2026-09-19',

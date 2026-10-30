@@ -250,7 +250,7 @@ describe('PreferenceService', () => {
         preferenceRow({
           dashboardLayout: [
             { id: 'reminders', visible: true },
-            { id: 'identity', visible: false },
+            { id: 'communications-center', visible: false },
           ],
         }),
       );
@@ -259,7 +259,7 @@ describe('PreferenceService', () => {
 
       expect(result.dashboardLayout.slice(0, 2)).toEqual([
         { id: 'reminders', visible: true },
-        { id: 'identity', visible: false },
+        { id: 'communications-center', visible: false },
       ]);
     });
 
@@ -272,7 +272,7 @@ describe('PreferenceService', () => {
         preferenceRow({
           dashboardLayout: [
             { id: 'widget-from-a-future-release', visible: true },
-            { id: 'identity', visible: true },
+            { id: 'communications-center', visible: true },
           ],
         }),
       );
@@ -282,7 +282,7 @@ describe('PreferenceService', () => {
       expect(result.dashboardLayout.map((entry) => entry.id)).not.toContain(
         'widget-from-a-future-release',
       );
-      expect(result.dashboardLayout[0]).toEqual({ id: 'identity', visible: true });
+      expect(result.dashboardLayout[0]).toEqual({ id: 'communications-center', visible: true });
     });
 
     /** A widget added after the layout was saved appears, rather than staying invisible. */
@@ -300,7 +300,7 @@ describe('PreferenceService', () => {
 
     scoped('treats a non-array stored value as never-customised', async () => {
       prisma.userPreference.findUnique.mockResolvedValue(
-        preferenceRow({ dashboardLayout: { id: 'identity' } }),
+        preferenceRow({ dashboardLayout: { id: 'communications-center' } }),
       );
 
       const result = await service.getMine(owner);
@@ -482,13 +482,13 @@ describe('PreferenceService', () => {
       await service.updateMine(owner, {
         dashboardLayout: [
           { id: 'reminders', visible: true },
-          { id: 'identity', visible: false },
+          { id: 'communications-center', visible: false },
         ],
       });
 
       expect(prisma.userPreference.upsert.mock.calls[0][0].update.dashboardLayout).toEqual([
         { id: 'reminders', visible: true },
-        { id: 'identity', visible: false },
+        { id: 'communications-center', visible: false },
       ]);
     });
 
@@ -506,8 +506,8 @@ describe('PreferenceService', () => {
       await expect(
         service.updateMine(owner, {
           dashboardLayout: [
-            { id: 'identity', visible: true },
-            { id: 'identity', visible: false },
+            { id: 'communications-center', visible: true },
+            { id: 'communications-center', visible: false },
           ],
         }),
       ).rejects.toThrow(BadRequestException);
@@ -515,7 +515,7 @@ describe('PreferenceService', () => {
 
     scoped('does not pad the stored layout with unmentioned widgets', async () => {
       await service.updateMine(owner, {
-        dashboardLayout: [{ id: 'identity', visible: true }],
+        dashboardLayout: [{ id: 'communications-center', visible: true }],
       });
 
       expect(
@@ -554,7 +554,7 @@ describe('PreferenceService', () => {
     scoped('refuses a layout and a reset in the same request', async () => {
       await expect(
         service.updateMine(owner, {
-          dashboardLayout: [{ id: 'identity', visible: true }],
+          dashboardLayout: [{ id: 'communications-center', visible: true }],
           resetDashboardLayout: true,
         }),
       ).rejects.toThrow(BadRequestException);

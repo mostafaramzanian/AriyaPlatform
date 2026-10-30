@@ -7,8 +7,11 @@ import {
 import { LeaveApprovalRepository } from './leave-approval.repository';
 import { LeaveRepository } from './leave.repository';
 import { EmployeeRepository } from '../employees/employees.repository';
+import { EmploymentRepository } from '../employment/employment.repository';
 import { HrActor } from '../hr-actor';
 import { HrAuditGateway } from '../hr-audit.gateway';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
+import { Inject, Optional } from '@nestjs/common';
 import { HR_AUDIT_ACTION, HR_AUDIT_RESOURCE } from '../hr.constants';
 import {
   DECIDABLE_LEAVE_REQUEST_STATUS,
@@ -77,7 +80,10 @@ export class LeaveApprovalService {
     private readonly approvals: LeaveApprovalRepository,
     private readonly leave: LeaveRepository,
     private readonly employees: EmployeeRepository,
-    private readonly audit: HrAuditGateway
+    private readonly employment: EmploymentRepository,
+    private readonly audit: HrAuditGateway,
+    /** Live fan-out; optional so the service still resolves where no registry is bound. */
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
   ) {}
 
   // -------------------------------------------------------------------------
@@ -195,9 +201,120 @@ export class LeaveApprovalService {
    * (`NO_RESOLUTION`) appears in nobody's queue, which is what makes it BLOCK rather than disappear.
    */
   async listMyQueue(actor: HrActor) {
-    const employee = await this.resolveActorEmployee(actor, { required: false });
-    if (!employee) return [];
-    return this.approvals.listAwaitingSteps(actor.tenantId, employee.id);
+    if (!actor.userId) return [];
+    // EVERY personnel record the login is linked to, not one: `Employee.userId` is non-unique
+    // by design, so the queue is the UNION over all linked ids — the same rule
+    // `LeaveService.listMine` applies to the request register.
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    return this.approvals.listAwaitingSteps(
+      actor.tenantId,
+      linked.map((employee) => employee.id)
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Routing — opening the DIRECT_MANAGER flow for a freshly submitted request
+  // -------------------------------------------------------------------------
+
+  /**
+   * Routes a newly submitted request to the requester's DIRECT MANAGER, or refuses.
+   *
+   * CALLED BY `LeaveService.create` after the request row exists, and the order inside is the
+   * contract of §18.1 applied to a one-step flow: the instance and its step are written in ONE
+   * transaction with the step born `ACTIVE`, so there is never a routed request with nobody
+   * asked to decide it.
+   *
+   * FAIL CLOSED, IN BOTH DIRECTIONS:
+   *   * NO DIRECT MANAGER — no open interval, no manager on it, or the edge pointing at the
+   *     requester (`findDirectManagerId` returns `null` for all three) — is a 409, because a
+   *     request routed to nobody is a request nobody can EVER decide. A substitute person is
+   *     never invented: the tenant stated a DIRECT_MANAGER rule, and "the employee's manager"
+   *     is the only answer that rule has.
+   *   * NO POLICY VERSION TO CARRY THE FLOW — the definition must hang on a
+   *     `LeavePolicyVersion` (the column is NOT NULL and one flow per version is unique), so
+   *     when the tenant has no version left unbound the submission is refused with a 409 that
+   *     says HR must publish a leave policy. A request that cannot name the flow it was routed
+   *     under would be a decision with no rule behind it.
+   */
+  async routeToDirectManager(
+    actor: HrActor,
+    request: { id: string; employeeId: string; startDate: Date; endDate: Date }
+  ) {
+    const managerEmployeeId = await this.employment.findDirectManagerId(
+      actor.tenantId,
+      request.employeeId
+    );
+    if (managerEmployeeId === null) {
+      throw new ConflictException(
+        'This employee has no direct manager on their current employment record, so the request cannot be routed for approval.'
+      );
+    }
+
+    const definition = await this.ensureDirectManagerDefinition(actor.tenantId);
+    const step = definition.steps.find((candidate) => candidate.order === 1) ?? definition.steps[0];
+    if (!step) {
+      // Defensive: a DIRECT_MANAGER definition without its step is a configuration defect, and
+      // routing onto it would open an instance with a step count it cannot describe.
+      throw new ConflictException(
+        'The direct-manager approval flow has no step configured; the leave policy must be corrected.'
+      );
+    }
+
+    return this.approvals.openInstance({
+      tenantId: actor.tenantId,
+      leaveRequestId: request.id,
+      approvalDefinitionId: definition.id,
+      requestStartDate: request.startDate,
+      requestEndDate: request.endDate,
+      steps: [
+        {
+          approvalStepDefinitionId: step.id,
+          order: step.order,
+          resolvedApproverEmployeeId: managerEmployeeId,
+          resolutionReason: 'PRIMARY',
+          resolutionSignal: 'SIGNAL_DIRECT_LINE_MANAGER',
+          ruleVersionLabel: definition.policyVersion.versionLabel,
+        },
+      ],
+    });
+  }
+
+  /**
+   * The tenant's `DIRECT_MANAGER` definition, provisioned on first use.
+   *
+   * LAZY BECAUSE THE ALTERNATIVE IS A SEED THE SCHEMA CANNOT EXPRESS. A tenant's flow must be
+   * bound to THAT tenant's `LeavePolicyVersion`, and there is no shared row a Core migration
+   * could write ahead of time — the first routed request is the earliest moment the anchor
+   * provably exists. Provisioning is idempotent at the `code` level and race-safe at the
+   * version level: two concurrent submissions can both miss the read, both attempt the insert,
+   * and the loser of `LeaveApprovalDefinition_tenantId_policyVersionId_code_key` re-reads the
+   * winner's row rather than failing the request.
+   */
+  private async ensureDirectManagerDefinition(tenantId: string) {
+    const existing = await this.approvals.findDefinitionByCode(tenantId, 'DIRECT_MANAGER');
+    if (existing) return existing;
+
+    const version = await this.approvals.findFlowBindablePolicyVersion(tenantId);
+    if (!version) {
+      throw new ConflictException(
+        'No leave policy version is available to carry the direct-manager approval flow; HR must publish a leave policy before requests can be routed.'
+      );
+    }
+
+    try {
+      const created = await this.approvals.createDirectManagerFlow(tenantId, version.id);
+      if (created) return created;
+    } catch (err) {
+      // The loser of a concurrent provisioning race (P2002 on the version-scoped code unique)
+      // re-reads rather than fails: the winner's row IS the answer this method exists to return.
+      if ((err as { code?: string })?.code !== 'P2002') throw err;
+    }
+
+    const concurrent = await this.approvals.findDefinitionByCode(tenantId, 'DIRECT_MANAGER');
+    if (concurrent) return concurrent;
+    throw new ConflictException(
+      'The direct-manager approval flow could not be provisioned; retry the submission.'
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -310,6 +427,29 @@ export class LeaveApprovalService {
       cascade: outcome.cascade,
       outbox,
     });
+
+    // Fan out AFTER the write committed — the event is a hint, Postgres is the
+    // truth. Audience is resolved from the flow's OWN rows: the requester's
+    // linked login, and the next pending approver's linked login. Nobody else
+    // learns the request id exists.
+    if (this.registry) {
+      const audience = new Set<string>();
+      const owner = await this.employees.findById(actor.tenantId, request.employeeId);
+      if (owner?.userId) audience.add(owner.userId);
+      const nextStep = instance.steps.find((s) => s.order === outcome.nextStepOrder);
+      if (nextStep?.resolvedApproverEmployeeId) {
+        const approver = await this.employees.findById(actor.tenantId, nextStep.resolvedApproverEmployeeId);
+        if (approver?.userId) audience.add(approver.userId);
+      }
+      audience.delete(actor.userId ?? '');
+      if (audience.size > 0) {
+        this.registry.publishToUsers([...audience], 'request.status_changed', {
+          id: leaveRequestId,
+          kind: 'leave',
+          status: outcome.requestOutcome,
+        });
+      }
+    }
 
     return {
       request: {

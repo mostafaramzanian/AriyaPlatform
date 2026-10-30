@@ -100,11 +100,23 @@ export class CorrespondenceController {
     return this.correspondence.searchLetters(this.subject(req), query);
   }
 
+  /** The search-page banner: how many letters the caller can currently see. */
+  @Get('search/stats')
+  async searchStats(@Request() req: ExRequest) {
+    return this.correspondence.searchStats(this.subject(req));
+  }
+
   // -- Drafts / outgoing ----------------------------------------------------
 
   @Get('drafts')
   async listDrafts(@Request() req: ExRequest, @Query() query: CorrespondenceQueryDto) {
     return this.correspondence.listDrafts(this.subject(req), query);
+  }
+
+  /** The drafts KPI strip — personal, sender-scoped counts only. */
+  @Get('drafts/summary')
+  async draftsSummary(@Request() req: ExRequest) {
+    return this.correspondence.draftsSummary(this.subject(req));
   }
 
   @Post('drafts')
@@ -154,6 +166,12 @@ export class CorrespondenceController {
     return this.correspondence.deleteDraft(this.subject(req), id);
   }
 
+  /** The sent-letters KPI strip — personal, sender-scoped counts only. */
+  @Get('sent/summary')
+  async sentSummary(@Request() req: ExRequest) {
+    return this.correspondence.sentSummary(this.subject(req));
+  }
+
   @Get('sent')
   async listSent(@Request() req: ExRequest, @Query() query: CorrespondenceQueryDto) {
     return this.correspondence.listSent(this.subject(req), query);
@@ -183,6 +201,16 @@ export class CorrespondenceController {
   @Get('inbox/referrals')
   async listReferralInbox(@Request() req: ExRequest, @Query() query: CorrespondenceQueryDto) {
     return this.correspondence.listReferralInbox(this.subject(req), query);
+  }
+
+  /**
+   * Personal cartable aggregates for the پیشخوان workspace — actor-scoped counts
+   * only, same personal edges as the inbox routes (no manager permission, no
+   * tenant-wide or confidential-reading numbers).
+   */
+  @Get('cartable/summary')
+  async cartableSummary(@Request() req: ExRequest) {
+    return this.correspondence.cartableSummary(this.subject(req));
   }
 
   /** Remove from MY inbox (soft, per-subject). */
@@ -261,6 +289,12 @@ export class CorrespondenceController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.correspondence.deleteArchiveFolder(this.subject(req), id);
+  }
+
+  /** The archive page's KPI strip — caller-scoped counts and storage. */
+  @Get('archive/summary')
+  async archiveSummary(@Request() req: ExRequest) {
+    return this.correspondence.archiveSummary(this.subject(req));
   }
 
   @Get('archive')
@@ -398,6 +432,40 @@ export class CorrespondenceController {
     @UploadedFile() file: CorrespondenceUploadedFile,
   ) {
     return this.signatures.upload(this.subject(req), file);
+  }
+
+  /**
+   * The caller's own most recent signature — the profile-level signature
+   * captured during user registration (HR) or uploaded from the composer.
+   * Returns `null` when the user has none, so the composer can decide
+   * whether to prefill the preview/send signature.
+   */
+  @Get('signatures/me')
+  async mySignature(@Request() req: ExRequest) {
+    return this.signatures.latestFor(this.subject(req));
+  }
+
+  /**
+   * Admin path: register a signature image FOR another user (HR onboarding).
+   * Seeded `admin.users.update` gate — the same permission required to edit a
+   * user profile — while the row itself is owned by the TARGET user inside
+   * the actor's tenant.
+   */
+  @Post('signatures/user/:userId')
+  @Roles(Permissions.ADMIN_USERS_UPDATE)
+  @HttpCode(201)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: multer.memoryStorage(),
+      limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 },
+    }),
+  )
+  async uploadUserSignature(
+    @Request() req: ExRequest,
+    @Param('userId', new ParseUUIDPipe({ version: '4' })) userId: string,
+    @UploadedFile() file: CorrespondenceUploadedFile,
+  ) {
+    return this.signatures.uploadForUser(this.subject(req), userId, file);
   }
 
   /** Resolves a short-lived download URL for the caller's own signature. */

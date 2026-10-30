@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   AUDIT_PORT,
+  auditRejectionParksOnFirstAttempt,
   type AuditEventInput,
   type AuditPort,
 } from '../../platform/audit/audit.contract';
@@ -167,7 +168,14 @@ export class CommerceAuditOutboxRelayService implements OnModuleInit, OnModuleDe
         },
         'Commerce audit outbox relay was rejected by the platform — rescheduling',
       );
-      await this.reschedule(row, true);
+      // PHASE 7.12 (PHASE-7.11 §4.2c): the DISPOSITION of the code decides this row's horizon.
+      // `AUDIT_ACTOR_UNRESOLVED` is the one rejection parked on the FIRST attempt: its remedy is
+      // a data fix this relay cannot perform, so the 100-attempt safety net in `reschedule()` would
+      // only be 100 identical refusals. `AUDIT_WRITE_FAILED` keeps its 1-minute first step and the
+      // envelope/contract codes keep the park they already had — nothing else changes horizon.
+      const parkOnFirstAttempt =
+        result.code !== undefined && auditRejectionParksOnFirstAttempt(result.code);
+      await this.reschedule(row, true, parkOnFirstAttempt);
     } catch (err) {
       this.logger.warn(
         { err, auditId: row.auditId, outboxId: row.id },

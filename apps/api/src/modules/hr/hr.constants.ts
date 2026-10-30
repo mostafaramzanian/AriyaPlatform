@@ -39,6 +39,8 @@ export const HR_AUDIT_RESOURCE = {
   POSITION: 'hr.position',
   /** Phase 51-HR-3: one row per audited act on the attendance register. */
   ATTENDANCE: 'hr.attendance',
+  /** One row per audited act on a per-user attendance visibility policy. */
+  ATTENDANCE_VISIBILITY_POLICY: 'hr.attendance_visibility_policy',
   /** Phase 51-HR-3A: one row per audited act on a leave REQUEST (`LeaveRequest`). */
   LEAVE: 'hr.leave',
   /**

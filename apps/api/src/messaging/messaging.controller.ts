@@ -146,6 +146,34 @@ export class MessagingController {
     return this.messaging.markRead(this.subject(req), id);
   }
 
+  @Post(':id/messages/:messageId/pin')
+  @HttpCode(200)
+  async pinMessage(
+    @Request() req: ExRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('messageId', new ParseUUIDPipe({ version: '4' })) messageId: string,
+  ) {
+    return this.messaging.pinMessage(this.subject(req), id, messageId);
+  }
+
+  @Post(':id/messages/:messageId/unpin')
+  @HttpCode(200)
+  async unpinMessage(
+    @Request() req: ExRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('messageId', new ParseUUIDPipe({ version: '4' })) messageId: string,
+  ) {
+    return this.messaging.unpinMessage(this.subject(req), id, messageId);
+  }
+
+  @Get(':id/pinned')
+  async listPinned(
+    @Request() req: ExRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.messaging.pinnedMessages(this.subject(req), id);
+  }
+
   @Get(':id/presence')
   async presence(
     @Request() req: ExRequest,

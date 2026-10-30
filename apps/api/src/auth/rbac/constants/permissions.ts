@@ -5,6 +5,7 @@
  */
 
 export const Permissions = {
+  ANNOUNCEMENTS_MANAGE: 'announcements.manage',
   // User Management
   USERS_READ: 'users.read',
   USERS_CREATE: 'users.create',
@@ -231,15 +232,26 @@ export const Permissions = {
   // migration (`20260918130000_seed_hr_attendance_permission_grants`) — granted to
   // SUPER_ADMIN and ADMIN only, so the gates on `AttendanceController` are real.
   //
-  // The scoped variants the readiness audit sketches (`hr.attendance.read.self`,
-  // `hr.attendance.read.team`) are deliberately ABSENT. Self-service needs an
-  // authoritative employee→login link the module does not have yet, and team scope
-  // needs a server-derived reporting subtree (audit risk R6) that does not exist yet.
-  // A permission declared before its surface is granted into nothing and implies a
-  // capability the API does not have — see the migration header, and the Phase 50
-  // note above about `*.use` strings.
+  // `hr.attendance.read.self` is the SELF-SERVICE read, distinct from the register
+  // read on purpose: it gates `GET /hr/attendance/me`, whose subject is the
+  // authenticated account's OWN linked employee records — resolved server-side from
+  // `actor.tenantId` + `actor.userId`, never from client input. Seeded by
+  // `20261023120000_seed_hr_attendance_self_permission` and granted to SUPER_ADMIN,
+  // ADMIN and EMPLOYEE (the staff role it exists for). Holding it grants NO access to
+  // the tenant-wide register, the single-row route or the traffic report.
+  //
+  // The team variant the readiness audit sketches (`hr.attendance.read.team`) is still
+  // deliberately ABSENT: team scope needs a server-derived reporting subtree (audit
+  // risk R6) that does not exist yet. A permission declared before its surface is
+  // granted into nothing — see the Phase 50 note above about `*.use` strings.
   HR_ATTENDANCE_READ: 'hr.attendance.read',
   HR_ATTENDANCE_MANAGE: 'hr.attendance.manage',
+  HR_ATTENDANCE_READ_SELF: 'hr.attendance.read.self',
+  // `hr.attendance.scope.manage` gates the Settings surface that WRITES per-user
+  // attendance visibility policies (`AttendanceVisibilityPolicy`). It is authority
+  // over WHO may see what, not over attendance rows: holding it grants no read and
+  // no mutation of the register itself. Granted to SUPER_ADMIN and ADMIN only.
+  HR_ATTENDANCE_SCOPE_MANAGE: 'hr.attendance.scope.manage',
 
   // Human Resources — leave (Phase 51-HR-3A; extended by Phase 54-E).
   //
@@ -262,9 +274,23 @@ export const Permissions = {
   //
   // Seeded in `core_db` by `20260922120000_seed_hr_leave_approve_permission_grant`,
   // granted to SUPER_ADMIN and ADMIN only.
+  // `hr.leave.read.self` is the SELF-SERVICE read, distinct from the register read:
+  // it gates `GET /hr/leave-requests/me` and `GET /hr/leave-requests/me/balance`,
+  // whose subject is the authenticated account's OWN linked employee records —
+  // resolved server-side from `actor.tenantId` + `actor.userId`, never from client
+  // input. Granted to SUPER_ADMIN, ADMIN and EMPLOYEE; holding it grants NO access
+  // to the tenant-wide leave register.
+  // `hr.leave.read.team` is the DIRECT-REPORTS read, sitting between `read.self`
+  // and the tenant-wide `read`: it gates `GET /hr/leave-requests/team`, whose scope
+  // is resolved server-side from the ACTIVE employment edges — the caller's own
+  // linked employee records as the manager side, their direct reports' requests as
+  // the result. A caller who manages nobody reads an empty page, so granting it to
+  // EMPLOYEE widens nothing for a non-manager.
   HR_LEAVE_READ: 'hr.leave.read',
   HR_LEAVE_MANAGE: 'hr.leave.manage',
   HR_LEAVE_APPROVE: 'hr.leave.approve',
+  HR_LEAVE_READ_SELF: 'hr.leave.read.self',
+  HR_LEAVE_READ_TEAM: 'hr.leave.read.team',
 
   // Human Resources — leave POLICY authoring (Phase 54-F).
   //
@@ -301,10 +327,18 @@ export const Permissions = {
   // Same read / manage / approve / policy split as leave, for the same authority separation:
   // reading the register, editing it, deciding a step, and authoring the rule set are four
   // different acts. The seed migration grants all four to SUPER_ADMIN and ADMIN only.
+  // `hr.mission.read.self` is the SELF-SERVICE read, distinct from the register
+  // read: it gates `GET /hr/missions/me`, resolved server-side to the caller's own
+  // linked employee records. Granted to SUPER_ADMIN, ADMIN and EMPLOYEE.
+  // `hr.mission.read.team` is the same direct-reports scope for missions: it gates
+  // `GET /hr/missions/team`, scoped server-side to the caller's direct reports
+  // through the active employment edges.
   HR_MISSION_READ: 'hr.mission.read',
   HR_MISSION_MANAGE: 'hr.mission.manage',
   HR_MISSION_APPROVE: 'hr.mission.approve',
   HR_MISSION_POLICY: 'hr.mission.policy',
+  HR_MISSION_READ_SELF: 'hr.mission.read.self',
+  HR_MISSION_READ_TEAM: 'hr.mission.read.team',
 
   // Partner Portal
   PARTNER_DASHBOARD: 'partner.dashboard',
@@ -536,11 +570,13 @@ export const PermissionToDomain = {
   [Permissions.HR_LEAVE_MANAGE]: 'HR',
   [Permissions.HR_LEAVE_APPROVE]: 'HR',
   [Permissions.HR_LEAVE_POLICY]: 'HR',
+  [Permissions.HR_LEAVE_READ_TEAM]: 'HR',
 
   [Permissions.HR_MISSION_READ]: 'HR',
   [Permissions.HR_MISSION_MANAGE]: 'HR',
   [Permissions.HR_MISSION_APPROVE]: 'HR',
   [Permissions.HR_MISSION_POLICY]: 'HR',
+  [Permissions.HR_MISSION_READ_TEAM]: 'HR',
 
   [Permissions.ADMIN_AI_MANAGE]: 'ADMIN',
   [Permissions.ADMIN_AI_READ]: 'ADMIN',
@@ -667,6 +703,9 @@ export const PermissionsByDomain = {
     Permissions.HR_LEAVE_READ,
     Permissions.HR_LEAVE_MANAGE,
     Permissions.HR_LEAVE_APPROVE,
+    // The direct-reports read (`/hr/leave-requests/team`): narrower than the
+    // register, wider than self — scope is enforced by the active manager edges.
+    Permissions.HR_LEAVE_READ_TEAM,
     // Leave policy authoring (Phase 54-F): the fourth remit, and the widest — an
     // administrator who may state the rules may not be replaced by anyone else, and a
     // tenant that does not want one of its administrators publishing policies can revoke
@@ -677,6 +716,8 @@ export const PermissionsByDomain = {
     Permissions.HR_MISSION_MANAGE,
     Permissions.HR_MISSION_APPROVE,
     Permissions.HR_MISSION_POLICY,
+    // The same direct-reports read for missions (`/hr/missions/team`).
+    Permissions.HR_MISSION_READ_TEAM,
   ],
   PARTNER: [Permissions.PARTNER_DASHBOARD, Permissions.PARTNER_DEALS, Permissions.PARTNER_REVENUE],
   CUSTOMER: [Permissions.CUSTOMER_DASHBOARD, Permissions.CUSTOMER_PROFILE],

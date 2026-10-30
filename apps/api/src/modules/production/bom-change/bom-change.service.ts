@@ -6,9 +6,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
 import {
   USER_DIRECTORY,
   type UserDirectoryContract,
@@ -197,7 +199,9 @@ export class BomChangeRequestService {
     private readonly headers: BomHeaderRepository,
     private readonly items: BomItemRepository,
     private readonly audit: ProductionAuditGateway,
-    @Inject(USER_DIRECTORY) private readonly directory: UserDirectoryContract
+    @Inject(USER_DIRECTORY) private readonly directory: UserDirectoryContract,
+    /** Live fan-out; optional so spec constructors stay positional-safe. */
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -729,6 +733,7 @@ export class BomChangeRequestService {
       });
     }
 
+    this.fanout(actor, [current.approverUserId], { id, kind: 'bom-change', status: 'SUBMITTED' });
     return this.getOne(actor, updated.id);
   }
 
@@ -819,7 +824,21 @@ export class BomChangeRequestService {
       });
     }
 
+    this.fanout(actor, [current.requesterUserId], { id, kind: 'bom-change', status: next });
     return this.getOne(actor, updated.id);
+  }
+
+  /**
+   * One minimal frame to the listed users' live sockets — post-commit only,
+   * deduped, and never to the actor who just performed the change (their
+   * response is the source of truth). The client re-reads through the
+   * authorized endpoint; the payload carries ids and status only.
+   */
+  private fanout(actor: BomChangeActor, userIds: (string | null | undefined)[], payload: unknown): void {
+    if (!this.registry) return;
+    const audience = new Set(userIds.filter((id): id is string => typeof id === 'string' && id.length > 0));
+    if (actor.userId) audience.delete(actor.userId);
+    if (audience.size > 0) this.registry.publishToUsers([...audience], 'request.status_changed', payload);
   }
 
   /**

@@ -15,6 +15,27 @@ export class JwtAuthGuard extends AuthGuard('jwt') implements CanActivate {
   }
 
   canActivate(context: ExecutionContext) {
+    // PHASE 7.25 — NON-HTTP CONTEXTS ARE NOT PASSPORT'S BUSINESS.
+    //
+    // This guard is a global `APP_GUARD`, so Nest also runs it for every message handled by
+    // a `@WebSocketGateway` handler. Passport's JWT strategies extract from an HTTP request
+    // (`ExtractJwt.fromAuthHeaderAsBearerToken()` reads `request.headers`), and a WS message
+    // context has no HTTP request, so `super.canActivate` threw
+    // `TypeError: Cannot read properties of undefined (reading 'authorization')` on EVERY
+    // inbound frame: `conversation.subscribe` was answered with an `exception` frame instead
+    // of `conversation.subscribed`, so subscriptions, read receipts, typing and the
+    // reconnect recovery anchor were all silently dead in the running process. The unit and
+    // gateway specs never saw it because they invoke the handlers directly, without the
+    // global guard chain.
+    //
+    // Each non-HTTP transport authenticates at its OWN boundary — `MessagingGateway`
+    // verifies `?token=` during the handshake with the same `TokenVerifier` this guard uses
+    // and closes unauthenticated sockets — so the correct answer here is "not my layer".
+    // This is the same rule `TenantContextGuard` already states explicitly.
+    if (context.getType() !== 'http') {
+      return true;
+    }
+
     const isPublic = this.reflector.getAllAndOverride<boolean>('isPublic', [
       context.getHandler(),
       context.getClass(),

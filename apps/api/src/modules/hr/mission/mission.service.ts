@@ -2,17 +2,25 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
 
 import { MissionRepository } from './mission.repository';
 import { MissionApprovalRepository } from './mission-approval.repository';
 import { MissionPolicyService } from './mission-policy.service';
 import { MissionApprovalService } from './mission-approval.service';
 import { EmployeeRepository } from '../employees/employees.repository';
+import { EmploymentRepository } from '../employment/employment.repository';
 import { HrAuditGateway } from '../hr-audit.gateway';
-import { HrNotificationGateway } from '../hr-notification.gateway';
+import {
+  HrNotificationGateway,
+  missionNotificationContent,
+  type HrUserNotificationContent,
+} from '../hr-notification.gateway';
 import { HrActor } from '../hr-actor';
 import {
   HR_AUDIT_ACTION,
@@ -35,6 +43,7 @@ import type {
 
 import type {
   CreateMissionRequestDto,
+  CreateMyMissionRequestDto,
   UpdateMissionRequestDto,
   CancelMissionRequestDto,
   CreateMissionReportDto,
@@ -62,6 +71,24 @@ function sanitizePage(page?: number, pageSize?: number): { skip: number; take: n
   return { skip: (p - 1) * size, take: size };
 }
 
+/**
+ * A query string is a STRING: `@Query()` is annotated `boolean`, but `?active=false` reaches the
+ * service AS `'false'` — two characters of the TRUTHY string. Handed straight to Prisma that
+ * filters a `Boolean` column with a string, and the request dies as a 500 before a single row is
+ * read; handed to a `!== undefined` guard it silently selects the wrong half of the catalogue.
+ * The coercion therefore happens HERE, once, in the same spirit as `sanitizePage` absorbing
+ * `pageSize=10`: the two spellings a caller can send (`true`/`false`) survive, and anything else is
+ * treated as "no filter" rather than as `true` by accident.
+ */
+function sanitizeActiveFilter(active?: boolean | string): boolean | undefined {
+  if (active === undefined) return undefined;
+  if (typeof active === 'boolean') return active;
+  const normalized = active.trim().toLowerCase();
+  if (normalized === 'true' || normalized === '1') return true;
+  if (normalized === 'false' || normalized === '0') return false;
+  return undefined;
+}
+
 type ResolvedEmployee = { id: string };
 
 /**
@@ -80,8 +107,11 @@ export class MissionService {
     private readonly approvals: MissionApprovalService,
     private readonly policy: MissionPolicyService,
     private readonly employees: EmployeeRepository,
+    private readonly employment: EmploymentRepository,
     private readonly audit: HrAuditGateway,
-    private readonly notifications: HrNotificationGateway
+    private readonly notifications: HrNotificationGateway,
+    /** Live fan-out; optional so the service still resolves where no registry is bound. */
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
   ) {}
 
   private static throwIfNull<T>(value: T | null, message: string): T {
@@ -179,6 +209,21 @@ export class MissionService {
   // Request lifecycle
   // -------------------------------------------------------------------------
 
+  /** `POST /hr/missions/me` — the caller's own mission, submitted for THEMSELVES:
+   *  the subject is the actor's linked employee (server-side identity, never a client
+   *  field), and the rest of the path is `create`'s own. */
+  async createMine(actor: HrActor, dto: CreateMyMissionRequestDto) {
+    if (!actor.userId) throw new NotFoundException('No personnel record is linked to this account.');
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const employee = linked.find((e) => e.status === 'ACTIVE') ?? linked[0];
+    if (!employee) throw new NotFoundException('No personnel record is linked to this account.');
+    const created = await this.create(actor, { ...dto, employeeId: employee.id });
+    // Self-service submission is SUBMIT, not draft: the «ارسال درخواست» button routes the
+    // new request to the requester's direct manager in the same act, so the employee's
+    // one click does what an operator's create-then-submit does in two.
+    return this.submit(actor, created.id);
+  }
+
   async create(actor: HrActor, dto: CreateMissionRequestDto) {
     const employee = await this.resolveEmployee(actor, dto.employeeId);
     const facts = await this.validateSelectionsAndFacts(actor.tenantId, dto.selections);
@@ -274,6 +319,145 @@ export class MissionService {
     };
   }
 
+  /**
+   * The caller's OWN requests — `GET /hr/missions/me`.
+   *
+   * THE SUBJECT IS RESOLVED, NEVER SUPPLIED, as on `AttendanceService.listMine` and
+   * `LeaveService.listMine`: every employee record of this tenant whose `userId` is
+   * the actor's (a `findMany` — `Employee.userId` is non-unique by design), and the
+   * read is constrained to those ids. Fail closed on a missing `userId` (403);
+   * report `linked: false` on an unlinked account.
+   */
+  async listMine(
+    actor: HrActor,
+    query: {
+      page?: number;
+      pageSize?: number;
+      status?: MissionRequestStatus;
+      durationMode?: MissionDurationMode;
+      from?: string;
+      to?: string;
+    }
+  ) {
+    if (!actor.userId) {
+      throw new ForbiddenException(
+        'Self-service missions require an authenticated account.'
+      );
+    }
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const window = sanitizePage(query.page, query.pageSize);
+    if (linked.length === 0) {
+      return {
+        linked: false,
+        employees: [],
+        items: [],
+        total: 0,
+        page: query.page ?? 1,
+        pageSize: window.take,
+      };
+    }
+    const fromDate = query.from ? parseIsoDate(query.from) : null;
+    const toDate = query.to ? parseIsoDate(query.to) : null;
+    const [requests, total] = await this.missionRepo.listRequestPage(
+      actor.tenantId,
+      {
+        employeeIds: linked.map((employee) => employee.id),
+        status: query.status,
+        durationMode: query.durationMode,
+        ...(fromDate ? { from: fromDate } : {}),
+        ...(toDate ? { to: toDate } : {}),
+      },
+      window
+    );
+    return {
+      linked: true,
+      employees: linked,
+      items: requests.map((r) => this.serializeRequest(r, { includeApproval: false })),
+      total,
+      page: query.page ?? 1,
+      pageSize: window.take,
+    };
+  }
+
+  /**
+   * The DIRECT REPORTS' requests — `GET /hr/missions/team`, gated on
+   * `hr.mission.read.team`.
+   *
+   * THE SCOPE IS THE REPORTING LINE, resolved server-side exactly as `listMine` resolves the
+   * identity link: the actor's own linked employee records become the manager side of
+   * `listEmployeeIdsByManager`, and the page is constrained to the employees whose CURRENT
+   * (open, ACTIVE) interval reports to one of them. A caller who manages nobody — an ordinary
+   * EMPLOYEE holding the string included — gets an empty page rather than a refusal: "no
+   * direct reports" is a state, and the page shape stays the register's own
+   * `{ items, total, page, pageSize }`.
+   */
+  async listTeam(
+    actor: HrActor,
+    query: {
+      page?: number;
+      pageSize?: number;
+      status?: MissionRequestStatus;
+      durationMode?: MissionDurationMode;
+      from?: string;
+      to?: string;
+    }
+  ) {
+    if (!actor.userId) {
+      throw new ForbiddenException(
+        'Team missions require an authenticated account.'
+      );
+    }
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const window = sanitizePage(query.page, query.pageSize);
+    if (linked.length === 0) {
+      return {
+        linked: false,
+        employees: [],
+        items: [],
+        total: 0,
+        page: query.page ?? 1,
+        pageSize: window.take,
+      };
+    }
+    const reportIds = await this.employment.listEmployeeIdsByManager(
+      actor.tenantId,
+      linked.map((employee) => employee.id)
+    );
+    if (reportIds.length === 0) {
+      return {
+        hasDirectReports: false,
+        linked: true,
+        employees: linked,
+        items: [],
+        total: 0,
+        page: query.page ?? 1,
+        pageSize: window.take,
+      };
+    }
+    const fromDate = query.from ? parseIsoDate(query.from) : null;
+    const toDate = query.to ? parseIsoDate(query.to) : null;
+    const [requests, total] = await this.missionRepo.listRequestPage(
+      actor.tenantId,
+      {
+        employeeIds: reportIds,
+        status: query.status,
+        durationMode: query.durationMode,
+        ...(fromDate ? { from: fromDate } : {}),
+        ...(toDate ? { to: toDate } : {}),
+      },
+      window
+    );
+    return {
+      linked: true,
+      employees: linked,
+      items: requests.map((r) => this.serializeRequest(r, { includeApproval: false })),
+      hasDirectReports: true,
+      total,
+      page: query.page ?? 1,
+      pageSize: window.take,
+    };
+  }
+
   async update(actor: HrActor, id: string, dto: UpdateMissionRequestDto) {
     const before = MissionService.throwIfNull(
       await this.missionRepo.findRequestById(actor.tenantId, id),
@@ -359,6 +543,14 @@ export class MissionService {
       throw new ConflictException(`A ${before.status} request cannot be cancelled.`);
     }
 
+    // Resolve still-open approvers BEFORE the cancel lands — afterwards their
+    // steps no longer describe who had this request queued.
+    const live = await this.approvalRepo.findLiveInstance(actor.tenantId, id);
+    const openApprovers = (live?.steps ?? [])
+      .filter((s) => s.status === 'ACTIVE' || s.status === 'PENDING')
+      .map((s) => s.resolvedApproverEmployeeId)
+      .filter((eid): eid is string => typeof eid === 'string');
+
     const cancelled = await this.missionRepo.markCancelled(actor.tenantId, id, new Date());
     await this.audit.record(actor, {
       action: HR_AUDIT_ACTION.CANCEL,
@@ -370,7 +562,90 @@ export class MissionService {
       await this.missionRepo.findRequestById(actor.tenantId, id),
       'Mission request not found.'
     );
+    // The cancellation reaches the requester (when the actor is someone else)
+    // AND every approver whose queue still listed it.
+    await this.fanout(actor, [before.employeeId, ...openApprovers], 'request.status_changed', {
+      id: cancelled.id,
+      kind: 'mission',
+      status: cancelled.status,
+    });
     return this.serializeRequest(refreshed, { includeApproval: false });
+  }
+
+  /**
+   * Resolves employee ids to their linked Core logins and publishes one minimal
+   * event frame to each — always the flow's own rows, always post-commit, and
+   * never to the actor who just performed the change.
+   *
+   * The resolution itself lives in `recipientUserIds` because the durable
+   * Notification-Centre path needs the SAME audience: one rule, so a live frame and
+   * a stored row can never name different people.
+   */
+  private async fanout(
+    actor: HrActor,
+    employeeIds: string[],
+    event: string,
+    payload: unknown
+  ) {
+    if (!this.registry || employeeIds.length === 0) return;
+    // The frame's audience is a refresh hint, so the actor — who just caused it — is
+    // removed. The durable path keeps them: see `recipientUserIds`.
+    const audience = (await this.recipientUserIds(actor, employeeIds)).filter(
+      (userId) => userId !== actor.userId
+    );
+    if (audience.length > 0) this.registry.publishToUsers(audience, event, payload);
+  }
+
+  /**
+   * Employee ids → the Core logins that should be told, resolved from the flow's OWN
+   * rows under the actor's tenant (`Employee.userId`, never a client-supplied id).
+   *
+   * Deduplicated, and NOTHING ELSE: this answers "who do the declared recipients resolve
+   * to", which is the question both delivery paths ask. The realtime frame additionally
+   * removes the actor (below), because its audience is a refresh hint; the durable
+   * notification does NOT, because a mission's own outcome can legitimately be addressed
+   * to the person who performed the act — a policy auto-approval is announced to the
+   * requester, who is also the submitter, and filtering them out would silently drop the
+   * outcome the Notification Centre exists to deliver.
+   *
+   * A personnel record with no linked login contributes nobody rather than an invented
+   * recipient — HR history outlives Core accounts (§16), and "no recipient" must stay a
+   * no-op.
+   */
+  private async recipientUserIds(
+    actor: HrActor,
+    employeeIds: readonly string[]
+  ): Promise<string[]> {
+    const userIds = new Set<string>();
+    for (const employeeId of new Set(employeeIds)) {
+      const employee = await this.employees.findById(actor.tenantId, employeeId);
+      if (employee?.userId) userIds.add(employee.userId);
+    }
+    return [...userIds];
+  }
+
+  /**
+   * The durable half of a Mission announcement (Phase 7.24 F-724-03): ONE in-app
+   * Notification-Centre row per recipient, created through the notification boundary.
+   *
+   * `employeeIds` is the SAME recipient list the transport payload publishes
+   * (`recipientEmployeeIds`), so the direct path cannot quietly tell a different audience
+   * than the contract names.
+   *
+   * Called only after the transition has committed — never inside the write — so a
+   * rolled-back transition announces nothing, and a notification failure cannot fail a
+   * committed act (the gateway reports and swallows it).
+   */
+  private async deliverMissionNotification(
+    actor: HrActor,
+    employeeIds: readonly string[],
+    content: HrUserNotificationContent
+  ): Promise<void> {
+    await this.notifications.notifyUsers(
+      actor,
+      await this.recipientUserIds(actor, employeeIds),
+      content
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -467,6 +742,13 @@ export class MissionService {
       );
       const approved = await refresh();
       await this.notifications.notifyApproved(actor, approved.id, request.employeeId);
+      // F-724-03: the durable Notification-Centre row for the same fact — created here,
+      // after `submitAndAutoApprove` committed, so a failed write notifies nobody.
+      await this.deliverMissionNotification(
+        actor,
+        [request.employeeId],
+        missionNotificationContent('mission.approved', approved.id)
+      );
       return this.serializeRequest(approved, { includeApproval: true });
     }
 
@@ -502,6 +784,13 @@ export class MissionService {
         rejected.id,
         request.employeeId,
         decision.reasonCode
+      );
+      // F-724-03: the same announcement as a durable row. The policy's reason code goes
+      // in as the reason the transport payload already carries it.
+      await this.deliverMissionNotification(
+        actor,
+        [request.employeeId],
+        missionNotificationContent('mission.rejected', rejected.id, decision.reasonCode)
       );
       return this.serializeRequest(rejected, { includeApproval: true });
     }
@@ -568,6 +857,13 @@ export class MissionService {
           request.employeeId,
           approverIds
         );
+        // F-724-03: the durable row for the re-routed request — the same approver set the
+        // transport payload names, created after the IN_APPROVAL transition committed.
+        await this.deliverMissionNotification(
+          actor,
+          approverIds,
+          missionNotificationContent('mission.resubmitted', inApproval.id)
+        );
       } else {
         await this.notifications.notifySubmitted(
           actor,
@@ -575,7 +871,22 @@ export class MissionService {
           request.employeeId,
           approverIds
         );
+        // F-724-03: the durable row that puts the request in the approver's Notification
+        // Centre as well as in their queue.
+        await this.deliverMissionNotification(
+          actor,
+          approverIds,
+          missionNotificationContent('mission.submitted', inApproval.id)
+        );
       }
+      // Post-commit fan-out: the newly routed approvers see the request enter
+      // their queue without a refresh. Audience = the instance's own resolved
+      // steps, minus the actor who submitted it.
+      await this.fanout(actor, approverIds, 'request.created', {
+        id: request.id,
+        kind: 'mission',
+        status: 'IN_APPROVAL',
+      });
       return this.serializeRequest(inApproval, { includeApproval: true });
     }
 
@@ -620,7 +931,7 @@ export class MissionService {
 
   async listOptionGroups(
     actor: HrActor,
-    query: { active?: boolean; page?: number; pageSize?: number }
+    query: { active?: boolean | string; page?: number; pageSize?: number }
   ) {
     const window = sanitizePage(query.page, query.pageSize);
     // THE REPOSITORY RETURNS A POSITIONAL TUPLE `[rows, count]`, and every OTHER list on this
@@ -629,7 +940,7 @@ export class MissionService {
     // uniform: a caller that paged one list and then another must not have to switch shapes.
     const [items, total] = await this.missionRepo.listOptionGroupPage(
       actor.tenantId,
-      { active: query.active },
+      { active: sanitizeActiveFilter(query.active) },
       window
     );
     return {

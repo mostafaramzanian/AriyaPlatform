@@ -23,6 +23,9 @@ import { EmployeesController } from './employees/employees.controller';
 import { AttendanceRepository } from './attendance/attendance.repository';
 import { AttendanceService } from './attendance/attendance.service';
 import { AttendanceController } from './attendance/attendance.controller';
+import { AttendanceVisibilityRepository } from './attendance/attendance-visibility.repository';
+import { AttendanceVisibilityService } from './attendance/attendance-visibility.service';
+import { AttendanceVisibilityController } from './attendance/attendance-visibility.controller';
 import { LeaveRepository } from './leave/leave.repository';
 import { LeaveApprovalRepository } from './leave/leave-approval.repository';
 import { LeaveService } from './leave/leave.service';
@@ -37,6 +40,8 @@ import { MissionApprovalRepository } from './mission/mission-approval.repository
 import { MissionPolicyRepository } from './mission/mission-policy.repository';
 import { MissionService } from './mission/mission.service';
 import { MissionApprovalService } from './mission/mission-approval.service';
+import { HrInboxSources } from './hr-inbox.sources';
+import { InboxSourceModule } from '../../platform/home-inbox/inbox-source.module';
 import { MissionPolicyService } from './mission/mission-policy.service';
 import { MissionController } from './mission/mission.controller';
 import { LeavePolicySimulationService } from './leave-policy/leave-policy-simulation.service';
@@ -108,14 +113,22 @@ import { HrAuditOutboxRelayService } from './hr-audit-outbox-relay.service';
  * rows can this call see?" is answered by a signature rather than inferred from an ambient
  * actor; `hr-isolation.spec.ts` fails the build if a `.service.ts` issues a statement again.
  *
- * INTRODUCES TWELVE PERMISSIONS, granted to SUPER_ADMIN and ADMIN, and seeded in `core_db`
- * by four companion Core migrations:
+ * INTRODUCES THE HR PERMISSION CATALOGUE, granted to SUPER_ADMIN and ADMIN (and, for the
+ * self/team/approve strings named below, to EMPLOYEE), seeded in `core_db` by companion Core
+ * migrations:
  *   hr.employees.read / hr.employees.manage
  *   hr.organization.read / hr.organization.manage
  *   hr.positions.read / hr.positions.manage
  *   hr.attendance.read / hr.attendance.manage   (Phase 51-HR-3)
  *   hr.leave.read / hr.leave.manage             (Phase 51-HR-3A)
  *   hr.leave.approve                            (Phase 54-E)
+ *   hr.leave.read.team / hr.mission.read.team   (direct-manager workflow — DIRECT REPORTS
+ *                                                reads scoped by the active manager edges)
+ *   hr.mission.approve                          (Phase 55; EMPLOYEE holds both approve
+ *                                                strings because the DIRECT_MANAGER flow
+ *                                                routes decisions to ordinary managers,
+ *                                                and §25.2's resolved-approver check is
+ *                                                still enforced per step)
  *
  * `hr.leave.approve` IS THE ONE PERMISSION IN THIS MODULE THAT IS NOT A READ/MANAGE PAIR, and the
  * asymmetry is the point. It was previously absent here, with the note that it would claim
@@ -136,12 +149,17 @@ import { HrAuditOutboxRelayService } from './hr-audit-outbox-relay.service';
     NotificationModule,
     PureRuleEngineModule,
     PlatformEntitlementModule,
+    // `HrInboxSources` injects HOME_INBOX_SOURCES — without this import the whole
+    // module graph fails to instantiate (the provider, not the route, is what
+    // resolves at boot).
+    InboxSourceModule,
   ],
   controllers: [
     EmployeesController,
     OrganizationController,
     PositionsController,
     AttendanceController,
+    AttendanceVisibilityController,
     LeaveRequestsController,
     LeaveTypesController,
     LeavePoliciesController,
@@ -157,6 +175,7 @@ import { HrAuditOutboxRelayService } from './hr-audit-outbox-relay.service';
     EmploymentRepository,
     EmployeeRepository,
     AttendanceRepository,
+    AttendanceVisibilityRepository,
     LeaveRepository,
     LeaveApprovalRepository,
     LeavePolicyRepository,
@@ -168,6 +187,7 @@ import { HrAuditOutboxRelayService } from './hr-audit-outbox-relay.service';
     EmploymentService,
     EmployeesService,
     AttendanceService,
+    AttendanceVisibilityService,
     LeaveService,
     LeaveApprovalService,
     LeavePolicyService,
@@ -176,6 +196,7 @@ import { HrAuditOutboxRelayService } from './hr-audit-outbox-relay.service';
     MissionApprovalService,
     MissionPolicyService,
     HrAuditOutboxRelayService,
+    HrInboxSources,
   ],
   exports: [
     HrIdentityGateway,
@@ -185,6 +206,7 @@ import { HrAuditOutboxRelayService } from './hr-audit-outbox-relay.service';
     EmploymentService,
     EmployeesService,
     AttendanceService,
+    AttendanceVisibilityService,
     LeaveService,
     LeaveApprovalService,
   ],

@@ -1,11 +1,14 @@
 import {
   IsIn,
+  IsInt,
   IsNumberString,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import { HR_RECORD_STATUSES, HrRecordStatus, HrPageQueryDto } from './hr-query.dto';
@@ -38,6 +41,22 @@ export const MAX_POSITION_TITLE_LENGTH = 200;
  * export, a URL and a log line without escaping.
  */
 export const HR_CODE_PATTERN = /^[A-Z0-9][A-Z0-9._/-]{0,63}$/;
+
+/**
+ * The seniority bands a position can declare (رده ارشدیت) — the four-class ladder
+ * the positions screen's grading card groups by. A VarChar in `hr_db`, not a DB
+ * enum, so the set is governed here and widening it never needs a migration.
+ */
+export const HR_SENIORITY_BANDS = ['EXECUTIVE', 'MANAGERIAL', 'SPECIALIST', 'STAFF'] as const;
+export type HrSeniorityBand = (typeof HR_SENIORITY_BANDS)[number];
+
+/** `Position.grade` bounds — a 1..99 slot inside the tenant's own grading scale. */
+export const POSITION_GRADE_MIN = 1;
+export const POSITION_GRADE_MAX = 99;
+
+/** `Position.capacity` bounds — approved headcount per slot. */
+export const POSITION_CAPACITY_MIN = 1;
+export const POSITION_CAPACITY_MAX = 9999;
 
 /** The chart-profile kinds a unit may carry — عملیاتی / ستادی on screen. */
 export const ORGANIZATION_UNIT_KINDS = ['OPERATIONAL', 'STAFF'] as const;
@@ -134,6 +153,25 @@ export class CreatePositionDto {
   @IsOptional()
   @IsIn(HR_RECORD_STATUSES)
   status?: HrRecordStatus;
+
+  /** رده ارشدیت — optional; an unbanded slot simply reports no band. */
+  @IsOptional()
+  @IsIn(HR_SENIORITY_BANDS)
+  seniorityBand?: HrSeniorityBand;
+
+  /** گرید شغلی — the slot's grade inside the tenant's 1..99 scale. */
+  @IsOptional()
+  @IsInt()
+  @Min(POSITION_GRADE_MIN)
+  @Max(POSITION_GRADE_MAX)
+  grade?: number;
+
+  /** ظرفیت مصوب — approved headcount for the slot; defaults to one seat. */
+  @IsOptional()
+  @IsInt()
+  @Min(POSITION_CAPACITY_MIN)
+  @Max(POSITION_CAPACITY_MAX)
+  capacity?: number;
 }
 
 /**
@@ -156,6 +194,22 @@ export class UpdatePositionDto {
   @IsOptional()
   @IsIn(HR_RECORD_STATUSES)
   status?: HrRecordStatus;
+
+  @IsOptional()
+  @IsIn(HR_SENIORITY_BANDS)
+  seniorityBand?: HrSeniorityBand;
+
+  @IsOptional()
+  @IsInt()
+  @Min(POSITION_GRADE_MIN)
+  @Max(POSITION_GRADE_MAX)
+  grade?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(POSITION_CAPACITY_MIN)
+  @Max(POSITION_CAPACITY_MAX)
+  capacity?: number;
 }
 
 export class ListPositionsQueryDto extends HrPageQueryDto {
@@ -166,6 +220,20 @@ export class ListPositionsQueryDto extends HrPageQueryDto {
   @IsOptional()
   @IsIn(HR_RECORD_STATUSES)
   status?: HrRecordStatus;
+
+  /** «همه رده‌های ارشدیت» — blank means unfiltered, never sent empty. */
+  @IsOptional()
+  @IsIn(HR_SENIORITY_BANDS)
+  seniorityBand?: HrSeniorityBand;
+
+  /**
+   * The occupancy filter (وضعیت جایگاه «بلاتصدی»): VACANT = an ACTIVE position
+   * with no open employment interval; OCCUPIED = at least one. A vacancy is a
+   * DERIVED state — it is filtered, never stored.
+   */
+  @IsOptional()
+  @IsIn(['OCCUPIED', 'VACANT'])
+  vacancy?: 'OCCUPIED' | 'VACANT';
 }
 
 /**

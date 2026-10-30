@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Query,
   UseGuards,
   Request,
@@ -24,7 +25,9 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { PermissionService } from '../auth/rbac/services/permission.service';
 import { Permissions } from '../auth/rbac/constants/permissions';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
+import { CreateUserDto } from './dto/create-user.dto';
 import { DirectoryQueryDto } from './dto/directory-query.dto';
+import { RequestContextService } from '../common/request-context.service';
 // Kept lazy exactly as before: multer ships CommonJS with no installed type
 // declarations, so a static import would change both resolution and typing.
 // createRequire is the sanctioned CJS bridge for that case. The `any` here is
@@ -77,6 +80,65 @@ export class UsersController {
   @Delete('me/avatar')
   async removeAvatar(@Request() req: AuthenticatedPrincipalRequest) {
     return this.usersService.removeAvatar(req.user.sub);
+  }
+
+  /**
+   * Admin path: set ANOTHER user's avatar — used by HR onboarding when the
+   * registrar captures the new user's photo next to their signature.
+   * Seeded `admin.users.update` gate (global RolesGuard); storage cleanup and
+   * `User.avatarUrl` update reuse the same service path as `me/avatar`.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/avatar')
+  @Roles(Permissions.ADMIN_USERS_UPDATE)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: multer.memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  async uploadUserAvatar(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @UploadedFile() file: UploadedAvatarFile,
+  ) {
+    if (!file) throw new BadRequestException('Avatar file is required');
+    return this.usersService.uploadAvatar(id, file);
+  }
+
+  /**
+   * Admin-provisioned Core account — the "register a new user" path used by
+   * HR onboarding. Seeded `admin.users.create` gate (global RolesGuard); the
+   * tenant comes from the actor's request context, never the body.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post()
+  @Roles(Permissions.ADMIN_USERS_CREATE)
+  async createUser(@Body() dto: CreateUserDto) {
+    return this.usersService.adminCreate(dto);
+  }
+
+  /**
+   * Phase 7.29: ADMINISTRATIVE revocation — end one account's access now.
+   *
+   * Gate: `admin.users.update`, an ALREADY-SEEDED permission ("Update user information") that
+   * `POST /users/:id/avatar` uses for the same administrative reach over another account. No new
+   * permission, role or grant is created by this phase.
+   *
+   * The tenant is taken from the verified request context and nowhere else — not from a header, a
+   * query parameter, the path or the body — and the service refuses an actor with no tenant rather
+   * than guessing one. A target outside the actor's tenant is answered as "not found".
+   *
+   * It is a POST, not a DELETE: nothing is deleted. What ends is the ability to use the account's
+   * existing credentials, durably, across every process.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/revoke-sessions')
+  @Roles(Permissions.ADMIN_USERS_UPDATE)
+  async revokeUserSessions(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.usersService.revokeAccessForUser(
+      RequestContextService.get()?.tenantId ?? null,
+      id,
+    );
   }
 
   /**

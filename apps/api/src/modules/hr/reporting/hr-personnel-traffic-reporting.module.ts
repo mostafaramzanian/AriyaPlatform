@@ -3,6 +3,11 @@ import { PlatformAuditModule } from '../../../platform/audit/platform-audit.modu
 import { HrPrismaModule } from '../database/hr-prisma.module';
 import { HrAuditGateway } from '../hr-audit.gateway';
 import { AttendanceRepository } from '../attendance/attendance.repository';
+import { AttendanceVisibilityRepository } from '../attendance/attendance-visibility.repository';
+import { AttendanceVisibilityService } from '../attendance/attendance-visibility.service';
+import { EmployeeRepository } from '../employees/employees.repository';
+import { EmploymentRepository } from '../employment/employment.repository';
+import { OrganizationRepository } from '../organization/organization.repository';
 import { HrPersonnelTrafficReportingReaderService } from './hr-personnel-traffic-reporting.reader';
 import { HR_PERSONNEL_TRAFFIC_REPORTING_READER } from './hr-personnel-traffic-reporting.contract';
 
@@ -35,6 +40,14 @@ import { HR_PERSONNEL_TRAFFIC_REPORTING_READER } from './hr-personnel-traffic-re
   providers: [
     HrAuditGateway,
     AttendanceRepository,
+    // The visibility stack the reader scopes by — same repositories HrModule
+    // provides, still provided-not-exported so nothing reaches persistence past
+    // the contract's four reads.
+    AttendanceVisibilityRepository,
+    AttendanceVisibilityService,
+    EmployeeRepository,
+    EmploymentRepository,
+    OrganizationRepository,
     HrPersonnelTrafficReportingReaderService,
     {
       provide: HR_PERSONNEL_TRAFFIC_REPORTING_READER,

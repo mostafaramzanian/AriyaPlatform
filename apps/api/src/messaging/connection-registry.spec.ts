@@ -326,4 +326,100 @@ describe('InProcessConnectionRegistry', () => {
       expect(connection.frames).toHaveLength(0);
     });
   });
+
+  /**
+   * Phase 7.24 (F-724-08): the publish OUTCOME has to be observable.
+   *
+   * Every production caller discards the delivered count, so this file is the only place
+   * that can report what a publish actually achieved. The assertions below pin the two
+   * distinctions the audit asked for — an empty audience versus an audience that is simply
+   * offline, and attempted writes versus frames the transport accepted — plus the log
+   * discipline that makes them usable: a healthy publish and a normal offline recipient are
+   * quiet at warn level, a refused write is not, and no user id ever reaches the log stream.
+   */
+  describe('publish-outcome observability', () => {
+    const warnCalls = () =>
+      (Logger.prototype.warn as unknown as jest.Mock).mock.calls as Array<[unknown, unknown]>;
+    const debugCalls = () =>
+      (Logger.prototype.debug as unknown as jest.Mock).mock.calls as Array<[unknown, unknown]>;
+    const lastFields = (calls: Array<[unknown, unknown]>) =>
+      (calls[calls.length - 1]?.[0] ?? {}) as Record<string, unknown>;
+    const lastMessage = (calls: Array<[unknown, unknown]>) => calls[calls.length - 1]?.[1];
+
+    it('tells an empty audience apart from an audience with nobody connected', () => {
+      registry.publishToUsers([], 'message.created', { id: 'm1' });
+
+      expect(lastFields(debugCalls()).audience).toBe(0);
+      expect(lastMessage(debugCalls())).toMatch(/audience is empty/);
+
+      registry.publishToUsers([userA, userB], 'message.created', { id: 'm2' });
+
+      const offline = lastFields(debugCalls());
+      expect(offline.audience).toBe(2);
+      expect(offline.attempted).toBe(0);
+      expect(lastMessage(debugCalls())).toMatch(/no connected socket/);
+
+      // Two different facts, and neither is a warning: most recipients are offline most of
+      // the time, and warning on that would bury the signal this finding is about.
+      expect(lastMessage(debugCalls())).not.toBe('Publish skipped: the audience is empty');
+      expect(warnCalls()).toHaveLength(0);
+    });
+
+    it('counts attempted sockets and accepted writes separately', () => {
+      const broken = makeConnection();
+      const healthy = makeConnection();
+      broken.failOnSend = true;
+
+      registry.register(userA, 'c1', broken);
+      registry.register(userA, 'c2', healthy);
+
+      expect(registry.publishToUsers([userA], 'message.created', { id: 'm1' })).toBe(1);
+
+      const fields = lastFields(warnCalls());
+      expect(fields.attempted).toBe(2);
+      // The returned count IS the accepted writes, and the gap between the two is the
+      // delivery failure an operator would otherwise never see.
+      expect(fields.delivered).toBe(1);
+      expect(fields.failed).toBe(1);
+    });
+
+    it('keeps a fully delivered publish quiet at warn level', () => {
+      registry.register(userA, 'c1', makeConnection());
+      registry.register(userB, 'c2', makeConnection());
+
+      expect(registry.publishToUsers([userA, userB], 'typing.changed', { isTyping: true })).toBe(2);
+
+      expect(warnCalls()).toHaveLength(0);
+      const fields = lastFields(debugCalls());
+      expect(fields.audience).toBe(2);
+      expect(fields.attempted).toBe(2);
+      expect(fields.delivered).toBe(2);
+    });
+
+    it('reports a reaped socket without treating it as a delivery failure', () => {
+      const dead = makeConnection();
+      const live = makeConnection();
+      dead.open = false;
+
+      registry.register(userA, 'c1', dead);
+      registry.register(userA, 'c2', live);
+
+      expect(registry.publishToUsers([userA], 'message.created', { id: 'm1' })).toBe(1);
+
+      const fields = lastFields(debugCalls());
+      expect(fields.reaped).toBe(1);
+      expect(fields.attempted).toBe(1);
+      expect(warnCalls()).toHaveLength(0);
+    });
+
+    it('never writes a user id into the log record', () => {
+      registry.register(userA, 'c1', makeConnection());
+
+      registry.publishToUsers([userA, userB], 'message.created', { id: 'm1' });
+
+      const logged = JSON.stringify(debugCalls()) + JSON.stringify(warnCalls());
+      expect(logged).not.toContain(userA);
+      expect(logged).not.toContain(userB);
+    });
+  });
 });

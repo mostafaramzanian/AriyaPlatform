@@ -60,6 +60,16 @@ export class PositionsController {
     return this.positions.list(resolveHrActor(req), query);
   }
 
+  /**
+   * `GET /hr/positions/summary` — the KPI strip aggregates. Declared BEFORE
+   * `:id` so the literal is never swallowed by the param route.
+   */
+  @Get('summary')
+  @Roles(Permissions.HR_POSITIONS_READ)
+  async summary(@Request() req: ExRequest) {
+    return this.positions.summary(resolveHrActor(req));
+  }
+
   @Get(':id')
   @Roles(Permissions.HR_POSITIONS_READ)
   async getOne(

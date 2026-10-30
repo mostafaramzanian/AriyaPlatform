@@ -65,6 +65,15 @@ export class ListWarehousesQueryDto extends InventoryPageQueryDto {
   @IsOptional()
   @IsIn(['ACTIVE', 'INACTIVE'])
   status?: 'ACTIVE' | 'INACTIVE';
+
+  /**
+   * The «اشغال انبار» filter: `true` keeps only warehouses holding a non-zero
+   * balance, `false` only empty ones — the register's occupancy cell applied
+   * by the server so pagination still counts the filtered set.
+   */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  stocked?: 'true' | 'false';
 }
 
 export class CreateStorageLocationDto {

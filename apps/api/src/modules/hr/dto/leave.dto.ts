@@ -83,6 +83,60 @@ export class CreateLeaveRequestDto {
   @MinLength(1)
   @MaxLength(MAX_LEAVE_REASON_LENGTH)
   reason!: string;
+
+  /** `HH:MM` start of an HOURLY type's window — REQUIRED when the type is hourly,
+   *  refused when it is daily; the service resolves the type's granularity. */
+  @IsOptional()
+  @Matches(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, { message: 'startTime must be HH:MM (24h)' })
+  startTime?: string;
+
+  /** `HH:MM` end of an HOURLY type's window — REQUIRED for hourly, refused for daily,
+   *  and MUST be after `startTime`. */
+  @IsOptional()
+  @Matches(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, { message: 'endTime must be HH:MM (24h)' })
+  endTime?: string;
+}
+
+/**
+ * The SELF-SERVICE submit — `POST /hr/leave-requests/me`.
+ *
+ * THE IDENTITY FIELDS ARE DELIBERATELY ABSENT, the same rule
+ * `ListMyLeaveRequestsQueryDto` follows: the subject is the caller's own linked
+ * employee, resolved server-side from the authenticated account, so `employeeId`
+ * is NOT a member — a caller that sends one gets a 400 from the whitelist pipe.
+ * What remains is exactly what the register's DTO asks minus the person.
+ */
+export class CreateMyLeaveRequestDto {
+  /** The leave kind asked for. Must be a type of the ACTOR's tenant, and an ACTIVE one. */
+  @IsUUID('4')
+  leaveTypeId!: string;
+
+  /** The FIRST day covered, inclusive. */
+  @Matches(HR_ISO_DATE_PATTERN, { message: `startDate ${DATE_MESSAGE}` })
+  startDate!: string;
+
+  /** The LAST day covered, inclusive. Refused if it precedes `startDate`. */
+  @Matches(HR_ISO_DATE_PATTERN, { message: `endDate ${DATE_MESSAGE}` })
+  endDate!: string;
+
+  /** The requester's own statement of why, trimmed and stored as ONE line exactly as it was typed. */
+  @TrimmedReason()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_LEAVE_REASON_LENGTH)
+  reason!: string;
+
+  /** The `HH:MM` start of an HOURLY type's window — REQUIRED for an hourly type, refused
+   *  for a daily one; the service resolves the type's granularity. */
+  @IsOptional()
+  @Matches(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, { message: 'startTime must be HH:MM (24h)' })
+  startTime?: string;
+
+  /** The `HH:MM` end of an HOURLY type's window — REQUIRED for an hourly type, refused
+   *  for a daily one, and MUST be after `startTime`. */
+  @IsOptional()
+  @Matches(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, { message: 'endTime must be HH:MM (24h)' })
+  endTime?: string;
 }
 
 /**
@@ -163,6 +217,35 @@ export class ListLeaveRequestsQueryDto extends HrPageQueryDto {
   @IsUUID('4')
   employeeId?: string;
 
+  @IsOptional()
+  @IsUUID('4')
+  leaveTypeId?: string;
+
+  @IsOptional()
+  @IsIn(LEAVE_REQUEST_STATUSES)
+  status?: LeaveRequestStatus;
+
+  /** Inclusive lower bound on the request's LAST day. */
+  @IsOptional()
+  @Matches(HR_ISO_DATE_PATTERN, { message: `from ${DATE_MESSAGE}` })
+  from?: string;
+
+  /** Inclusive upper bound on the request's FIRST day. Refused if it precedes `from`. */
+  @IsOptional()
+  @Matches(HR_ISO_DATE_PATTERN, { message: `to ${DATE_MESSAGE}` })
+  to?: string;
+}
+
+/**
+ * The SELF-SERVICE query — `GET /hr/leave-requests/me`.
+ *
+ * THE IDENTITY FIELDS ARE DELIBERATELY ABSENT, the same rule
+ * `ListMyAttendanceQueryDto` follows: the subject is resolved server-side from the
+ * authenticated account, so `employeeId`/`userId`/`tenantId` are NOT members — a
+ * caller that sends one gets a 400 from the whitelist pipe rather than a wider
+ * read. Everything else mirrors the register query.
+ */
+export class ListMyLeaveRequestsQueryDto extends HrPageQueryDto {
   @IsOptional()
   @IsUUID('4')
   leaveTypeId?: string;

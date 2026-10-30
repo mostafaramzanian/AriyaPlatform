@@ -70,6 +70,12 @@ function makeDeps() {
     findBalance: jest.fn().mockResolvedValue(null),
     ledgerSums: jest.fn().mockResolvedValue([]),
     listAllBalances: jest.fn().mockResolvedValue([]),
+    overview: jest.fn().mockResolvedValue({
+      items: { total: 0, active: 0, stocked: 0, registeredToday: 0 },
+      cells: { total: 0, holding: 0, shortage: 0 },
+      quantities: { onHand: '0', reserved: '0', blocked: '0' },
+      issues: { total: 0 },
+    }),
     appendMovement: jest.fn().mockImplementation((_tx, data) =>
       Promise.resolve({ id: `mov-${data.kind}`, ...data, postedAt: new Date(), createdAt: new Date() })
     ),
@@ -81,6 +87,26 @@ function makeDeps() {
     ),
     findTransfer: jest.fn(),
     listTransfers: jest.fn().mockResolvedValue({ items: [], total: 0 }),
+    transfersOverview: jest.fn().mockResolvedValue({
+      total: 0,
+      thisMonth: 0,
+      lastMonth: 0,
+      draft: 0,
+      inTransit: 0,
+      received: 0,
+      cancelled: 0,
+    }),
+    movementsOverview: jest.fn().mockResolvedValue({
+      today: {
+        total: 0,
+        yesterday: 0,
+        inboundQuantity: '0',
+        outboundQuantity: '0',
+        corrections: 0,
+        sourceWarehouses: 0,
+      },
+      ledger: { entries: 0, netQuantity: '0' },
+    }),
     setTransferStatus: jest.fn().mockResolvedValue({ count: 1 }),
     createIssue: jest.fn().mockImplementation((_t, data) => Promise.resolve({ id: 'issue-1', ...data, createdAt: new Date() })),
     listIssues: jest.fn().mockResolvedValue({ items: [], total: 0 }),
@@ -126,14 +152,18 @@ function makeDeps() {
     run: jest.fn().mockImplementation(async (work: (tx: object) => Promise<unknown>) => work({})),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  // The identity port — a read-side rendering aid; specs stand it up empty so a
+  // count row's «مسئول شمارش» resolves to `counter: null` unless a spec seeds it.
+  const identity = { profilesFor: jest.fn().mockResolvedValue(new Map()) };
   const service = new StockService(
     stock as never,
     items as never,
     warehouses as never,
     uow as never,
-    audit as never
+    audit as never,
+    identity as never
   );
-  return { service, stock, items, warehouses, uow, audit };
+  return { service, stock, items, warehouses, uow, audit, identity };
 }
 
 describe('StockService — receipts', () => {
@@ -492,5 +522,251 @@ describe('StockService — reconciliation and availability', () => {
     expect(result.balanced).toBe(0);
     expect(result.drifted).toHaveLength(1);
     expect(result.drifted[0].drift).toBe('-1.0000');
+  });
+});
+
+describe('StockService — the stock screen’s KPI strip', () => {
+  /**
+   * The strip above the ledger is a READ of one scope: `GET stock/overview`. These three tests
+   * pin the two things a KPI gets wrong silently — the arithmetic the service does itself on
+   * the repository's aggregate, and the scope it hands down to the database so the figures and
+   * the rows under them cannot describe different views. The third is the empty tenant, where
+   * a `null` sum has to become a number a stylesheet can print.
+   */
+  it('computes available from the repository’s aggregate, never from a page of rows', async () => {
+    const { service, stock } = makeDeps();
+    stock.overview.mockResolvedValueOnce({
+      items: { total: 1494, active: 1490, stocked: 1480, registeredToday: 12 },
+      cells: { total: 7, holding: 6, shortage: 1 },
+      quantities: { onHand: '1500.0000', reserved: '80.0000', blocked: '6.0000' },
+      issues: { total: 5 },
+    });
+
+    const overview = await service.overview(actor, {});
+
+    expect(overview.quantities).toEqual({
+      onHand: 1500,
+      reserved: 80,
+      blocked: 6,
+      available: 1414,
+    });
+    // The counts are the repository's answer, untouched — including `items.*`, which is the
+    // tenant's item master and is deliberately NOT narrowed by the screen's filter.
+    expect(overview.items).toEqual({
+      total: 1494,
+      active: 1490,
+      stocked: 1480,
+      registeredToday: 12,
+    });
+    expect(overview.cells).toEqual({ total: 7, holding: 6, shortage: 1 });
+    expect(overview.issues).toEqual({ total: 5 });
+  });
+
+  it('hands the strip’s filter down, so the numbers describe the rows beneath them', async () => {
+    const { service, stock } = makeDeps();
+
+    await service.overview(actor, { warehouseId: 'wh-1', search: 'بلبرینگ' });
+
+    expect(stock.overview).toHaveBeenCalledWith('tenant-1', {
+      warehouseId: 'wh-1',
+      search: 'بلبرینگ',
+    });
+  });
+
+  it('answers an empty view with numbers, not NaN', async () => {
+    const { service } = makeDeps();
+    const overview = await service.overview(actor, { warehouseId: 'wh-empty' });
+    expect(overview.quantities).toEqual({ onHand: 0, reserved: 0, blocked: 0, available: 0 });
+  });
+});
+
+describe('StockService — the transfers screen’s KPI strip', () => {
+  /**
+   * The strip above the transfer register is a READ of one scope: `GET stock/transfers/overview`.
+   * Its four cards are month and status FACTS, not properties of the register's filter, so these
+   * tests pin what a KPI gets wrong silently — the scope it is allowed to describe, and the
+   * arithmetic its captions rest on. The last two are the honesty cases: the four status counts
+   * must partition `total` (which is what lets the screen check the strip against itself), and an
+   * empty tenant must answer zeros that a stylesheet can print rather than `NaN`.
+   */
+  it('hands down the tenant and nothing else — a caption may not describe a filtered page', async () => {
+    const { service, stock } = makeDeps();
+
+    await service.transfersOverview(actor);
+
+    // ONE argument, because the repository read has no filter parameter: the trend caption cannot
+    // be narrowed by the chip the user clicked, so it can never contradict the rows below it.
+    expect(stock.transfersOverview).toHaveBeenCalledTimes(1);
+    expect(stock.transfersOverview).toHaveBeenCalledWith('tenant-1');
+    expect(stock.transfersOverview.mock.calls[0]).toHaveLength(1);
+  });
+
+  it('returns the repository’s counts untouched — every figure is a count, not a decimal', async () => {
+    const { service, stock } = makeDeps();
+    stock.transfersOverview.mockResolvedValueOnce({
+      total: 148,
+      thisMonth: 27,
+      lastMonth: 24,
+      draft: 4,
+      inTransit: 27,
+      received: 117,
+      cancelled: 0,
+    });
+
+    const overview = await service.transfersOverview(actor);
+
+    expect(overview).toEqual({
+      total: 148,
+      thisMonth: 27,
+      lastMonth: 24,
+      draft: 4,
+      inTransit: 27,
+      received: 117,
+      cancelled: 0,
+    });
+    // No decimal egress, so no conversion step: what the database counted is what the cards print.
+    expect(typeof overview.total).toBe('number');
+  });
+
+  it('returns four status counts that partition the total', async () => {
+    const { service, stock } = makeDeps();
+    stock.transfersOverview.mockResolvedValueOnce({
+      total: 13,
+      thisMonth: 5,
+      lastMonth: 2,
+      draft: 3,
+      inTransit: 4,
+      received: 5,
+      cancelled: 1,
+    });
+
+    const overview = await service.transfersOverview(actor);
+
+    expect(overview.draft + overview.inTransit + overview.received + overview.cancelled).toBe(
+      overview.total
+    );
+  });
+
+  it('answers an empty register with zeros, not NaN', async () => {
+    const { service } = makeDeps();
+
+    const overview = await service.transfersOverview(actor);
+
+    expect(overview).toEqual({
+      total: 0,
+      thisMonth: 0,
+      lastMonth: 0,
+      draft: 0,
+      inTransit: 0,
+      received: 0,
+      cancelled: 0,
+    });
+    // THE HONESTY CASE: the delivered card divides by `total`, so a bare `received / total` here
+    // would print «NaN٪» on an empty register — which is why that card guards `total === 0` and
+    // says «بدون انتقال ثبت‌شده» instead. This pins the denominator the guard exists to protect.
+    expect(Number.isNaN(overview.received / overview.total)).toBe(true);
+  });
+});
+
+describe('StockService — the ledger screen’s KPI strip', () => {
+  /**
+   * `GET inventory/stock/movements/overview` is the strip above the ledger TABLE, and the four
+   * cards' honesty rests on two things this boundary owns: the SCOPE (tenant-only, so a caption
+   * naming «امروز» cannot be narrowed by the search box) and the ONE conversion the wire needs
+   * (the `Decimal(18,4)` Σ text → numbers, because a percentage and a formatter cannot compute
+   * with the storage format). The list read next door takes the screen's filters; the strip must
+   * not — that difference is what the first test pins.
+   */
+  it('hands down the tenant and nothing else — a caption may not describe a filtered page', async () => {
+    const { service, stock } = makeDeps();
+
+    await service.movementsOverview(actor);
+
+    expect(stock.movementsOverview).toHaveBeenCalledTimes(1);
+    expect(stock.movementsOverview).toHaveBeenCalledWith('tenant-1');
+    expect(stock.movementsOverview.mock.calls[0]).toHaveLength(1);
+  });
+
+  it('converts the three Σ figures to numbers and leaves every count untouched', async () => {
+    const { service, stock } = makeDeps();
+    stock.movementsOverview.mockResolvedValueOnce({
+      today: {
+        total: 184,
+        yesterday: 161,
+        inboundQuantity: '92.5000',
+        outboundQuantity: '-76.0000',
+        corrections: 3,
+        sourceWarehouses: 6,
+      },
+      ledger: { entries: 1402, netQuantity: '240.0000' },
+    });
+
+    const overview = await service.movementsOverview(actor);
+
+    expect(overview).toEqual({
+      today: {
+        total: 184,
+        yesterday: 161,
+        inboundQuantity: 92.5,
+        outboundQuantity: -76,
+        corrections: 3,
+        sourceWarehouses: 6,
+      },
+      ledger: { entries: 1402, netQuantity: 240 },
+    });
+    // Decimal(18,4) leaves the system HERE: the card formats a number, never a string still
+    // carrying the storage format's trailing zeros.
+    expect(typeof overview.today.inboundQuantity).toBe('number');
+    expect(typeof overview.today.outboundQuantity).toBe('number');
+    expect(typeof overview.ledger.netQuantity).toBe('number');
+  });
+
+  it('reads an empty day as zeros the cards can print, not as NaN', async () => {
+    const { service } = makeDeps();
+
+    const overview = await service.movementsOverview(actor);
+
+    expect(overview.today).toEqual({
+      total: 0,
+      yesterday: 0,
+      inboundQuantity: 0,
+      outboundQuantity: 0,
+      corrections: 0,
+      sourceWarehouses: 0,
+    });
+    expect(overview.ledger).toEqual({ entries: 0, netQuantity: 0 });
+    // The «نرخ خطا» pill divides by `today.total`, so the guard the screen needs is this one: an
+    // unguarded division would print «NaN٪» on the first load of a brand-new tenant.
+    expect(Number.isNaN(overview.today.corrections / overview.today.total)).toBe(true);
+  });
+
+  it('forwards the ledger’s own filters and paging to the repository', async () => {
+    const { service, stock } = makeDeps();
+
+    await service.listMovements(
+      actor,
+      {
+        kind: 'TRANSFER_OUT',
+        warehouseId: 'wh-1',
+        search: 'QAVIS-ITEM-1',
+        from: '2026-10-19T00:00:00.000Z',
+      },
+      2,
+      25
+    );
+
+    // The screen's search box and period chip are the SERVER's predicates — a filter applied in
+    // the DOM would hide rows that the ledger's own totals still count.
+    expect(stock.listMovements).toHaveBeenCalledWith(
+      'tenant-1',
+      expect.objectContaining({
+        kind: 'TRANSFER_OUT',
+        warehouseId: 'wh-1',
+        search: 'QAVIS-ITEM-1',
+        from: '2026-10-19T00:00:00.000Z',
+      }),
+      2,
+      25
+    );
   });
 });

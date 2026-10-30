@@ -118,15 +118,25 @@ function makeService() {
     }),
   };
 
+  // The DIRECT_MANAGER workflow: `create` routes through `LeaveApprovalService` and `cancel`
+  // closes the flow it opened. Stubbed as inert here — these tests pin the REQUEST rules
+  // (period, type, status, tenancy); the routing contract itself is pinned in
+  // `leave-direct-manager-workflow.spec.ts` against a `routeToDirectManager` that records.
+  const approvals = {
+    routeToDirectManager: jest.fn().mockResolvedValue(undefined),
+    closeOnWithdrawal: jest.fn().mockResolvedValue(null),
+  };
+
   const service = new LeaveService(
     new LeaveRepository(prisma as never),
     employees as never,
     employment as never,
     audit as never,
-    policies as never
+    policies as never,
+    approvals as never
   );
 
-  return { service, prisma, employees, employment, policies, audit };
+  return { service, prisma, employees, employment, policies, audit, approvals };
 }
 
 /** The labels every register read carries — pinned, so a row renders without a second query. */

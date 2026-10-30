@@ -75,6 +75,10 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   },
   { href: '/admin/profile' },
   { href: '/admin/notifications' },
+  // The announcements destination added to the shell row above پیام‌ها: the page
+  // serves the employee feed to any authenticated user and the management
+  // workspace behind `announcements.manage` server-side — so no target-level gate.
+  { href: '/admin/announcements' },
   { href: '/admin/messages' },
   { href: '/admin/calendar' },
   { href: '/admin/directory', permission: Permissions.ADMIN_USERS_READ },
@@ -128,18 +132,15 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   { href: '/admin/hr/employees', permission: Permissions.HR_EMPLOYEES_READ },
   { href: '/admin/hr/organization', permission: Permissions.HR_ORGANIZATION_READ },
   { href: '/admin/hr/positions', permission: Permissions.HR_POSITIONS_READ },
-  // Phase 51-HR-2E. The attendance register, gated on `hr.attendance.read` — the read
-  // `AttendanceController.list` enforces, seeded in core_db by
-  // 20260918130000_seed_hr_attendance_permission_grants. `hr.attendance.manage` is
-  // deliberately not used: a READ is what entitles a user to open the page, exactly as on
-  // the three entries above. ONE entry, because the register has one exact route — a row's
-  // own id is never a nav target (an allowlist cannot hold a database id).
-  { href: '/admin/hr/attendance', permission: Permissions.HR_ATTENDANCE_READ },
-  // Phase 51-HR-2F. The personnel traffic report. ONE more entry, on the SAME read the register
-  // is gated on (`hr.attendance.read`), because the report is that same endpoint read with a
-  // bounded window: this phase added a screen, not an API route. A second read would have made
-  // a favourite stop resolving for a user who can still read the register.
-  { href: '/admin/hr/traffic-report', permission: Permissions.HR_ATTENDANCE_READ },
+  // Canonical personnel traffic report; legacy administrative routes redirect here.
+  { href: '/admin/reporting/hr/personnel-traffic', permission: Permissions.HR_ATTENDANCE_READ },
+  { href: '/admin/settings/attendance-visibility', permission: Permissions.HR_ATTENDANCE_SCOPE_MANAGE },
+  // Self-service attendance. ONE more entry, gated on its OWN permission —
+  // `hr.attendance.read.self`, which `AttendanceController.listMine` enforces and
+  // `20261023120000_seed_hr_attendance_self_permission` seeds for SUPER_ADMIN, ADMIN
+  // and EMPLOYEE. A staff account holding ONLY this grant favourites exactly this page
+  // and no other HR route, which is the boundary in one line.
+  { href: '/admin/hr/my-attendance', permission: Permissions.HR_ATTENDANCE_READ_SELF },
   // Phase 51-HR-3A. The leave register. Gated on `hr.leave.read` — the read BOTH leave
   // controllers enforce (`LeaveRequestsController.list` and `LeaveTypesController.list`) and the
   // read `20260919120000_seed_hr_leave_permission_grants` seeds, so the gate is real rather than
@@ -149,7 +150,13 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   // ONE entry. The tenant's leave CATALOGUE (`/hr/leave-types`) has no route of its own — it is
   // rendered inside the register — so the allowlist has nothing further to declare, and a
   // request's id is never a nav target for the same reason an employee's is not.
-  { href: '/admin/hr/leave', permission: Permissions.HR_LEAVE_READ },
+  { href: '/admin/hr/leave', anyOfPermissions: [Permissions.HR_LEAVE_READ_SELF, Permissions.HR_LEAVE_READ_TEAM, Permissions.HR_LEAVE_READ, Permissions.HR_LEAVE_APPROVE] },
+  // The MANAGER leave surfaces. TWO further entries, each on the grant its own route enforces:
+  // the approval queue answers to `hr.leave.approve` — the read `LeaveRequestsController.
+  // listPendingApprovals` enforces, and the screen deliberately does not consult `hr.leave.read` —
+  // and the direct-reports register answers to `hr.leave.read.team`, whose scope is the reporting
+  // line resolved server-side. A favourite pinned under either grant stops resolving the moment it
+  // is revoked, the same rule as every row above.
   // Phase 54-I. The leave-policy CONFIGURATION and simulation surface. Gated on
   // `hr.leave.policy` — the grant the simulate route, version authoring and publish all enforce
   // (see `leave-policies.controller.ts`). DIFFERENT from the row above on purpose: the register
@@ -188,8 +195,10 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   // ONE entry per route, and no fourth: `POST /hr/missions/:id/...` and the per-version policy
   // routes all embed an id, and an allowlist target must be exact and database-independent —
   // exactly why `/admin/hr/employees/:id` is absent.
-  { href: '/admin/hr/missions', permission: Permissions.HR_MISSION_READ },
-  { href: '/admin/hr/missions/approvals', permission: Permissions.HR_MISSION_APPROVE },
+  { href: '/admin/hr/missions', anyOfPermissions: [Permissions.HR_MISSION_READ_SELF, Permissions.HR_MISSION_READ_TEAM, Permissions.HR_MISSION_READ, Permissions.HR_MISSION_APPROVE] },
+  // The direct-reports register — `hr.mission.read.team`, the grant `MissionController.listTeam`
+  // enforces. NOT `hr.mission.read`: the team scope is resolved from the actor's reporting line
+  // server-side, and a read-only operator is not entitled to it.
   { href: '/admin/hr/missions/configuration', permission: Permissions.HR_MISSION_POLICY },
   // PHASE UI-1: Procurement. THREE entries, one per declared row, each gated on the
   // permission its own read enforces: `commerce.read` on the module home and the register

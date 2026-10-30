@@ -15,6 +15,8 @@ import { TokenIssuer } from '../platform/auth/token-issuer';
 import { TokenPolicy } from '../platform/auth/token-policy';
 import { TokenPermissionSource } from '../platform/auth/token-permission-source';
 import { PermissionSource } from '../platform/auth/permission-source.contract';
+import { InMemoryRevocationRegistry } from '../platform/auth/token-revocation';
+import { PrincipalRevocationService } from './principal-revocation.service';
 import { TOKEN_AUDIENCE, TOKEN_ISSUER } from '../platform/auth/token-contract';
 
 const mockUser = {
@@ -85,6 +87,23 @@ describe('AuthService', () => {
           useValue: {
             publish: jest.fn().mockResolvedValue(undefined),
           },
+        },
+        /**
+         * Phase 7.29: `incrementTokenVersion` is a thin delegate now, so the ONE revocation act has to
+         * be in this graph. It is the REAL class over this suite's doubles (the mocked `PrismaService`
+         * and `NotificationPublisher`) with a REAL deny-set, which is what keeps the two assertions
+         * below — "the durable write happens, then the event is published with the committed version"
+         * — about product code rather than about a re-implementation.
+         */
+        {
+          provide: PrincipalRevocationService,
+          useFactory: (prismaService: PrismaService, publisher: NotificationPublisher) =>
+            new PrincipalRevocationService(
+              prismaService,
+              new InMemoryRevocationRegistry(300),
+              publisher,
+            ),
+          inject: [PrismaService, NotificationPublisher],
         },
         {
           provide: TokenHashService,

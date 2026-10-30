@@ -217,6 +217,20 @@ const baseSchema = z.object({
     'MAX_PERMISSIONS_PER_TOKEN must be a positive whole number',
     200,
   ),
+  // Phase 7.29: how often an OPEN WebSocket re-asks the durable principal-status question, per user.
+  //
+  // It exists because a socket's handshake is the only verification an open connection performs, and
+  // the broker feed that closes such sockets is an OPTIONAL dependency: a process with no broker (or
+  // whose consumer is disconnected) would otherwise hold a revoked user's socket until the access
+  // token expired on its own. This value is that process's detection bound — NOT a cache lifetime:
+  // the answer is never reused, only the decision to ask again is gated.
+  //
+  // Optional with a default of 30000, and the reader (`principalRecheckIntervalMs`, messaging
+  // gateway) clamps whatever it gets to [1000, 300000]: a typo can neither turn the check into a
+  // per-frame query nor push the window past the TTL it is meant to bound.
+  AUTH_PRINCIPAL_RECHECK_MS: optionalPositiveInt(
+    'AUTH_PRINCIPAL_RECHECK_MS must be a positive whole number of milliseconds',
+  ),
   // The legacy access-token lifetime. Previously read by the refresh path as
   // `JWT_EXPIRES_IN || '15m'` while the login path hard-coded `15m`; both now use this.
   JWT_EXPIRES_IN: z.preprocess(emptyToUndefined, z.string().default('15m')),
@@ -224,6 +238,34 @@ const baseSchema = z.object({
   CORS_ORIGINS: z.string().optional(),
   CORS_ORIGIN: z.string().optional(),
 
+  // PHASE 8.1 — PUBLIC LEAD INTAKE.
+  //
+  // `PUBLIC_LEAD_TENANT_CODE` names the ONE tenant (Tenant.code, unique) that owns leads
+  // submitted from the public marketing site. It is optional here so that every runtime that
+  // does not serve a public form still boots; when it is unset the intake route answers 503
+  // LEAD_INTAKE_NOT_CONFIGURED rather than storing nothing and reporting success.
+  //
+  // It is deliberately a CODE and not an id: a code is what an operator can read in the
+  // database, and resolving it is one indexed lookup. It is a CONFIGURATION fact, never a
+  // request fact — no body field, query parameter or header can override it.
+  PUBLIC_LEAD_TENANT_CODE: z.string().optional(),
+  //
+  // The public form's own rate budget (per IP). Separate from `RATE_LIMIT_*` because the two
+  // protect different things: an auth lockout must be tight, while one office address may
+  // legitimately submit several forms in a day.
+  PUBLIC_LEAD_RATE_LIMIT_MAX: z.coerce.number().int().positive().optional(),
+  PUBLIC_LEAD_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().optional(),
+
+  // PHASE 8.3 — THE PUBLIC ROI CALCULATOR.
+  //
+  // Its own rate budget, per IP, for the same reason the lead form and the pricing estimate have
+  // theirs: it bounds a different kind of traffic. The ROI route writes NO row and reads nothing
+  // when public pricing is off, so this limit protects computation rather than storage — which is
+  // why it can be larger than the lead form's and smaller than the price-list budget.
+  // It is optional: unset means 20 requests per hour, the value declared in the rate-limiting
+  // middleware, so a deployment that never heard of this phase still has a bound.
+  PUBLIC_ROI_RATE_LIMIT_MAX: z.coerce.number().int().positive().optional(),
+  PUBLIC_ROI_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().optional(),
   MAX_ACTIVE_SESSIONS_PER_USER: z.coerce.number().int().positive().default(10),
 
   AI_CONFIG_ENCRYPTION_KEY: z.string().optional(),

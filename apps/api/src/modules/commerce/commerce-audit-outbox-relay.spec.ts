@@ -125,6 +125,25 @@ describe('CommerceAuditOutboxRelayService', () => {
     expect(prisma.auditOutbox.delete).not.toHaveBeenCalled();
   });
 
+  it('parks an actor-FK rejection on its FIRST attempt, never as a success', async () => {
+    // PHASE 7.12: `AUDIT_ACTOR_UNRESOLVED` is the one rejection parked immediately — the platform
+    // accepted the event and could not prove its actor exists, which no retry repairs. `FK_VIOLATION`
+    // above is a DIFFERENT code and keeps the 100-attempt park, so this asserts the pair.
+    const { relay, prisma, auditPort } = buildRelay();
+    prisma.auditOutbox.findMany.mockResolvedValue([makeRow({ attempts: 0 })]);
+    auditPort.record.mockResolvedValue({ status: 'rejected', code: 'AUDIT_ACTOR_UNRESOLVED' });
+
+    const before = Date.now();
+    await relay.relay();
+
+    const updateCall = prisma.auditOutbox.update.mock.calls[0][0];
+    expect(updateCall.data.attempts).toBe(1);
+    // 24h, not the 60-second first step: off the backoff loop on the FIRST attempt.
+    expect(updateCall.data.nextAt.getTime() - before).toBeGreaterThanOrEqual(86_000_000);
+    // The row is KEPT — never deleted, so the event and its actor remain recoverable by hand.
+    expect(prisma.auditOutbox.delete).not.toHaveBeenCalled();
+  });
+
   it('parks a conflict IMMEDIATELY — an integrity incident is never hot-looped', async () => {
     const { relay, prisma, auditPort } = buildRelay();
     prisma.auditOutbox.findMany.mockResolvedValue([makeRow()]);

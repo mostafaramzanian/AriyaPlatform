@@ -6,9 +6,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
 import {
   USER_DIRECTORY,
   type UserDirectoryContract,
@@ -193,7 +195,8 @@ export class BomHeaderService {
   constructor(
     private readonly repository: BomHeaderRepository,
     private readonly audit: ProductionAuditGateway,
-    @Inject(USER_DIRECTORY) private readonly directory: UserDirectoryContract
+    @Inject(USER_DIRECTORY) private readonly directory: UserDirectoryContract,
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
   ) {}
 
   /**
@@ -571,6 +574,8 @@ export class BomHeaderService {
       );
     }
 
+    this.fanout(actor, [current.approverUserId], { id, kind: 'bom', status: 'SUBMITTED' });
+
     return toBomHeaderView(updated);
   }
 /**
@@ -659,7 +664,16 @@ export class BomHeaderService {
       );
     }
 
+    this.fanout(actor, [current.requesterUserId], { id, kind: 'bom', status: next });
+
     return toBomHeaderView(updated);
+  }
+
+  private fanout(actor: BomActor, userIds: (string | null | undefined)[], payload: unknown): void {
+    if (!this.registry) return;
+    const audience = new Set(userIds.filter((id): id is string => typeof id === 'string' && id.length > 0));
+    if (actor.userId) audience.delete(actor.userId);
+    if (audience.size > 0) this.registry.publishToUsers([...audience], 'request.status_changed', payload);
   }
 
   // ---------------------------------------------------------------------------

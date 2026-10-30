@@ -11,6 +11,7 @@ import { CheckRequestController } from './check-request/check-request.controller
 import { CheckProcessController } from './check-request/check-process.controller';
 import { CheckRequestRepository } from './check-request/check-request.repository';
 import { CheckRequestService } from './check-request/check-request.service';
+import { CheckRequestInboxSource } from './check-request/check-request-inbox.source';
 import { CheckAttachmentRepository } from './check-request/check-attachment.repository';
 import { CheckAttachmentService } from './check-request/check-attachment.service';
 import { PurchaseOrderReferenceModule } from '../purchase-order-reference/purchase-order-reference.module';
@@ -94,6 +95,7 @@ import { PurchaseOrderReferenceModule } from '../purchase-order-reference/purcha
     // columns; the service above it is this module's own application surface.
     CheckRequestRepository,
     CheckRequestService,
+    CheckRequestInboxSource,
     // The CheckAttachment slice: a child of the request above, scoped to one request of
     // one tenant on every call, and the only writer of `CheckAttachment`. Its service
     // shares the request repository for the state guard rather than reaching `finance_db`

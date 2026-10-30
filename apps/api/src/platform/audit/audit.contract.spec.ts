@@ -7,14 +7,18 @@ import {
   MAX_AUDIT_ID_LENGTH,
   PLATFORM_AUDIT_CONTRACT,
   auditEventDigest,
+  auditRejectionDisposition,
+  auditRejectionParksOnFirstAttempt,
   auditRoutingKey,
   canonicalAuditJson,
+  historicalAuditActorId,
   isAuditId,
   toAuditEnvelope,
   validateAuditEvent,
   type AuditDigestSubject,
   type AuditEvent,
   type AuditEventInput,
+  type AuditRejectionCode,
 } from './audit.contract';
 
 /**
@@ -369,5 +373,120 @@ describe('platform.audit@v1 contract', () => {
         auditEventDigest(subject({ requestId: '' }))
       );
     });
+  });
+
+  describe('the rejection disposition — what a code means to a caller that CAN retry (PHASE 7.12)', () => {
+    /**
+     * Every member the ENVELOPE vocabulary can produce. Listed rather than derived: a type has no
+     * runtime form, so this list is where a new member has to be added deliberately — and the
+     * assertions below are what make forgetting it visible.
+     */
+    const ENVELOPE_CODES: AuditRejectionCode[] = [
+      'AUDIT_ENVELOPE_INVALID',
+      'AUDIT_CONTRACT_MISMATCH',
+      'AUDIT_ID_MISSING',
+      'AUDIT_ID_INVALID',
+      'AUDIT_TENANT_MISSING',
+      'AUDIT_ACTION_MISSING',
+      'AUDIT_RESOURCE_MISSING',
+      'AUDIT_RESOURCE_ID_MISSING',
+    ];
+
+    /** The two members that describe a DATABASE outcome rather than a verdict on the envelope. */
+    const WRITE_CODES: AuditRejectionCode[] = ['AUDIT_WRITE_FAILED', 'AUDIT_ACTOR_UNRESOLVED'];
+
+    it('calls ONE code transient — the one an outage can cure — and every other code deterministic', () => {
+      // The four relays and the queue consumer all ask this question; if two of them answered it
+      // differently, one failure class would be retried where the other is parked.
+      expect(auditRejectionDisposition('AUDIT_WRITE_FAILED')).toBe('transient');
+      expect(auditRejectionDisposition('AUDIT_ACTOR_UNRESOLVED')).toBe('deterministic');
+
+      for (const code of ENVELOPE_CODES) {
+        expect(auditRejectionDisposition(code)).toBe('deterministic');
+      }
+    });
+
+    it('parks on the FIRST attempt for the actor code ONLY, so the rule cannot widen by accident', () => {
+      const vocabulary: AuditRejectionCode[] = [...WRITE_CODES, ...ENVELOPE_CODES];
+
+      // Exactly one member of the whole vocabulary, asserted as a LIST: a second early-parking
+      // code has to be added here on purpose rather than inherit the behaviour.
+      expect(vocabulary.filter(auditRejectionParksOnFirstAttempt)).toEqual([
+        'AUDIT_ACTOR_UNRESOLVED',
+      ]);
+    });
+
+    it('never parks a code the table calls transient, and no envelope code either', () => {
+      // The predicate's guard: a transient failure must keep its backoff even if the code-specific
+      // branch is later edited to include it, so "park now" cannot leak onto an outage.
+      expect(auditRejectionParksOnFirstAttempt('AUDIT_WRITE_FAILED')).toBe(false);
+
+      for (const code of ENVELOPE_CODES) {
+        expect(auditRejectionParksOnFirstAttempt(code)).toBe(false);
+      }
+    });
+
+    it('cannot be produced by VALIDATION: no malformed envelope yields a write-outcome code', () => {
+      // The WRITER produces those two; `validateAuditEvent` never may. A refactor that reused the
+      // union for validation codes would report a producer's malformed event as a database failure
+      // — and the relay would park it, or the consumer drop it, for the wrong reason.
+      const malformed: unknown[] = [
+        null,
+        'a string',
+        42,
+        [],
+        {},
+        { contract: PLATFORM_AUDIT_CONTRACT },
+        envelope({ tenantId: '' }),
+        envelope({ auditId: 'req-1' }),
+        envelope({ action: undefined as unknown as string }),
+      ];
+
+      for (const value of malformed) {
+        const validation = validateAuditEvent(value);
+
+        expect(validation.ok).toBe(false);
+
+        if (!validation.ok) {
+          expect(WRITE_CODES).not.toContain(validation.code);
+        }
+      }
+    });
+  });
+});
+
+/**
+ * PHASE 7.13 - the historical actor identity, as ONE function.
+ *
+ * The rule this pins is small and load-bearing: the SNAPSHOT wins, the relation is the legacy
+ * fallback, and `null` means "this row can prove nothing about its actor" - which is a fact, not
+ * a gap to be filled by guessing.
+ */
+describe('historicalAuditActorId (PHASE 7.13)', () => {
+  it('prefers the immutable snapshot over the relation', () => {
+    expect(historicalAuditActorId({ actorIdSnapshot: 'user-1', userId: 'user-1' })).toBe('user-1');
+    // The case the phase exists for: the relation is gone, the identity is not.
+    expect(historicalAuditActorId({ actorIdSnapshot: 'user-1', userId: null })).toBe('user-1');
+    // A row whose two columns disagree can only exist if something wrote them differently, and
+    // the snapshot - the value the producer supplied - is the authoritative side by definition.
+    expect(historicalAuditActorId({ actorIdSnapshot: 'user-1', userId: 'user-2' })).toBe('user-1');
+  });
+
+  it('falls back to the relation for a legacy row, so historical digests keep their meaning', () => {
+    expect(historicalAuditActorId({ actorIdSnapshot: null, userId: 'user-2' })).toBe('user-2');
+    // Absent is the same statement as null: a column that was never written holds no identity.
+    expect(historicalAuditActorId({ userId: 'user-2' })).toBe('user-2');
+  });
+
+  it('answers null when the row can prove nothing - it never invents an actor', () => {
+    expect(historicalAuditActorId({})).toBeNull();
+    expect(historicalAuditActorId({ actorIdSnapshot: null, userId: null })).toBeNull();
+  });
+
+  it('is a pure rendering: it neither repairs nor mutates the row it is given', () => {
+    const row = { actorIdSnapshot: 'user-1', userId: null };
+
+    expect(historicalAuditActorId(row)).toBe(historicalAuditActorId({ ...row }));
+    expect(row).toEqual({ actorIdSnapshot: 'user-1', userId: null });
   });
 });

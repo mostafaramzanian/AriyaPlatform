@@ -3,10 +3,12 @@ import { PrismaService } from '../../database/prisma.service';
 import { redactPayload } from '../../common/audit-redactor.util';
 import {
   auditEventDigest,
+  historicalAuditActorId,
   toAuditEnvelope,
   validateAuditEvent,
   validateAuditReadQuery,
   type AuditDigestSubject,
+  type AuditEvent,
   type AuditEventInput,
   type AuditPort,
   type AuditReadItem,
@@ -14,6 +16,42 @@ import {
   type AuditReadResult,
   type AuditRecordResult,
 } from './audit.contract';
+
+/**
+ * The PostgreSQL constraint name Prisma reports for the actor foreign key.
+ *
+ * MEASURED, not guessed: the nine historical outbox rows produce `P2003` with
+ * `meta.field_name: 'AuditLog_userId_fkey (index)'` (`logs/api-out-2.log`, PHASE 7.9/7.10), and
+ * `apps/api/test/hr.e2e-spec.ts:1747-1752` records the same `'<name> (index)'` shape for a
+ * differently named constraint. The suffix is Prisma's, so BOTH spellings are accepted below.
+ */
+const ACTOR_FK_CONSTRAINT = 'AuditLog_userId_fkey';
+
+/**
+ * Is this failure the ACTOR foreign key refusing the write? (PHASE 7.11 §4.2b / PHASE 7.12)
+ *
+ * A BARE `P2003` IS NOT ENOUGH. `AuditLog` has more than one referenceable column in every
+ * plausible schema change, and a caller that parked "some foreign key" would park the wrong
+ * class of failure — so the discriminator is `meta.field_name`, which Prisma fills from the
+ * PostgreSQL constraint name: the exact detail this method was already being handed and
+ * discarding (PHASE-7.11 §2.5).
+ *
+ * The NAME is compared, never a substring, so a future `AuditLog_tenantId_fkey` cannot match and
+ * neither can an `XAuditLog_userId_fkey`. The error MESSAGE is never consulted: this codebase's
+ * rule is "by CODE, never by message", because a message is a driver's prose while a code and a
+ * constraint name are contract.
+ */
+function actorUnresolved(err: unknown): boolean {
+  const failure = err as { code?: string; meta?: { field_name?: unknown } } | null;
+
+  if (failure?.code !== 'P2003') return false;
+
+  const field = failure.meta?.field_name;
+
+  if (typeof field !== 'string') return false;
+
+  return field === ACTOR_FK_CONSTRAINT || field === `${ACTOR_FK_CONSTRAINT} (index)`;
+}
 
 /**
  * Phase ARCH-3B (§3/§6/§14): the CORE binding of the audit port.
@@ -28,6 +66,17 @@ import {
  * size, and it SELECTS a least-privilege projection so a sensitive column never leaves the
  * database even if the mapping changed. The phase contract is
  * docs/PHASE-P-AUDIT-READ-CONTRACT.md.
+ *
+ * PHASE 7.13 - THE ACTOR'S IDENTITY OUTLIVES THE ACTOR
+ * ----------------------------------------------------
+ * `AuditLog."userId"` is a relation with `ON DELETE SET NULL`, so deleting a user used to erase
+ * the actor from every row that named them, and - because the digest reads that column - it also
+ * made those rows unverifiable. Every new row therefore ALSO carries `actorIdSnapshot`, the
+ * producer's own `actorId`, written by the SAME insert (no lookup, no extra round trip) and never
+ * updated. When the actor constraint refuses a write, this class attempts exactly ONE fallback
+ * insert that drops the relational link and keeps the snapshot, so the trail records WHO acted
+ * even after the user is gone, while the foreign key keeps its integrity guarantees. The full
+ * reasoning lives on `historicalAuditActorId` in the contract.
  *
  * WHY IT DUPLICATES *SOME* OF `AuditService` RATHER THAN DELEGATING TO IT
  * ---------------------------------------------------------------------
@@ -89,6 +138,35 @@ export class PlatformAuditService implements AuditPort {
     const subject = redactedSubject(event);
     const digest = auditEventDigest(subject);
 
+    // PHASE 7.13: the row's data is built ONCE, BEFORE either insert, so the primary insert and
+    // the single fallback insert cannot disagree about what the event says - they differ in
+    // exactly one key, and that key is the relational link.
+    const data = {
+      auditId: event.auditId,
+      tenantId: event.tenantId,
+      requestId: subject.requestId ?? '',
+      correlationId: subject.correlationId ?? undefined,
+      userId: subject.actorId ?? undefined,
+      // THE HISTORICAL IDENTITY, WRITTEN BY THIS SAME INSERT. It is the producer's own `actorId`
+      // - not the result of a lookup - so the equality with `userId` above is true BY
+      // CONSTRUCTION whenever the relation is written at all, and the snapshot is what survives
+      // the day that user is deleted. No preflight `SELECT`, no second round trip: this is the
+      // structural performance gate of PHASE 7.13.
+      actorIdSnapshot: subject.actorId ?? undefined,
+      ipAddress: subject.ip ?? undefined,
+      userAgent: subject.userAgent ?? undefined,
+      sessionId: subject.sessionId ?? undefined,
+      action: subject.action,
+      resourceType: subject.resource,
+      resourceId: subject.resourceId,
+      oldValue: subject.oldValue ?? undefined,
+      newValue: subject.newValue ?? undefined,
+      changedFields: subject.changedFields ?? [],
+      success: subject.success ?? true,
+      reason: subject.reason ?? undefined,
+      durationMs: subject.durationMs ?? undefined,
+    };
+
     try {
       const existing = await this.prisma.auditLog.findUnique({
         where: { auditId: event.auditId },
@@ -98,52 +176,96 @@ export class PlatformAuditService implements AuditPort {
         return this.classify(existing, subject, digest);
       }
 
-      const row = await this.prisma.auditLog.create({
-        data: {
-          auditId: event.auditId,
-          tenantId: event.tenantId,
-          requestId: subject.requestId ?? '',
-          correlationId: subject.correlationId ?? undefined,
-          userId: subject.actorId ?? undefined,
-          ipAddress: subject.ip ?? undefined,
-          userAgent: subject.userAgent ?? undefined,
-          sessionId: subject.sessionId ?? undefined,
-          action: subject.action,
-          resourceType: subject.resource,
-          resourceId: subject.resourceId,
-          oldValue: subject.oldValue ?? undefined,
-          newValue: subject.newValue ?? undefined,
-          changedFields: subject.changedFields ?? [],
-          success: subject.success ?? true,
-          reason: subject.reason ?? undefined,
-          durationMs: subject.durationMs ?? undefined,
-        },
-      });
+      const row = await this.prisma.auditLog.create({ data });
 
       return { status: 'recorded', auditId: event.auditId, auditLogId: row.id };
     } catch (err) {
-      // A concurrent writer inserted the same `auditId` between the read and the write. That is
-      // not an error: re-read and classify, exactly as the non-racing path does.
-      if ((err as { code?: string })?.code === 'P2002') {
-        const raced = await this.prisma.auditLog
-          .findUnique({ where: { auditId: event.auditId } })
-          .catch(() => null);
+      // PHASE 7.13: THE ONE PERMITTED FALLBACK. `actorUnresolved` matched the ACTOR constraint by
+      // name, i.e. PostgreSQL just told us that the user this event names no longer exists. The
+      // event itself is fine and its actor is KNOWN - `data.actorIdSnapshot` is the producer's own
+      // `actorId`, never a lookup result - so exactly ONE insert is attempted, with the relational
+      // link dropped and the snapshot intact.
+      //
+      // WHY THIS IS NOT REWRITING HISTORY. Nothing about the event changes: the identity that
+      // identifies it (`auditId`) and the identity of its actor (`actorIdSnapshot`) are preserved
+      // verbatim, so the stored row digests EXACTLY as the arriving event does and a redelivery
+      // stays a `duplicate` instead of becoming a false `conflict` alarm. What is dropped is only
+      // the foreign key's claim that the actor is still a live `User` - a claim the database has
+      // just refuted.
+      //
+      // WHY ONLY THIS ERROR, AND ONLY ONCE. The matcher accepts the actor constraint's NAME and
+      // nothing else, so a refusal by another constraint and every general persistence failure
+      // keep the path they had (retryable, `AUDIT_WRITE_FAILED`); and the fallback does not
+      // recurse, so a second refusal is REPORTED by `failed` rather than retried in a loop.
+      if (actorUnresolved(err)) {
+        try {
+          const row = await this.prisma.auditLog.create({
+            data: { ...data, userId: undefined },
+          });
 
-        if (raced) return this.classify(raced, subject, digest);
+          this.logger.warn(
+            {
+              // The raw failure is kept for the same reason PHASE 7.12 kept it: this is the only
+              // place the PostgreSQL constraint name survives, and an operator asking "why is this
+              // row unlinked?" needs it.
+              err,
+              auditId: event.auditId,
+              auditLogId: row.id,
+              actorId: subject.actorId,
+              stage: 'record.actor.unlinked',
+            },
+            'Audit actor is no longer resolvable - recorded with the actor snapshot and no relational link'
+          );
+
+          return { status: 'recorded', auditId: event.auditId, auditLogId: row.id };
+        } catch (fallbackErr) {
+          return this.failed(fallbackErr, event, subject, digest);
+        }
       }
 
-      this.logger.error(
-        { err, auditId: event.auditId, tenantId: event.tenantId },
-        'Failed to persist a platform audit event'
-      );
-
-      return {
-        status: 'rejected',
-        auditId: event.auditId,
-        auditLogId: null,
-        code: 'AUDIT_WRITE_FAILED',
-      };
+      return this.failed(err, event, subject, digest);
     }
+  }
+
+  /**
+   * The ONE rejection path - shared by the primary insert and by the single fallback insert
+   * (PHASE 7.13), so that the two cannot report the same database answer differently.
+   *
+   * A `P2002` unique violation means a CONCURRENT writer inserted the same `auditId` between the
+   * read and the write. That is not an error: re-read and classify exactly as the non-racing path
+   * does. The fallback insert must ask the same question, because it is an insert like any other
+   * and can lose the same race.
+   *
+   * Everything else is REPORTED, never raised - a completed business mutation must not become a
+   * 500 because its audit row could not be written - with the ONE deterministic code this class
+   * can name (PHASE 7.12): the actor constraint means "this row needs a data fix", everything else
+   * stays `AUDIT_WRITE_FAILED`, i.e. "this could be an outage: retry me".
+   */
+  private async failed(
+    err: unknown,
+    event: AuditEvent,
+    subject: AuditDigestSubject,
+    digest: string
+  ): Promise<AuditRecordResult> {
+    if ((err as { code?: string })?.code === 'P2002') {
+      const raced = await this.prisma.auditLog
+        .findUnique({ where: { auditId: event.auditId } })
+        .catch(() => null);
+
+      if (raced) return this.classify(raced, subject, digest);
+    }
+
+    this.logger.error(
+      { err, auditId: event.auditId, tenantId: event.tenantId },
+      'Failed to persist a platform audit event'
+    );
+
+    return {
+      status: 'rejected',
+      auditId: event.auditId,
+      auditLogId: null,
+      code: actorUnresolved(err) ? 'AUDIT_ACTOR_UNRESOLVED' : 'AUDIT_WRITE_FAILED',
+    };
   }
 
   /**
@@ -286,6 +408,11 @@ interface StoredAuditRow {
   requestId: string;
   correlationId: string | null;
   userId: string | null;
+  /**
+   * PHASE 7.13: the actor's IMMUTABLE identity. It is `null` on every row written before this
+   * phase, which is exactly why the digest still has to be able to fall back to `userId`.
+   */
+  actorIdSnapshot: string | null;
   ipAddress: string | null;
   userAgent: string | null;
   sessionId: string | null;
@@ -354,6 +481,12 @@ function redactedSubject(event: AuditEventInput): AuditDigestSubject {
  * `resourceType`/`userId`/`ipAddress` are the table's names for `resource`/`actorId`/`ip`; the
  * mapping is here, in one place, so the two renderings of one event cannot drift apart.
  *
+ * PHASE 7.13: `actorId` is rendered by `historicalAuditActorId`, NOT from `userId` directly. The
+ * two agree for every row whose relational link is intact - the snapshot is written from the same
+ * `subject.actorId` - and they differ exactly where the old rendering was WRONG: a row whose actor
+ * was deleted. Reading `userId` there compared `null` against the arriving actor and turned a
+ * replay into a conflict; reading the snapshot compares the actor with the actor.
+ *
  * `auditId` is taken from the CALLER rather than from the row: the arriving event is the
  * authority on the identity being compared — the row is looked up BY that identity — and
  * hard-coding it here once made every replay compare `'<id>'` against `''`.
@@ -364,7 +497,7 @@ function storedSubject(row: StoredAuditRow, auditId: string): AuditDigestSubject
     tenantId: row.tenantId,
     requestId: row.requestId,
     correlationId: row.correlationId,
-    actorId: row.userId,
+    actorId: historicalAuditActorId(row),
     action: row.action,
     resource: row.resourceType,
     resourceId: row.resourceId,
@@ -394,6 +527,11 @@ const SAFE_AUDIT_SELECT = {
   resourceId: true,
   action: true,
   userId: true,
+  // PHASE 7.13: the actor's historical identity. Read because it is the SAME class of datum the
+  // projection already exposes (`actorId`) - a row's actor is not a secret from a tenant-scoped
+  // reader - and because a row whose user was deleted would otherwise report `actorId: null`,
+  // which is a lie about the trail rather than a redaction of it.
+  actorIdSnapshot: true,
   success: true,
   reason: true,
   changedFields: true,
@@ -407,6 +545,8 @@ interface SafeAuditRow {
   resourceId: string;
   action: string;
   userId: string | null;
+  /** PHASE 7.13: read so the projection can answer with the actor the row can still prove. */
+  actorIdSnapshot: string | null;
   success: boolean;
   reason: string | null;
   changedFields: string[];
@@ -439,7 +579,7 @@ function toReadItem(row: SafeAuditRow): AuditReadItem {
     resource: row.resourceType,
     resourceId: row.resourceId,
     action: row.action,
-    actorId: row.userId,
+    actorId: historicalAuditActorId(row),
     success: row.success,
     reason: row.reason,
     changedFields: row.changedFields ?? [],

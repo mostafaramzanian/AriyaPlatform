@@ -62,6 +62,7 @@ import { WorkflowLineRoutingController } from './workflow/workflow-line-routing.
 import { WorkflowExecutionController } from './workflow/workflow-execution.controller';
 import { PendingDecisionsController } from './pending/pending-decisions.controller';
 import { PendingDecisionsService } from './pending/pending-decisions.service';
+import { CommerceInboxSource } from './pending/commerce-inbox.source';
 import { QuotationController } from './quotation/quotation.controller';
 import { QuotationRepository } from './quotation/quotation.repository';
 import { QuotationService } from './quotation/quotation.service';
@@ -367,6 +368,7 @@ import { SupplierService } from './supplier/supplier.service';
     // for display joins) are all provided above, so no import or export is added and the
     // exported surface stays the three gateways.
     PendingDecisionsService,
+    CommerceInboxSource,
     // PHASE C4-R (GAP-3): the completion slice, registered the same way and for the same
     // reasons. `PurchaseCompletionPolicyRepository` is PROVIDED and NOT exported (it owns
     // `PurchaseCompletionPolicyVersion` and nothing else), `PurchaseCompletionPolicyService`

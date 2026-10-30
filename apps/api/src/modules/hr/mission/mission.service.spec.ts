@@ -191,14 +191,21 @@ describe('55 — MissionService (application layer smoke)', () => {
     notifications = {
       notifySubmitted: jest.fn().mockResolvedValue(undefined),
       notifyApproved: jest.fn().mockResolvedValue(undefined),
+      // Phase 7.24 F-724-03: the durable Notification-Centre half of the same emit points.
+      notifyUsers: jest.fn().mockResolvedValue(undefined),
     };
 
+    const employment = {
+      listEmployeeIdsByManager: jest.fn().mockResolvedValue([]),
+      findDirectManagerId: jest.fn().mockResolvedValue(null),
+    };
     service = new MissionService(
       missionRepo as unknown as MissionRepository,
       approvalRepo as unknown as MissionApprovalRepository,
       approvals as unknown as MissionApprovalService,
       policy as unknown as MissionPolicyService,
       employees as unknown as EmployeeRepository,
+      employment as unknown as import('../employment/employment.repository').EmploymentRepository,
       audit as unknown as HrAuditGateway,
       notifications as unknown as HrNotificationGateway
     );
@@ -291,6 +298,8 @@ describe('55 — MissionService (application layer smoke)', () => {
       { listEffectiveSubstitutions: jest.fn().mockResolvedValue([]) } as unknown as LeaveApprovalRepository,
       missionRepo as unknown as MissionRepository,
       employees as unknown as EmployeeRepository,
+      // A role-only `HR_MANAGER` step never reaches the manager lookup — the refusal precedes it.
+      { findDirectManagerId: jest.fn().mockResolvedValue(null) } as unknown as import('../employment/employment.repository').EmploymentRepository,
       audit as unknown as HrAuditGateway,
       notifications as unknown as HrNotificationGateway
     );
@@ -467,6 +476,47 @@ describe('55 — MissionService (application layer smoke)', () => {
         't1',
         { active: undefined },
         { skip: (3 - 1) * HR_MAX_PAGE_SIZE, take: HR_MAX_PAGE_SIZE }
+      );
+    });
+/**
+     * CONTRACT CLOSURE (defect on `ui-redesign`): THE `active` QUERY FILTER IS A STRING.
+     *
+     * WHY THIS EXISTS. `@Query()` is annotated `boolean`, but a query string is TEXT: `?active=true`
+     * reaches the service as `'true'`. Passed through uncoerced, Prisma filters a `Boolean` column
+     * with a string and the request dies as a 500 before a row is read — which is exactly what
+     * `GET /api/v1/hr/missions/option-groups?active=true` did in the browser pass, while the SAME
+     * route without the filter answered 200. `'false'` is the quieter half of the defect: the
+     * TRUTHY string would have selected the ACTIVE groups while reading like an inactive filter.
+     */
+    it('coerces the `active` query STRING into the boolean the repository contract expects', async () => {
+      await service.listOptionGroups(actor, { active: 'false' });
+      expect(missionRepo.listOptionGroupPage).toHaveBeenLastCalledWith(
+        't1',
+        { active: false },
+        { skip: 0, take: HR_DEFAULT_PAGE_SIZE }
+      );
+
+      await service.listOptionGroups(actor, { active: 'true' });
+      expect(missionRepo.listOptionGroupPage).toHaveBeenLastCalledWith(
+        't1',
+        { active: true },
+        { skip: 0, take: HR_DEFAULT_PAGE_SIZE }
+      );
+
+      // A real boolean — an internal caller, not HTTP — is passed through untouched.
+      await service.listOptionGroups(actor, { active: true });
+      expect(missionRepo.listOptionGroupPage).toHaveBeenLastCalledWith(
+        't1',
+        { active: true },
+        { skip: 0, take: HR_DEFAULT_PAGE_SIZE }
+      );
+
+      // An unparsable value means "no filter". It must never collapse to `true`.
+      await service.listOptionGroups(actor, { active: 'maybe' });
+      expect(missionRepo.listOptionGroupPage).toHaveBeenLastCalledWith(
+        't1',
+        { active: undefined },
+        { skip: 0, take: HR_DEFAULT_PAGE_SIZE }
       );
     });
 

@@ -303,4 +303,30 @@ describe('ProductionAuditOutboxRelayService', () => {
       expect(updateCall.data.nextAt.getTime() - before).toBeGreaterThanOrEqual(86_000_000);
     });
   });
+
+  describe('relay — the actor-FK rejection (PHASE 7.12)', () => {
+    it('parks it on the FIRST attempt, keeping the row it could not write', async () => {
+      // The platform accepted the event and could not prove its actor exists: a data fix no
+      // retry can produce, so the 100-attempt park above is 100 identical refusals. The row is
+      // KEPT — never deleted, never reported as recorded — with the actor still inside it.
+      const { relay, prisma, auditPort } = buildRelay();
+      prisma.auditOutbox.findMany.mockResolvedValue([makeRow({ attempts: 0 })]);
+      auditPort.record.mockResolvedValue({
+        status: 'rejected',
+        code: 'AUDIT_ACTOR_UNRESOLVED',
+      });
+
+      const before = Date.now();
+      await relay.relay();
+
+      const updateCall = prisma.auditOutbox.update.mock.calls[0][0];
+      expect(updateCall.data.attempts).toBe(1);
+      expect(updateCall.data.nextAt.getTime() - before).toBeGreaterThanOrEqual(86_000_000);
+      expect(prisma.auditOutbox.delete).not.toHaveBeenCalled();
+      // The delivery carried the payload's own identity and tenant — nothing substituted.
+      expect(auditPort.record).toHaveBeenCalledWith(
+        expect.objectContaining({ auditId: AUDIT_ID_1, tenantId: TENANT_A }),
+      );
+    });
+  });
 });

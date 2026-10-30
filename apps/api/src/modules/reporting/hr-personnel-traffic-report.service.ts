@@ -61,7 +61,7 @@ export class HrPersonnelTrafficReportService {
         'Reporting requires a tenant context; this request was not resolved to a tenant.'
       );
     }
-    const scope = { tenantId: actor.tenantId };
+    const scope = { tenantId: actor.tenantId, userId: actor.userId };
     const [page, summary] = await Promise.all([
       this.reader.listReportRows(scope, query),
       this.reader.getReportSummary(scope, query),
@@ -91,7 +91,10 @@ export class HrPersonnelTrafficReportService {
 
   /** One report row, or 404 when the id is unknown OR belongs to another tenant. */
   async getOne(actor: ReportingActor, id: string): Promise<HrPersonnelTrafficReportRow> {
-    const row = await this.reader.getReportRow({ tenantId: actor.tenantId }, id);
+    const row = await this.reader.getReportRow(
+      { tenantId: actor.tenantId, userId: actor.userId },
+      id
+    );
     if (!row) throw new NotFoundException('Personnel traffic report row not found.');
     return row;
   }
@@ -109,10 +112,17 @@ export class HrPersonnelTrafficReportService {
     id: string,
     query: HrPersonnelTrafficReportTimelineQueryDto
   ): Promise<HrPersonnelTrafficReportTimelinePage> {
-    const row = await this.reader.getReportRow({ tenantId: actor.tenantId }, id);
+    const row = await this.reader.getReportRow(
+      { tenantId: actor.tenantId, userId: actor.userId },
+      id
+    );
     if (!row) throw new NotFoundException('Personnel traffic report row not found.');
     try {
-      return await this.reader.getReportTimeline({ tenantId: actor.tenantId }, id, query);
+      return await this.reader.getReportTimeline(
+        { tenantId: actor.tenantId, userId: actor.userId },
+        id,
+        query
+      );
     } catch (error) {
       if (
         error instanceof Error &&

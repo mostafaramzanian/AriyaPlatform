@@ -31,6 +31,7 @@ import {
   isSendableLetterStatus,
 } from './letter-status.util';
 import {
+  ArchiveFolderQueryDto,
   CorrSearchQueryDto,
   CreateArchiveFolderDto,
   CreateLetterDraftDto,
@@ -176,6 +177,12 @@ export interface CorrLetterDto {
   sender: CorrUserDto;
   /** Detail projection only. */
   recipients?: CorrRecipientDto[];
+  /** Plain-text excerpt of the body — list projections only (sent table). */
+  excerpt?: string | null;
+  /** Recipient read rollup for the «وضعیت مطالعه» column — sent list only. */
+  recipientStats?: { total: number; read: number };
+  /** Count of attachments on the letter — sent list only. */
+  attachmentCount?: number;
   /** True when the caller may see BCC identities on this letter. */
   canSeeBcc?: boolean;
   /** The caller's own edge on this letter, for action-button decisions. */
@@ -186,6 +193,8 @@ export interface CorrLetterDto {
 export interface CorrListResult<T> {
   items: T[];
   hasMore: boolean;
+  /** Server-measured query time in ms — returned by the search endpoint only. */
+  tookMs?: number;
 }
 
 export interface CorrScope {
@@ -222,6 +231,19 @@ export function projectLetter(letter: LetterBaseRow, sender: CorrUserDto): CorrL
     updatedAt: letter.updatedAt,
     sender,
   };
+}
+
+/**
+ * Strips the sanitized HTML body down to a short plain-text excerpt for the
+ * «شرح مختصر» column. Body is already allowlist-sanitized at write time, so a
+ * tag strip + whitespace collapse is all that is needed — no re-sanitization.
+ */
+function stripHtmlExcerpt(html: string, max = 140): string {
+  const text = html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 /** One cartable row, whichever source produced it. */
@@ -290,6 +312,12 @@ export interface TrackingEventDto {
 
 export interface CorrSearchItemDto extends CorrLetterDto {
   attachmentCount: number;
+  /** Plain-text excerpt of the sanitized body — for the result card. */
+  excerpt: string;
+  /** The letter carries a signature (امضای دیجیتال). */
+  signed: boolean;
+  /** First attachment's display facts for the «پیوست (PDF, X MB)» chip. */
+  firstAttachment: { fileName: string; mimeType: string; size: number } | null;
 }
 
 /**
@@ -1189,19 +1217,103 @@ export class CorrespondenceService {
     const scope = await this.scope(userId);
     const { take, cursor } = this.pageBounds(query);
 
+    const where: Prisma.LetterWhereInput = {
+      tenantId: scope.tenantId,
+      senderId: scope.userId,
+      status: { in: query.status ? [query.status] : ['DRAFT', 'READY_TO_SEND'] },
+    };
+    if (query.q) {
+      where.OR = [
+        { subject: { contains: query.q, mode: 'insensitive' } },
+        { letterNumber: { contains: query.q, mode: 'insensitive' } },
+      ];
+    }
+    if (query.urgency) where.urgency = query.urgency;
+    if (query.classification) where.classification = query.classification;
+    if (query.from || query.to || query.recent) {
+      where.updatedAt = {
+        ...(query.recent ? { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } : {}),
+        ...(query.from ? { gte: new Date(`${query.from}T00:00:00.000Z`) } : {}),
+        ...(query.to ? { lte: new Date(`${query.to}T23:59:59.999Z`) } : {}),
+      };
+    }
+    if (query.hasAttachment === true) where.attachments = { some: {} };
+    if (query.hasAttachment === false) where.attachments = { none: {} };
+
+    const orderBy: Prisma.LetterOrderByWithRelationInput[] =
+      query.order === 'createdAt_asc'
+        ? [{ createdAt: 'asc' }, { id: 'asc' }]
+        : query.order === 'updatedAt_desc'
+          ? [{ updatedAt: 'desc' }, { id: 'desc' }]
+          : [{ createdAt: 'desc' }, { id: 'desc' }];
+
     const rows = await this.prisma.letter.findMany({
-      where: {
-        tenantId: scope.tenantId,
-        senderId: scope.userId,
-        status: { in: query.status ? [query.status] : ['DRAFT', 'READY_TO_SEND'] },
+      where,
+      select: {
+        ...LETTER_BASE_SELECT,
+        recipients: { select: { id: true, userId: true, kind: true, state: true } },
       },
-      select: LETTER_BASE_SELECT,
-      orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+      orderBy,
       take,
       ...(cursor ? { cursor, skip: 1 } : {}),
     });
 
-    return this.toPage(await this.projectLetterPage(rows), take);
+    return this.toPage(await this.projectLetterPageWithRecipients(rows), take);
+  }
+
+  /**
+   * The drafts KPI strip — personal, sender-scoped counts only. Every number
+   * is a real row count of MY drafts in this tenant; `lastEditedAt` is the
+   * most recent `updatedAt`, which is what «آخرین ذخیره» actually is.
+   */
+  async draftsSummary(userId: string) {
+    const scope = await this.scope(userId);
+    const base = { tenantId: scope.tenantId, senderId: scope.userId };
+
+    const [total, urgent, readyToSend, lastEdited] = await Promise.all([
+      this.prisma.letter.count({
+        where: { ...base, status: { in: ['DRAFT', 'READY_TO_SEND'] } },
+      }),
+      this.prisma.letter.count({
+        where: { ...base, status: { in: ['DRAFT', 'READY_TO_SEND'] }, urgency: { in: ['URGENT', 'CRITICAL'] } },
+      }),
+      this.prisma.letter.count({ where: { ...base, status: 'READY_TO_SEND' } }),
+      this.prisma.letter.findFirst({
+        where: { ...base, status: { in: ['DRAFT', 'READY_TO_SEND'] } },
+        orderBy: { updatedAt: 'desc' },
+        select: { updatedAt: true },
+      }),
+    ]);
+
+    return { total, urgent, readyToSend, lastEditedAt: lastEdited?.updatedAt ?? null };
+  }
+
+  /**
+   * `projectLetterPage` plus the recipient column the drafts table shows
+   * («گیرنده/رونوشت»). One batched directory call hydrates senders AND
+   * recipients — no per-row lookup. BCC kinds are only hydrated with the
+   * sender's own visibility: the drafts list is sender-scoped, so the caller
+   * IS the sender and always sees their own BCC.
+   */
+  private async projectLetterPageWithRecipients(
+    rows: Array<LetterBaseRow & { recipients: { id: string; userId: string; kind: 'TO' | 'CC' | 'BCC'; state: string }[] }>
+  ): Promise<CorrLetterDto[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.flatMap((row) => [row.senderId, ...row.recipients.map((r) => r.userId)]);
+    const profiles = await this.profilesById(ids);
+
+    return rows.map((row) => ({
+      ...projectLetter(row, profiles.get(row.senderId) ?? unknownUserProfile(row.senderId)),
+      recipients: row.recipients.map((recipient) => ({
+        id: recipient.id,
+        user: profiles.get(recipient.userId) ?? unknownUserProfile(recipient.userId),
+        kind: recipient.kind,
+        state: recipient.state,
+        deliveredAt: null,
+        viewedAt: null,
+        readAt: null,
+      })),
+    }));
   }
 
   /**
@@ -1213,20 +1325,167 @@ export class CorrespondenceService {
     const scope = await this.scope(userId);
     const { take, cursor } = this.pageBounds(query);
 
+    const where: Prisma.LetterWhereInput = {
+      tenantId: scope.tenantId,
+      senderId: scope.userId,
+      status: 'SENT',
+      senderRemovedAt: null,
+    };
+    if (query.q) {
+      where.OR = [
+        { subject: { contains: query.q, mode: 'insensitive' } },
+        { letterNumber: { contains: query.q, mode: 'insensitive' } },
+      ];
+    }
+    if (query.urgency) where.urgency = query.urgency;
+    else if (query.urgent) where.urgency = { in: ['URGENT', 'CRITICAL'] };
+    if (query.classification) where.classification = query.classification;
+    else if (query.confidential) where.classification = { in: ['CONFIDENTIAL', 'SECRET'] };
+    if (query.from || query.to) {
+      where.sentAt = {
+        ...(query.from ? { gte: new Date(`${query.from}T00:00:00.000Z`) } : {}),
+        ...(query.to ? { lte: new Date(`${query.to}T23:59:59.999Z`) } : {}),
+      };
+    }
+    if (query.hasAttachment === true) where.attachments = { some: {} };
+    if (query.hasAttachment === false) where.attachments = { none: {} };
+    // «مشاهده‌نشده توسط گیرنده» — NO recipient row has a read stamp yet.
+    if (query.unviewed) where.recipients = { none: { readAt: { not: null } } };
+
+    const orderBy: Prisma.LetterOrderByWithRelationInput[] =
+      query.order === 'sentAt_asc'
+        ? [{ sentAt: 'asc' }, { id: 'asc' }]
+        : [{ sentAt: 'desc' }, { id: 'desc' }];
+
     const rows = await this.prisma.letter.findMany({
-      where: {
-        tenantId: scope.tenantId,
-        senderId: scope.userId,
-        status: 'SENT',
-        senderRemovedAt: null,
+      where,
+      select: {
+        ...LETTER_BASE_SELECT,
+        bodyHtml: true,
+        attachments: { select: { id: true } },
+        recipients: {
+          select: { id: true, userId: true, kind: true, state: true, deliveredAt: true, viewedAt: true, readAt: true },
+        },
       },
-      select: LETTER_BASE_SELECT,
-      orderBy: [{ sentAt: 'desc' as const }, { id: 'desc' as const }],
+      orderBy,
       take,
       ...(cursor ? { cursor, skip: 1 } : {}),
     });
 
-    return this.toPage(await this.projectLetterPage(rows), take);
+    return this.toPage(await this.projectSentPage(rows), take);
+  }
+
+  /**
+   * The sent-letters KPI strip — every number is a real count over MY sent
+   * letters in this tenant:
+   *  - `viewed` letters at least one recipient has read (`readAt` set);
+   *  - `readRate` is read recipients ÷ all recipients across those letters;
+   *  - `acted`/`inProgress` count referrals issued on MY sent letters
+   *    (گردش کار), ACTED vs PENDING/VIEWED;
+   *  - `attachmentOrConfidential` counts letters carrying a file OR a
+   *    non-NORMAL classification; `signed` those with a signature.
+   */
+  async sentSummary(userId: string) {
+    const scope = await this.scope(userId);
+    const base = { tenantId: scope.tenantId, senderId: scope.userId, status: 'SENT' as const, senderRemovedAt: null };
+
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    const prevMonthStart = new Date(monthStart);
+    prevMonthStart.setMonth(prevMonthStart.getMonth() - 1);
+
+    const [
+      total,
+      viewed,
+      readRecipients,
+      totalRecipients,
+      acted,
+      inProgress,
+      attachmentOrConfidential,
+      signed,
+      thisMonth,
+      lastMonth,
+    ] = await Promise.all([
+      this.prisma.letter.count({ where: base }),
+      this.prisma.letter.count({
+        where: { ...base, recipients: { some: { readAt: { not: null } } } },
+      }),
+      this.prisma.letterRecipient.count({
+        where: { readAt: { not: null }, letter: base },
+      }),
+      this.prisma.letterRecipient.count({ where: { letter: base } }),
+      this.prisma.letterReferral.count({ where: { status: 'ACTED', letter: base } }),
+      this.prisma.letterReferral.count({ where: { status: { in: ['PENDING', 'VIEWED'] }, letter: base } }),
+      this.prisma.letter.count({
+        where: {
+          ...base,
+          OR: [{ attachments: { some: {} } }, { classification: { in: ['CONFIDENTIAL', 'SECRET'] } }],
+        },
+      }),
+      this.prisma.letter.count({ where: { ...base, signatureId: { not: null } } }),
+      this.prisma.letter.count({ where: { ...base, sentAt: { gte: monthStart } } }),
+      this.prisma.letter.count({
+        where: { ...base, sentAt: { gte: prevMonthStart, lt: monthStart } },
+      }),
+    ]);
+
+    return {
+      total,
+      viewed,
+      readRate: totalRecipients > 0 ? Math.round((readRecipients / totalRecipients) * 100) : null,
+      acted,
+      inProgress,
+      attachmentOrConfidential,
+      signed,
+      monthDeltaPct: lastMonth > 0 ? Math.round(((thisMonth - lastMonth) / lastMonth) * 100) : null,
+    };
+  }
+
+  /**
+   * Sent-page projection: recipients WITH their stamps (the sender can always
+   * see their own letter's delivery/read state), a plain-text body excerpt for
+   * «شرح مختصر», the read rollup and the attachment count.
+   */
+  private async projectSentPage(
+    rows: Array<
+      LetterBaseRow & {
+        bodyHtml: string;
+        attachments: { id: string }[];
+        recipients: {
+          id: string;
+          userId: string;
+          kind: 'TO' | 'CC' | 'BCC';
+          state: string;
+          deliveredAt: Date | null;
+          viewedAt: Date | null;
+          readAt: Date | null;
+        }[];
+      }
+    >,
+  ): Promise<CorrLetterDto[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.flatMap((row) => [row.senderId, ...row.recipients.map((r) => r.userId)]);
+    const profiles = await this.profilesById(ids);
+
+    return rows.map((row) => ({
+      ...projectLetter(row, profiles.get(row.senderId) ?? unknownUserProfile(row.senderId)),
+      excerpt: stripHtmlExcerpt(row.bodyHtml),
+      attachmentCount: row.attachments.length,
+      recipientStats: {
+        total: row.recipients.length,
+        read: row.recipients.filter((r) => r.readAt !== null).length,
+      },
+      recipients: row.recipients.map((recipient) => ({
+        id: recipient.id,
+        user: profiles.get(recipient.userId) ?? unknownUserProfile(recipient.userId),
+        kind: recipient.kind,
+        state: recipient.state,
+        deliveredAt: recipient.deliveredAt,
+        viewedAt: recipient.viewedAt,
+        readAt: recipient.readAt,
+      })),
+    }));
   }
 
   /**
@@ -1295,7 +1554,23 @@ export class CorrespondenceService {
         tenantId: scope.tenantId,
         removedAt: null,
         deliveredAt: { not: null },
-        letter: { tenantId: scope.tenantId, status: 'SENT' },
+        // Recipient-side state filter: خوانده‌نشده / خوانده‌شده on MY stamp.
+        ...(query.state === 'UNREAD' ? { readAt: null } : {}),
+        ...(query.state === 'READ' ? { readAt: { not: null } } : {}),
+        letter: {
+          tenantId: scope.tenantId,
+          status: 'SENT',
+          ...(query.urgency ? { urgency: query.urgency } : {}),
+          ...(query.classification ? { classification: query.classification } : {}),
+          ...(query.q
+            ? {
+                OR: [
+                  { subject: { contains: query.q, mode: 'insensitive' } },
+                  { letterNumber: { contains: query.q, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
       },
       select: {
         id: true,
@@ -1382,6 +1657,69 @@ export class CorrespondenceService {
   }
 
   /**
+   * Personal cartable summary for the پیشخوان workspace — the ONLY aggregate the
+   * module exposes. Every count is scoped to ME (my recipient rows, my referrals,
+   * my drafts, my sent list) inside MY tenant; there is no tenant-wide or
+   * confidential-reading number here.
+   */
+  async cartableSummary(userId: string): Promise<{
+    inboxTotal: number;
+    unread: number;
+    referralsTotal: number;
+    draftsTotal: number;
+    sentTotal: number;
+  }> {
+    const scope = await this.scope(userId);
+
+    const [inboxTotal, unread, referralsTotal, draftsTotal, sentTotal] = await Promise.all([
+      this.prisma.letterRecipient.count({
+        where: {
+          userId: scope.userId,
+          tenantId: scope.tenantId,
+          removedAt: null,
+          deliveredAt: { not: null },
+          letter: { tenantId: scope.tenantId, status: 'SENT' },
+        },
+      }),
+      this.prisma.letterRecipient.count({
+        where: {
+          userId: scope.userId,
+          tenantId: scope.tenantId,
+          removedAt: null,
+          deliveredAt: { not: null },
+          viewedAt: null,
+          letter: { tenantId: scope.tenantId, status: 'SENT' },
+        },
+      }),
+      this.prisma.letterReferral.count({
+        where: {
+          toUserId: scope.userId,
+          tenantId: scope.tenantId,
+          status: { in: ['PENDING', 'VIEWED'] },
+          letter: { tenantId: scope.tenantId, status: 'SENT' },
+        },
+      }),
+      this.prisma.letter.count({
+        where: {
+          tenantId: scope.tenantId,
+          senderId: scope.userId,
+          status: { in: ['DRAFT', 'READY_TO_SEND'] },
+        },
+      }),
+      this.prisma.letter.count({
+        where: {
+          tenantId: scope.tenantId,
+          senderId: scope.userId,
+          status: 'SENT',
+          senderRemovedAt: null,
+        },
+      }),
+    ]);
+
+    return { inboxTotal, unread, referralsTotal, draftsTotal, sentTotal };
+  }
+
+  /**
    * Letters referred TO me (PENDING or VIEWED) — the referral half of the cartable.
    * Composed by the SAME listInbox contract over a different source row.
    */
@@ -1396,8 +1734,28 @@ export class CorrespondenceService {
       where: {
         toUserId: scope.userId,
         tenantId: scope.tenantId,
-        status: { in: ['PENDING', 'VIEWED'] },
-        letter: { tenantId: scope.tenantId, status: 'SENT' },
+        // Referral-side state filter narrows the cartable set; the default keeps
+        // the standing PENDING+VIEWED scope.
+        status: {
+          in:
+            query.state === 'PENDING' || query.state === 'VIEWED'
+              ? [query.state]
+              : ['PENDING', 'VIEWED'],
+        },
+        letter: {
+          tenantId: scope.tenantId,
+          status: 'SENT',
+          ...(query.urgency ? { urgency: query.urgency } : {}),
+          ...(query.classification ? { classification: query.classification } : {}),
+          ...(query.q
+            ? {
+                OR: [
+                  { subject: { contains: query.q, mode: 'insensitive' } },
+                  { letterNumber: { contains: query.q, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
       },
       select: {
         id: true,
@@ -2322,20 +2680,48 @@ export class CorrespondenceService {
   async listArchive(
     userId: string,
     folderId: string | null | undefined,
-    query: CorrespondenceQueryDto,
-  ): Promise<CorrListResult<ArchiveEntryDto & { letter: CorrLetterDto }>> {
+    query: ArchiveFolderQueryDto,
+  ): Promise<
+    CorrListResult<
+      ArchiveEntryDto & {
+        letter: CorrLetterDto & {
+          signed: boolean;
+          attachmentCount: number;
+          firstAttachment: { fileName: string; mimeType: string; size: number } | null;
+        };
+      }
+    >
+  > {
     const scope = await this.scope(userId);
     const limit = Math.min(
       Math.max(query.limit ?? DEFAULT_CORRESPONDENCE_LIMIT, 1),
       MAX_CORRESPONDENCE_LIMIT,
     );
 
+    const letterFilters: Prisma.LetterWhereInput[] = [{ tenantId: scope.tenantId }];
+
+    if (query.q) {
+      const needle = normalizePersianQuery(query.q).split(/\s+/).filter(Boolean)[0];
+      if (needle) {
+        letterFilters.push({
+          OR: [
+            { subject: { contains: needle, mode: 'insensitive' } },
+            { letterNumber: { contains: needle, mode: 'insensitive' } },
+          ],
+        });
+      }
+    }
+    if (query.urgency) letterFilters.push({ urgency: query.urgency });
+    if (query.category) {
+      letterFilters.push({ category: { contains: query.category, mode: 'insensitive' } });
+    }
+
     const rows = await this.prisma.letterArchive.findMany({
       where: {
         userId: scope.userId,
         removedAt: null,
         ...(folderId ? { folderId } : {}),
-        letter: { tenantId: scope.tenantId },
+        letter: { AND: letterFilters },
       },
       select: {
         id: true,
@@ -2343,9 +2729,24 @@ export class CorrespondenceService {
         folderId: true,
         archivedAt: true,
         removedAt: true,
-        letter: { select: LETTER_BASE_SELECT },
+        letter: {
+          select: {
+            ...LETTER_BASE_SELECT,
+            _count: { select: { attachments: true } },
+            attachments: {
+              select: { fileName: true, mimeType: true, size: true },
+              orderBy: { createdAt: 'asc' as const },
+              take: 1,
+            },
+          },
+        },
       },
-      orderBy: [{ archivedAt: 'desc' as const }, { id: 'desc' as const }],
+      orderBy:
+        query.order === 'archivedAt_asc'
+          ? [{ archivedAt: 'asc' as const }, { id: 'asc' as const }]
+          : query.order === 'subject_asc'
+            ? [{ letter: { subject: 'asc' as const } }, { id: 'asc' as const }]
+            : [{ archivedAt: 'desc' as const }, { id: 'desc' as const }],
       take: limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
@@ -2361,10 +2762,130 @@ export class CorrespondenceService {
       folderId: row.folderId,
       archivedAt: row.archivedAt,
       removedAt: row.removedAt,
-      letter: letters[index],
+      letter: {
+        ...letters[index],
+        signed: row.letter.signatureId !== null,
+        attachmentCount: row.letter._count.attachments,
+        firstAttachment: row.letter.attachments[0] ?? null,
+      },
     }));
 
     return { items, hasMore };
+  }
+
+  /**
+   * The archive page's KPI strip + right rail facts, ALL derived from the
+   * caller's OWN archive rows (never tenant-wide): total archived documents,
+   * entries in the last 7 days and how many of those carry a digital
+   * signature, real attachment storage bytes against the 5 GB quota, the
+   * folder count plus folders holding at least one non-NORMAL (confidential)
+   * letter, and the top letter categories rendered as «پرچسب‌های پرتکرار».
+   */
+  async archiveSummary(userId: string): Promise<{
+    total: number;
+    last7Days: number;
+    signedLast7Days: number;
+    monthDeltaPct: number | null;
+    storageBytes: number;
+    storageQuotaBytes: number;
+    folderCount: number;
+    confidentialFolderCount: number;
+    topCategories: string[];
+  }> {
+    const scope = await this.scope(userId);
+    const entryBase = { userId: scope.userId, removedAt: null } as const;
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    const prevMonthStart = new Date(monthStart);
+    prevMonthStart.setMonth(prevMonthStart.getMonth() - 1);
+
+    const [total, last7Days, signedLast7Days, thisMonth, lastMonth, folderCount, storage, categories, confidentialFolders] =
+      await Promise.all([
+        this.prisma.letterArchive.count({
+          where: { ...entryBase, letter: { tenantId: scope.tenantId } },
+        }),
+        this.prisma.letterArchive.count({
+          where: {
+            ...entryBase,
+            archivedAt: { gte: since },
+            letter: { tenantId: scope.tenantId },
+          },
+        }),
+        this.prisma.letterArchive.count({
+          where: {
+            ...entryBase,
+            archivedAt: { gte: since },
+            letter: { tenantId: scope.tenantId, signatureId: { not: null } },
+          },
+        }),
+        this.prisma.letterArchive.count({
+          where: {
+            ...entryBase,
+            archivedAt: { gte: monthStart },
+            letter: { tenantId: scope.tenantId },
+          },
+        }),
+        this.prisma.letterArchive.count({
+          where: {
+            ...entryBase,
+            archivedAt: { gte: prevMonthStart, lt: monthStart },
+            letter: { tenantId: scope.tenantId },
+          },
+        }),
+        this.prisma.archiveFolder.count({
+          where: { ownerId: scope.userId, tenantId: scope.tenantId },
+        }),
+        this.prisma.letterAttachment.aggregate({
+          _sum: { size: true },
+          where: {
+            letter: {
+              tenantId: scope.tenantId,
+              archives: { some: entryBase },
+            },
+          },
+        }),
+        this.prisma.letterArchive.findMany({
+          where: { ...entryBase, letter: { tenantId: scope.tenantId } },
+          select: { letter: { select: { category: true } } },
+        }),
+        this.prisma.archiveFolder.findMany({
+          where: {
+            ownerId: scope.userId,
+            tenantId: scope.tenantId,
+            entries: {
+              some: {
+                removedAt: null,
+                letter: { tenantId: scope.tenantId, classification: { not: 'NORMAL' } },
+              },
+            },
+          },
+          select: { id: true },
+        }),
+      ]);
+
+    const categoryCounts = new Map<string, number>();
+    for (const row of categories) {
+      const key = row.letter.category?.trim();
+      if (key) categoryCounts.set(key, (categoryCounts.get(key) ?? 0) + 1);
+    }
+    const topCategories = [...categoryCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name]) => name);
+
+    return {
+      total,
+      last7Days,
+      signedLast7Days,
+      monthDeltaPct: lastMonth === 0 ? null : Math.round(((thisMonth - lastMonth) / lastMonth) * 100),
+      storageBytes: storage._sum.size ?? 0,
+      storageQuotaBytes: 5 * 1024 * 1024 * 1024,
+      folderCount,
+      confidentialFolderCount: confidentialFolders.length,
+      topCategories,
+    };
   }
 
 
@@ -2557,6 +3078,11 @@ export class CorrespondenceService {
     if (query.recipientId) {
       filters.push({ recipients: { some: { userId: query.recipientId } } });
     }
+    if (query.partyId) {
+      filters.push({
+        OR: [{ senderId: query.partyId }, { recipients: { some: { userId: query.partyId } } }],
+      });
+    }
     if (query.status) {
       filters.push({ status: query.status });
     }
@@ -2589,32 +3115,109 @@ export class CorrespondenceService {
     if (query.confidential === 'no') {
       filters.push({ classification: 'NORMAL' });
     }
+    if (query.signed === 'yes') {
+      filters.push({ signatureId: { not: null } });
+    }
+    if (query.signed === 'no') {
+      filters.push({ signatureId: null });
+    }
 
     const where: Prisma.LetterWhereInput = {
       AND: [this.visibleLetterWhere(scope), ...filters],
     };
 
+    const startedAt = Date.now();
     const rows = await this.prisma.letter.findMany({
       where,
       select: {
         ...LETTER_BASE_SELECT,
+        bodyHtml: true,
+        signatureId: true,
         _count: { select: { attachments: true } },
+        attachments: {
+          select: { fileName: true, mimeType: true, size: true },
+          orderBy: { createdAt: 'asc' as const },
+          take: 1,
+        },
+        recipients: {
+          select: { id: true, userId: true, kind: true, state: true },
+        },
       },
-      orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+      orderBy:
+        query.order === 'oldest'
+          ? [{ createdAt: 'asc' as const }, { id: 'asc' as const }]
+          : [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
       take: limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
 
     const hasMore = rows.length > limit;
+    const pageRows = rows.slice(0, limit);
 
-    const letters = await this.projectLetterPage(rows.slice(0, limit));
+    const items = await this.projectSearchPage(pageRows);
+    const tookMs = Date.now() - startedAt;
 
-    const items: CorrSearchItemDto[] = rows.slice(0, limit).map((row, index) => ({
-      ...letters[index],
-      attachmentCount: row._count.attachments,
+    return { items, hasMore, tookMs };
+  }
+
+  /**
+   * Search-result projection: the base letter plus everything the result card
+   * renders — sanitized-body excerpt, signature flag, first attachment for the
+   * «پیوست (PDF, X MB)» chip and the recipient list hydrated in ONE batched
+   * directory call (senders AND recipients together — no per-row lookup).
+   */
+  private async projectSearchPage(
+    rows: Array<
+      LetterBaseRow & {
+        bodyHtml: string;
+        signatureId: string | null;
+        _count?: { attachments: number };
+        attachments: { fileName: string; mimeType: string; size: number }[];
+        recipients: { id: string; userId: string; kind: 'TO' | 'CC' | 'BCC'; state: string }[];
+      }
+    >,
+  ): Promise<CorrSearchItemDto[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.flatMap((row) => [row.senderId, ...row.recipients.map((r) => r.userId)]);
+    const profiles = await this.profilesById(ids);
+
+    return rows.map((row) => ({
+      ...projectLetter(row, profiles.get(row.senderId) ?? unknownUserProfile(row.senderId)),
+      excerpt: stripHtmlExcerpt(row.bodyHtml),
+      signed: row.signatureId !== null,
+      attachmentCount: row._count?.attachments ?? row.attachments.length,
+      firstAttachment: row.attachments[0] ?? null,
+      recipients: row.recipients.map((recipient) => ({
+        id: recipient.id,
+        user: profiles.get(recipient.userId) ?? unknownUserProfile(recipient.userId),
+        kind: recipient.kind,
+        state: recipient.state,
+        deliveredAt: null,
+        viewedAt: null,
+        readAt: null,
+      })),
     }));
+  }
 
-    return { items, hasMore };
+  /**
+   * The search-page banner stats: how many letters the caller can currently
+   * SEE (the same `visibleLetterWhere` predicate the list uses — no wider) and
+   * how many of those were created this calendar month.
+   */
+  async searchStats(userId: string) {
+    const scope = await this.scope(userId);
+    const visible = this.visibleLetterWhere(scope);
+
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+
+    const [total, thisMonth] = await Promise.all([
+      this.prisma.letter.count({ where: visible }),
+      this.prisma.letter.count({ where: { AND: [visible, { createdAt: { gte: monthStart } }] } }),
+    ]);
+
+    return { total, thisMonth };
   }
 
 

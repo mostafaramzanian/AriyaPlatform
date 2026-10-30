@@ -73,9 +73,17 @@ import type { HrPersonnelTrafficSource } from '../attendance/hr-attendance-sourc
  */
 export const HR_PERSONNEL_TRAFFIC_REPORTING_READER = 'HrPersonnelTrafficReportingReader' as const;
 
-/** Tenant identity, resolved server-side — never a client field. */
+/**
+ * Tenant identity, resolved server-side — never a client field.
+ *
+ * `userId` rides the scope so the reader can resolve the caller's
+ * `AttendanceVisibilityPolicy`: a non-null resolved set narrows every read below
+ * to the caller's allowed employee ids, and `null` (no policy or `TENANT` scope)
+ * keeps the broad grant the route's permission already proved.
+ */
 export interface HrPersonnelTrafficReportingScope {
   tenantId: string;
+  userId: string | null;
 }
 
 /**
@@ -137,6 +145,12 @@ export interface HrPersonnelTrafficReportPage {
 export interface HrPersonnelTrafficReportSummary {
   total: number;
   bySource: Record<string, number>;
+  /**
+   * Rows of the SAME filtered population with no clock-out — a plain count of a
+   * stored fact (`clockOut IS NULL`), not a "missing punch" verdict: the register
+   * has no lateness/absence status, and an open window is exactly that.
+   */
+  openCount: number;
 }
 
 /** The timeline projection — the same seven-field whitelist the sibling seams use. */

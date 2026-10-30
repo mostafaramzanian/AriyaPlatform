@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -13,6 +14,10 @@ import {
   USER_DIRECTORY,
   type UserDirectoryContract,
 } from '../../../platform/user-directory/user-directory.contract';
+import {
+  PERMISSION_AUDIENCE,
+  type PermissionAudienceContract,
+} from '../../../platform/user-directory/permission-audience.contract';
 import { FinancialAuditGateway } from '../financial-audit.gateway';
 import { FINANCIAL_AUDIT_RESOURCE } from '../financial.constants';
 import { CheckRequestRepository } from './check-request.repository';
@@ -31,6 +36,7 @@ import {
   type ManagerDecision,
   type RequesterOpinion,
 } from './check-request-status';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
 import {
   CHECK_REQUEST_AUDIT_ACTION,
   CHECK_REQUEST_ERROR_CODES,
@@ -303,8 +309,25 @@ export class CheckRequestService {
     // PHASE W2-C: bound by the neutral bridge module; an unbound token fails DI
     // loudly rather than letting a purchase reference sail through unchecked.
     @Inject(PURCHASE_ORDER_REFERENCE_PORT)
-    private readonly orderReferences: PurchaseOrderReferencePort
+    private readonly orderReferences: PurchaseOrderReferencePort,
+    /** Live fan-out; optional so the service still resolves where no registry is bound. */
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    /** Phase RT-4.2: permission→userIds reverse lookup for submit's approvers; optional
+     *  so spec constructors stay positional-safe. Unbound → submit emits nothing. */
+    @Optional() @Inject(PERMISSION_AUDIENCE) private readonly audience?: PermissionAudienceContract
   ) {}
+
+  /**
+   * One minimal frame to each live socket of the listed users — post-commit
+   * only, deduped, and never to the actor who just performed the change. The
+   * payload is a hint: the client re-reads through the authorized endpoint.
+   */
+  private fanout(actor: CheckRequestActor, userIds: (string | null | undefined)[], payload: unknown): void {
+    if (!this.registry) return;
+    const audience = new Set(userIds.filter((id): id is string => typeof id === 'string' && id.length > 0));
+    if (actor.userId) audience.delete(actor.userId);
+    if (audience.size > 0) this.registry.publishToUsers([...audience], 'request.status_changed', payload);
+  }
 
   /**
    * Creates a DRAFT for the acting tenant.
@@ -391,6 +414,70 @@ export class CheckRequestService {
       page: window.page,
       pageSize: window.pageSize,
     };
+  }
+
+  /**
+   * The caller's ACTIONABLE slice — the Home-inbox read contract.
+   *
+   * "Actionable for me" is derived from the published process definition rather
+   * than restated: for every non-terminal state, the actions it offers carry a
+   * `permission` and an `actorPolicy`; a state joins the caller's slice when they
+   * hold at least one action's permission. A state whose policy forbids
+   * self-approval additionally drops the caller's OWN requests (the same refusal
+   * `availableActions` reports as `SELF_APPROVAL`), and the requester-remit
+   * states (DRAFT/SUBMITTED — only `submit` can fire there) match only rows the
+   * caller authored.
+   *
+   * The permission list is supplied by the caller (the platform's RBAC answer
+   * for this request), never re-read here — the same posture as
+   * `availableActions`, where the service states the rules and the boundary
+   * enforces them.
+   */
+  async listMyActionable(
+    actor: CheckRequestActor,
+    permissions: readonly string[],
+    take = 20
+  ): Promise<{ items: CheckRequestView[]; total: number }> {
+    const definition = resolveCheckIssuanceDefinition(CHECK_ISSUANCE_PROCESS_VERSION);
+    const held = new Set(permissions);
+    const statuses: number[] = [];
+    const selfExcludedStatuses: number[] = [];
+    const requesterStatuses: number[] = [];
+
+    for (const step of definition.steps) {
+      for (const state of step.states) {
+        if (isTerminalState(definition, state)) continue;
+        const actions = actionsAvailableInState(definition, state);
+        if (actions.length === 0) continue;
+        const requesterOnly = actions.every(
+          (action) => findActorPolicy(definition, action.actorPolicy)?.kind === 'REQUESTER'
+        );
+        const selfForbidden = actions.every(
+          (action) => findActorPolicy(definition, action.actorPolicy)?.forbidSelfApproval === true
+        );
+        if (requesterOnly) {
+          if (actor.userId && actions.some((action) => held.has(action.permission))) {
+            requesterStatuses.push(state);
+          }
+          continue;
+        }
+        if (!actions.some((action) => held.has(action.permission))) continue;
+        statuses.push(state);
+        if (selfForbidden) selfExcludedStatuses.push(state);
+      }
+    }
+
+    if (!actor.userId || (statuses.length === 0 && requesterStatuses.length === 0)) {
+      return { items: [], total: 0 };
+    }
+
+    const { items, total } = await this.repository.listActionable(
+      actor.tenantId,
+      { statuses, selfExcludedStatuses, requesterStatuses, userId: actor.userId },
+      take
+    );
+
+    return { items: items.map(toCheckRequestView), total };
   }
 
   /**
@@ -555,6 +642,15 @@ export class CheckRequestService {
       throw this.stateConflict(now.status, 'submitted');
     }
 
+    // Phase RT-4.2: the approvers this submit ACTIVATES are the tenant's
+    // `financial.check.approve` holders — resolved through the real RBAC graph,
+    // never a guessed id, never a broadcast. Post-commit only; `fanout` removes
+    // the actor itself. An unbound or empty audience emits nothing.
+    const approvers = this.audience
+      ? await this.audience.userIdsWithPermission(actor.tenantId, 'financial.check.approve')
+      : [];
+    this.fanout(actor, approvers, { id, kind: 'check-request', status: next });
+
     return toCheckRequestView(updated);
   }
 
@@ -639,6 +735,14 @@ export class CheckRequestService {
       throw this.stateConflict(now.status, `decided (${expected})`);
     }
 
+    // Post-commit: the requester sees the decision in their queue without a
+    // refresh. The deciding actor is excluded — their response already is it.
+    this.fanout(actor, [current.requesterUserId], {
+      id,
+      kind: 'check-request',
+      status: next,
+    });
+
     return toCheckRequestView(updated);
   }
 
@@ -722,6 +826,14 @@ export class CheckRequestService {
       payableTo: dto.payableTo?.trim() || null,
       recordedByUserId: actor.userId,
     }, outbox);
+
+    if (updated !== null) {
+      this.fanout(actor, [current.requesterUserId], {
+        id,
+        kind: 'check-request',
+        status: next,
+      });
+    }
     if (updated === null) {
       throw this.stateConflict((await this.requireRow(actor.tenantId, id)).status, 'allocated');
     }
@@ -779,6 +891,7 @@ export class CheckRequestService {
       throw this.stateConflict((await this.requireRow(actor.tenantId, id)).status, 'reviewed');
     }
 
+    this.fanout(actor, [current.requesterUserId], { id, kind: 'check-request', status: next });
     return CheckRequestService.toDetailView(await this.requireDetail(actor.tenantId, id));
   }
 
@@ -834,6 +947,7 @@ export class CheckRequestService {
       );
     }
 
+    this.fanout(actor, [current.requesterUserId], { id, kind: 'check-request', status: next });
     return CheckRequestService.toDetailView(await this.requireDetail(actor.tenantId, id));
   }
 
@@ -887,6 +1001,7 @@ export class CheckRequestService {
       throw this.stateConflict((await this.requireRow(actor.tenantId, id)).status, 'issued');
     }
 
+    this.fanout(actor, [current.requesterUserId], { id, kind: 'check-request', status: next });
     return CheckRequestService.toDetailView(await this.requireDetail(actor.tenantId, id));
   }
 
@@ -944,6 +1059,7 @@ export class CheckRequestService {
       throw this.stateConflict((await this.requireRow(actor.tenantId, id)).status, 'delivered');
     }
 
+    this.fanout(actor, [current.requesterUserId], { id, kind: 'check-request', status: next });
     return CheckRequestService.toDetailView(await this.requireDetail(actor.tenantId, id));
   }
 

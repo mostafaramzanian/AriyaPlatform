@@ -31,6 +31,8 @@ import type { LeaveLimitConsumedState } from '../domain/leave-policy';
  */
 export interface LeaveRequestFilter {
   employeeId?: string;
+  /** Self-service scope: the caller's OWN linked employee ids, resolved server-side. */
+  employeeIds?: string[];
   leaveTypeId?: string;
   status?: LeaveRequestStatus;
   from?: Date;
@@ -69,6 +71,7 @@ export class LeaveRepository {
     tenantId: string,
     filter: {
       employeeId?: string;
+      employeeIds?: string[];
       leaveTypeId?: string;
       status?: LeaveRequestStatus;
       from?: Date;
@@ -78,6 +81,7 @@ export class LeaveRepository {
     return {
       tenantId,
       ...(filter.employeeId ? { employeeId: filter.employeeId } : {}),
+      ...(filter.employeeIds ? { employeeId: { in: filter.employeeIds } } : {}),
       ...(filter.leaveTypeId ? { leaveTypeId: filter.leaveTypeId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.to ? { startDate: { lte: filter.to } } : {}),
@@ -100,13 +104,7 @@ export class LeaveRepository {
    */
   async listRequestPage(
     tenantId: string,
-    filter: {
-      employeeId?: string;
-      leaveTypeId?: string;
-      status?: LeaveRequestStatus;
-      from?: Date;
-      to?: Date;
-    },
+    filter: LeaveRequestFilter,
     window: { skip: number; take: number }
   ) {
     const where = LeaveRepository.buildRequestWhere(tenantId, filter);
@@ -238,6 +236,8 @@ export class LeaveRepository {
       startDate: Date;
       endDate: Date;
       reason: string;
+      startTime?: string;
+      endTime?: string;
     }
   ) {
     return this.prisma.leaveRequest.create({
@@ -248,10 +248,41 @@ export class LeaveRepository {
         startDate: data.startDate,
         endDate: data.endDate,
         reason: data.reason,
+        startTime: data.startTime ?? null,
+        endTime: data.endTime ?? null,
         status: 'PENDING',
       },
       include: LeaveRepository.REQUEST_LABEL,
     });
+  }
+
+  /**
+   * The ONE optional evidence file of a request — stored IN hr_db so reads need no
+   * second store and tenant scoping is the same predicate the row itself uses.
+   */
+  async createAttachment(
+    tenantId: string,
+    data: { leaveRequestId: string; fileName: string; mimeType: string; sizeBytes: number; content: Buffer; uploadedBy: string }
+  ) {
+    return this.prisma.leaveAttachment.create({ data: { tenantId, ...data } });
+  }
+
+  /** The attachment row of a request in THIS tenant, or `null`. */
+  async findAttachment(tenantId: string, leaveRequestId: string) {
+    return this.prisma.leaveAttachment.findFirst({
+      where: { tenantId, leaveRequestId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** The request ids (of a set) that carry an attachment — for list projections. */
+  async listAttachedRequestIds(tenantId: string, requestIds: readonly string[]) {
+    if (requestIds.length === 0) return new Set<string>();
+    const rows = await this.prisma.leaveAttachment.findMany({
+      where: { tenantId, leaveRequestId: { in: [...requestIds] } },
+      select: { leaveRequestId: true },
+    });
+    return new Set(rows.map((row) => row.leaveRequestId));
   }
 
   /**

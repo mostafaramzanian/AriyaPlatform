@@ -163,3 +163,41 @@ export class ListAttendanceQueryDto extends HrPageQueryDto {
   @IsIn(HR_ATTENDANCE_SOURCES)
   source?: HrAttendanceSource;
 }
+
+/**
+ * The SELF-SERVICE filter — `GET /hr/attendance/me`.
+ *
+ * THE IDENTITY FIELDS ARE ABSENT, AND THAT ABSENCE IS THE SECURITY BOUNDARY. There is
+ * deliberately no `employeeId`, `userId` or `tenantId`: the subject is resolved
+ * server-side from the authenticated actor (`resolveHrActor`) and the employee records
+ * linked to it, so a client cannot widen or switch the scope by sending one. The
+ * global `ValidationPipe` (`whitelist` + `forbidNonWhitelisted`) turns any attempt
+ * into a 400 rather than a silently honoured override.
+ *
+ * `search` is absent too: it matches the EMPLOYEE CODE, and a self page whose rows are
+ * already the caller's own has no population left for a code search to narrow. The
+ * day filter, range filter, source filter and pagination are the register's own —
+ * same validation, same semantics, answered against the caller's rows only.
+ */
+export class ListMyAttendanceQueryDto extends HrPageQueryDto {
+  /** Inclusive lower bound on `work_date`, Gregorian. */
+  @IsOptional()
+  @Matches(HR_ISO_DATE_PATTERN, { message: 'from must be a YYYY-MM-DD date' })
+  from?: string;
+
+  /** Inclusive upper bound on `work_date`, Gregorian. Refused if it precedes `from`. */
+  @IsOptional()
+  @Matches(HR_ISO_DATE_PATTERN, { message: 'to must be a YYYY-MM-DD date' })
+  to?: string;
+
+  /** One Jalali day, `YYYY/MM/DD`. Cannot be combined with `from`/`to`. */
+  @IsOptional()
+  @Matches(HR_JALALI_DATE_KEY_PATTERN, {
+    message: 'dateKey must be a Jalali YYYY/MM/DD date',
+  })
+  dateKey?: string;
+
+  @IsOptional()
+  @IsIn(HR_ATTENDANCE_SOURCES)
+  source?: HrAttendanceSource;
+}

@@ -5,6 +5,7 @@ import { StorageModule } from '../../storage/storage.module';
 import { UserDirectoryModule } from '../../platform/user-directory/user-directory.module';
 import { CorrespondencePrismaModule } from './database/correspondence-prisma.module';
 import { CorrespondenceService } from './correspondence.service';
+import { CorrespondenceInboxSource } from './correspondence-inbox.source';
 import { CorrespondenceController } from './correspondence.controller';
 import { CorrespondenceAttachmentService } from './correspondence-attachment.service';
 import { CorrespondenceSignatureService } from './correspondence-signature.service';
@@ -76,6 +77,7 @@ import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher
     CorrespondenceSignatureService,
     LetterNumberService,
     ScheduledSendDispatcherService,
+    CorrespondenceInboxSource,
   ],
   exports: [CorrespondenceService],
 })

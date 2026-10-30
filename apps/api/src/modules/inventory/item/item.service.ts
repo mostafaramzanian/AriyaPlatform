@@ -3,11 +3,13 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { InventoryActor } from '../inventory-actor';
 import { InventoryAuditGateway } from '../inventory-audit.gateway';
 import { INVENTORY_AUDIT_RESOURCE } from '../inventory.constants';
 import { ItemRepository } from './item.repository';
+import { InventoryChangeFanout } from '../inventory-realtime';
 import type { ListItemsQueryDto } from './item.dto';
 
 /**
@@ -21,7 +23,8 @@ import type { ListItemsQueryDto } from './item.dto';
 export class ItemService {
   constructor(
     private readonly items: ItemRepository,
-    private readonly audit: InventoryAuditGateway
+    private readonly audit: InventoryAuditGateway,
+    @Optional() private readonly fanout?: InventoryChangeFanout
   ) {}
 
   list(actor: InventoryActor, query: ListItemsQueryDto) {
@@ -30,11 +33,17 @@ export class ItemService {
       {
         search: query.search?.trim(),
         itemType: query.itemType,
+        status: query.status,
         activeOnly: query.activeOnly !== false,
       },
       query.page ?? 1,
       query.pageSize ?? 50
     );
+  }
+
+  /** `GET /inventory/items/overview` — the KPI strip's server aggregate. */
+  overview(actor: InventoryActor) {
+    return this.items.overview(actor.tenantId);
   }
 
   async findOrFail(actor: InventoryActor, id: string) {
@@ -83,6 +92,7 @@ export class ItemService {
       resourceId: item.id,
       newValue: { sku: item.sku, itemType: item.itemType, baseUnit: item.baseUnit },
     });
+    await this.fanout?.emit(actor, 'item', item.id);
     return item;
   }
 
@@ -111,6 +121,7 @@ export class ItemService {
       resourceId: id,
       newValue: dto,
     });
+    await this.fanout?.emit(actor, 'item', id);
     return item;
   }
 
@@ -126,6 +137,7 @@ export class ItemService {
       oldValue: { status: item.status },
       newValue: { status: target },
     });
+    await this.fanout?.emit(actor, 'item', id);
     return this.findOrFail(actor, id);
   }
 
@@ -152,6 +164,7 @@ export class ItemService {
       resourceId: id,
       newValue: { unit, ratioToBase: dto.ratioToBase },
     });
+    await this.fanout?.emit(actor, 'item', id);
     return row;
   }
 }

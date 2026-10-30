@@ -325,7 +325,7 @@ describe('personnel-traffic report document — the HR presentation', () => {
     total: 9,
     page: 1,
     pageSize: 20,
-    summary: { total: 9, bySource: { DEVICE: 8, MANUAL: 1 } },
+    summary: { total: 9, bySource: { DEVICE: 8, MANUAL: 1 }, openCount: 1 },
   };
 
   it('mirrors the register table with day/time semantics intact', () => {

@@ -65,6 +65,8 @@ export class MissionRepository {
     tenantId: string,
     filter: {
       employeeId?: string;
+      /** Self-service scope: the caller's OWN linked employee ids, resolved server-side. */
+      employeeIds?: string[];
       status?: MissionRequestStatus;
       durationMode?: MissionDurationMode;
       from?: Date;
@@ -74,6 +76,7 @@ export class MissionRepository {
     return {
       tenantId,
       ...(filter.employeeId ? { employeeId: filter.employeeId } : {}),
+      ...(filter.employeeIds ? { employeeId: { in: filter.employeeIds } } : {}),
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.durationMode ? { durationMode: filter.durationMode } : {}),
       ...(filter.to ? { startDate: { lte: filter.to } } : {}),
@@ -86,6 +89,7 @@ export class MissionRepository {
     tenantId: string,
     filter: {
       employeeId?: string;
+      employeeIds?: string[];
       status?: MissionRequestStatus;
       durationMode?: MissionDurationMode;
       from?: Date;

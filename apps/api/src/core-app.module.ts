@@ -15,6 +15,8 @@ import { TenantContextGuard } from './tenant/tenant-context.guard';
 import { PrismaModule } from './database/prisma.module';
 import { CoreHealthModule } from './health/core-health.module';
 import { NotificationModule } from './notifications/notification.module';
+import { AnnouncementModule } from './announcements/announcement.module';
+import { HomeInboxModule } from './home-inbox/home-inbox.module';
 import { StorageModule } from './storage/storage.module';
 import { AIModule } from './ai/ai.module';
 import { RulesModule } from './rules/rules.module';
@@ -32,12 +34,30 @@ import { ObservabilityModule } from './observability/observability.module';
 import { ObservabilityInterceptor } from './observability/observability.interceptor';
 
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { PrincipalStatusGuard } from './auth/guards/principal-status.guard';
+import { PrincipalRevocationModule } from './auth/principal-revocation.module';
 import { RolesGuard } from './auth/rbac/guards/roles.guard';
 import { AuditService } from './common/audit.service';
 import { AuditDispatcherService } from './common/audit-dispatcher.service';
 import { RequestContextService } from './common/request-context.service';
 import { RequestContextMiddleware } from './common/middleware/request-context.middleware';
 import { RateLimitMiddleware } from './common/rate-limit.middleware';
+// PHASE 8.1: public lead intake is a Core capability (`core_db."Lead"`), so the Core-only
+// deployable must answer the marketing site's form too — a guarantee that exists in one
+// runtime and not the other is not a guarantee.
+import { LeadModule } from './lead/lead.module';
+// PHASE 8.2: the pricing engine, registered here as well as in `AppModule` — its data is Core's
+// (`core_db`: price lists, versions, snapshots), so the Core-only runtime must be able to price a
+// selection too. See docs/reports/PHASE-8.2-SERVER-SIDE-PRICING-ENGINE.md §10.
+import { PricingModule } from './pricing/pricing.module';
+// PHASE 8.4: commercial documents, registered here as well as in `AppModule` — the documents, their lines,
+// their log and their numbering sequence all live in `core_db`, so the Core-only runtime must be able to
+// issue one too. See docs/reports/PHASE-8.4-*.md §10.
+import { CommercialDocumentsModule } from './commercial-documents/commercial-documents.module';
+// PHASE 8.3: the ROI calculator. Its dependency is `PricingModule`, which is here, and it owns no
+// data of its own — so the Core-only runtime answers `/public/roi/estimate` exactly as the combined
+// one does, and neither has a calculation path the other lacks.
+import { RoiModule } from './roi/roi.module';
 
 /**
  * Phase 33K: Core-only root module, used by core-main.ts.
@@ -76,8 +96,20 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     AIModule,
     RulesModule,
     NotificationModule,
+    AnnouncementModule,
+    HomeInboxModule,
     UsersModule,
     TenantModule,
+    // PHASE 8.1: public lead intake (`POST /api/v1/public/leads`), one `@Public()` route.
+    LeadModule,
+    PricingModule,
+    // PHASE 8.3: the public ROI calculator (`POST /api/v1/public/roi/estimate`), one `@Public()`
+    // route that computes and stores nothing.
+    RoiModule,
+    // PHASE 8.4: commercial documents. Its tables are Core's (`core_db`: documents, lines, the append-only
+    // event log and the numbering sequence), and the audit seam it writes through is Core's too — so the
+    // Core-only runtime answers `admin/commercial-documents/**` exactly as the combined one does.
+    CommercialDocumentsModule,
     AuthModule,
     // Phase 49F: Internal Messaging. Registered after AuthModule because the
     // gateway verifies JWTs with the same secret and the controller relies on the
@@ -202,6 +234,11 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     // Nothing here is mandatory for Core operation: with OBSERVABILITY_ENABLED unset, or the
     // database unreachable, every emit is a no-op and no business operation is affected.
     ObservabilityModule,
+    // Phase 7.29: the durable revocation seam, imported by this runtime for the same reason every
+    // other Core capability is: the Core-only process must answer the same security questions as the
+    // combined one, and a guarantee that exists in one deployable and not the other is not a
+    // guarantee.
+    PrincipalRevocationModule,
   ],
   controllers: [AppController],
   providers: [
@@ -212,6 +249,13 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    // Phase 7.29: the durable authorization step (see `app.module.ts` for the full reasoning). Same
+    // position, same order, same authority: authentication → durable identity status → tenant context
+    // → permission.
+    {
+      provide: APP_GUARD,
+      useClass: PrincipalStatusGuard,
     },
     // Phase 54-C: the tenant context, established in the GUARD PHASE. Registered HERE for the
     // same reason the interceptor below is: the Core-only runtime must answer the same

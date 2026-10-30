@@ -1,11 +1,23 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
+import {
+  PERMISSION_AUDIENCE,
+  type PermissionAudienceContract,
+} from '../../../platform/user-directory/permission-audience.contract';
+import { Permissions } from '../../../auth/rbac/constants/permissions';
 import { AttendanceRepository } from './attendance.repository';
+import { AttendanceVisibilityService } from './attendance-visibility.service';
 import { EmployeeRepository } from '../employees/employees.repository';
+import { EmploymentRepository } from '../employment/employment.repository';
 import { HrActor } from '../hr-actor';
 import { HrAuditGateway } from '../hr-audit.gateway';
 import { HR_AUDIT_ACTION, HR_AUDIT_RESOURCE } from '../hr.constants';
@@ -14,6 +26,7 @@ import {
   ClockInDto,
   ClockOutDto,
   ListAttendanceQueryDto,
+  ListMyAttendanceQueryDto,
 } from '../dto/attendance.dto';
 import { resolvePageWindow } from '../dto/hr-query.dto';
 import {
@@ -57,13 +70,21 @@ import { attendanceWorkDateKey, resolveAttendanceDayBounds } from './attendance-
  *
  * WHAT THIS SERVICE DELIBERATELY DOES NOT DO — WITH THE PHASE THAT WILL
  * -------------------------------------------------------------------
- *   * NO SELF-SERVICE. There is no "my own attendance" route: that needs an
- *     authoritative employee→login link, which the module stores (`Employee.userId`) but
- *     deliberately does not treat as a licence to expose a surface (`hr-actor.ts`, and
- *     the note in the Core seed migration).
- *   * NO TEAM SCOPE. `managerEmployeeId` on the open interval is a start, not a
- *     traversal; subtree-scoped reads arrive with the report (51-HR-4) and their risk
- *     (audit R6).
+ *   * SELF-SERVICE IS SCOPE, NOT TRUST. `GET /hr/attendance/me` answers "my own
+ *     attendance" by resolving EVERY employee record linked to the authenticated
+ *     Core user in this tenant (`listByIdentityUserId` — a `findMany`, never an
+ *     arbitrary `findFirst`, because `Employee.userId` is non-unique by design) and
+ *     constraining the register read to those ids. The client cannot name the
+ *     subject: the self query DTO has no identity field, so a planted `employeeId`
+ *     or `tenantId` is a 400 rather than a wider read. An unlinked account gets an
+ *     explicit `linked: false` empty page — never a fallback to the register.
+ *   * TEAM SCOPE IS A POLICY, NOT A ROLE. `AttendanceVisibilityPolicy` names a
+ *     per-user scope RULE (SELF / DIRECT_REPORTS / REPORTING_TREE /
+ *     ORGANIZATION_UNIT / TENANT), and `AttendanceVisibilityService.resolve`
+ *     computes the allowed employee set at read time from current employment
+ *     facts — a transfer changes visibility with no rewrite. A policy can only
+ *     ever NARROW the broad `hr.attendance.read` grant; a missing policy
+ *     preserves it.
  *   * NO DEVICE INGEST, NO SCHEDULER, NO MATERIALISATION JOB. Nothing here is
  *     time-triggered and nothing runs outside the request that asked for it, which is
  *     what keeps the audit entry, the tenant scope and the HTTP status describing the
@@ -77,10 +98,23 @@ import { attendanceWorkDateKey, resolveAttendanceDayBounds } from './attendance-
  */
 @Injectable()
 export class AttendanceService {
+  private readonly logger = new Logger(AttendanceService.name);
+
   constructor(
     private readonly attendance: AttendanceRepository,
     private readonly employees: EmployeeRepository,
-    private readonly audit: HrAuditGateway
+    private readonly audit: HrAuditGateway,
+    private readonly visibility: AttendanceVisibilityService,
+    // Phase RT-4.0: OPTIONAL trailing deps — spec constructors stay positional-safe;
+    // the runtime module binds the global registry, so production fanout is live.
+    @Optional() private readonly employment?: EmploymentRepository,
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    // Phase 7.1: the permission→userIds reverse lookup that reaches the REGISTER's own
+    // read edge (`hr.attendance.read`) instead of guessing who is watching the register.
+    // Exported by `UserDirectoryModule`, which `HrModule` already imports for the identity
+    // port — so this is a binding HR already had, not a new dependency. Optional for the
+    // same reason as its siblings: an unbound token means no frame, never a failed punch.
+    @Optional() @Inject(PERMISSION_AUDIENCE) private readonly audience?: PermissionAudienceContract
   ) {}
 
   // -------------------------------------------------------------------------
@@ -100,6 +134,32 @@ export class AttendanceService {
     const { page, pageSize, skip, take } = resolvePageWindow(query);
     const { from, to } = AttendanceService.resolveDayBounds(query);
 
+    // An explicit per-user policy NARROWS the broad `hr.attendance.read` grant:
+    // `allowedEmployeeIds` is the closed set the caller may see, intersected with
+    // the requested employee filter. `null` (TENANT scope or no policy) preserves
+    // the pre-policy behaviour exactly.
+    const scope = await this.visibility.resolve(actor.tenantId, actor.userId);
+    if (scope.allowedEmployeeIds !== null) {
+      if (query.employeeId && !scope.allowedEmployeeIds.includes(query.employeeId)) {
+        return { items: [], total: 0, page, pageSize };
+      }
+      const employeeIds = query.employeeId ? [query.employeeId] : scope.allowedEmployeeIds;
+
+      const [items, total] = await this.attendance.listPage(
+        actor.tenantId,
+        {
+          employeeIds,
+          from,
+          to,
+          source: query.source,
+          search: query.search,
+        },
+        { skip, take }
+      );
+
+      return { items: items.map((row) => AttendanceService.serialize(row)), total, page, pageSize };
+    }
+
     const [items, total] = await this.attendance.listPage(
       actor.tenantId,
       {
@@ -113,6 +173,110 @@ export class AttendanceService {
     );
 
     return { items: items.map((row) => AttendanceService.serialize(row)), total, page, pageSize };
+  }
+
+  /**
+   * The caller's OWN register page — `GET /hr/attendance/me`.
+   *
+   * THE SUBJECT IS RESOLVED, NEVER SUPPLIED. `ListMyAttendanceQueryDto` carries no
+   * identity field, so the ONLY subject this method can answer for is the one the
+   * server derives: every `Employee` of this tenant whose `userId` is the actor's.
+   * That is a `findMany` deliberately (see the repository's note): a Core account may
+   * legitimately be linked to more than one personnel file — a rehire under the same
+   * login — and the honest self scope is all of them, not whichever one happens to
+   * sort first.
+   *
+   * FAIL CLOSED, BOTH ENDS. A request with no authenticated `userId` is a 403 rather
+   * than a guess, and an account linked to NO employee record is an explicit
+   * `linked: false` empty page — the caller learns the link is missing, which is what
+   * HR must fix, without the endpoint ever touching the tenant register.
+   */
+  async listMine(actor: HrActor, query: ListMyAttendanceQueryDto) {
+    if (!actor.userId) {
+      throw new ForbiddenException(
+        'Self-service attendance requires an authenticated account.'
+      );
+    }
+
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const { page, pageSize, skip, take } = resolvePageWindow(query);
+
+    if (linked.length === 0) {
+      return { linked: false, employees: [], items: [], total: 0, page, pageSize };
+    }
+
+    const { from, to } = AttendanceService.resolveDayBounds(query);
+    const employeeIds = linked.map((employee) => employee.id);
+    const scope = { employeeIds, from, to, source: query.source };
+
+    const [items, total] = await this.attendance.listPage(
+      actor.tenantId,
+      scope,
+      { skip, take }
+    );
+
+    // TODAY, alongside the page: the personal screen's live status card asks "what did
+    // today record so far", a question independent of the register's current filter —
+    // so it is answered with its own same-scope read rather than guessed from the page.
+    const { workDate: todayWorkDate, dateKey: todayKey } =
+      AttendanceService.resolveWorkDay(new Date());
+    const [todayRows] = await this.attendance.listPage(
+      actor.tenantId,
+      { employeeIds, from: todayWorkDate, to: todayWorkDate },
+      { skip: 0, take: 20 }
+    );
+
+    // THE SUMMARY IS FACT-ARITHMETIC OVER THE WHOLE FILTERED SCOPE, not the visible
+    // page: days recorded, open days, corrections and the elapsed minutes a CLOSED
+    // window carries. Nothing it emits invents a status — the register still has none.
+    const summaryRows = await this.attendance.listSelfSummaryRows(actor.tenantId, scope);
+    let closedDays = 0;
+    let openDays = 0;
+    let manualCorrections = 0;
+    let totalWorkedMinutes = 0;
+    const monthly = new Map<string, { days: number; workedMinutes: number }>();
+    for (const row of summaryRows) {
+      const monthKey = row.dateKey.slice(0, 7);
+      const bucket = monthly.get(monthKey) ?? { days: 0, workedMinutes: 0 };
+      bucket.days += 1;
+      if (row.source === 'MANUAL') manualCorrections += 1;
+      if (row.clockOut) {
+        closedDays += 1;
+        const minutes = Math.max(
+          0,
+          Math.round((row.clockOut.getTime() - row.clockIn.getTime()) / 60000)
+        );
+        totalWorkedMinutes += minutes;
+        bucket.workedMinutes += minutes;
+      } else {
+        openDays += 1;
+      }
+      monthly.set(monthKey, bucket);
+    }
+
+    return {
+      linked: true,
+      employees: linked,
+      items: items.map((row) => AttendanceService.serialize(row)),
+      total,
+      page,
+      pageSize,
+      today: {
+        dateKey: todayKey,
+        rows: todayRows.map((row) => AttendanceService.serialize(row)),
+      },
+      summary: {
+        recordedDays: summaryRows.length,
+        closedDays,
+        openDays,
+        manualCorrections,
+        totalWorkedMinutes,
+        avgWorkedMinutes: closedDays > 0 ? Math.round(totalWorkedMinutes / closedDays) : 0,
+      },
+      monthly: [...monthly.entries()]
+        .map(([monthKey, bucket]) => ({ monthKey, ...bucket }))
+        .sort((a, b) => a.monthKey.localeCompare(b.monthKey)),
+    };
   }
 
   /** One row, or 404 — another tenant's row is indistinguishable from a missing one. */
@@ -173,6 +337,7 @@ export class AttendanceService {
       },
     });
 
+    await this.fanout(actor, employee.id, { id: row.id, kind: 'attendance', status: 'recorded' });
     return AttendanceService.serialize(row);
   }
 
@@ -215,6 +380,7 @@ export class AttendanceService {
       changedFields: ['clockOut'],
     });
 
+    await this.fanout(actor, before.employeeId, { id: row.id, kind: 'attendance', status: 'closed' });
     return AttendanceService.serialize(row);
   }
 
@@ -283,7 +449,111 @@ export class AttendanceService {
       reason: dto.reason,
     });
 
+    await this.fanout(actor, employee.id, { id: row.id, kind: 'attendance', status: 'adjusted' });
     return AttendanceService.serialize(row);
+  }
+
+  /**
+   * Phase RT-4.0 / 7.1: one minimal frame to every live recipient a committed punch is FOR,
+   * post-commit, never a broadcast. The frame carries no punch detail — id, kind and status
+   * only — and every recipient re-reads through its own authorized endpoint, so a stale or
+   * forged frame can never show data the recipient was not already entitled to.
+   *
+   * THREE RULES, EACH DERIVED FROM A REAL READ EDGE, NEVER FROM "who might be interested":
+   *
+   *   1. THE SUBJECT'S OWN LOGIN (added in 7.1). `/hr/attendance/me` is gated on
+   *      `hr.attendance.read.self` and answers for exactly this employee, so their own login
+   *      is entitled to know that their day changed. WHY IT MATTERS EVEN WHEN THE SUBJECT IS
+   *      THE ACTOR: an actor is a USER, not a tab — the registry fans out to every live
+   *      connection that login holds, and suppressing the frame because "their response is
+   *      already the truth" left a second tab, a second device or a backgrounded session
+   *      rendering the previous answer indefinitely. The redundant read on the acting surface
+   *      is bounded (one read of the same window) and authorized, which is the cheaper of the
+   *      two failures. `InventoryChangeFanout` reasons identically and for the same reason.
+   *
+   *   2. THE SUBJECT'S CURRENT DIRECT MANAGER (RT-4.0's audience, unchanged). Their register
+   *      is the surface for those punches. THE ACTOR IS STILL FILTERED OUT HERE — the rule
+   *      RT-4.0 wrote, kept verbatim — because a manager who is performing the punch has
+   *      their answer already, while rule 3 covers the same login's OTHER sessions whenever
+   *      they hold the register read.
+   *
+   *   3. EVERY HOLDER OF `hr.attendance.read` IN THIS TENANT (added in 7.1). That permission
+   *      is precisely the register's own read edge: all three attendance registers
+   *      (`/admin/hr/attendance`, `/admin/hr/traffic-report` and the personnel-traffic report)
+   *      demand it, and it is the set the API's own `@Roles` gate admits — reversed here by
+   *      `PERMISSION_AUDIENCE` rather than guessed. An HR officer viewing the register is NOT
+   *      the punched employee's manager, so before this rule a punch they were entitled to see
+   *      never reached their screen. The set is tenant-scoped and role-derived; a user whose
+   *      `AttendanceVisibilityPolicy` narrows the register re-reads and simply sees the same
+   *      answer, which is why a hint (not data) is the right shape for them.
+   *
+   * A FANOUT FAILURE IS NEVER A WRITE FAILURE — AND NEVER ANOTHER RULE'S FAILURE. Everything
+   * here runs after the row, its audit entry and the response are settled, so each rule
+   * resolves under its OWN guard: the register audience is read from Core's RBAC graph
+   * through a port while rules 1-2 read HR's own tables, and a lookup that throws in one must
+   * not cancel the frames the other already resolved. Every failure is logged and swallowed,
+   * because a committed punch must not be reported as a 500 over a notification. No registry
+   * bound (unit tests) or no recipient resolved → no frame, never a fallback to a broader
+   * audience.
+   */
+  private async fanout(
+    actor: HrActor,
+    employeeId: string,
+    payload: { id: string; kind: 'attendance'; status: string }
+  ) {
+    if (!this.registry) return;
+    const recipients = new Set<string>();
+
+    // Rules 1 and 2 — HR's OWN graph, read under one guard because they are the same
+    // question asked twice ("who is this person, and who do they report to").
+    try {
+      // 1 — the subject's own login (self-service surface; also this login's other sessions).
+      const subject = await this.employees.findById(actor.tenantId, employeeId);
+      if (subject?.userId) recipients.add(subject.userId);
+
+      // 2 — the subject's CURRENT direct manager, resolved now, never cached (a transfer
+      //     changes the audience with no rewrite).
+      if (this.employment) {
+        const managerEmployeeId = await this.employment.findDirectManagerId(
+          actor.tenantId,
+          employeeId
+        );
+        if (managerEmployeeId) {
+          const manager = await this.employees.findById(actor.tenantId, managerEmployeeId);
+          if (manager?.userId && manager.userId !== actor.userId) recipients.add(manager.userId);
+        }
+      }
+    } catch (err) {
+      this.logger.warn(
+        `attendance fanout could not resolve the subject audience for ${payload.id}: ${(err as Error).message}`
+      );
+    }
+
+    // 3 — the register's read edge, reversed. A SEPARATE guard on purpose: this is the one
+    //     rule that reaches outside HR (Core's RBAC graph, through the port), and its failure
+    //     must not suppress the frames rules 1-2 already resolved.
+    if (this.audience) {
+      try {
+        const holders = await this.audience.userIdsWithPermission(
+          actor.tenantId,
+          Permissions.HR_ATTENDANCE_READ
+        );
+        for (const userId of holders) if (userId) recipients.add(userId);
+      } catch (err) {
+        this.logger.warn(
+          `attendance fanout could not resolve the register audience for ${payload.id}: ${(err as Error).message}`
+        );
+      }
+    }
+
+    if (recipients.size === 0) return;
+    try {
+      this.registry.publishToUsers([...recipients], 'request.status_changed', payload);
+    } catch (err) {
+      this.logger.warn(
+        `attendance realtime fanout failed for ${payload.id} (${payload.status}): ${(err as Error).message}`
+      );
+    }
   }
 
   // -------------------------------------------------------------------------

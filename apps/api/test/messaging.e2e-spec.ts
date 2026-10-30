@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { Test } from '@nestjs/testing';
 import {
@@ -9,7 +10,7 @@ import {
   ValidationPipe,
   WebSocketAdapter,
 } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { Request } from 'express';
@@ -17,11 +18,27 @@ import request from 'supertest';
 import { ValidationError } from 'class-validator';
 import { AddressInfo } from 'net';
 import { WebSocket } from 'ws';
+// Phase 7.28 §B: the socket harness and its run-scoped registry. Extracted so the teardown's
+// failure modes are testable without this suite's database, server or fixtures.
+import {
+  SocketRunRegistry,
+  harnessStats,
+  openSocket as openSocketHarness,
+  type ClientEventName,
+  type SocketHarness,
+} from './support/messaging-socket-harness';
 import { PrismaService } from '../src/database/prisma.service';
-import { Prisma } from '@prisma/client';
+// Phase 7.28 §A: the create-input types come from the CORE client this suite actually writes
+// through — `PrismaService` extends `generated/core-client`, so `Prisma.UserCreateInput` is the
+// type of the very call below. The root `@prisma/client` project is the deprecated all-in-one
+// schema and has no `User` model at all, which is why the fixture writes could not be typed by
+// it; `messaging-tenant-isolation.e2e-spec.ts` imports from here for the same reason.
+import type { Prisma } from '../src/generated/core-client';
 import { PrismaModule } from '../src/database/prisma.module';
 import { MessagingModule } from '../src/messaging/messaging.module';
-import { MessagingService } from '../src/messaging/messaging.service';
+// `MessageDto` is the projection `announceMessage` publishes on `message.created`, so the frame
+// type below is the product's own contract rather than a hand-written subset of it.
+import { MessagingService, type MessageDto } from '../src/messaging/messaging.service';
 import { WS_CLOSE_UNAUTHORIZED } from '../src/messaging/messaging.gateway';
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
@@ -30,6 +47,8 @@ import {
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard';
 import { TenantContextInterceptor } from '../src/tenant/tenant-context.interceptor';
 import { TenantModule } from '../src/tenant/tenant.module';
+import { TokenIssuer } from '../src/platform/auth/token-issuer';
+import { TokenPolicy } from '../src/platform/auth/token-policy';
 
 // Same require-style import as app.e2e-spec.ts: the package ships CommonJS types
 // that do not resolve through this project's path mapping.
@@ -90,9 +109,30 @@ class MessagingTestGuard implements CanActivate {
 describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS handshake)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let policy: TokenPolicy;
+  let issuer: TokenIssuer;
   let port: number;
 
   const now = Date.now();
+
+  /**
+   * TRUST POSTURE (Phase 7.27 §3).
+   *
+   * This suite was written while the deployment accepted the shared secret: it minted HS256 tokens
+   * from `JWT_SECRET` and then waited for `connection.ready`. When issuance moved to RS256
+   * (Phase 51-HR-ARCH-3A / 7.25) that token stopped being acceptable here. The gateway then did the
+   * correct thing — refused the handshake with 4401 — and the suite, which only knew how to wait for
+   * a frame, reported a five-second timeout instead of the refusal. Twelve tests failed that way, in
+   * every configuration, which is why the failure was read as a product regression.
+   *
+   * `P727_TRUST=legacy` selects the bridge posture (HS256 + Core `tokenVersion` re-read);
+   * anything else selects `deployment`, the posture this repository actually runs (RS256 with
+   * `tid`/`ver`/`perm` claims). Both postures mint through the mechanism the app itself uses, and
+   * `beforeAll` asserts that the app's own policy agrees with the posture this suite selected.
+   */
+  const TRUST: 'deployment' | 'legacy' =
+    process.env.P727_TRUST === 'legacy' ? 'legacy' : 'deployment';
+
   const jwtSecret = process.env.JWT_SECRET || 'dev-secret-key-change-in-production';
 
   let tenantAId: string;
@@ -118,13 +158,70 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
     return user;
   };
 
-  /** Access token in exactly the shape auth.service.ts mints. */
-  const signToken = (userId: string, overrides: Record<string, unknown> = {}) =>
-    jwt.sign(
-      { sub: userId, email: `${userId}@example.com`, tokenVersion: 1, ...overrides },
-      jwtSecret,
-      { expiresIn: '10m', audience: 'aria-erp-api', issuer: 'aria-erp-auth' },
-    );
+  /**
+   * One access token, minted exactly the way THIS posture mints them.
+   *
+   * `deployment`: the app's own `TokenIssuer` — RS256 with `tid`/`ver`/`perm`, the only shape the
+   * verifier accepts here, and the tenant claim the gateway scopes the socket to.
+   * `legacy`: HS256 with Core's `tokenVersion`, which the gateway re-reads from the database.
+   */
+  const signToken = async (
+    userId: string,
+    overrides: { tokenVersion?: number } = {},
+  ): Promise<string> => {
+    if (TRUST === 'legacy') {
+      return jwt.sign(
+        { sub: userId, email: `${userId}@example.com`, tokenVersion: overrides.tokenVersion ?? 1 },
+        jwtSecret,
+        { expiresIn: 600, audience: policy.audience, issuer: policy.issuer },
+      );
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { tenantId: true, tokenVersion: true },
+    });
+    const issued = await issuer.issueAccessToken({
+      sub: userId,
+      email: `${userId}@example.com`,
+      tid: user?.tenantId ?? null,
+      ver: overrides.tokenVersion ?? user?.tokenVersion ?? 1,
+    });
+    return issued.token;
+  };
+
+  /**
+   * A hand-crafted token, signed as THIS posture signs, so a negative case can vary exactly one
+   * claim and still be refused for the reason it names rather than for its algorithm.
+   */
+  const signRaw = (
+    payload: Record<string, unknown>,
+    options: { expiresIn?: number; audience?: string; issuer?: string } = {},
+  ): string => {
+    const audience = options.audience ?? policy.audience;
+    const issuerName = options.issuer ?? policy.issuer;
+    const expiresIn = options.expiresIn ?? 600;
+
+    if (TRUST === 'legacy') {
+      return jwt.sign(payload, jwtSecret, { expiresIn, audience, issuer: issuerName });
+    }
+
+    const key = policy.signingKey;
+    if (!key) throw new Error('deployment trust selected but the policy holds no signing key');
+    return jwt.sign(payload, key.privatePem, {
+      algorithm: 'RS256',
+      keyid: key.kid,
+      expiresIn,
+      audience,
+      issuer: issuerName,
+    });
+  };
+
+  /** The claim set this posture uses, so a negative case changes one claim and nothing else. */
+  const baseClaims = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+    TRUST === 'legacy'
+      ? { sub: 'x', tokenVersion: 1, ...overrides }
+      : { sub: 'x', ver: 1, tid: tenantAId, perm: [], ...overrides };
 
   const get = (path: string, userId?: string) => {
     const req = request(app.getHttpServer()).get(path);
@@ -149,110 +246,94 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
   const sendMessage = (callerId: string, conversationId: string, body: Record<string, unknown>) =>
     post(`/conversations/${conversationId}/messages`, callerId).send(body);
 
-  interface SocketFrame {
-    event: string;
-    data: unknown;
-  }
+  /**
+   * The run's socket registry (Phase 7.28 §B).
+   *
+   * Every socket this suite opens is tracked HERE, so cleanup is scoped to this run and is not a
+   * best-effort sweep. The harness that does the tracking lives in
+   * `./support/messaging-socket-harness` — extracted so its failure modes (a socket that never
+   * opens, a waiter whose frame never arrives, a teardown that runs twice) are tested directly,
+   * without a database, a server or this spec's fixtures.
+   */
+  const sockets = new SocketRunRegistry();
 
-  /** Receipt payloads in exactly the shapes the authored assertions compare against. */
+  /**
+   * Server→client frames in exactly the shapes the authored assertions compare against.
+   *
+   * Phase 7.28 §A: two of these types were wrong in ways the compiler had been reporting and a
+   * `diagnostics: warnOnly` runner had been hiding —
+   *
+   *   * `message.created` was declared `{ id: string }`, i.e. a subset of the projection the
+   *     service actually publishes (`announceMessage` → `MessageDto`), which is why asserting
+   *     the delivered `body`/`senderId` was a compile error against a payload that really has
+   *     them. It is the product type now.
+   *   * There is deliberately NO index signature. `[event: string]: unknown` made
+   *     `keyof SocketPayloads` include `number`, so the event name passed to `waitFor` could not
+   *     be typed as one; worse, it let a typo compile into a five-second wait for an event nobody
+   *     declares. The map IS the contract, and the six events below are every name this suite
+   *     waits for.
+   *
+   * The values are the SERVER side of the wire (the objects handed to `publishToUsers`), so a
+   * `Date` here is what the server published; JSON serialisation turns it into an ISO string on
+   * the way out, which is the client's view and is asserted over HTTP/DB where it matters.
+   */
   interface SocketPayloads {
     'connection.ready': { userId: string };
     'conversation.subscribed': { conversationId: string; items: unknown[]; hasMore: boolean };
-    error: { message: string };
-    'message.created': { id: string };
+    error: { message: string; details?: unknown };
+    'message.created': MessageDto;
     'typing.changed': { conversationId: string; userId: string; isTyping: boolean };
-    'message.read': { conversationId: string; userId: string };
-    [event: string]: unknown;
+    'message.read': { conversationId: string; userId: string; lastReadAt: Date };
   }
 
-  interface SocketHarness {
-    socket: WebSocket;
-    /** Every frame received, in arrival order. */
-    events: SocketFrame[];
-    /** Resolves with the first frame matching `event`, or rejects on timeout. */
-    waitFor<K extends keyof SocketPayloads>(
-      event: K,
-      timeoutMs?: number,
-    ): Promise<SocketPayloads[K]>;
-    /** Resolves with the close code once the socket closes. */
-    closed: Promise<{ code: number; reason: string }>;
-    close(): void;
-  }
+  /** This suite's harness, narrowed to its own payload contract. */
+  type OpenHarness = SocketHarness<SocketPayloads>;
 
   /**
-   * Opens a real WebSocket against the running server.
+   * Opens a real WebSocket against the running server, through the run's registry.
    *
-   * Resolves as soon as the socket is open — NOT once it is authenticated — so a
-   * rejected handshake can be observed as a close frame rather than a hang. That
-   * distinction is what makes the 4401 assertions meaningful.
+   * Resolves as soon as the socket is OPEN — NOT once it is authenticated — so a rejected handshake
+   * is observable as a close frame (the 4401 assertions depend on it) rather than as a hang. The
+   * socket is registered before the promise settles, so an assertion that fails a millisecond later
+   * still leaves it under `destroyAll`.
    */
-  const openSocket = (token?: string): Promise<SocketHarness> => {
+  const openSocket = (token?: string): Promise<OpenHarness> => {
     const query = token === undefined ? '' : `?token=${encodeURIComponent(token)}`;
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/messaging${query}`);
-    const events: SocketFrame[] = [];
-    const waiters: { event: string; resolve: (data: unknown) => void }[] = [];
-
-    socket.on('message', (raw) => {
-      let frame: SocketFrame;
-      try {
-        frame = JSON.parse(raw.toString());
-      } catch {
-        return;
-      }
-      events.push(frame);
-
-      for (let i = waiters.length - 1; i >= 0; i--) {
-        if (waiters[i].event === frame.event) {
-          waiters[i].resolve(frame.data);
-          waiters.splice(i, 1);
-        }
-      }
-    });
-
-    const closed = new Promise<{ code: number; reason: string }>((resolve) => {
-      socket.on('close', (code, reason) => resolve({ code, reason: reason?.toString() ?? '' }));
-    });
-
-    const harness: SocketHarness = {
-      socket,
-      events,
-      waitFor: (<K extends keyof SocketPayloads>(event: K, timeoutMs = 5000) =>
-        new Promise((resolve, reject) => {
-          const existing = events.find((f) => f.event === event);
-          if (existing) {
-            resolve(existing.data);
-            return;
-          }
-
-          const timer = setTimeout(
-            () => reject(new Error(`Timed out waiting for '${event}'`)),
-            timeoutMs,
-          );
-          waiters.push({
-            event,
-            resolve: (data) => {
-              clearTimeout(timer);
-              resolve(data);
-            },
-          });
-        })) as SocketHarness['waitFor'],
-      closed,
-      close: () => socket.close(),
-    };
-
-    return new Promise((resolve, reject) => {
-      socket.on('open', () => resolve(harness));
-      // A handshake the server refuses at the HTTP layer never opens, so surface
-      // the error instead of waiting for a frame that will not arrive.
-      socket.on('error', (err) => reject(err));
+    return openSocketHarness<SocketPayloads>({
+      url: `ws://127.0.0.1:${port}/ws/messaging${query}`,
+      registry: sockets,
     });
   };
 
-  const emit = (harness: SocketHarness, event: string, data: unknown) =>
+  const emit = (harness: OpenHarness, event: ClientEventName, data: unknown) =>
     harness.socket.send(JSON.stringify({ event, data }));
 
+  /**
+   * The run-scoped teardown (Phase 7.28 §B).
+   *
+   * It runs after EVERY test, not only after a passing one — that is the whole point. A test that
+   * throws, times out or is cut short by a failed assertion leaves its sockets in the registry, and
+   * this closes them before the next test can inherit a half-open connection. Because it is a
+   * `afterEach` and not a `beforeAll`/`afterAll` pair, a socket cannot leak from one assertion into
+   * the next, and because the registry forgets what it closed, running it twice is a no-op.
+   *
+   * A teardown failure is REPORTED (with the socket's label and reason) but never thrown: Jest
+   * already has the real failure, and replacing it with a cleanup error would hide the diagnosis
+   * that matters.
+   */
+  afterEach(async () => {
+    const report = await sockets.destroyAll();
+    if (report.failures.length > 0) {
+      console.warn(
+        '[49F] socket teardown reported failures:',
+        JSON.stringify(report.failures),
+      );
+    }
+    expect(sockets.size).toBe(0);
+  });
+
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
+    const builder = Test.createTestingModule({
       // Phase 51-HR-ARCH-3A: the interceptor injects the `TenantResolver` PORT now, so the
       // module that binds it has to be in this trimmed graph. `TenantModule` binds
       // `CoreTenantResolver` — the same Core-database resolution this suite has always
@@ -269,8 +350,31 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
       // is decided by MessagingTestGuard above. The gateway still verifies real
       // JWTs itself, so nothing about socket authentication is stubbed.
       .overrideGuard(JwtAuthGuard)
-      .useValue({ canActivate: () => true })
-      .compile();
+      .useValue({ canActivate: () => true });
+
+    if (TRUST === 'legacy') {
+      /**
+       * The posture is SELECTED, not raced.
+       *
+       * Deleting `JWT_SIGNING_KEYS` from `process.env` cannot work: the generated Core Prisma client
+       * re-applies `apps/api/.env` on every `new PrismaClient()` (PrismaService is instantiated while
+       * this module compiles), so a key removed a moment ago is back before `TokenPolicy` is built.
+       * That mechanism — documented in docs/PHASE-GAP-ENV-PREFLIGHT.md, row «Prisma Client, at import
+       * time» — is also why the Phase 7.26 "legacy-hmac" run was really an asymmetric run, in both
+       * token modes. The bridge posture is therefore stated explicitly: the same policy class, built
+       * from a view of the environment with the asymmetric material removed.
+       */
+      const withoutKeyMaterial = {
+        get: (name: string) =>
+          name === 'JWT_SIGNING_KEYS' || name === 'JWT_ACTIVE_KEY_ID'
+            ? undefined
+            : process.env[name],
+      } as unknown as ConfigService;
+
+      builder.overrideProvider(TokenPolicy).useValue(TokenPolicy.fromConfig(withoutKeyMaterial));
+    }
+
+    const moduleRef = await builder.compile();
 
     app = moduleRef.createNestApplication();
     // Same pipe configuration as production, so `forbidNonWhitelisted` rejection
@@ -305,6 +409,14 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
     // suite drives behaviour over HTTP/WS and never calls the service directly.
     app.get(MessagingService);
 
+    // Phase 7.27: the two seams every token below is minted through, plus an explicit assertion
+    // that the posture this suite selected IS the posture the app has. A suite that mints one token
+    // shape while running against a deployment that accepts another is the exact failure this phase
+    // diagnosed, so it is checked once, loudly, at boot — not discovered later as a timeout.
+    policy = app.get(TokenPolicy);
+    issuer = app.get(TokenIssuer);
+    expect(policy.acceptedAlgorithm).toBe(TRUST === 'legacy' ? 'HS256' : 'RS256');
+
     const tenantA = await prisma.tenant.create({ data: { code: `msg-tenant-a-${now}` } });
     const tenantB = await prisma.tenant.create({ data: { code: `msg-tenant-b-${now}` } });
     tenantAId = tenantA.id;
@@ -316,13 +428,48 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
     userBId = (await makeUser({ tenantId: tenantBId, firstName: 'ثمین', lastName: 'حیدری' })).id;
   });
 
+  /**
+   * Phase 7.28 §B: the suite's own teardown, ordered and individually guarded.
+   *
+   * Every step runs even if an earlier one failed, because the outcome this replaces (Phase 7.27:
+   * "teardown leaves fixtures behind after a mass failure") is exactly a chain where the first
+   * rejection skips every step after it. Sockets go first — each one holds a live gateway
+   * connection over Prisma — then the fixtures, then the application. Nothing here throws: the
+   * failures are reported as a warning, because a cleanup error must never replace the assertion
+   * failure that came before it.
+   */
   afterAll(async () => {
-    // Conversations cascade to members, messages and attachments, so deleting the
-    // conversations the fixture users created is sufficient.
-    await prisma.conversation.deleteMany({ where: { createdBy: { in: createdUsers } } });
-    await prisma.user.deleteMany({ where: { id: { in: createdUsers } } });
-    await prisma.tenant.deleteMany({ where: { id: { in: [tenantAId, tenantBId] } } });
-    await app.close();
+    const appRef: INestApplication | undefined = app;
+    const prismaRef: PrismaService | undefined = prisma;
+    const tenantIds = [tenantAId, tenantBId].filter(Boolean);
+
+    const steps: [string, () => Promise<unknown>][] = [
+      ['socket registry', () => sockets.destroyAll()],
+      [
+        'conversation fixtures',
+        async () =>
+          prismaRef?.conversation.deleteMany({ where: { createdBy: { in: createdUsers } } }),
+      ],
+      ['user fixtures', async () => prismaRef?.user.deleteMany({ where: { id: { in: createdUsers } } })],
+      [
+        'tenant fixtures',
+        async () => (tenantIds.length > 0 ? prismaRef?.tenant.deleteMany({ where: { id: { in: tenantIds } } }) : undefined),
+      ],
+      ['application', async () => appRef?.close()],
+    ];
+
+    const failed: string[] = [];
+    for (const [name, step] of steps) {
+      try {
+        await step();
+      } catch (err) {
+        failed.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (failed.length > 0) {
+      console.warn('[49F] teardown steps failed:', JSON.stringify(failed));
+    }
   });
 
   describe('authentication', () => {
@@ -791,7 +938,12 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
           size: 1024,
           storageKey: `messaging/${convId}/${Math.random().toString(36).slice(2)}/sanad.pdf`,
           ...overrides,
-        } as Prisma.MessageAttachmentCreateInput,
+          // Phase 7.28 §A: the fixture writes SCALAR foreign keys (`conversationId`,
+          // `uploadedBy`) rather than nested relation connects, so the unchecked input is the
+          // type of this call — the checked variant would demand `conversation` and `uploader`
+          // objects the fixture does not build. `messaging-tenant-isolation.e2e-spec.ts` uses
+          // the same variant for the same insert.
+        } as Prisma.MessageAttachmentUncheckedCreateInput,
         select: { id: true },
       });
       return row.id;
@@ -907,7 +1059,7 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
      * case must close with 4401 rather than linger in an anonymous state.
      */
     it('accepts a valid token and announces the connection', async () => {
-      const harness = await openSocket(signToken(userA1Id));
+      const harness = await openSocket(await signToken(userA1Id));
 
       const ready = await harness.waitFor('connection.ready');
       expect(ready).toEqual({ userId: userA1Id });
@@ -916,55 +1068,91 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
       await harness.closed;
     });
 
-    it.each([
+    const unauthorizedTokens: [string, () => string | undefined][] = [
       ['no token at all', () => undefined],
-      ['a token signed with the wrong secret', () =>
-        jwt.sign({ sub: 'x', tokenVersion: 1 }, 'not-the-real-secret', {
-          expiresIn: '10m',
-          audience: 'aria-erp-api',
-          issuer: 'aria-erp-auth',
-        }),
+      [
+        'a token signed with material this deployment does not trust',
+        () => {
+          if (TRUST === 'legacy') {
+            return jwt.sign(baseClaims(), 'not-the-real-secret', {
+              expiresIn: 600,
+              audience: policy.audience,
+              issuer: policy.issuer,
+            });
+          }
+
+          // A real RSA key this deployment has never seen. It is the asymmetric equivalent of
+          // "signed with the wrong secret": the algorithm is right, the key is not.
+          const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+          return jwt.sign(
+            baseClaims(),
+            privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
+            {
+              algorithm: 'RS256',
+              keyid: policy.activeSigningKeyId ?? 'unknown-kid',
+              expiresIn: 600,
+              audience: policy.audience,
+              issuer: policy.issuer,
+            },
+          );
+        },
       ],
-      ['a token with the wrong audience', () =>
-        jwt.sign({ sub: 'x', tokenVersion: 1 }, jwtSecret, {
-          expiresIn: '10m',
-          audience: 'someone-else',
-          issuer: 'aria-erp-auth',
-        }),
-      ],
-      ['an expired token', () =>
-        jwt.sign({ sub: 'x', tokenVersion: 1 }, jwtSecret, {
-          expiresIn: -1,
-          audience: 'aria-erp-api',
-          issuer: 'aria-erp-auth',
-        }),
-      ],
-    ])('closes a handshake carrying %s with 4401', async (_label, token) => {
+      ['a token with the wrong audience', () => signRaw(baseClaims(), { audience: 'someone-else' })],
+      ['an expired token', () => signRaw(baseClaims(), { expiresIn: -1 })],
+    ];
+
+    it.each(unauthorizedTokens)('closes a handshake carrying %s with 4401', async (_label, token) => {
       const harness = await openSocket(token() as string | undefined);
       const { code } = await harness.closed;
       expect(code).toBe(WS_CLOSE_UNAUTHORIZED);
     });
 
     /**
-     * The signature alone is not enough: `tokenVersion` is re-read from the
-     * database on every handshake, so a token minted before a permission change or
-     * a forced logout cannot hold a socket open even though no HTTP request is
-     * involved.
+     * The signature alone is not the whole story, and WHAT "not the whole story" MEANS depends on
+     * the trust level — so both answers are asserted here rather than one being assumed:
+     *
+     *   * `legacy` — `tokenVersion` is Core's column and the gateway re-reads it on every handshake,
+     *     so a bumped version closes the socket with 4401.
+     *   * `deployment` — `ver` is a claim of an RS256 token signed by this platform, and revocation
+     *     is the deny-set's job (ADR-0006 §C1), so a higher `ver` is not by itself a refusal and the
+     *     connection is accepted. No Core read happens at all on this path.
      */
-    it('closes a handshake with a stale tokenVersion with 4401', async () => {
-      const stale = signToken(userA2Id, { tokenVersion: 999 });
+    it('answers a stale token version the way this trust level defines it', async () => {
+      const stale = await signToken(userA2Id, { tokenVersion: 999 });
 
       const harness = await openSocket(stale);
-      const { code } = await harness.closed;
-      expect(code).toBe(WS_CLOSE_UNAUTHORIZED);
+
+      if (TRUST === 'legacy') {
+        const { code } = await harness.closed;
+        expect(code).toBe(WS_CLOSE_UNAUTHORIZED);
+        return;
+      }
+
+      expect(await harness.waitFor('connection.ready')).toEqual({ userId: userA2Id });
+      harness.close();
+      await harness.closed;
     });
 
-    it('closes a handshake for a user that no longer exists with 4401', async () => {
+    /**
+     * PHASE 7.29 — THIS TEST USED TO ASSERT THE OPPOSITE, AND THAT IS THE POINT.
+     *
+     * Under asymmetric trust the verified claims were the whole authority, so a token whose account had
+     * been DELETED still opened a socket: the signature was valid, and nothing asked whether the
+     * identity still existed. The suite asserted that behaviour "so it cannot change silently", and it
+     * is recorded in Phase 7.28 §D as finding F-728-01.
+     *
+     * This phase changes the contract on purpose: `PrincipalStatusGuard` (HTTP) and the gateway's
+     * handshake/re-validation (socket) now ask the durable row, so a deleted account is refused at
+     * BOTH trust levels with 4401. The assertion is therefore strengthened rather than relaxed — the
+     * pre-7.29 answer is now a failure, and it cannot come back without this test going red.
+     */
+    it('refuses a token whose user no longer exists, at BOTH trust levels', async () => {
       const ghost = await makeUser({ tenantId: tenantAId, firstName: 'حذف', lastName: 'شده' });
-      const token = signToken(ghost.id);
+      const token = await signToken(ghost.id);
       await prisma.user.delete({ where: { id: ghost.id } });
 
       const harness = await openSocket(token);
+
       const { code } = await harness.closed;
       expect(code).toBe(WS_CLOSE_UNAUTHORIZED);
     });
@@ -972,12 +1160,16 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
 
   describe('WebSocket events', () => {
     let conversationId: string;
-    let sockets: SocketHarness[] = [];
 
-    const connect = async (userId: string) => {
-      const harness = await openSocket(signToken(userId));
+    /**
+     * Phase 7.28 §B: the socket is tracked by the RUN'S registry, not by an array this describe
+     * owns. That ordering matters on the failure path — an array pushed at the end of a helper is
+     * simply never reached when the helper throws, while the registry is written before the
+     * handshake even settles.
+     */
+    const connect = async (userId: string): Promise<OpenHarness> => {
+      const harness = await openSocket(await signToken(userId));
       await harness.waitFor('connection.ready');
-      sockets.push(harness);
       return harness;
     };
 
@@ -988,14 +1180,6 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
         name: 'گروه سوکت',
       });
       conversationId = group.body.id;
-    });
-
-    afterEach(async () => {
-      // Sockets are closed between tests so presence state cannot leak from one
-      // assertion into the next.
-      for (const harness of sockets) harness.close();
-      await Promise.all(sockets.map((harness) => harness.closed));
-      sockets = [];
     });
 
     it('subscribing doubles as the authorization probe and returns page one', async () => {
@@ -1111,21 +1295,36 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
       expect(membership?.lastReadAt).toBeTruthy();
     });
 
+    /**
+     * Phase 7.27: the payload is `{ userId, status, lastSeenAt }` — `lastSeenAt` arrived with durable
+     * last-seen, and this assertion used to compare WHOLE objects against `{ userId, status }`, so it
+     * failed on the extra (deliberate) field rather than on anything about presence. The replacement
+     * pins the contract instead of loosening it: the exact key set per row, the status of every
+     * member, and the documented rule that a connected member has no last-seen moment.
+     */
     it('reports presence only to members, and only for connected members', async () => {
+      type PresenceRow = { userId: string; status: string; lastSeenAt: string | null };
+
       const offline = await get(`/conversations/${conversationId}/presence`, userA1Id);
       expect(offline.status).toBe(200);
-      expect(offline.body).toEqual(
-        expect.arrayContaining([
-          { userId: userA1Id, status: 'offline' },
-          { userId: userA2Id, status: 'offline' },
-        ]),
+
+      const offlineById = new Map(
+        (offline.body as PresenceRow[]).map((row) => [row.userId, row] as const),
       );
+      // Members only — and no invented fields on any row.
+      expect([...offlineById.keys()].sort()).toEqual([userA1Id, userA2Id].sort());
+      for (const row of offlineById.values()) {
+        expect(Object.keys(row).sort()).toEqual(['lastSeenAt', 'status', 'userId']);
+        expect(row.status).toBe('offline');
+      }
 
       await connect(userA2Id);
 
       const online = await get(`/conversations/${conversationId}/presence`, userA1Id);
-      const peer = online.body.find((p: { userId: string }) => p.userId === userA2Id);
-      expect(peer.status).toBe('online');
+      const peer = (online.body as PresenceRow[]).find((row) => row.userId === userA2Id);
+      expect(peer?.status).toBe('online');
+      // Online means "has a live socket", so there is no last-seen moment to report.
+      expect(peer?.lastSeenAt).toBeNull();
 
       // A non-member cannot read presence at all.
       const outsider = await get(`/conversations/${conversationId}/presence`, userA3Id);
@@ -1144,19 +1343,17 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
    */
   describe('reconnect recovery, ordering under concurrency, and notification integration', () => {
     let conversationId: string;
-    let sockets: SocketHarness[] = [];
 
-    const connect = async (userId: string) => {
-      const harness = await openSocket(signToken(userId));
+    /** Tracked by the run's registry (Phase 7.28 §B) — see `connect` in the describe above. */
+    const connect = async (userId: string): Promise<OpenHarness> => {
+      const harness = await openSocket(await signToken(userId));
       await harness.waitFor('connection.ready');
-      sockets.push(harness);
       return harness;
     };
 
-    const disconnect = async (harness: SocketHarness) => {
-      harness.close();
-      await harness.closed;
-      sockets = sockets.filter((item) => item !== harness);
+    /** Closes one socket now, without waiting for the run's teardown. */
+    const disconnect = async (harness: OpenHarness) => {
+      await harness.destroy();
     };
 
     /**
@@ -1165,26 +1362,12 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
      * Distinct from `waitFor`, which resolves on the FIRST match: the ordering and
      * duplication assertions need the whole set, not the earliest element.
      */
-    const waitForFrames = async (
-      harness: SocketHarness,
-      event: string,
+    const waitForFrames = <K extends keyof SocketPayloads & string>(
+      harness: OpenHarness,
+      event: K,
       count: number,
       timeoutMs = 8000,
-    ): Promise<SocketFrame[]> => {
-      const deadline = Date.now() + timeoutMs;
-
-      for (;;) {
-        const frames = harness.events.filter((frame) => frame.event === event);
-        if (frames.length >= count) return frames;
-
-        if (Date.now() > deadline) {
-          throw new Error(
-            `Timed out waiting for ${count} '${event}' frames (saw ${frames.length})`,
-          );
-        }
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    };
+    ): Promise<SocketPayloads[K][]> => harness.waitForFrames(event, count, timeoutMs);
 
     /** Server-side truth for the page ordering: newest first, id breaking ties. */
     const storedIdsDescending = async (id: string) => {
@@ -1203,12 +1386,6 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
         name: 'گروه بازیابی',
       });
       conversationId = group.body.id;
-    });
-
-    afterEach(async () => {
-      for (const harness of sockets) harness.close();
-      await Promise.all(sockets.map((harness) => harness.closed));
-      sockets = [];
     });
 
     /**
@@ -1295,7 +1472,8 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
       expect(new Set(sentIds).size).toBe(10);
 
       const frames = await waitForFrames(recipient, 'message.created', 10);
-      const deliveredIds = frames.map((frame) => (frame.data as { id: string }).id);
+      // Phase 7.28 §A: the payload is the product's `MessageDto`, so `.id` needs no cast.
+      const deliveredIds = frames.map((message) => message.id);
       // Delivered exactly once each, and nothing beyond what was sent.
       expect(new Set(deliveredIds).size).toBe(10);
       expect([...deliveredIds].sort()).toEqual([...sentIds].sort());
@@ -1333,8 +1511,8 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
         ),
       ]);
 
-      const mine = (await waitForFrames(first, 'message.created', 10)).map((f) => (f.data as { id: string }).id);
-      const theirs = (await waitForFrames(second, 'message.created', 10)).map((f) => (f.data as { id: string }).id);
+      const mine = (await waitForFrames(first, 'message.created', 10)).map((m) => m.id);
+      const theirs = (await waitForFrames(second, 'message.created', 10)).map((m) => m.id);
 
       // Same ten messages for both, once each — the sender's own copy comes through
       // the same member fan-out as everyone else's.
@@ -1541,6 +1719,142 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
       const intrusion = await post(`/conversations/${conversationId}/attachments`, userA3Id)
         .attach('file', png, { filename: 'intrusion.png', contentType: 'image/png' });
       expect(intrusion.status).toBe(404);
+    });
+  });
+
+  /**
+   * Phase 7.28 §B — the teardown, exercised on the failure paths a green run never reaches.
+   *
+   * Each test below deliberately leaves a socket OPEN: that is the only way to prove cleanup does
+   * not depend on the test body finishing cleanly. Two mechanisms are under test, and they are
+   * separate on purpose — the per-test `afterEach` (which must find and close whatever the run
+   * registered) and the run-level `afterAll` (which must survive its own partial failures).
+   *
+   * What a test here can assert is the state BEFORE teardown (`readyState === OPEN`, the socket is
+   * tracked); what proves the cleanup is the `afterEach` assertion that the registry ends empty on
+   * every one of the 60-odd tests in this file, plus Jest's own "did not exit" warning staying
+   * silent with `forceExit` off.
+   */
+  describe('socket teardown under failure', () => {
+    let conversationId: string;
+
+    const captureFailure = (assert: () => void): string => {
+      try {
+        assert();
+        return '';
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    };
+
+    beforeAll(async () => {
+      const group = await post('/conversations', userA1Id).send({
+        type: 'GROUP',
+        participantIds: [userA2Id],
+        name: 'گروه پاک‌سازی',
+      });
+      conversationId = group.body.id;
+    });
+
+    it('leaves a socket it opened tracked, so teardown — not the test body — closes it', async () => {
+      const harness = await openSocket(await signToken(userA1Id));
+      await harness.waitFor('connection.ready');
+
+      expect(harness.socket.readyState).toBe(WebSocket.OPEN);
+      expect(sockets.labels).toHaveLength(1);
+
+      // A REAL assertion failure, captured so the socket survives into teardown. This is the
+      // "assertion fails before subscribing" path: no frame was ever sent, and nothing in the test
+      // body closes the socket — the `afterEach` has to.
+      const failure = captureFailure(() => expect('a same-tenant non-member').toBe('404'));
+      expect(failure).toContain('404');
+      expect(harness.socket.readyState).toBe(WebSocket.OPEN);
+    });
+
+    it('starts the next test with no socket inherited from the previous one', () => {
+      // The previous test's socket was closed by the shared `afterEach`; this asserts the property
+      // that makes per-test isolation real rather than hoped for.
+      expect(sockets.size).toBe(0);
+    });
+it('closes a socket whose frame never arrived, and cancels the waiter with it', async () => {
+      const harness = await openSocket(await signToken(userA2Id));
+      await harness.waitFor('connection.ready');
+
+      // Presence is not announced on a handshake, so this can only end in a timeout — the exact
+      // five-second stall Phase 7.27 mistook for a product hang. 80ms keeps it cheap.
+      await expect(harness.waitFor('typing.changed', 80)).rejects.toThrow(
+        /Timed out waiting for 'typing.changed'/,
+      );
+
+      const pending = harness.waitFor('message.created', 5000);
+      const cancelled = expect(pending).rejects.toThrow();
+      const before = { ...harnessStats };
+
+      // Teardown runs after this body; the waiter above must die with the socket instead of holding
+      // the event loop for the rest of its budget.
+      expect(harness.socket.readyState).toBe(WebSocket.OPEN);
+      await sockets.destroyAll();
+      await cancelled;
+
+      expect(harness.socket.readyState).toBe(WebSocket.CLOSED);
+      expect(harnessStats.waitersCancelled).toBeGreaterThan(before.waitersCancelled);
+    });
+
+    it('closes every socket of a multi-socket test', async () => {
+      const first = await openSocket(await signToken(userA1Id));
+      const second = await openSocket(await signToken(userA2Id));
+      const third = await openSocket(await signToken(userA2Id));
+      await Promise.all([
+        first.waitFor('connection.ready'),
+        second.waitFor('connection.ready'),
+        third.waitFor('connection.ready'),
+      ]);
+
+      expect(sockets.size).toBe(3);
+
+      const report = await sockets.destroyAll();
+      expect(report.closed).toBe(3);
+      expect(report.failures).toEqual([]);
+      expect([first, second, third].every((harness) => harness.destroyed)).toBe(true);
+      expect(first.socket.readyState).toBe(WebSocket.CLOSED);
+    });
+
+    it('keeps a socket that never opened out of the registry', async () => {
+      // Port 1 is refused immediately on this platform, so this is the "handshake could not be made
+      // at all" path: the attempt must fail WITHOUT leaving a handle behind.
+      await expect(
+        openSocketHarness<SocketPayloads>({
+          url: 'ws://127.0.0.1:1/ws/messaging',
+          registry: sockets,
+          openTimeoutMs: 2000,
+        }),
+      ).rejects.toThrow();
+
+      expect(sockets.size).toBe(0);
+    });
+
+    it('is idempotent: repeating the run teardown closes nothing and fails nothing', async () => {
+      const harness = await openSocket(await signToken(userA1Id));
+      await harness.waitFor('connection.ready');
+
+      const first = await sockets.destroyAll();
+      const second = await sockets.destroyAll();
+
+      expect(first.closed).toBe(1);
+      expect(second).toEqual({ closed: 0, alreadyClosed: 0, failures: [] });
+    });
+
+    it('has nothing left to close once the suite is done with it', async () => {
+      // The fixture this describe created is real, and the only thing asserted here is that the
+      // socket layer is empty: no registry entry, no open socket, no waiter. Timers are covered by
+      // the process exiting on its own with `forceExit` off.
+      const harness = await openSocket(await signToken(userA1Id));
+      await harness.waitFor('connection.ready');
+      await sockets.destroyAll();
+
+      expect(sockets.size).toBe(0);
+      expect(harness.socket.readyState).toBe(WebSocket.CLOSED);
+      expect(conversationId).toMatch(/^[0-9a-f-]{36}$/);
     });
   });
 });

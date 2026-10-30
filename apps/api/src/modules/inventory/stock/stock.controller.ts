@@ -28,9 +28,12 @@ import {
   CreateTransferDto,
   EnterCountLineDto,
   ListBalancesQueryDto,
+  ListCountsQueryDto,
   ListMovementsQueryDto,
+  ListTransfersQueryDto,
   PostReceiptDto,
   ReverseMovementDto,
+  StockOverviewQueryDto,
 } from './stock.dto';
 import { InventoryPageQueryDto } from '../inventory.dto';
 
@@ -58,6 +61,34 @@ export class StockController {
 
   // ---- reads ---------------------------------------------------------------
 
+  /**
+   * THE DASHBOARD'S ONE READ. Kept on THIS controller because every figure it
+   * aggregates is a stock-ledger fact, and the stock feature is the entitlement it
+   * is gated on (`INVENTORY_FEATURE.STOCK`, inherited from the class). It takes no
+   * query parameters on purpose: the scope is the caller's tenant, and a filterable
+   * dashboard aggregate is a report, not a dashboard.
+   */
+  @Get('stats')
+  @Roles(Permissions.INVENTORY_READ)
+  stats(@Request() req: ExRequest) {
+    const actor = resolveInventoryActor(req);
+    return this.stock.stats(actor);
+  }
+
+  /**
+   * THE STOCK SCREEN'S KPI STRIP. A DIFFERENT QUESTION FROM `stats` ABOVE, and it takes
+   * query parameters for exactly that reason: `stats` is the tenant-wide dashboard, while
+   * this read describes THE VIEW the balances table is showing — pass it the same
+   * `warehouseId`/`search` the table was asked for and the four figures belong to the rows
+   * underneath. `inventory.read`, like every other read on this controller.
+   */
+  @Get('stock/overview')
+  @Roles(Permissions.INVENTORY_READ)
+  overview(@Request() req: ExRequest, @Query() query: StockOverviewQueryDto) {
+    const actor = resolveInventoryActor(req);
+    return this.stock.overview(actor, query);
+  }
+
   @Get('stock/balances')
   @Roles(Permissions.INVENTORY_READ)
   balances(@Request() req: ExRequest, @Query() query: ListBalancesQueryDto) {
@@ -70,6 +101,23 @@ export class StockController {
   movements(@Request() req: ExRequest, @Query() query: ListMovementsQueryDto) {
     const actor = resolveInventoryActor(req);
     return this.stock.listMovements(actor, query, query.page ?? 1, query.pageSize ?? 50);
+  }
+
+  /**
+   * THE LEDGER SCREEN'S KPI STRIP. A DIFFERENT QUESTION FROM `movements` ABOVE, and it takes NO
+   * query parameters for exactly that reason: `movements` answers one PAGE of the filtered
+   * register, while the four cards describe today and the ledger itself. Handing the strip the
+   * table's filter would turn «کل تراکنش‌های امروز» into a function of the search box, which is
+   * the class of lie the stock strip's filter-sharing contract exists to prevent.
+   *
+   * The path is LITERAL and its sibling is EXACT (`stock/movements` is not a prefix match), so
+   * this route can never be read as an id — it does not depend on declaration order.
+   */
+  @Get('stock/movements/overview')
+  @Roles(Permissions.INVENTORY_READ)
+  movementsOverview(@Request() req: ExRequest) {
+    const actor = resolveInventoryActor(req);
+    return this.stock.movementsOverview(actor);
   }
 
   @Get('stock/reconciliation')
@@ -129,11 +177,41 @@ export class StockController {
 
   // ---- transfers -----------------------------------------------------------
 
+  /**
+   * The transfer register. `status` is the design's own filter vocabulary (the four chips
+   * above the table) and it is applied by the DATABASE — the screen never filters a page of
+   * rows it already has, which would report a count that only describes page one.
+   */
   @Get('transfers')
   @Roles(Permissions.INVENTORY_READ)
-  listTransfers(@Request() req: ExRequest, @Query() query: InventoryPageQueryDto) {
+  listTransfers(@Request() req: ExRequest, @Query() query: ListTransfersQueryDto) {
     const actor = resolveInventoryActor(req);
-    return this.stock.listTransfers(actor, {}, query.page ?? 1, query.pageSize ?? 50);
+    return this.stock.listTransfers(
+      actor,
+      { status: query.status },
+      query.page ?? 1,
+      query.pageSize ?? 50
+    );
+  }
+
+  /**
+   * THE TRANSFERS SCREEN'S KPI STRIP — and WHY ITS PATH IS PREFIXED WITH `stock/`.
+   *
+   * Every figure is a fact about this ledger's transfer register, and the feature that gates
+   * this controller (`INVENTORY_FEATURE.STOCK`) is the one it belongs to. The prefix is not
+   * cosmetic: `transfers/:id` is a UUID route in this same controller, so a sibling literal
+   * (`transfers/overview`) would only resolve while it stayed declared ABOVE it — a route whose
+   * correctness depends on declaration order is a trap left for the next edit. `stock/...` cannot
+   * collide with any id.
+   *
+   * It takes NO query parameters: the strip is a month/status pulse of the register, not a
+   * filtered view (see `StockService.transfersOverview`).
+   */
+  @Get('stock/transfers/overview')
+  @Roles(Permissions.INVENTORY_READ)
+  transfersOverview(@Request() req: ExRequest) {
+    const actor = resolveInventoryActor(req);
+    return this.stock.transfersOverview(actor);
   }
 
   @Post('transfers')
@@ -173,11 +251,36 @@ export class StockController {
 
   // ---- stock counts ---------------------------------------------------------
 
+  /**
+   * The sessions register. `status`, `warehouseId` and `search` are the design's own
+   * filter bar and are applied by the DATABASE — the screen never filters a page of
+   * rows it already has, which would report a count that only describes page one.
+   */
   @Get('stock-counts')
   @Roles(Permissions.INVENTORY_READ)
-  listCounts(@Request() req: ExRequest, @Query() query: InventoryPageQueryDto) {
+  listCounts(@Request() req: ExRequest, @Query() query: ListCountsQueryDto) {
     const actor = resolveInventoryActor(req);
-    return this.stock.listCounts(actor, {}, query.page ?? 1, query.pageSize ?? 50);
+    return this.stock.listCounts(
+      actor,
+      { status: query.status, warehouseId: query.warehouseId, search: query.search },
+      query.page ?? 1,
+      query.pageSize ?? 50
+    );
+  }
+
+  /**
+   * THE COUNTS SCREEN'S KPI STRIP — and why its path is prefixed with `stock/`.
+   * `stock-counts/:id` is a UUID route in this same controller, so a sibling literal
+   * (`stock-counts/overview`) would only resolve while it stayed declared ABOVE it;
+   * `stock/...` cannot collide with any id (the same trap `stock/transfers/overview`
+   * documents). It takes NO query parameters: the strip is a lifecycle/variance pulse
+   * of the register, not a filtered view.
+   */
+  @Get('stock/stock-counts/overview')
+  @Roles(Permissions.INVENTORY_READ)
+  countsOverview(@Request() req: ExRequest) {
+    const actor = resolveInventoryActor(req);
+    return this.stock.countsOverview(actor);
   }
 
   @Post('stock-counts')
@@ -211,5 +314,17 @@ export class StockController {
   postCount(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
     const actor = resolveInventoryActor(req);
     return this.stock.postCount(actor, id);
+  }
+
+  /**
+   * «توقف جلسه»: closes an OPEN session without writing any ledger rows — a session
+   * that never posted only forfeits its entered figures. `inventory.manage`, the same
+   * privilege as count data-entry; posting a count's variances stays `approve`-only.
+   */
+  @Post('stock-counts/:id/cancel')
+  @Roles(Permissions.INVENTORY_MANAGE)
+  cancelCount(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const actor = resolveInventoryActor(req);
+    return this.stock.cancelCount(actor, id);
   }
 }

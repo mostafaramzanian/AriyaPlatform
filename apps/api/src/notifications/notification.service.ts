@@ -1,9 +1,12 @@
 import {
   BadRequestException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../messaging/connection-registry';
 import { NotificationType, Prisma } from '../generated/core-client';
 import { PrismaService } from '../database/prisma.service';
 import { RequestContextService } from '../common/request-context.service';
@@ -89,7 +92,16 @@ export interface CreateNotificationInput {
 
 @Injectable()
 export class NotificationService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    /**
+     * Live-socket fan-out. Optional so the service stays usable in a process
+     * that never loads ConnectionRegistryModule (e.g. a CMS-only runtime or a
+     * unit test with no sockets); without it the notification is still
+     * persisted and the client picks it up on its next read.
+     */
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+  ) {}
 
   /**
    * Resolves the caller's own scope. The identity must come from the request
@@ -225,7 +237,7 @@ export class NotificationService {
       throw new ForbiddenException('Notification tenant does not match the recipient');
     }
 
-    return this.prisma.notification.create({
+    const created = await this.prisma.notification.create({
       data: {
         userId: user.id,
         // Always the recipient's own tenant — never the caller-supplied value.
@@ -238,6 +250,20 @@ export class NotificationService {
       },
       select: NOTIFICATION_SELECT,
     });
+
+    // Fan out AFTER the row exists: the event is a hint, Postgres is the truth.
+    // Audience is the single recipient — the event never leaves their own
+    // connection set, so tenant isolation and the read edge cannot leak.
+    this.registry?.publishToUsers([user.id], 'notification.created', {
+      id: created.id,
+      type: created.type,
+      title: created.title,
+      sourceType: created.sourceType,
+      sourceId: created.sourceId,
+      createdAt: created.createdAt,
+    });
+
+    return created;
   }
 
   /**

@@ -67,4 +67,21 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // PHASE 8.6.2 — the `^_` convention is REPO-WIDE, but the override above names only
+    // three directories, so the API lint gate was red on 5 findings in `src/announcements`
+    // that are intent rather than dead code: `AnnouncementAttachmentService.isGroupMember`
+    // and `AnnouncementService.userGroupKeys` keep their parameters because the HR
+    // directory contract they will call is documented beside them (both fail closed until
+    // it lands). Renaming/removing them would delete that signature documentation; the
+    // convention this repository already blesses is the `_` prefix, so the same rule is
+    // extended to the directory that uses it.
+    files: ['src/announcements/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
+    },
+  },
 );

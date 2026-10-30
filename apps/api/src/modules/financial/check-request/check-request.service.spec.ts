@@ -94,6 +94,7 @@ function buildService() {
     recordExecutiveApproval: jest.fn(),
     confirmIssue: jest.fn(),
     completeDelivery: jest.fn(),
+    listActionable: jest.fn(),
   };
   // The stage gate reads section evidence through the ATTACHMENT repository (the table's
   // one writer) — phase CHECK-ISSUATION added it as the service's fourth dependency.
@@ -664,5 +665,122 @@ describe('Phase F1 — CheckRequestService.getTimeline', () => {
 
     await expect(service.getTimeline(actor(), 'x', {})).rejects.toBeInstanceOf(NotFoundException);
     expect(audit.read).not.toHaveBeenCalled();
+  });
+});
+
+describe('listMyActionable — the Home-inbox actionable slice', () => {
+  const APPROVE = 'financial.check.approve';
+  const MANAGE = 'financial.check.manage';
+  const ALLOCATE = 'financial.check.allocate';
+  const REVIEW = 'financial.check.review';
+  const ISSUE = 'financial.check.issue';
+  const DELIVER = 'financial.check.deliver';
+
+  // The published definition's state numbers, pinned so a renumbering fails here
+  // rather than silently re-targeting a predicate.
+  const S = {
+    DRAFT: 0, SUBMITTED: 1, MANAGER_REVIEW: 2, APPROVED: 3, DOCUMENT_REVIEW: 4,
+    EXECUTIVE_APPROVAL: 5, ISSUANCE: 6, DELIVERY: 7, COMPLETED: 8, TERMINATED: 9,
+  };
+
+  const scopeOf = (repository: { listActionable: jest.Mock }) =>
+    repository.listActionable.mock.calls[0][1] as {
+      statuses: number[]; selfExcludedStatuses: number[]; requesterStatuses: number[]; userId: string;
+    };
+
+  it('an approver gets MANAGER_REVIEW and EXECUTIVE_APPROVAL, both self-excluded', async () => {
+    const { service, repository } = buildService();
+    repository.listActionable.mockResolvedValue({ items: [], total: 0 });
+
+    const result = await service.listMyActionable(managerActor(), [APPROVE]);
+    const scope = scopeOf(repository);
+    expect(scope.statuses.sort()).toEqual([S.MANAGER_REVIEW, S.EXECUTIVE_APPROVAL].sort());
+    expect(scope.selfExcludedStatuses.sort()).toEqual([S.MANAGER_REVIEW, S.EXECUTIVE_APPROVAL].sort());
+    expect(scope.requesterStatuses).toEqual([]);
+    expect(result).toEqual({ items: [], total: 0 });
+  });
+
+  it('a reviewer gets DOCUMENT_REVIEW with self-review excluded', async () => {
+    const { service, repository } = buildService();
+    repository.listActionable.mockResolvedValue({ items: [], total: 0 });
+
+    await service.listMyActionable(actor({ userId: 'user-reviewer' }), [REVIEW]);
+    const scope = scopeOf(repository);
+    expect(scope.statuses).toEqual([S.DOCUMENT_REVIEW]);
+    expect(scope.selfExcludedStatuses).toEqual([S.DOCUMENT_REVIEW]);
+  });
+
+  it('stage remits without a self-rule (allocate, issue, deliver) never exclude the requester', async () => {
+    const { service, repository } = buildService();
+    repository.listActionable.mockResolvedValue({ items: [], total: 0 });
+
+    await service.listMyActionable(actor({ userId: 'user-ops' }), [ALLOCATE, ISSUE, DELIVER]);
+    const scope = scopeOf(repository);
+    expect(scope.statuses.sort()).toEqual([S.APPROVED, S.ISSUANCE, S.DELIVERY].sort());
+    expect(scope.selfExcludedStatuses).toEqual([]);
+  });
+
+  it('the requester remit matches DRAFT and SUBMITTED — only the caller\'s own rows', async () => {
+    const { service, repository } = buildService();
+    repository.listActionable.mockResolvedValue({ items: [], total: 0 });
+
+    await service.listMyActionable(actor(), [MANAGE]);
+    const scope = scopeOf(repository);
+    expect(scope.statuses).toEqual([]);
+    expect(scope.requesterStatuses.sort()).toEqual([S.DRAFT, S.SUBMITTED].sort());
+    expect(scope.userId).toBe(REQUESTER);
+  });
+
+  it('terminal states never appear, whatever the caller holds', async () => {
+    const { service, repository } = buildService();
+    repository.listActionable.mockResolvedValue({ items: [], total: 0 });
+
+    await service.listMyActionable(managerActor(), [APPROVE, MANAGE, ALLOCATE, REVIEW, ISSUE, DELIVER]);
+    const scope = scopeOf(repository);
+    const all = [...scope.statuses, ...scope.requesterStatuses];
+    expect(all).not.toContain(S.COMPLETED);
+    expect(all).not.toContain(S.TERMINATED);
+    expect(scope.statuses.sort()).toEqual(
+      [S.MANAGER_REVIEW, S.APPROVED, S.DOCUMENT_REVIEW, S.EXECUTIVE_APPROVAL, S.ISSUANCE, S.DELIVERY].sort()
+    );
+  });
+
+  it('a caller with no stage permission answers an honest empty page without touching the repository', async () => {
+    const { service, repository } = buildService();
+
+    const result = await service.listMyActionable(actor(), ['financial.check.read']);
+    expect(result).toEqual({ items: [], total: 0 });
+    expect(repository.listActionable).not.toHaveBeenCalled();
+  });
+
+  it('a machine context (null userId) cannot claim an actionable slice', async () => {
+    const { service, repository } = buildService();
+
+    const result = await service.listMyActionable(actor({ userId: null }), [APPROVE]);
+    expect(result).toEqual({ items: [], total: 0 });
+    expect(repository.listActionable).not.toHaveBeenCalled();
+  });
+
+  it('maps returned rows to views and forwards tenant, user and take to the repository', async () => {
+    const { service, repository } = buildService();
+    repository.listActionable.mockResolvedValue({ items: [row({ status: S.MANAGER_REVIEW, requesterUserId: 'someone-else' })], total: 3 });
+
+    const result = await service.listMyActionable(managerActor(), [APPROVE], 5);
+    expect(repository.listActionable).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ userId: MANAGER }),
+      5
+    );
+    expect(result.total).toBe(3);
+    expect(result.items[0].status).toBe(S.MANAGER_REVIEW);
+    expect(result.items[0].requesterUserId).toBe('someone-else');
+    expect(result.items[0].requestDate).toBe('2026-10-03T08:00:00.000Z');
+  });
+
+  it('a repository failure propagates — it is never flattened into an empty page', async () => {
+    const { service, repository } = buildService();
+    repository.listActionable.mockRejectedValue(new Error('finance_db down'));
+
+    await expect(service.listMyActionable(managerActor(), [APPROVE])).rejects.toThrow('finance_db down');
   });
 });

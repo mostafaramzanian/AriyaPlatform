@@ -2,11 +2,14 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { InventoryActor } from '../inventory-actor';
 import { InventoryAuditGateway } from '../inventory-audit.gateway';
+import { InventoryIdentityGateway } from '../inventory-identity.gateway';
 import { INVENTORY_AUDIT_RESOURCE } from '../inventory.constants';
 import { WarehouseRepository } from './warehouse.repository';
+import { InventoryChangeFanout } from '../inventory-realtime';
 import type { ListWarehousesQueryDto } from './warehouse.dto';
 
 /**
@@ -20,16 +23,48 @@ import type { ListWarehousesQueryDto } from './warehouse.dto';
 export class WarehouseService {
   constructor(
     private readonly warehouses: WarehouseRepository,
-    private readonly audit: InventoryAuditGateway
+    private readonly audit: InventoryAuditGateway,
+    private readonly identity: InventoryIdentityGateway,
+    @Optional() private readonly fanout?: InventoryChangeFanout
   ) {}
 
-  list(actor: InventoryActor, query: ListWarehousesQueryDto) {
-    return this.warehouses.list(
+  /**
+   * THE REGISTER READ. Each row is the warehouse plus the cells the table
+   * renders: «مسئول» is the session's creator resolved through the identity
+   * gateway (one batched directory call for the page), «اشغال فیزیکی» is the
+   * share of its storage locations holding a non-zero balance, and «آخرین
+   * ممیزی» is its most recent POSTED count.
+   */
+  async list(actor: InventoryActor, query: ListWarehousesQueryDto) {
+    const { items, total } = await this.warehouses.list(
       actor.tenantId,
-      { status: query.status, search: query.search?.trim() },
+      {
+        status: query.status,
+        search: query.search?.trim(),
+        stocked: query.stocked === 'true' ? true : query.stocked === 'false' ? false : undefined,
+      },
       query.page ?? 1,
       query.pageSize ?? 50
     );
+    const [stats, profiles] = await Promise.all([
+      this.warehouses.statsFor(actor.tenantId, items.map((w) => w.id)),
+      this.identity.profilesFor(items.map((w) => w.createdByUserId)),
+    ]);
+    return {
+      items: items.map((w) => ({
+        ...w,
+        locationCount: stats.locations.get(w.id) ?? 0,
+        occupiedLocations: stats.occupied.get(w.id) ?? 0,
+        lastAuditAt: stats.lastAudit.get(w.id)?.toISOString() ?? null,
+        manager: profiles.get(w.createdByUserId) ?? null,
+      })),
+      total,
+    };
+  }
+
+  /** `GET /inventory/warehouses/overview` — the KPI strip's server aggregate. */
+  overview(actor: InventoryActor) {
+    return this.warehouses.overview(actor.tenantId);
   }
 
   async findOrFail(actor: InventoryActor, id: string) {
@@ -60,6 +95,7 @@ export class WarehouseService {
       resourceId: warehouse.id,
       newValue: { code: warehouse.code, name: warehouse.name },
     });
+    await this.fanout?.emit(actor, 'warehouse', warehouse.id);
     return warehouse;
   }
 
@@ -82,6 +118,7 @@ export class WarehouseService {
       resourceId: id,
       newValue: dto,
     });
+    await this.fanout?.emit(actor, 'warehouse', id);
     return warehouse;
   }
 
@@ -110,6 +147,7 @@ export class WarehouseService {
       oldValue: { status: warehouse.status },
       newValue: { status: active ? 'ACTIVE' : 'INACTIVE' },
     });
+    await this.fanout?.emit(actor, 'warehouse', id);
     return this.findOrFail(actor, id);
   }
 
@@ -139,6 +177,7 @@ export class WarehouseService {
       resourceId: location.id,
       newValue: { warehouseId, code: location.code, name: location.name },
     });
+    await this.fanout?.emit(actor, 'warehouse', warehouseId);
     return location;
   }
 
@@ -166,6 +205,7 @@ export class WarehouseService {
       resourceId: id,
       newValue: dto,
     });
+    await this.fanout?.emit(actor, 'warehouse', warehouseId);
     return this.warehouses.findLocationInWarehouse(actor.tenantId, warehouseId, id);
   }
 }

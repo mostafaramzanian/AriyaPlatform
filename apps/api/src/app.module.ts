@@ -15,10 +15,14 @@ import { TenantContextGuard } from './tenant/tenant-context.guard';
 import { PrismaModule } from './database/prisma.module';
 import { CombinedHealthModule } from './health/combined-health.module';
 import { NotificationModule } from './notifications/notification.module';
+import { AnnouncementModule } from './announcements/announcement.module';
+import { HomeInboxModule } from './home-inbox/home-inbox.module';
 import { StorageModule } from './storage/storage.module';
 import { AIModule } from './ai/ai.module';
 import { RulesModule } from './rules/rules.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { PrincipalStatusGuard } from './auth/guards/principal-status.guard';
+import { PrincipalRevocationModule } from './auth/principal-revocation.module';
 import { RolesGuard } from './auth/rbac/guards/roles.guard';
 import { BlogModule } from './modules/cms/blog/blog.module';
 import { MediaModule } from './modules/cms/media/media.module';
@@ -87,6 +91,28 @@ import { ReportingModule } from './modules/reporting/reporting.module';
 // definitions, this phase computes them for the current tenant under the source's own remit
 // (docs/architecture/KPI-CATALOG.md, "Future KPI runtime contract").
 import { KpiRuntimeModule } from './modules/kpi-runtime/kpi-runtime.module';
+// PHASE 8.1: public lead intake. Registered HERE and in `CoreAppModule` for the same reason
+// `PlatformAuditModule` is: the leads table lives in `core_db`, so every Core-owning runtime must
+// be able to answer the marketing site's form. Before this phase the module was declared but
+// imported by no root, which is why the capability existed only in its own unit tests.
+import { LeadModule } from './lead/lead.module';
+// PHASE 8.2: the vendor-side pricing engine. Its tables are Core's (`core_db`), exactly like
+// `Lead`'s, so it is registered in BOTH composition roots for the same reason — an API surface
+// that exists in one deployable and not the other is not a guarantee. The public estimate route
+// inside it is switched off unless PUBLIC_PRICING_ENABLED says otherwise.
+import { PricingModule } from './pricing/pricing.module';
+// PHASE 8.3: the enterprise ROI calculator. It owns NO data and NO migration: a public calculation
+// is pure arithmetic over its own request, and the only table it can cause a write to is the one
+// PHASE 8.2 already owns (`PricingEstimate`), through PHASE 8.2's own service, and only when a
+// caller asks the published price list for a figure. Registered in BOTH roots for the same reason
+// `LeadModule` and `PricingModule` are: a public route whose capability exists in one deployable and
+// not the other is not a guarantee.
+import { RoiModule } from './roi/roi.module';
+// PHASE 8.4: commercial documents — proposals and pro forma invoices, their numbering, their lifecycle
+// and their rendered PDFs. Its tables are Core's, like `Lead`'s and the price lists', so it is
+// registered in BOTH composition roots for the same reason they are. The PDF renderer it binds is
+// resolved lazily: a deployment without a browser answers 503 at issuance rather than failing to boot.
+import { CommercialDocumentsModule } from './commercial-documents/commercial-documents.module';
 import { AuditService } from './common/audit.service';
 import { AuditDispatcherService } from './common/audit-dispatcher.service';
 import { RequestContextService } from './common/request-context.service';
@@ -118,6 +144,8 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     AIModule,
     RulesModule,
     NotificationModule,
+    AnnouncementModule,
+    HomeInboxModule,
     UsersModule,
     TenantModule,
     AuthModule,
@@ -134,6 +162,20 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     PreferencesModule,
     IntegrationsModule,
     ModulePlatformModule,
+    // PHASE 8.1: the public lead intake route group (`POST /api/v1/public/leads`). It adds one
+    // `@Public()` route and no permission: the tenant it writes into is configuration
+    // (`PUBLIC_LEAD_TENANT_CODE`), never request data, and abuse is bounded by the distributed
+    // limiter in `common/rate-limit.middleware.ts` before the handler runs.
+    LeadModule,
+    PricingModule,
+    // PHASE 8.3: `POST /api/v1/public/roi/estimate` — the ROI calculator. It adds one `@Public()`
+    // route and no permission: it reads no tenant's data, stores nothing, and its own bounds (array
+    // sizes, decimal shapes, the overlap rules) are enforced before the calculator sees anything.
+    RoiModule,
+    // PHASE 8.4: `admin/commercial-documents/**` — creating a document from a pricing snapshot, its
+    // lifecycle, its numbering and its rendered, stored artifact. Administrative routes only: the
+    // customer-facing offer page is a later phase's, and this module's service is what it will call.
+    CommercialDocumentsModule,
     // Phase ARCH-3B: the platform audit seam. Registered explicitly here as well as in
     // `CoreAppModule`, even though `HrModule` imports it too, because the COMBINED runtime's
     // audit ingest must not depend on HR being enabled — a module import is a wiring detail,
@@ -203,6 +245,10 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     // to a Jalali month — and composed only in the combined runtime, for the reason stated
     // where it is imported.
     KpiRuntimeModule,
+    // Phase 7.29: the DURABLE revocation seam — the authority that answers "is this identity still
+    // allowed?" from the Core row, and the single act that revokes one. Imported at every Core-owning
+    // composition root so the answer (and the act) cannot exist in one runtime and not another.
+    PrincipalRevocationModule,
   ],
   controllers: [AppController],
   providers: [
@@ -213,6 +259,16 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    // Phase 7.29: the DURABLE authorization step, between authentication and everything that acts on
+    // the answer. `JwtAuthGuard` decides whether the token is cryptographically acceptable; this
+    // decides whether the IDENTITY is still allowed, according to the Core row — so a token that was
+    // revoked, superseded, tenant-reassigned or orphaned is refused at the door of every protected
+    // route instead of surviving until its TTL expires. It runs BEFORE `TenantContextGuard` because
+    // publishing a tenant for a revoked identity is the one thing this phase exists to prevent.
+    {
+      provide: APP_GUARD,
+      useClass: PrincipalStatusGuard,
     },
     // Phase 54-C: the tenant context, established in the GUARD PHASE — between authentication
     // and authorization, so that every later guard-phase consumer (today:

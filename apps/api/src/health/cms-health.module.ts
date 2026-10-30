@@ -4,6 +4,9 @@ import { HealthService } from './health.service';
 import { createHealthProviders } from './health.providers';
 import { PrismaModule } from '../database/prisma.module';
 import { CmsPrismaModule } from '../database/cms-prisma.module';
+// Phase 7.29: the durable principal-status authority (see core-health.module.ts).
+import { PrincipalRevocationModule } from '../auth/principal-revocation.module';
+import { TokenAuthModule } from '../platform/auth/token-auth.module';
 
 /**
  * Phase ARCH-1.3: the health graph of the CMS runtime.
@@ -20,7 +23,7 @@ import { CmsPrismaModule } from '../database/cms-prisma.module';
  *   HR_DATABASE_URL             not-used → not imported
  */
 @Module({
-  imports: [PrismaModule, CmsPrismaModule],
+  imports: [PrismaModule, CmsPrismaModule, TokenAuthModule, PrincipalRevocationModule],
   controllers: [HealthController],
   providers: createHealthProviders('cms'),
   exports: [HealthService],

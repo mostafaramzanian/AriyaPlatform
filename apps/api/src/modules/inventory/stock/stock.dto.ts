@@ -254,12 +254,102 @@ export class ListMovementsQueryDto extends InventoryPageQueryDto {
   @IsString()
   @MaxLength(64)
   sourceId?: string;
+
+  /**
+   * THE LEDGER SCREEN'S SEARCH BOX. A movement has no searchable text column of its own — a row
+   * is a `kind`, a signed quantity and the opaque `sourceType`/`sourceId` pair — so the predicate
+   * is the ITEM relation's (`sku` / `name`) plus that pair, and the datastore decides what
+   * matches. Bounded like the identifiers it searches, never a free-form query language.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  search?: string;
+
+  /**
+   * THE PERIOD CHIP'S WINDOW — inclusive instants over `postedAt`, the column the ledger orders
+   * by. Validated as INSTANTS (`IsDateString`) rather than as free text: a range a datastore has
+   * to guess at is a range that silently means something else. `from` alone is the open-ended
+   * window the chip's «امروز / ۷ روز / ۳۰ روز» options actually ask for («از این لحظه تا اکنون»).
+   */
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to?: string;
 }
 
 export class ListBalancesQueryDto extends InventoryPageQueryDto {
   @IsOptional()
   @IsUUID()
   itemId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  warehouseId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  search?: string;
+}
+
+/**
+ * The stock screen's KPI strip (`GET /inventory/stock/overview`).
+ *
+ * THE SAME TWO FILTERS THE BALANCES TABLE TAKES, and no paging: the strip describes the
+ * whole filtered view, not one page of it. `page`/`pageSize` are deliberately ABSENT — a
+ * total that depended on the page you are standing on would be the exact bug the module's
+ * `stats` contract was written to prevent.
+ */
+export class StockOverviewQueryDto {
+  @IsOptional()
+  @IsUUID()
+  warehouseId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  search?: string;
+}
+
+/**
+ * THE TRANSFERS TABLE'S FILTER (`GET /inventory/transfers`).
+ *
+ * The design puts four chips above that table — «همه وضعیت‌ها», «پیشنویس», «در راه», «تکمیلشده»
+ * — and the predicate the datastore already knows how to apply is the transfer's own lifecycle
+ * `status`, so that is the ONE parameter, validated against the same four values the lifecycle
+ * writes. It is deliberately not a free-text field: the register has no searchable column yet,
+ * and a search box wired to nothing is a control that lies about itself.
+ *
+ * `page`/`pageSize` come from `InventoryPageQueryDto`, so the filter and the paging of one
+ * request are validated in one place.
+ */
+export class ListTransfersQueryDto extends InventoryPageQueryDto {
+  @IsOptional()
+  @IsIn(['DRAFT', 'DISPATCHED', 'RECEIVED', 'CANCELLED'])
+  status?: string;
+}
+
+/**
+ * THE COUNTS TABLE'S FILTERS (`GET /inventory/stock-counts`).
+ *
+ * The design's filter bar above the sessions table asks for three things — a status
+ * («همه وضعیت‌ها / در حال شمارش / ثبت‌شده»), a warehouse («همه انبارها») and a free-text
+ * search («نام انبار، شناسه جلسه یا مجری»). All three are applied by the DATABASE, so
+ * the row count and the pagination the table prints always describe the filtered
+ * register rather than the page it happens to be standing on.
+ *
+ * `search` is bounded like every other searchable string on this controller: it is
+ * matched against the count's own `note`, its `id` prefix and the warehouse relation's
+ * `code`/`name` — a count has no wider text surface than that.
+ */
+export class ListCountsQueryDto extends InventoryPageQueryDto {
+  @IsOptional()
+  @IsIn(['OPEN', 'POSTED', 'CANCELLED'])
+  status?: string;
 
   @IsOptional()
   @IsUUID()

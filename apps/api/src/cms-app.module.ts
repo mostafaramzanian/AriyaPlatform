@@ -5,6 +5,9 @@ import { AUTHORIZATION_REDACT_PATHS } from './common/pino-config';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { PrincipalStatusGuard } from './auth/guards/principal-status.guard';
+import { PrincipalRevocationModule } from './auth/principal-revocation.module';
+import { PrismaModule } from './database/prisma.module';
 import { RolesGuard } from './auth/rbac/guards/roles.guard';
 import { RedisModule } from './common/redis.module';
 import { validateEnv } from './config/env.validation';
@@ -67,12 +70,27 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     CmsHealthModule,
     AuthModule,
     CmsOnlyBlogModule,
+    /*
+     * Phase 7.29: CMS's protected routes are Core identities too, so this runtime asks the same
+     * durable question as the other two. It is registered HERE with an explicit `PrismaModule`
+     * import because `AuthModule` imports `PrismaModule` without re-exporting it — the process does
+     * have the Core client (its `JwtStrategy` already re-reads `User.tokenVersion` for legacy
+     * tokens), it just could not resolve the provider from this module's own injector.
+     */
+    PrismaModule,
+    PrincipalRevocationModule,
   ],
   providers: [
     RequestContextService,
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    // Phase 7.29: authentication, then durable identity status, then permission — the same chain the
+    // other two runtimes run, so a revocation cannot be a CMS-only blind spot.
+    {
+      provide: APP_GUARD,
+      useClass: PrincipalStatusGuard,
     },
     {
       provide: APP_GUARD,

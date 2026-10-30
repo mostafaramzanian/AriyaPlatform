@@ -11,7 +11,9 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
-import { Request as ExRequest } from 'express';
+import { Request as ExRequest, Response as ExResponse } from 'express';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { UploadedFile, UseInterceptors, BadRequestException, Res } from '@nestjs/common';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { Roles } from '../../../auth/decorators/roles.decorator';
 import { Permissions } from '../../../auth/rbac/constants/permissions';
@@ -27,7 +29,9 @@ import { resolveHrActor } from '../hr-actor';
 import {
   CancelLeaveRequestDto,
   CreateLeaveRequestDto,
+  CreateMyLeaveRequestDto,
   ListLeaveRequestsQueryDto,
+  ListMyLeaveRequestsQueryDto,
   UpdateLeaveRequestDto,
 } from '../dto/leave.dto';
 import { ApproveLeaveRequestDto, RejectLeaveRequestDto } from '../dto/leave-approval.dto';
@@ -64,10 +68,14 @@ import { ApproveLeaveRequestDto, RejectLeaveRequestDto } from '../dto/leave-appr
  * should not stand is WITHDRAWN (which stamps `cancelled_at` and is audited with a reason),
  * never removed — which is what keeps the trail of the withdrawal itself intact (§10).
  *
- * NO SELF-SERVICE ROUTE (`/hr/leave-requests/me`). "My own leave" needs an authoritative
- * employee→login link; HR stores `userId` as an OPTIONAL, non-unique identifier and this phase
- * does not treat that as a licence to expose a personal surface. Self-service arrives with its
- * own permission and its own phase — the same note `AttendanceController` carries.
+ * THE SELF-SERVICE ROUTES ARE `GET /hr/leave-requests/me` and `GET
+ * /hr/leave-requests/me/balance`, gated on `hr.leave.read.self` — a DIFFERENT permission
+ * from the register's `hr.leave.read`. The subject is resolved server-side: the service
+ * resolves EVERY employee record of this tenant whose `userId` is the actor's
+ * (`findMany`, because `Employee.userId` is non-unique by design) and constrains every
+ * read to those ids. `Employee.userId` remains optional and non-unique — the link is
+ * still not authoritative enough to WRITE as somebody, only to READ the rows already
+ * attributed to one's own records.
  *
  * ROUTE ORDER: literal segments are declared before the parameterised `:id` routes so a literal
  * can never be shadowed, matching `AttendanceController` and `EmployeesController`.
@@ -100,6 +108,119 @@ export class LeaveRequestsController {
   @Roles(Permissions.HR_LEAVE_READ)
   async list(@Request() req: ExRequest, @Query() query: ListLeaveRequestsQueryDto) {
     return this.leave.list(resolveHrActor(req), query);
+  }
+
+  /**
+   * The personal leave page, before `:id` — the literal segment wins.
+   *
+   * `me` answers for the CALLER ONLY, gated on `hr.leave.read.self` — NOT
+   * `hr.leave.read`, so a staff account reads its own requests without holding the
+   * register. The service resolves the linked employee records from the actor; the
+   * self query DTO has no identity field, so a planted `employeeId`/`tenantId` is a
+   * 400, not a wider page.
+   */
+  @Get('me')
+  @Roles(Permissions.HR_LEAVE_READ_SELF)
+  async listMine(
+    @Request() req: ExRequest,
+    @Query() query: ListMyLeaveRequestsQueryDto
+  ) {
+    return this.leave.listMine(resolveHrActor(req), query);
+  }
+
+  /**
+   * The caller's OWN submission — `POST /hr/leave-requests/me`, gated on
+   * `hr.leave.read.self` like its sibling reads: asking for leave IS the self-service
+   * act the read entitlements describe, and routing the new request to the requester's
+   * direct manager happens inside `create` exactly as it does for an operator's entry.
+   * The DTO has no identity field, so a planted `employeeId` is a 400, not a request
+   * written under somebody else's name.
+   */
+  @Post('me')
+  @Roles(Permissions.HR_LEAVE_READ_SELF)
+  async createMine(@Request() req: ExRequest, @Body() dto: CreateMyLeaveRequestDto) {
+    return this.leave.createMine(resolveHrActor(req), dto);
+  }
+
+  /** Attaches the ONE optional evidence file to the caller's own request —
+   *  `POST /hr/leave-requests/:id/attachment`, gated on `hr.leave.read.self` like
+   *  the sibling writes: the service verifies the request belongs to a linked
+   *  employee of the actor, so a foreign id is a 404, not a wider write. */
+  @Post(':id/attachment')
+  @Roles(Permissions.HR_LEAVE_READ_SELF)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  async uploadMineAttachment(
+    @Request() req: ExRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @UploadedFile() file: { originalname: string; mimetype: string; size: number; buffer: Buffer }
+  ) {
+    if (!file) throw new BadRequestException('A file is required.');
+    return this.leave.uploadMineAttachment(resolveHrActor(req), id, file);
+  }
+
+  /** The attachment bytes — `GET /hr/leave-requests/:id/attachment`. The request's
+   *  READ grants apply (self / team / approve / register): the approver the file is
+   *  FOR holds `hr.leave.approve`, the requester holds `read.self`, HR holds `read`. */
+  @Get(':id/attachment')
+  @Roles(Permissions.HR_LEAVE_READ_SELF, Permissions.HR_LEAVE_READ_TEAM, Permissions.HR_LEAVE_READ, Permissions.HR_LEAVE_APPROVE)
+  async getAttachment(
+    @Request() req: ExRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Res() res: ExResponse
+  ) {
+    const attachment = await this.leave.getAttachment(resolveHrActor(req), id);
+    res.setHeader('Content-Type', attachment.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(attachment.fileName)}"`);
+    res.end(attachment.content);
+  }
+
+  /**
+   * The caller's own entitlement position per leave type — computed from the
+   * governing policy limits through the same runtime engine a submission is judged
+   * by. `me/balance` is declared before `:id` for the same reason `me` is.
+   */
+  @Get('me/balance')
+  @Roles(Permissions.HR_LEAVE_READ_SELF)
+  async balanceMine(@Request() req: ExRequest) {
+    return this.leave.balanceMine(resolveHrActor(req));
+  }
+
+  /**
+   * The steps waiting on the CALLER — `GET /hr/leave-requests/approvals/pending`, gated on
+   * `hr.leave.approve` because its whole content is "what am I entitled to decide".
+   *
+   * Declared before `@Get(':id')` on the same literal-before-parameter rule `me` follows, even
+   * though the two segments cannot be swallowed by one `:id` — an order-dependent route is a
+   * landmine the next edit should not have to rediscover.
+   *
+   * The subject is resolved server-side and is the UNION of every personnel record linked to
+   * the login: `Employee.userId` is non-unique by design, so a single-record lookup would
+   * silently drop steps waiting on the actor's other record. An unlinked account answers `[]`
+   * rather than 403 — not being an approver is a state, not an error.
+   */
+  @Get('approvals/pending')
+  @Roles(Permissions.HR_LEAVE_APPROVE)
+  async listPendingApprovals(@Request() req: ExRequest) {
+    return this.approvals.listMyQueue(resolveHrActor(req));
+  }
+
+  /**
+   * The DIRECT REPORTS' requests — `GET /hr/leave-requests/team`, gated on
+   * `hr.leave.read.team`.
+   *
+   * The scope is the reporting line, resolved server-side: the actor's own linked employee
+   * records become the manager side of the active employment edges, and the page is
+   * constrained to THEIR direct reports — never to a caller-supplied `employeeId`. A caller
+   * who manages nobody gets an empty page rather than a refusal, and a non-manager EMPLOYEE
+   * holding the string still reads nothing they should not.
+   */
+  @Get('team')
+  @Roles(Permissions.HR_LEAVE_READ_TEAM)
+  async listTeam(
+    @Request() req: ExRequest,
+    @Query() query: ListLeaveRequestsQueryDto
+  ) {
+    return this.leave.listTeam(resolveHrActor(req), query);
   }
 
   @Get(':id')

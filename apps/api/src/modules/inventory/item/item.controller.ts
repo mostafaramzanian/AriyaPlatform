@@ -55,6 +55,14 @@ export class ItemController {
     return this.items.create(actor, dto);
   }
 
+  /** A literal, declared ABOVE `:id` so the UUID route can never shadow it. */
+  @Get('overview')
+  @Roles(Permissions.INVENTORY_READ)
+  overview(@Request() req: ExRequest) {
+    const actor = resolveInventoryActor(req);
+    return this.items.overview(actor);
+  }
+
   @Get(':id')
   @Roles(Permissions.INVENTORY_READ)
   find(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {

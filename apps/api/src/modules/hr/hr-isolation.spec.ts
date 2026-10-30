@@ -195,6 +195,7 @@ const persistenceFiles = moduleFiles.filter((file) => file.endsWith('.repository
 
 /** The aggregates the module persists, each with exactly one file. Order-independent. */
 const EXPECTED_REPOSITORIES = [
+  'attendance-visibility.repository.ts',
   'attendance.repository.ts',
   'employees.repository.ts',
   'employment.repository.ts',
@@ -508,15 +509,25 @@ describe('HR module isolation (§6d)', () => {
     // Phase B2.5 added `AuditOutbox` — the HR-local delivery buffer for durable-required
     // audit events. It is NOT a second audit trail and NOT an identity model; it is
     // infrastructure that stages events for relay through `AUDIT_PORT`.
+    // HR-onboarding added `EmployeeProfile` — the HR-owned personal profile (names,
+    // birth date, national code, contact numbers). It is NOT an identity model: it
+    // relates ONLY to `Employee` through a tenant-scoped composite-style link and
+    // holds no Core identity field.
+    // The attendance visibility policy is deliberate in the same way: it governs WHO
+    // may read the register (a per-user scope rule), and `userId` is an opaque TEXT
+    // reference resolved through the identity boundary — never a Core table or FK.
     expect(models.sort()).toEqual([
       'Attendance',
+      'AttendanceVisibilityPolicy',
       'AuditOutbox',
       'Employee',
+      'EmployeeProfile',
       'EmploymentRecord',
       'LeaveApprovalDefinition',
       'LeaveApprovalInstance',
       'LeaveApprovalStepDefinition',
       'LeaveApprovalStepInstance',
+      'LeaveAttachment',
       'LeaveLimitDefinition',
       'LeavePolicy',
       'LeavePolicyVersion',
@@ -552,18 +563,25 @@ describe('HR module isolation (§6d)', () => {
 
     // The identity reference itself: OPTIONAL (a person is employable before they have a
     // login), a plain string, indexed for the "find the record for this identity" read, and
-    // deliberately NOT unique — the schema's own note explains why.
-    expect(schemaCode).toMatch(/userId\s+String\?\s+@map\("user_id"\)/);
-    expect(schemaCode).toContain('@@index([tenantId, userId]');
-    expect(schemaCode).not.toContain('@@unique([tenantId, userId]');
+    // deliberately NOT unique — the schema's own note explains why. The assertions are
+    // read against the EMPLOYEE MODEL's body specifically, not the whole schema:
+    // `AttendanceVisibilityPolicy` legitimately carries `@@unique([tenantId, userId])`,
+    // which is exactly one policy per account — a different statement about a different
+    // field that happens to share the column name.
+    const employeeModel =
+      schemaCode.match(/^model Employee \{[\s\S]*?^\}/m)?.[0] ?? '';
+    expect(employeeModel).toMatch(/userId\s+String\?\s+@map\("user_id"\)/);
+    expect(employeeModel).toContain('@@index([tenantId, userId]');
+    expect(employeeModel).not.toContain('@@unique([tenantId, userId]');
   });
   it('gates every route on an hr.* permission, behind JwtAuthGuard, with a server-derived actor', () => {
     const controllers = moduleFiles.filter((file) => file.endsWith('.controller.ts'));
-    // EIGHT as of 55: employees, organization, positions, attendance, the leave pair
-    // (`leave-requests` and `leave-types`, one namespace each — a controller carries
-    // exactly one `@Controller()` route prefix), `leave-policies`, and the Mission controller.
-    // The count is asserted EXACTLY, so a ninth controller is a deliberate edit here.
-    expect(controllers).toHaveLength(8);
+    // NINE: employees, organization, positions, attendance, the attendance-visibility
+    // policy administration surface, the leave pair (`leave-requests` and `leave-types`,
+    // one namespace each — a controller carries exactly one `@Controller()` route
+    // prefix), `leave-policies`, and the Mission controller.
+    // The count is asserted EXACTLY, so a tenth controller is a deliberate edit here.
+    expect(controllers).toHaveLength(9);
 
     for (const file of controllers) {
       const source = readModule(file);
@@ -599,7 +617,7 @@ describe('HR module isolation (§6d)', () => {
           decorators.push(text);
         }
         const roles = decorators.filter((text) => text.startsWith('@Roles('));
-        if (roles.length !== 1 || !/^@Roles\(Permissions\.HR_[A-Z_]+\)$/.test(roles[0] ?? '')) {
+        if (roles.length !== 1 || !/^@Roles\(Permissions\.HR_[A-Z_]+(?:,\s*Permissions\.HR_[A-Z_]+)*\)$/.test(roles[0] ?? '')) {
           ungated.push(`${label}:${lines[index].line} ${roles.join(' ') || '(NO @Roles)'}`);
         }
       }
@@ -626,8 +644,11 @@ describe('HR module isolation (§6d)', () => {
       // name is not merely unchecked, it is INVISIBLE — `calls` would still exceed `routes.length` on the
       // strength of the other ten routes, so the new route's actor derivation would go unverified while
       // every assertion passed. Naming the field is what makes §14's route subject to rule 6.
+      // `visibility` JOINS THE ALTERNATION for the visibility-policy controller for the
+      // same reason `simulationService` did: the field name is what is matched, and an
+      // unmatched field leaves its routes uninspected while the suite stays green.
       const calls = lines.filter((entry) =>
-        /this\.(employees|employment|organization|positions|attendance|leave|mission|approvals|policy|policiesService|simulationService)\./.test(
+        /this\.(employees|employment|organization|positions|attendance|leave|mission|approvals|policy|policiesService|simulationService|visibility)\./.test(
           entry.text
         )
       );
@@ -664,7 +685,7 @@ describe('HR module isolation (§6d)', () => {
       const withoutActor = lines
         .map((entry, index) => ({ entry, index }))
         .filter(({ entry }) =>
-          /this\.(employees|employment|organization|positions|attendance|leave|mission|approvals|policy|policiesService|simulationService)\./.test(
+          /this\.(employees|employment|organization|positions|attendance|leave|mission|approvals|policy|policiesService|simulationService|visibility)\./.test(
             entry.text
           )
         )
@@ -682,10 +703,11 @@ describe('HR module isolation (§6d)', () => {
     const dtoFiles = moduleFiles.filter(
       (file) => name(file).includes('/dto/') && file.endsWith('.dto.ts')
     );
-    // ELEVEN since the employee bulk-import work added `employee-import.dto.ts` (the import
-    // row shares the optional Core-identity link documented for `employee.dto.ts`), and the
-    // count is asserted EXACTLY so that a new DTO is a deliberate edit to this guard.
-    expect(dtoFiles).toHaveLength(11);
+    // TWELVE since the visibility-policy work added `attendance-visibility.dto.ts` (its
+    // governed account arrives as a ROUTE parameter, which is why the DTO carries no
+    // userId), and the count is asserted EXACTLY so that a new DTO is a deliberate edit
+    // to this guard.
+    expect(dtoFiles).toHaveLength(12);
     const dtoViolations: string[] = [];
     for (const file of dtoFiles) {
       const code = codeLines(readModule(file))
@@ -796,6 +818,7 @@ describe('HR module isolation (§6d)', () => {
 
   it('writes every mutation to the ONE platform audit trail (§49)', () => {
     const expectedServices = [
+      'attendance-visibility.service.ts',
       'attendance.service.ts',
       'employees.service.ts',
       'employment.service.ts',
@@ -894,9 +917,9 @@ describe('HR module isolation (§6d)', () => {
    */
   it('declares entitlement at the boundary only: the module on every controller, the feature on the leave and mission surfaces (§43.10 gate 3)', () => {
     const controllers = moduleFiles.filter((file) => file.endsWith('.controller.ts'));
-    // Asserted EXACTLY, as rule 6 already does: a ninth controller is a deliberate edit here,
-    // because this is the gate that would otherwise let it ship ungated.
-    expect(controllers).toHaveLength(8);
+    // Asserted EXACTLY, as rule 6 already does: a tenth controller is a deliberate edit
+    // here, because this is the gate that would otherwise let it ship ungated.
+    expect(controllers).toHaveLength(9);
 
     const violations: string[] = [];
     for (const file of controllers) {
@@ -966,7 +989,35 @@ describe('HR module isolation (§6d)', () => {
     // import site §43.6 allows.
     const moduleSource = readModule(join(MODULE_DIR, 'hr.module.ts'));
     expect(moduleSource).toMatch(/providers:\s*\[[\s\S]*?ModuleEntitlementGuard,/);
-    expect(moduleSource).toMatch(/imports:\s*\[[^\]]*PlatformEntitlementModule\s*,?\s*\]/);
+    // §43.6: `PlatformEntitlementModule` must be a MEMBER of the array this decorator declares.
+    //
+    // HS-13 (Phase 8.6). This assertion used to read
+    //     expect(moduleSource).toMatch(/imports:\s*\[[^\]]*PlatformEntitlementModule\s*,?\s*\]/)
+    // and that regex is anchored on the CLOSING BRACKET: it can only match if the token is the
+    // LAST entry of `imports`. Appending a legitimate module — `InboxSourceModule`, which
+    // `HrInboxSources` needs for HOME_INBOX_SOURCES — therefore turned the gate red while
+    // changing nothing it exists to protect. Nest resolves an `imports` array by membership and
+    // is order-independent, so "is entitlement imported?" and "is it imported LAST?" are two
+    // different questions, and only the first one is a boundary rule. The order was incidental
+    // to how the module happened to be written, so it must not be pinned; the module is
+    // deliberately NOT reordered to keep a positional regex green.
+    //
+    // WHY THIS IS STILL FALSIFIABLE. The members are read out of the ARRAY ITSELF rather than
+    // searched for anywhere in the file, so the `import { PlatformEntitlementModule } from ...`
+    // statement at the top of hr.module.ts does NOT satisfy this check on its own — an import
+    // that never reaches the decorator is exactly the regression this gate must catch. The
+    // capture is also asserted non-empty, so the membership test cannot pass vacuously.
+    const importsBlock = /imports:\s*\[([\s\S]*?)\]/.exec(moduleSource);
+    expect(importsBlock).not.toBeNull();
+    const importedModules = importsBlock![1]
+      // The array carries line comments in hr.module.ts; they are stripped before splitting so a
+      // sentence about a module cannot be read as a module.
+      .replace(/\/\/[^\n]*/g, '')
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    expect(importedModules).toContain('PlatformEntitlementModule');
+    expect(importedModules.length).toBeGreaterThan(1);
 
     // THE PROHIBITION, and the reason this test is the one that matters: entitlement may appear
     // in a CONTROLLER or in the module definition, and NOWHERE ELSE. No service, no repository,

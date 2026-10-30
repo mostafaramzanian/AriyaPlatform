@@ -1,7 +1,5 @@
 import { Injectable, UnauthorizedException, BadRequestException, Logger, ForbiddenException, Optional } from '@nestjs/common';
 import { TokenIssuer } from '../platform/auth/token-issuer';
-import { REVOCATION_EVENT_CONTRACT } from '../platform/auth/token-revocation';
-import { REVOCATION_ROUTING_KEY } from '../platform/auth/token-revocation-feed';
 import { PermissionSource } from '../platform/auth/permission-source.contract';
 import { UsersService } from '../users/users.service';
 import * as bcrypt from 'bcryptjs';
@@ -13,6 +11,7 @@ import { PrismaService } from '../database/prisma.service';
 import { TokenHashService } from './services/token-hash.service';
 import { SessionService } from './services/session.service';
 import { AuditService } from '../common/audit.service';
+import { PrincipalRevocationService } from './principal-revocation.service';
 import { RequestContextService } from '../common/request-context.service';
 import type { PassportLoginUser } from './auth.types';
 import type { RegisterDto } from './dto/register.dto';
@@ -96,6 +95,17 @@ export class AuthService {
      * `sendPasswordResetCode`).
      */
     private readonly emailService: EmailService,
+    /**
+     * Phase 7.29: the revocation act, injected rather than re-implemented.
+     *
+     * Before this phase `incrementTokenVersion` was the act, and it did two of its three jobs in
+     * place: the durable bump and the broker publish. The third — recording the revocation in THIS
+     * process's deny-set, which is what evicts the sockets this process is holding — was missing, so
+     * a deployment with no broker never evicted the sockets of a user it had just revoked. The act
+     * now lives in one class, with the order (commit → record locally → disseminate) written down
+     * once, and this service keeps its historical entry point as a thin delegate.
+     */
+    private readonly revocation: PrincipalRevocationService,
     @Optional() private readonly auditService?: AuditService,
   ) {}
 
@@ -701,33 +711,15 @@ export class AuthService {
     * database has not yet reached.
     */
    async incrementTokenVersion(userId: string): Promise<number> {
-     const updated = await this.prisma.user.update({
-       where: { id: userId },
-       data: { tokenVersion: { increment: 1 } },
-       select: { tokenVersion: true, tenantId: true },
-     });
-
-     this.logger.log(
-       `Token version incremented for user ${userId}, new version: ${updated.tokenVersion}`,
-     );
-
-     if (updated.tenantId === null) {
-       // `tid` is a required, non-empty contract field; a tenant-less user cannot be
-       // named by a valid `platform.revocation@v1` event. Skipping is reported, never
-       // silent — the TTL bound and the cold refresh path still cover the revocation.
-       this.logger.warn(
-         `No platform.revocation@v1 event emitted for ${userId}: the user row carries no tenantId`,
-       );
-     } else {
-       await this.notificationPublisher.publish(REVOCATION_ROUTING_KEY, {
-         contract: REVOCATION_EVENT_CONTRACT,
-         userId,
-         ver: updated.tokenVersion,
-         tid: updated.tenantId,
-         revokedAt: new Date().toISOString(),
-       });
-     }
-
-     return updated.tokenVersion;
+     //
+     // Phase 7.29: THE ACT MOVED, THE ENTRY POINT DID NOT. Committing the durable version, recording
+     // it in this process deny-set (which evicts the sockets this process is holding, with no broker
+     // in the path) and announcing it to the other processes is one ordered act, owned by
+     // `PrincipalRevocationService`. This method stays as the historical entry point its callers
+     // already use, and keeps its signature: the committed version, or 0 when there was no account
+     // left to revoke.
+     //
+     const outcome = await this.revocation.revoke(userId, 'token_version_incremented');
+     return outcome.ver ?? 0;
    }
  }

@@ -1,20 +1,33 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
 import { LeaveRepository } from './leave.repository';
+import { LeaveApprovalService } from './leave-approval.service';
+import { LeaveApprovalRepository } from './leave-approval.repository';
 import { EmployeeRepository } from '../employees/employees.repository';
 import { EmploymentRepository } from '../employment/employment.repository';
 import { HrActor } from '../hr-actor';
 import { HrAuditGateway } from '../hr-audit.gateway';
-import { HR_AUDIT_ACTION, HR_AUDIT_RESOURCE, HR_EMPLOYEE_CODE_PATTERN } from '../hr.constants';
+import {
+  HR_AUDIT_ACTION,
+  HR_AUDIT_RESOURCE,
+  HR_EMPLOYEE_CODE_PATTERN,
+  HR_MAX_PAGE_SIZE,
+} from '../hr.constants';
 import {
   CancelLeaveRequestDto,
   CreateLeaveRequestDto,
+  CreateMyLeaveRequestDto,
   CreateLeaveTypeDto,
   ListLeaveRequestsQueryDto,
+  ListMyLeaveRequestsQueryDto,
   ListLeaveTypesQueryDto,
   UpdateLeaveRequestDto,
   UpdateLeaveTypeDto,
@@ -41,14 +54,14 @@ import type { StoredLeaveLimit } from '../leave-policy/leave-policy.repository';
  *
  * WHAT A REQUEST RECORDS, AND WHAT THIS SERVICE REFUSES TO DECIDE
  * ---------------------------------------------------------------
- * A request records WHAT was asked FOR — who, of which type, over which days, and why — and
- * NOTHING about whether it may be granted. There is no `APPROVED` member, no `approverId` and
- * no `decidedAt`, because no authoritative approval rule exists in this repository: the
- * readiness audit sketches "approve/reject for the reporting subtree" and that traversal does
- * not exist, so a decision state nobody can legitimately write would be a promise with a
- * column name rather than a placeholder. `hr.leave.approve` is therefore NOT introduced and NOT
- * seeded — a permission that claims subtree authority before the traversal exists is the widest
- * kind of lie, because it would be GRANTED.
+ * A request records WHAT was asked FOR — who, of which type, over which days, and why.
+ * APPROVAL ARRIVED WITH ITS RULE (Phase 54-E + the direct-manager workflow): submission opens
+ * a `LeaveApprovalInstance` under the tenant's `DIRECT_MANAGER` flow, the requester's manager
+ * on the current employment interval becomes the step's `resolvedApproverEmployeeId`, and the
+ * decision write — `approvedAt`/`rejectedAt` and the status — is performed by
+ * `LeaveApprovalService.decide`, which requires BOTH `hr.leave.approve` and "the actor IS the
+ * resolved approver of the ACTIVE step" (§25.2). This file owns none of that: the flow is a
+ * different aggregate, and this service only calls the routing and withdrawal hooks.
  *
  * The ONE transition that needs no new policy IS implemented: a pending request is WITHDRAWN,
  * by the operator who holds `hr.leave.manage`, through the ordinary HR authorization model. Its
@@ -72,9 +85,8 @@ import type { StoredLeaveLimit } from '../leave-policy/leave-policy.repository';
  *
  * WHAT IT DELIBERATELY DOES NOT DO, WITH THE PHASE THAT WILL
  * ---------------------------------------------------------
- *   * NO APPROVAL AND NO REJECTION — no permission, no transition and no column exist for them
- *     (see above). They arrive with their authority, their permission and its Core seed row, in
- *     ONE change.
+ *   * NO DECISION LOGIC HERE — approval and rejection exist (see above), but they are
+ *     `LeaveApprovalService`'s act on a STEP, never a method on the request aggregate.
  *   * NO BALANCE, ENTITLEMENT, ACCRUAL OR CARRY-OVER. There is no such column and no such
  *     arithmetic here (§13, and the migration's own list of what it refuses to invent): a
  *     remaining-days number that a support call can contradict is worse than no number.
@@ -87,9 +99,10 @@ import type { StoredLeaveLimit } from '../leave-policy/leave-policy.repository';
  *     instead of an accidental one.
  *   * NO DAY ARITHMETIC. Which days of a range are working days is a question for the calendar
  *     and the shift; a stored `durationDays` would be a second answer that can disagree.
- *   * NO SELF-SERVICE. "My own leave" needs an authoritative employee→login link, which this
- *     module stores without treating it as a licence to expose a personal surface
- *     (`hr-actor.ts`); self-service arrives with its own permission and its own phase.
+ *   * SELF-SERVICE IS SCOPE, NOT TRUST. `GET /hr/leave-requests/me` answers "my own
+ *     leave" by resolving EVERY employee record linked to the authenticated Core
+ *     user (`listByIdentityUserId`) under its own `hr.leave.read.self` permission —
+ *     the employee→login link scopes the read and is never a licence to widen it.
  *
  * TENANCY. Every query begins with `actor.tenantId`, an id is only ever read through a
  * tenant-scoped predicate (another tenant's row is a 404, indistinguishable from a missing one),
@@ -102,7 +115,13 @@ export class LeaveService {
     private readonly employees: EmployeeRepository,
     private readonly employment: EmploymentRepository,
     private readonly audit: HrAuditGateway,
-    private readonly policies: LeavePolicyService
+    private readonly policies: LeavePolicyService,
+    private readonly approvals: LeaveApprovalService,
+    // Trailing-optional: unit specs construct this service positionally, so a
+    // required param here would break them; Nest still injects by type.
+    private readonly approvalRepo?: LeaveApprovalRepository,
+    /** Live fan-out; optional so the service still resolves where no registry is bound. */
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
   ) {}
 
   // -------------------------------------------------------------------------
@@ -142,6 +161,237 @@ export class LeaveService {
     return LeaveService.serialize(row);
   }
 
+  /**
+   * The caller's OWN leave requests — `GET /hr/leave-requests/me`.
+   *
+   * THE SUBJECT IS RESOLVED, NEVER SUPPLIED, exactly as `AttendanceService.listMine`:
+   * `ListMyLeaveRequestsQueryDto` carries no identity field, so the ONLY subject is
+   * every `Employee` of this tenant whose `userId` is the actor's — a `findMany`,
+   * because `Employee.userId` is non-unique by design. Fail closed on a missing
+   * `userId` (403) and report `linked: false` on an unlinked account rather than
+   * falling back to the tenant register.
+   */
+  async listMine(actor: HrActor, query: ListMyLeaveRequestsQueryDto) {
+    if (!actor.userId) {
+      throw new ForbiddenException(
+        'Self-service leave requires an authenticated account.'
+      );
+    }
+
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const { page, pageSize, skip, take } = resolvePageWindow(query);
+
+    if (linked.length === 0) {
+      return { linked: false, employees: [], items: [], total: 0, page, pageSize };
+    }
+
+    const { from, to } = LeaveService.resolveWindow(query);
+    const [items, total] = await this.leave.listRequestPage(
+      actor.tenantId,
+      {
+        employeeIds: linked.map((employee) => employee.id),
+        leaveTypeId: query.leaveTypeId,
+        status: query.status,
+        from,
+        to,
+      },
+      { skip, take }
+    );
+
+    return {
+      linked: true,
+      employees: linked,
+      items: items.map((row) => LeaveService.serialize(row)),
+      total,
+      page,
+      pageSize,
+    };
+  }
+
+  /**
+   * The DIRECT REPORTS' requests — `GET /hr/leave-requests/team`, gated on
+   * `hr.leave.read.team`.
+   *
+   * THE SCOPE IS RESOLVED, NEVER SUPPLIED, exactly like `listMine` — and then narrowed FURTHER
+   * by the reporting line rather than by the identity link: the actor's linked personnel
+   * records become the manager side of `listEmployeeIdsByManager`, and the read is constrained
+   * to the employees whose CURRENT (open, ACTIVE) interval reports to one of them. A caller
+   * who manages nobody — including a staff account that is simply not a manager — resolves to
+   * an EMPTY page, not a 403: "no direct reports" is a state, not a refusal, and the page
+   * shape stays the register's `{ items, total, page, pageSize }` so the wire is uniform.
+   *
+   * `linked`/`employees` are reported for parity with `listMine`: an unlinked account reads as
+   * `linked: false` with an empty page, which is diagnosably different from "linked but
+   * manages nobody".
+   */
+  async listTeam(actor: HrActor, query: ListLeaveRequestsQueryDto) {
+    if (!actor.userId) {
+      throw new ForbiddenException(
+        'Team leave requires an authenticated account.'
+      );
+    }
+
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const { page, pageSize, skip, take } = resolvePageWindow(query);
+
+    if (linked.length === 0) {
+      return { linked: false, employees: [], items: [], total: 0, page, pageSize };
+    }
+
+    const reportIds = await this.employment.listEmployeeIdsByManager(
+      actor.tenantId,
+      linked.map((employee) => employee.id)
+    );
+    if (reportIds.length === 0) {
+      return { linked: true, hasDirectReports: false, employees: linked, items: [], total: 0, page, pageSize };
+    }
+
+    const { from, to } = LeaveService.resolveWindow(query);
+    const [items, total] = await this.leave.listRequestPage(
+      actor.tenantId,
+      {
+        employeeIds: reportIds,
+        leaveTypeId: query.leaveTypeId,
+        status: query.status,
+        from,
+        to,
+      },
+      { skip, take }
+    );
+
+    return {
+      linked: true,
+      employees: linked,
+      items: items.map((row) => LeaveService.serialize(row)),
+      hasDirectReports: true,
+      total,
+      page,
+      pageSize,
+    };
+  }
+
+  /**
+   * The caller's OWN entitlement position — `GET /hr/leave-requests/me/balance`.
+   *
+   * NOT A STORED COUNTER, because there is none (see the class header): the position
+   * is COMPUTED, per linked employee per ACTIVE leave type, through the SAME runtime
+   * engine a submitted request is judged by — `resolveEffective` answers which
+   * limits govern today, `findCountableRequests` answers how much each limit has
+   * already consumed, and `evaluateLeaveRequestAgainstLimits` assembles the two. The
+   * caller receives the evaluated limits with their counts and remaining headroom,
+   * or `governed: false` when §16.7's "no policy has been stated" is the honest answer.
+   */
+  async balanceMine(actor: HrActor) {
+    if (!actor.userId) {
+      throw new ForbiddenException(
+        'Self-service leave requires an authenticated account.'
+      );
+    }
+
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    if (linked.length === 0) {
+      return { linked: false, employees: [], balances: [] };
+    }
+
+    const [types] = await this.leave.listTypePage(
+      actor.tenantId,
+      { status: 'ACTIVE' },
+      { skip: 0, take: HR_MAX_PAGE_SIZE }
+    );
+
+    const today = new Date();
+    const balances: Array<{
+      employeeId: string;
+      employeeCode: string;
+      leaveType: { id: string; code: string; name: string; granularity: 'DAILY' | 'HOURLY' };
+      governed: boolean;
+      limits: Array<{
+        limitId: string;
+        decidable: boolean;
+        refusal?: string;
+        countingBasis?: string;
+        maximum?: number;
+        consumed?: number;
+        remaining?: number;
+        exceeded?: boolean;
+        windowStart?: string;
+        windowEnd?: string;
+      }>;
+    }> = [];
+
+    for (const employee of linked) {
+      // §16.6, one day: the employment type covering TODAY answers which scoped limits
+      // apply — the same interval rule `enforceLeaveLimits` uses, narrowed to `now`.
+      const employmentType = await this.employment.findIntervalCoveringRange(
+        actor.tenantId,
+        employee.id,
+        today,
+        today
+      );
+
+      for (const type of types) {
+        const outcome = await evaluateLeaveRequestAgainstLimits(this.limitPorts(), {
+          actor,
+          leaveTypeId: type.id,
+          employeeId: employee.id,
+          employmentType,
+        });
+
+        if (!outcome.governed) {
+          balances.push({
+            employeeId: employee.id,
+            employeeCode: employee.employeeCode,
+            leaveType: { id: type.id, code: type.code, name: type.name, granularity: type.granularity },
+            governed: false,
+            limits: [],
+          });
+          continue;
+        }
+
+        balances.push({
+          employeeId: employee.id,
+          employeeCode: employee.employeeCode,
+          leaveType: { id: type.id, code: type.code, name: type.name, granularity: type.granularity },
+          governed: true,
+          limits: outcome.evaluated
+            // A limit scoped to a DIFFERENT employment type is a decision ("does not
+            // govern"), not data to display — it is skipped here just as the engine
+            // skips it before counting.
+            .filter((evaluation) => !('applicable' in evaluation && evaluation.applicable === false))
+            .map((evaluation) => {
+              if (!evaluation.refusable) {
+                return {
+                  limitId: evaluation.limitRef,
+                  decidable: false,
+                  ...('refusal' in evaluation ? { refusal: evaluation.refusal } : {}),
+                };
+              }
+              return {
+                limitId: evaluation.limitRef,
+                decidable: true,
+                countingBasis: evaluation.countingBasis,
+                maximum: evaluation.maximum,
+                consumed: evaluation.count,
+                remaining: Math.max(0, evaluation.maximum - evaluation.count),
+                exceeded: evaluation.exceeded,
+                windowStart: LeaveService.toDayKey(evaluation.windowStart),
+                windowEnd: LeaveService.toDayKey(evaluation.windowEnd),
+              };
+            }),
+        });
+      }
+    }
+
+    return {
+      linked: true,
+      employees: linked.map((employee) => ({
+        id: employee.id,
+        employeeCode: employee.employeeCode,
+      })),
+      balances,
+    };
+  }
+
   // -------------------------------------------------------------------------
   // Writes
   // -------------------------------------------------------------------------
@@ -158,11 +408,28 @@ export class LeaveService {
    * THE STATUS IS NOT TAKEN FROM THE CALLER, and there is no path here that can produce
    * anything but the initial state: the repository writes it as a constant. A request born
    * APPROVED — on the day that member exists — would be an approval nobody gave.
+   *
+   * SUBMISSION ROUTES THE REQUEST (Phase 54-E + the direct-manager workflow). Once the row is
+   * written, `LeaveApprovalService.routeToDirectManager` opens the tenant's `DIRECT_MANAGER`
+   * flow against it: the requester's manager on the CURRENT employment interval is resolved
+   * fail-closed (no manager, or a manager edge pointing at the requester, is a 409 — AFTER
+   * the row exists, so the refusal leaves a recorded request whose flow simply never opened,
+   * which the audit entry below describes honestly as `PENDING`), and the ONE step is born
+   * `ACTIVE` under its resolved approver. Routing lives in the approval service rather than
+   * here because a flow is a different aggregate (§18): this service owns what was ASKED FOR,
+   * that one owns who was ASKED.
    */
   async create(actor: HrActor, dto: CreateLeaveRequestDto) {
     const employee = await this.resolveEmployee(actor, dto.employeeId);
     const leaveType = await this.resolveSelectableType(actor, dto.leaveTypeId);
     const { startDate, endDate } = LeaveService.resolvePeriod(dto.startDate, dto.endDate);
+    const { startTime, endTime } = LeaveService.resolveHourWindow(
+      leaveType.granularity,
+      startDate,
+      endDate,
+      dto.startTime,
+      dto.endTime
+    );
 
     await this.enforceLeaveLimits(actor, employee, leaveType.id, startDate, endDate);
 
@@ -172,6 +439,8 @@ export class LeaveService {
       startDate,
       endDate,
       reason: dto.reason,
+      startTime,
+      endTime,
     });
 
     await this.audit.record(actor, {
@@ -188,7 +457,113 @@ export class LeaveService {
       },
     });
 
+    // ROUTED, NOT AUTO-DECIDED: the instance is opened with its single step ACTIVE on the
+    // requester's direct manager; the request stays PENDING until that approver decides it.
+    // The routing decision is the flow's own: `routeToDirectManager` resolves
+    // the requester's CURRENT direct manager and would 409 if none existed — so
+    // the same lookup run just before it yields exactly the approver it writes.
+    // Skipped entirely where no registry is bound (there is nobody to tell).
+    const managerEmployeeId = this.registry
+      ? await this.employment.findDirectManagerId(actor.tenantId, row.employeeId)
+      : null;
+
+    await this.approvals.routeToDirectManager(actor, {
+      id: row.id,
+      employeeId: row.employeeId,
+      startDate: row.startDate,
+      endDate: row.endDate,
+    });
+
+    // Fan out AFTER the flow exists: the routed approver learns of the request
+    // — never a guessed id. The actor (who just created it) is excluded: their
+    // UI already reflects the act.
+    await this.fanout(actor, managerEmployeeId ? [managerEmployeeId] : [], 'request.created', {
+      id: row.id,
+      kind: 'leave',
+      status: row.status,
+    });
+
     return LeaveService.serialize(row);
+  }
+
+  /**
+   * Resolves employee ids to their linked Core logins and publishes one minimal
+   * event frame to each — always the flow's own rows, always post-commit, and
+   * never to the actor who just performed the change (their own response is
+   * their source of truth).
+   */
+  private async fanout(
+    actor: HrActor,
+    employeeIds: string[],
+    event: string,
+    payload: unknown
+  ) {
+    if (!this.registry || employeeIds.length === 0) return;
+    const userIds = new Set<string>();
+    for (const employeeId of new Set(employeeIds)) {
+      const employee = await this.employees.findById(actor.tenantId, employeeId);
+      if (employee?.userId) userIds.add(employee.userId);
+    }
+    userIds.delete(actor.userId ?? '');
+    if (userIds.size > 0) this.registry.publishToUsers([...userIds], event, payload);
+  }
+
+  /**
+   * The SELF-SERVICE counterpart of `create`: `POST /hr/leave-requests/me`, gated on
+   * `hr.leave.read.self`. The subject is the CALLER's linked employee, resolved from the
+   * server-side identity — never a client field. The rest of the path is `create`'s own:
+   * type, period, limit gate, insert, audit and the routed direct-manager step are
+   * identical, so a self-submitted request asks the same question an operator's does.
+   */
+  async createMine(actor: HrActor, dto: CreateMyLeaveRequestDto) {
+    if (!actor.userId) {
+      throw new NotFoundException(
+        'No personnel record is linked to this account; HR must link an employee before a leave can be submitted.'
+      );
+    }
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const employee = linked.find((e) => e.status === 'ACTIVE') ?? linked[0];
+    if (!employee) {
+      throw new NotFoundException(
+        'No personnel record is linked to this account; HR must link an employee before a leave can be submitted.'
+      );
+    }
+    return this.create(actor, { ...dto, employeeId: employee.id });
+  }
+
+  /**
+   * Attaches the ONE optional evidence file to the CALLER's own pending request —
+   * the subject check is the same `listByIdentityUserId` link `createMine` resolves:
+   * the request must belong to a linked employee of the actor's tenant, and only
+   * while it is PENDING does the file still matter for the approver.
+   */
+  async uploadMineAttachment(
+    actor: HrActor,
+    requestId: string,
+    file: { originalname: string; mimetype: string; size: number; buffer: Buffer }
+  ) {
+    if (!actor.userId) throw new NotFoundException('No personnel record is linked to this account.');
+    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const owned = new Set(linked.map((e) => e.id));
+    const row = await this.leave.findRequestById(actor.tenantId, requestId);
+    if (!row || !owned.has(row.employeeId)) throw new NotFoundException('Leave request not found');
+    const saved = await this.leave.createAttachment(actor.tenantId, {
+      leaveRequestId: requestId,
+      fileName: file.originalname,
+      mimeType: file.mimetype,
+      sizeBytes: file.size,
+      content: file.buffer,
+      uploadedBy: actor.userId,
+    });
+    return { id: saved.id, fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes };
+  }
+
+  /** The file itself for any caller authorized to READ the request (self, team,
+   *  approver or register read) — the row-level tenant scope is the same predicate. */
+  async getAttachment(actor: HrActor, requestId: string) {
+    const attachment = await this.leave.findAttachment(actor.tenantId, requestId);
+    if (!attachment) throw new NotFoundException('No attachment on this request');
+    return attachment;
   }
 
   /**
@@ -519,6 +894,30 @@ export class LeaveService {
       reason: dto.reason,
     });
 
+    // A withdrawal ends the FLOW as well as the request (§18.3): the still-open instance is
+    // completed and its undecided steps become CANCELLED rather than left ACTIVE against a
+    // request that no longer exists as a question. `closeOnWithdrawal` is a deliberate no-op
+    // when there is no live flow (§18.5), so an unrouted request withdraws exactly as before.
+    // Resolve the still-open approvers BEFORE the flow is closed — after
+    // closeOnWithdrawal their steps read CANCELLED and the audience is gone.
+    const live = this.approvalRepo
+      ? await this.approvalRepo.findLiveInstance(actor.tenantId, id)
+      : null;
+    const openApprovers = (live?.steps ?? [])
+      .filter((s) => s.status === 'ACTIVE' || s.status === 'PENDING')
+      .map((s) => s.resolvedApproverEmployeeId)
+      .filter((eid): eid is string => typeof eid === 'string');
+
+    await this.approvals.closeOnWithdrawal(actor, id, dto.reason);
+
+    // The withdrawal reaches the requester (when the actor is someone else,
+    // e.g. an HR operator) AND every approver whose queue still listed it.
+    await this.fanout(actor, [before.employeeId, ...openApprovers], 'request.status_changed', {
+      id: row.id,
+      kind: 'leave',
+      status: row.status,
+    });
+
     return LeaveService.serialize(row);
   }
 
@@ -712,7 +1111,10 @@ export class LeaveService {
    * `LeaveRequest_period_check` refuses an inverted request: the two bounds describe ONE range,
    * and there is no range in which the later day precedes the earlier one.
    */
-  private static resolveWindow(query: ListLeaveRequestsQueryDto): { from?: Date; to?: Date } {
+  private static resolveWindow(query: {
+    from?: string;
+    to?: string;
+  }): { from?: Date; to?: Date } {
     const from = query.from ? LeaveService.parseDay(query.from, 'from') : undefined;
     const to = query.to ? LeaveService.parseDay(query.to, 'to') : undefined;
 
@@ -734,6 +1136,38 @@ export class LeaveService {
    * calendar and the shift (§13), and a `durationDays` computed here would be a second answer
    * that can disagree with them.
    */
+  /**
+   * The time window an HOURLY type's request carries, or a refusal.
+   * HOURLY ⇒ both times are REQUIRED, the range must be ONE day and start<end (the
+   * database CHECK is the last line; the 400 here is the comprehensible one).
+   * DAILY  ⇒ any time sent is refused rather than silently dropped — the client's
+   * wire claim must match what the row stores.
+   */
+  private static resolveHourWindow(
+    granularity: 'DAILY' | 'HOURLY',
+    startDate: Date,
+    endDate: Date,
+    startTime?: string,
+    endTime?: string
+  ): { startTime?: string; endTime?: string } {
+    if (granularity !== 'HOURLY') {
+      if (startTime !== undefined || endTime !== undefined) {
+        throw new BadRequestException('A daily leave type does not take a start/end time.');
+      }
+      return {};
+    }
+    if (!startTime || !endTime) {
+      throw new BadRequestException('An hourly leave requires both startTime and endTime (HH:MM).');
+    }
+    if (startDate.getTime() !== endDate.getTime()) {
+      throw new BadRequestException('An hourly leave covers ONE day: start and end dates must match.');
+    }
+    if (startTime >= endTime) {
+      throw new BadRequestException('endTime must be after startTime.');
+    }
+    return { startTime, endTime };
+  }
+
   private static resolvePeriod(startDate: string, endDate: string) {
     const from = LeaveService.parseDay(startDate, 'startDate');
     const to = LeaveService.parseDay(endDate, 'endDate');

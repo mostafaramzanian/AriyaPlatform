@@ -4,6 +4,10 @@ import { HealthService } from './health.service';
 import { createHealthProviders } from './health.providers';
 import { PrismaModule } from '../database/prisma.module';
 import { ObservabilityPrismaModule } from '../database/observability-prisma.module';
+// Phase 7.29: the durable principal-status authority, so this runtime's readiness report names the
+// revocation posture it actually holds rather than defaulting to the pre-7.29 silence.
+import { PrincipalRevocationModule } from '../auth/principal-revocation.module';
+import { TokenAuthModule } from '../platform/auth/token-auth.module';
 
 /**
  * Phase ARCH-1.3: the health graph of the CORE runtime.
@@ -28,7 +32,7 @@ import { ObservabilityPrismaModule } from '../database/observability-prisma.modu
  * `RUNTIME_HEALTH_COMPOSITION`).
  */
 @Module({
-  imports: [PrismaModule, ObservabilityPrismaModule],
+  imports: [PrismaModule, ObservabilityPrismaModule, TokenAuthModule, PrincipalRevocationModule],
   controllers: [HealthController],
   providers: createHealthProviders('core'),
   exports: [HealthService],

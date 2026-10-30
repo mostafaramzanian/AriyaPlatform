@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { LeaveApprovalService } from './leave-approval.service';
 import type { HrActor } from '../hr-actor';
 
@@ -104,13 +104,30 @@ function build(
       .fn()
       .mockResolvedValue({ id: 'leave-1', tenantId: TENANT, status: 'PENDING' }),
   };
-  const employees = { findByIdentityUserId: jest.fn().mockResolvedValue(employee) };
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const employees = {
+    findByIdentityUserId: jest.fn().mockResolvedValue(employee),
+    listByIdentityUserId: jest
+      .fn()
+      .mockResolvedValue(employee ? [employee] : []),
+  };
+  const employment = { findDirectManagerId: jest.fn().mockResolvedValue(null) };
+  const audit = {
+    record: jest.fn().mockResolvedValue(undefined),
+    // Phase B2.5: the write path builds the durable outbox payload BEFORE the repository write, so the
+    // decision and its trail entry commit together. Added in Phase 7.20J because the read-path suite
+    // never reached this collaborator: a stub without it would make `decide()` fail on the fix's own
+    // happy path rather than on an assertion.
+    buildOutboxPayload: jest.fn().mockImplementation((actor: HrActor, input: unknown) => ({
+      actor,
+      input,
+    })),
+  };
 
   const service = new LeaveApprovalService(
     approvals as never,
     leave as never,
     employees as never,
+    employment as never,
     audit as never
   );
 
@@ -320,5 +337,81 @@ describe('HR leave — the approval READ contract (54-J / A1)', () => {
         expect.objectContaining({ resolvedApproverEmployeeId: 'employee-actor' })
       );
     });
+  });
+});
+
+/**
+ * PHASE 7.20J — THE WRITE PATH'S HALF OF THE SAME CONTRACT (7.20G §3.5, T4).
+ *
+ * `decide()` is where a reason becomes a stored value, and `normalizeReason` (its `private static`) is
+ * the rule: an ABSENT reason becomes `null` for an approval — the column is nullable, and the database's
+ * `CHECK (decision_reason IS NULL OR btrim(decision_reason) <> '')` is what makes `null` the only honest
+ * spelling of "no reason" — while a BLANK one is refused for a rejection before any write happens.
+ *
+ * The read-contract suite above never reaches this, so these tests pin the two facts the DTO's
+ * `@IsOptional()` depends on: `undefined` must reach `recordDecision` as `null` (never `''`), and the
+ * mandatory path must still refuse. The reason is asserted on the ARGUMENT rather than on a return value
+ * because that argument is what the repository writes; the outbox call is asserted beside it so the trail
+ * cannot describe a different statement than the row.
+ */
+describe('7.20J — an approval with no reason is stored as null, and a blank refusal is still refused', () => {
+  it('writes null for an approval that states nothing', async () => {
+    const { service, approvals, audit } = build();
+
+    await service.approve(ACTOR, 'leave-1');
+
+    expect(approvals.recordDecision).toHaveBeenCalledTimes(1);
+    expect(approvals.recordDecision.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ decision: 'APPROVED', decisionReason: null })
+    );
+    expect(audit.buildOutboxPayload).toHaveBeenCalledTimes(1);
+    expect(audit.buildOutboxPayload.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ reason: null })
+    );
+  });
+
+  it('treats a whitespace-only approval note as no reason rather than as a sentence', async () => {
+    const { service, approvals } = build();
+
+    await service.approve(ACTOR, 'leave-1', '   ');
+
+    expect(approvals.recordDecision.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ decisionReason: null })
+    );
+  });
+
+  it('carries a stated approval note, trimmed', async () => {
+    const { service, approvals } = build();
+
+    await service.approve(ACTOR, 'leave-1', '  approved, subject to handover  ');
+
+    expect(approvals.recordDecision.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ decisionReason: 'approved, subject to handover' })
+    );
+  });
+
+  it('refuses a blank rejection BEFORE writing anything', async () => {
+    const { service, approvals, audit } = build();
+
+    await expect(service.reject(ACTOR, 'leave-1', '   ')).rejects.toThrow(ConflictException);
+    await expect(service.reject(ACTOR, 'leave-1', '')).rejects.toThrow(
+      'A rejection must state a reason.'
+    );
+
+    // The refusal is a REFUSAL, not a partial write: nothing reached the repository and nothing was
+    // announced — the property a CHECK constraint alone cannot give the caller.
+    expect(approvals.recordDecision).not.toHaveBeenCalled();
+    expect(audit.buildOutboxPayload).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('records a stated rejection with the reason it was given', async () => {
+    const { service, approvals } = build();
+
+    await service.reject(ACTOR, 'leave-1', ' not this time ');
+
+    expect(approvals.recordDecision.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ decision: 'REJECTED', decisionReason: 'not this time' })
+    );
   });
 });

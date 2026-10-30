@@ -63,6 +63,12 @@ export const MAX_AUDIT_FIELD_LENGTH = 64;
  * "something else is publishing on this binding", a missing tenant means a producer is
  * broken, an invalid id means a producer is inventing identities. Collapsing them into one
  * "invalid" code would make the log line useless at the moment it is needed.
+ *
+ * TWO MEMBERS ARE NOT ENVELOPE VERDICTS (PHASE 7.12). The last two describe what the DATABASE
+ * did to an event that PASSED validation, because a caller's remedy for them is different in
+ * kind: retry an outage, or fix the data the event points at. They live in this union so that
+ * ONE result shape (`AuditRecordResult.code`) can carry both, which is why the union must never
+ * be read as "everything here means the producer was wrong".
  */
 export type AuditRejectionCode =
   | 'AUDIT_ENVELOPE_INVALID'
@@ -73,7 +79,70 @@ export type AuditRejectionCode =
   | 'AUDIT_ACTION_MISSING'
   | 'AUDIT_RESOURCE_MISSING'
   | 'AUDIT_RESOURCE_ID_MISSING'
-  | 'AUDIT_WRITE_FAILED';
+  | 'AUDIT_WRITE_FAILED'
+  /**
+   * The event was ACCEPTABLE; the platform could not prove its actor exists.
+   *
+   * NOT a producer omission (that would be `*_MISSING`) and NOT a malformed id (that would be
+   * `*_INVALID`): the actor id is present and well-formed, and its REFERENT is gone. Recorded
+   * so the trail is never rewritten to fit a foreign key (PHASE-7.11 §4.2a), and named after the
+   * ACTOR rather than after `AuditLog_userId_fkey` so that dropping that constraint — the FIX
+   * for this class, PHASE-7.11 §8.4 — does not make the code unreadable.
+   *
+   * PHASE 7.13: THE CODE NOW MEANS "NOTHING WAS WRITTEN". The Core binding attempts ONE
+   * fallback insert when this exact constraint refuses a write - the relational `userId` dropped,
+   * the actor's own identity kept in the immutable `AuditLog."actorIdSnapshot"` column - so an
+   * event whose actor was deleted is RECORDED instead of refused. This code is therefore reached
+   * only when BOTH inserts failed, which is also why the relay disposition above (park on the
+   * first attempt) stays correct and unchanged: a row that still ends here still needs a data fix
+   * or an outage to end.
+   */
+  | 'AUDIT_ACTOR_UNRESOLVED';
+
+/**
+ * What a caller that CAN retry should do with a rejection.
+ *
+ * `transient` — the cause is environmental, so another delivery may succeed and the caller keeps
+ * its existing backoff. `deterministic` — the same row will fail identically however many times
+ * it is delivered, so the caller must choose some other remedy. Declared next to the vocabulary
+ * because FOUR relays and ONE queue consumer ask this question, and four separate answers is how
+ * they drift apart (PHASE-7.11 §4.2a).
+ */
+export type AuditRejectionDisposition = 'transient' | 'deterministic';
+
+/**
+ * The disposition of ONE code.
+ *
+ * The default is `deterministic` rather than `transient` on purpose: an unclassified member must
+ * not acquire the backoff of a transient failure by omission — a code nobody thought about would
+ * then be retried forever. `AUDIT_WRITE_FAILED` is the single deliberate exception, and it is the
+ * only code whose cause can disappear without anyone touching the row.
+ */
+export function auditRejectionDisposition(code: AuditRejectionCode): AuditRejectionDisposition {
+  if (code === 'AUDIT_WRITE_FAILED') return 'transient';
+
+  return 'deterministic';
+}
+
+/**
+ * Whether the rejection is one a RELAY parks on the row's FIRST attempt instead of waiting for
+ * its own attempt-count safety net (`REJECTED_PARK_AFTER_ATTEMPTS`, 100).
+ *
+ * ONLY `AUDIT_ACTOR_UNRESOLVED`, and that narrowing is the whole of PHASE 7.12's relay change.
+ * Its remedy is a DATA fix — repairing or re-creating the actor, or a separately reviewed
+ * decision about the trail's shape — which a relay cannot perform and 100 retries cannot
+ * discover. The envelope/contract codes keep the horizon they had before this phase, so this is
+ * deliberately NOT `auditRejectionDisposition(code) === 'deterministic'`: moving them would be a
+ * behaviour change this phase was not mandated to make.
+ *
+ * The second term is a guard, not a restatement: a code the table calls `transient` can never be
+ * parked on its first attempt, whatever this predicate is edited to say about it.
+ */
+export function auditRejectionParksOnFirstAttempt(code: AuditRejectionCode): boolean {
+  return (
+    code === 'AUDIT_ACTOR_UNRESOLVED' && auditRejectionDisposition(code) === 'deterministic'
+  );
+}
 /**
  * One audit event, as a PRODUCER supplies it.
  *
@@ -369,6 +438,15 @@ export function validateAuditReadQuery(value: unknown): AuditReadValidation {
  * Core binding and RETURNS its outcome — `ok` with the bounded page, or `rejected` with a closed
  * code. It never returns a database row, never accepts a caller-built predicate, and never widens
  * past the tenant it was given.
+ *
+ * `record` CANNOT BE ASKED TO REPAIR THE ACTOR, AND DOES NOT NEED TO BE (PHASE 7.13). When the
+ * actor foreign key refuses an insert because its referent is gone, the binding performs AT MOST
+ * ONE fallback insert - the same event, the same immutable actor snapshot, no relational link -
+ * and only for that one constraint. The caller sees the OUTCOME, never the mechanism: `recorded`
+ * for the row that now exists (the platform logs `stage: 'record.actor.unlinked'` so an operator
+ * can still see that a relation was dropped), or the unchanged rejection vocabulary when nothing
+ * could be written at all. A caller that wanted to avoid the fallback would have to pre-check the
+ * user, which is exactly the extra round trip this contract forbids on the success path.
  */
 export interface AuditPort {
   record(event: AuditEventInput): Promise<AuditRecordResult>;
@@ -453,6 +531,47 @@ export function validateAuditEvent(value: unknown): AuditValidation {
   }
 
   return { ok: true, event: candidate as unknown as AuditEvent };
+}
+
+/**
+ * PHASE 7.13 - THE ONE RENDERING OF AN ACTOR'S HISTORICAL IDENTITY.
+ *
+ * WHY THE IDENTITY HAD TO BE SPLIT. `AuditLog."userId"` is a FOREIGN KEY to `core."User"` with
+ * `ON DELETE SET NULL`: deleting a user ERASES the actor from every audit row that points at
+ * them, and the trail - the one artefact whose purpose is to outlive its subjects - loses the
+ * identity of whoever acted. The digest comparison in the Core binding reads that same column,
+ * so an event whose actor was deleted stopped being verifiable: the stored side of the
+ * comparison had lost a field the arriving side still carried, which makes a replay a false
+ * ALARM (`conflict`) rather than a `duplicate`.
+ *
+ * WHAT REPLACES IT. `AuditLog."actorIdSnapshot"` holds the producer's own `actorId` for every
+ * new-format row, written by the SAME insert as the row itself and never touched afterwards. The
+ * relation keeps its job (referential integrity, joins, tenant checks); the snapshot is the
+ * HISTORICAL identity and is therefore the authoritative side of every comparison.
+ *
+ * WHY A FUNCTION AND NOT A CONVENTION. Two readers ask this question - the writer's
+ * `storedSubject` and the read projection's `AuditReadItem` - and two copies of one coalesce is
+ * how one of them silently stops agreeing with the digest contract. It lives in the CONTRACT
+ * rather than in the Core binding because the answer is part of what `platform.audit@v1` means,
+ * not part of how Core happens to store it today.
+ *
+ * WHY NO VERSION COLUMN. A row without a snapshot is a row written before this phase, so the
+ * snapshot IS the version marker: `null` means legacy (fall back to the relation, which is
+ * exactly what the previous digest compared) and non-null means new-format (authoritative). A
+ * separate format or version column would be a second source of the same fact, and the first
+ * thing that could disagree with this one.
+ *
+ * WHY THIS IS NOT A BACKFILL. A legacy row whose user still exists is repaired by the bounded
+ * backfill PHASE 7.13 documents; a legacy row whose user is ALREADY deleted has no recoverable
+ * actor, and inventing one is prohibited. This function answers "what can this row still prove",
+ * and for those rows the answer is `null` - the same `null` the previous digest rendered, which
+ * is what keeps historical comparisons stable rather than turning them into conflicts.
+ */
+export function historicalAuditActorId(row: {
+  actorIdSnapshot?: string | null;
+  userId?: string | null;
+}): string | null {
+  return row.actorIdSnapshot ?? row.userId ?? null;
 }
 
 /**

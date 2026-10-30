@@ -134,6 +134,54 @@ export class EmploymentRepository {
     });
   }
 
+  /**
+   * The employee ids whose CURRENT (open, ACTIVE) interval reports to one of `managerIds`.
+   *
+   * The DIRECT_REPORTS visibility scope's read: one `findMany` over the open intervals,
+   * deduped — an employee with a corrupted double-open history still counts once.
+   */
+  async listEmployeeIdsByManager(tenantId: string, managerIds: readonly string[]) {
+    const rows = await this.prisma.employmentRecord.findMany({
+      where: {
+        tenantId,
+        endDate: null,
+        status: 'ACTIVE',
+        managerEmployeeId: { in: [...managerIds] },
+      },
+      select: { employeeId: true },
+    });
+    return [...new Set(rows.map((row) => row.employeeId))];
+  }
+
+  /**
+   * The tenant's WHOLE active manager map — `{employeeId, managerEmployeeId}` for every
+   * open interval — so the REPORTING_TREE scope walks the reporting hierarchy in memory
+   * with ONE query rather than one query per level.
+   */
+  async listActiveManagerEdges(tenantId: string) {
+    return this.prisma.employmentRecord.findMany({
+      where: { tenantId, endDate: null, status: 'ACTIVE' },
+      select: { employeeId: true, managerEmployeeId: true },
+    });
+  }
+
+  /**
+   * The employee ids whose CURRENT (open, ACTIVE) interval sits in one of `unitIds` —
+   * the ORGANIZATION_UNIT visibility scope's read, deduped.
+   */
+  async listEmployeeIdsByOrganizationUnits(tenantId: string, unitIds: readonly string[]) {
+    const rows = await this.prisma.employmentRecord.findMany({
+      where: {
+        tenantId,
+        endDate: null,
+        status: 'ACTIVE',
+        organizationUnitId: { in: [...unitIds] },
+      },
+      select: { employeeId: true },
+    });
+    return [...new Set(rows.map((row) => row.employeeId))];
+  }
+
   /** One step of the manager-chain walk: the manager of the CURRENT interval of an employee. */
   async findManagerOfCurrentRecord(tenantId: string, employeeId: string) {
     return this.prisma.employmentRecord.findFirst({
@@ -141,6 +189,35 @@ export class EmploymentRepository {
       orderBy: [{ startDate: 'desc' }],
       select: { managerEmployeeId: true },
     });
+  }
+
+  /**
+   * The requester's DIRECT MANAGER as a bare employee id, or `null` — the DIRECT_MANAGER
+   * approver resolution, fail-closed.
+   *
+   * WHY A DEDICATED READ RATHER THAN `findManagerOfCurrentRecord` AT EACH CALL SITE. Three
+   * callers (leave routing, mission routing, the team-scope reads beside them) must all
+   * apply the SAME fail-closed contract, and a contract restated per call site is a contract
+   * that will drift. Stated once here:
+   *
+   *   * NO OPEN INTERVAL, or an open interval naming NO manager, answers `null` — the
+   *     organization has not stated who decides, and nobody else may be substituted
+   *     (a deputy, a grandmanager, HR itself are all DIFFERENT answers the caller did not
+   *     ask for).
+   *   * A manager edge pointing AT THE REQUESTER answers `null` — self-approval is not a
+   *     manager, it is the absence of one; routing a request to its own author would be a
+   *     decision nobody gave.
+   *
+   * `null` is a STATE, not an error: the calling service decides whether "unresolvable"
+   * means refuse the write (leave submission, mission submission — both do, because a
+   * request routed to nobody is a request nobody can ever decide) and phrases the 409.
+   * This layer's job ends at reporting the edge faithfully.
+   */
+  async findDirectManagerId(tenantId: string, employeeId: string): Promise<string | null> {
+    const record = await this.findManagerOfCurrentRecord(tenantId, employeeId);
+    const managerId = record?.managerEmployeeId ?? null;
+    if (managerId === null || managerId === employeeId) return null;
+    return managerId;
   }
 
   /**

@@ -245,6 +245,36 @@ describe('Financial Audit Outbox — Durability Contract', () => {
     expect(prisma._rows[0].nextAt.getTime()).toBeGreaterThan(Date.now() - 1000);
   });
 
+  it('relay parks an actor-FK rejection on the FIRST attempt, keeping the row and its actor', async () => {
+    // PHASE 7.12: the one rejection no retry can fix — the platform accepted the event and could
+    // not prove its actor exists — so the row leaves the backoff loop at once. It is KEPT: its
+    // `payload` is the only surviving copy of who acted, and nothing reports it as recorded.
+    const port = mockAuditPort();
+    port.nextResult = {
+      status: 'rejected',
+      auditId: '',
+      auditLogId: null,
+      code: 'AUDIT_ACTOR_UNRESOLVED',
+    };
+    const prisma = mockFinancialPrisma();
+    const gateway = new FinancialAuditGateway(port, prisma as unknown as FinancialPrismaService);
+
+    await gateway.recordDurable(prisma, ACTOR, ACT);
+    const relay = new AuditOutboxRelayService(prisma as unknown as FinancialPrismaService, port);
+
+    const before = Date.now();
+    await relay.relay();
+
+    // Kept, off the backoff loop on attempt 1, and never deleted as if it had been recorded.
+    expect(prisma._rows).toHaveLength(1);
+    expect(prisma._rows[0].attempts).toBe(1);
+    expect(prisma._rows[0].nextAt.getTime() - before).toBeGreaterThanOrEqual(86_000_000);
+    // The actor the event named reached the port VERBATIM — no null rewrite, no substitution —
+    // and is still in the row the platform refused.
+    expect(port.recorded[0].actorId).toBe(ACTOR.userId);
+    expect((prisma._rows[0].payload as { actorId?: string }).actorId).toBe(ACTOR.userId);
+  });
+
   it('relay handles duplicate delivery gracefully', async () => {
     const port = mockAuditPort();
     const prisma = mockFinancialPrisma();

@@ -1,4 +1,4 @@
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { TrimmedReason } from './attendance.dto';
 
 /**
@@ -78,6 +78,14 @@ export const MAX_LEAVE_DECISION_REASON_LENGTH = 500;
  * decided out of turn.
  */
 export class ApproveLeaveRequestDto {
+  // `@IsOptional()` IS THE DECORATOR THAT MAKES THE `?` TRUE (Phase 7.20J, F-720F-1). The type said
+  // "optional" and the validator never reads types: with the three checks below running against
+  // `undefined`, the global `ValidationPipe` answered the manager queue's OWN `{}` with
+  // `422 VALIDATION_FAILED ... reason must be a string`, so the product's own approve button could
+  // never complete. `@IsOptional()` skips every other validator on this property when the value is
+  // `undefined` or `null` — exactly what the contract above already promised — while the trim, the
+  // bounds and the non-string refusal stay in force for a reason that IS sent.
+  @IsOptional()
   @TrimmedReason()
   @IsString()
   @MinLength(1)

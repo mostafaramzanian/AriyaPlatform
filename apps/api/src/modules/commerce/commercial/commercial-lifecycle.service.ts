@@ -8,6 +8,7 @@ import type { RuleConditionNode } from '../../../rules/rule-condition.interface'
 import { RuleEngineService } from '../../../rules/rule-engine.service';
 import { CommerceActor } from '../commerce-actor';
 import { CommerceAuditGateway } from '../commerce-audit.gateway';
+import { CommerceNotificationGateway } from '../commerce-notification.gateway';
 import { COMMERCE_AUDIT_RESOURCE } from '../commerce.constants';
 import {
   CommerceUnitOfWork,
@@ -159,7 +160,8 @@ export class CommercialLifecycleService {
     private readonly ruleEngine: RuleEngineService,
     private readonly liaison: CommercialLiaisonResolver,
     private readonly audit: CommerceAuditGateway,
-    private readonly unitOfWork: CommerceUnitOfWork
+    private readonly unitOfWork: CommerceUnitOfWork,
+    private readonly notification: CommerceNotificationGateway
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -1075,6 +1077,22 @@ export class CommercialLifecycleService {
       await this.recomputeProjectionForDocument(actor, result.purchaseDocumentId, tx);
       return result;
     });
+
+    // The decision changed the document the REQUESTER sees — the same recipient the
+    // completion path names from authoritative state, told strictly AFTER the commit.
+    const document = await this.purchaseRepository.findDocumentById(
+      actor.tenantId,
+      decided.purchaseDocumentId
+    );
+    if (document?.requesterId) {
+      await this.notification.notifyUsers(actor, [document.requesterId], {
+        type: 'INFORMATION',
+        title: `تصمیه تجاری روی سند ${document.documentNumber}`,
+        body: `نتیجهٔ تأیید تجاری سند خرید شماره ${document.documentNumber} ثبت شد.`,
+        sourceType: 'purchase-document',
+        sourceId: document.id,
+      });
+    }
 
     return decided;
   }

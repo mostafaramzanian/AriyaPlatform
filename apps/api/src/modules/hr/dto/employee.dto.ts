@@ -129,6 +129,66 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsUUID('4')
   managerEmployeeId?: string;
+
+  // -- the PERSONAL PROFILE --------------------------------------------------
+  //
+  // HR-owned PII captured at registration, stored on `EmployeeProfile` — a
+  // separate one-to-one row, never on `core_db."User"`. Every field is
+  // optional on create: a personnel file may exist before its profile is
+  // complete, and a PATCH can fill it later.
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  lastName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  fatherName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  motherName?: string;
+
+  /** `YYYY-MM-DD` (Gregorian, as `startDate`). */
+  @IsOptional()
+  @Matches(HR_ISO_DATE_PATTERN, { message: 'birthDate must be a YYYY-MM-DD date' })
+  birthDate?: string;
+
+  @IsOptional()
+  @IsIn(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED'])
+  maritalStatus?: string;
+
+  /** Iranian national code — exactly ten digits, or absent. */
+  @IsOptional()
+  @Matches(/^\d{10}$/, { message: 'nationalCode must be exactly 10 digits' })
+  nationalCode?: string;
+
+  @IsOptional()
+  @IsIn(['DIPLOMA', 'ASSOCIATE', 'BACHELOR', 'MASTER', 'DOCTORATE', 'OTHER'])
+  educationDegree?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phoneLandline?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phoneMobile?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  homeAddress?: string;
 }
 
 /**
@@ -162,6 +222,67 @@ export class UpdateEmployeeDto {
   @IsOptional()
   @IsIn(HR_MANUAL_EMPLOYEE_STATUSES)
   status?: HrManualEmployeeStatus;
+
+  // -- the PERSONAL PROFILE --------------------------------------------------
+  //
+  // Same optional fields as create, each additionally nullable: sending `null`
+  // (or an empty string) CLEARS the stored value, omitting the field leaves it
+  // untouched — PATCH semantics applied to the one-to-one `EmployeeProfile`.
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  firstName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  lastName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  fatherName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  motherName?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @Matches(HR_ISO_DATE_PATTERN, { message: 'birthDate must be a YYYY-MM-DD date' })
+  birthDate?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsIn(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED'])
+  maritalStatus?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @Matches(/^\d{10}$/, { message: 'nationalCode must be exactly 10 digits' })
+  nationalCode?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsIn(['DIPLOMA', 'ASSOCIATE', 'BACHELOR', 'MASTER', 'DOCTORATE', 'OTHER'])
+  educationDegree?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phoneLandline?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phoneMobile?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  homeAddress?: string | null;
 }
 
 /**

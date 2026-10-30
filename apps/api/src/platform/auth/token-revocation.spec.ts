@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import {
   InMemoryRevocationRegistry,
   MAX_DENY_SET_ENTRIES,
@@ -368,6 +369,82 @@ describe('InMemoryRevocationRegistry', () => {
       expect(registry.isRevoked('user-1', 7)).toBe(true);
       expect(registry.snapshot().denySetEntries).toBe(1);
     });
+  /**
+   * Phase 7.24 / B-724-4 (F-724-06): the eviction seam.
+   *
+   * A deny-set entry only takes effect at the NEXT verification, and an already-connected
+   * socket never asks again — so a revocation that stops at the deny-set leaves the revoked
+   * session receiving frames until its token expires on its own. These cases pin the seam's
+   * contract: exactly the applied user is announced, stale and rejected events announce
+   * nobody, and a target that throws cannot turn an applied revocation into a failed one.
+   */
+  describe('eviction targets', () => {
+    it('tells a registered target which user to drop, once per applied event', () => {
+      const evicted: string[] = [];
+      registry.registerEvictionTarget({
+        evictRevokedUser: (userId: string) => {
+          evicted.push(userId);
+          return 1;
+        },
+      });
+
+      expect(registry.apply(validEvent({ userId: 'user-1' }))).toBe('applied');
+
+      expect(evicted).toEqual(['user-1']);
+    });
+
+    it('announces nobody for a stale or rejected event', () => {
+      const evicted: string[] = [];
+      registry.registerEvictionTarget({
+        evictRevokedUser: (userId: string) => {
+          evicted.push(userId);
+          return 1;
+        },
+      });
+
+      registry.apply(validEvent({ userId: 'user-1', ver: 5 }));
+      // A re-delivered event is the same revocation, and an unreadable one changed nothing:
+      // neither is grounds for closing a socket, which would log a live user out.
+      expect(registry.apply(validEvent({ userId: 'user-1', ver: 5 }))).toBe('stale');
+      expect(registry.apply({ userId: 'user-1' })).toBe('rejected');
+
+      expect(evicted).toEqual(['user-1']);
+    });
+
+    it('tells every registered target', () => {
+      const first = jest.fn().mockReturnValue(1);
+      const second = jest.fn().mockReturnValue(0);
+      registry.registerEvictionTarget({ evictRevokedUser: first });
+      registry.registerEvictionTarget({ evictRevokedUser: second });
+
+      registry.apply(validEvent({ userId: 'user-1' }));
+
+      expect(first).toHaveBeenCalledWith('user-1');
+      expect(second).toHaveBeenCalledWith('user-1');
+    });
+
+    it('keeps the revocation applied when a target throws', () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const healthy = jest.fn().mockReturnValue(1);
+      registry.registerEvictionTarget({
+        evictRevokedUser: () => {
+          throw new Error('socket layer is unreachable');
+        },
+      });
+      registry.registerEvictionTarget({ evictRevokedUser: healthy });
+
+      // The deny-set entry bounds access and is written BEFORE the eviction runs, so a broken
+      // socket layer must not roll the revocation back — and must not stop the other targets
+      // from being told either.
+      expect(registry.apply(validEvent({ userId: 'user-1', ver: 3 }))).toBe('applied');
+      expect(registry.isRevoked('user-1', 3)).toBe(true);
+      expect(healthy).toHaveBeenCalledWith('user-1');
+      expect(warn).toHaveBeenCalled();
+
+      warn.mockRestore();
+    });
+  });
+
   });
 });
 

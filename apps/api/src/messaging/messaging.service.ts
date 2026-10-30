@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConversationType, Prisma } from '../generated/core-client';
@@ -66,6 +67,8 @@ const MESSAGE_SELECT = {
   senderId: true,
   body: true,
   clientMessageId: true,
+  pinnedAt: true,
+  pinnedBy: true,
   createdAt: true,
   attachments: { select: ATTACHMENT_SELECT },
 } satisfies Prisma.MessageSelect;
@@ -96,6 +99,18 @@ export interface MessagingUserDto {
   jobTitle: string | null;
 }
 
+/**
+ * Member row AS the client needs it: the public user fields PLUS the member's
+ * own `lastReadAt` — the field the read-receipt tick is computed from
+ * («پیام خوانده شد» = another member's lastReadAt ≥ the message's createdAt).
+ * The value is the member's own read state, already per-member in the schema;
+ * exposing it adds no query and leaks nothing the caller could not derive from
+ * unread counts.
+ */
+export interface ConversationMemberDto extends MessagingUserDto {
+  lastReadAt: Date | null;
+}
+
 export interface MessageAttachmentDto {
   id: string;
   fileName: string;
@@ -109,6 +124,8 @@ export interface MessageDto {
   senderId: string;
   body: string;
   clientMessageId: string | null;
+  pinnedAt: Date | null;
+  pinnedBy: string | null;
   createdAt: Date;
   attachments: MessageAttachmentDto[];
 }
@@ -120,7 +137,7 @@ export interface ConversationDto {
   createdBy: string;
   lastMessageAt: Date | null;
   createdAt: Date;
-  members: MessagingUserDto[];
+  members: ConversationMemberDto[];
   lastMessage: MessageDto | null;
   unreadCount: number;
 }
@@ -141,6 +158,8 @@ export interface MarkReadResult {
 
 @Injectable()
 export class MessagingService {
+  private readonly logger = new Logger(MessagingService.name);
+
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationService,
@@ -294,7 +313,7 @@ export class MessagingService {
       createdBy: row.createdBy,
       lastMessageAt: row.lastMessageAt,
       createdAt: row.createdAt,
-      members: row.members.map((m) => m.user as MessagingUserDto),
+      members: row.members.map((m) => ({ ...(m.user as MessagingUserDto), lastReadAt: m.lastReadAt })),
       lastMessage: (row.messages[0] as MessageDto | undefined) ?? null,
       unreadCount: unreadByConversation.get(row.id) ?? 0,
     }));
@@ -781,6 +800,93 @@ export class MessagingService {
   }
 
   /**
+   * Pins a message inside its conversation. Authorization is the same edge as
+   * every messaging write: membership (requireMembership), nothing else — there
+   * is no separate pin role in this project. Idempotent: re-pinning an already
+   * pinned message returns the row unchanged rather than 409ing or writing a
+   * newer timestamp that would reorder the banner.
+   */
+  async pinMessage(
+    userId: string,
+    conversationId: string,
+    messageId: string,
+    tenantId?: string | null,
+  ): Promise<MessageDto> {
+    const scope = this.scope(userId, tenantId);
+    await this.requireMembership(conversationId, scope.userId, scope.tenantId);
+
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId },
+      select: { id: true, pinnedAt: true },
+    });
+    if (!message) {
+      // Same 404 shape as every other scoped lookup — no cross-conversation
+      // existence leaks.
+      throw new NotFoundException('پیام یافت نشد.');
+    }
+
+    const pinned = message.pinnedAt
+      ? await this.prisma.message.findUniqueOrThrow({ where: { id: messageId }, select: MESSAGE_SELECT })
+      : await this.prisma.message.update({
+          where: { id: messageId },
+          data: { pinnedAt: new Date(), pinnedBy: scope.userId },
+          select: MESSAGE_SELECT,
+        });
+
+    const members = await this.memberIds(conversationId);
+    this.registry.publishToUsers(members, 'message.pinned', pinned as MessageDto);
+    return pinned as MessageDto;
+  }
+
+  /** Clears the pin. Unpinning an unpinned message is a no-op that still
+      returns the row, so clients never need to branch on current state. */
+  async unpinMessage(
+    userId: string,
+    conversationId: string,
+    messageId: string,
+    tenantId?: string | null,
+  ): Promise<MessageDto> {
+    const scope = this.scope(userId, tenantId);
+    await this.requireMembership(conversationId, scope.userId, scope.tenantId);
+
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId },
+      select: { id: true, pinnedAt: true },
+    });
+    if (!message) {
+      throw new NotFoundException('پیام یافت نشد.');
+    }
+
+    const unpinned = message.pinnedAt
+      ? await this.prisma.message.update({
+          where: { id: messageId },
+          data: { pinnedAt: null, pinnedBy: null },
+          select: MESSAGE_SELECT,
+        })
+      : await this.prisma.message.findUniqueOrThrow({ where: { id: messageId }, select: MESSAGE_SELECT });
+
+    const members = await this.memberIds(conversationId);
+    this.registry.publishToUsers(members, 'message.unpinned', unpinned as MessageDto);
+    return unpinned as MessageDto;
+  }
+
+  /** Pinned messages of one conversation, newest pin first — the banner's
+      authoritative list (membership-scoped like every read). */
+  async pinnedMessages(
+    userId: string,
+    conversationId: string,
+    tenantId?: string | null,
+  ): Promise<MessageDto[]> {
+    const scope = this.scope(userId, tenantId);
+    await this.requireMembership(conversationId, scope.userId, scope.tenantId);
+    return (await this.prisma.message.findMany({
+      where: { conversationId, pinnedAt: { not: null } },
+      orderBy: [{ pinnedAt: 'desc' }],
+      select: MESSAGE_SELECT,
+    })) as MessageDto[];
+  }
+
+  /**
    * Announces a presence change to the people who can actually see it: members of
    * the user's own conversations. Presence is never broadcast tenant-wide, so it
    * cannot be used to enumerate who exists.
@@ -795,19 +901,52 @@ export class MessagingService {
     this.registry.publishToUsers(audience, 'presence.changed', { userId, status });
   }
 
+  /**
+   * Persistent «last seen»: written ONLY by the disconnect path, after the
+   * registry confirms the user's LAST socket is gone — a close on one of
+   * several tabs never writes it, and a stale/duplicated close is a harmless
+   * idempotent write of a fresh timestamp, never a destructive delete.
+   *
+   * Fire-and-forget safe: a failed write is logged, never thrown, so presence
+   * teardown can never crash the disconnect path or strand a connection.
+   */
+  async recordLastSeen(userId: string): Promise<void> {
+    try {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { lastSeenAt: new Date() },
+      });
+    } catch (err) {
+      this.logger.warn({ err, userId }, 'Failed persisting user.lastSeenAt');
+    }
+  }
+
   /** Which members of a conversation are currently connected. */
   async presenceFor(
     userId: string,
     conversationId: string,
     tenantId?: string | null,
-  ): Promise<{ userId: string; status: 'online' | 'offline' }[]> {
+  ): Promise<{ userId: string; status: 'online' | 'offline'; lastSeenAt: Date | null }[]> {
     const scope = this.scope(userId, tenantId);
     await this.requireMembership(conversationId, scope.userId, scope.tenantId);
 
     const members = await this.memberIds(conversationId);
-    return members.map((memberId) => ({
-      userId: memberId,
-      status: this.registry.isOnline(memberId) ? 'online' : 'offline',
-    }));
+    // Last-seen is the PERSISTED column (survives restart), not the in-process
+    // registry: the registry answers "who is online NOW", the DB answers
+    // "when they were last seen". Online members report null — they have no
+    // last-seen while connected.
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: members } },
+      select: { id: true, lastSeenAt: true },
+    });
+    const lastSeen = new Map(users.map((u) => [u.id, u.lastSeenAt]));
+    return members.map((memberId) => {
+      const online = this.registry.isOnline(memberId);
+      return {
+        userId: memberId,
+        status: online ? ('online' as const) : ('offline' as const),
+        lastSeenAt: online ? null : (lastSeen.get(memberId) ?? null),
+      };
+    });
   }
 }

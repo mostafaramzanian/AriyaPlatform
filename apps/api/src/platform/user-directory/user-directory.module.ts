@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../database/prisma.module';
 import { CoreUserDirectoryAdapter } from './core-user-directory.adapter';
 import { USER_DIRECTORY } from './user-directory.contract';
+import { PERMISSION_AUDIENCE } from './permission-audience.contract';
 
 /**
  * Phase 50-MOD-CORR: the platform's identity seam.
@@ -28,7 +29,8 @@ import { USER_DIRECTORY } from './user-directory.contract';
   providers: [
     CoreUserDirectoryAdapter,
     { provide: USER_DIRECTORY, useExisting: CoreUserDirectoryAdapter },
+    { provide: PERMISSION_AUDIENCE, useExisting: CoreUserDirectoryAdapter },
   ],
-  exports: [USER_DIRECTORY],
+  exports: [USER_DIRECTORY, PERMISSION_AUDIENCE],
 })
 export class UserDirectoryModule {}

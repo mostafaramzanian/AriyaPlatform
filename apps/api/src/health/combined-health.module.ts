@@ -12,6 +12,7 @@ import { ProductionPrismaModule } from '../modules/production/database/productio
 import { FinancialPrismaModule } from '../modules/financial/database/financial-prisma.module';
 import { InventoryPrismaModule } from '../modules/inventory/database/inventory-prisma.module';
 import { TokenAuthModule } from '../platform/auth/token-auth.module';
+import { PrincipalRevocationModule } from '../auth/principal-revocation.module';
 
 /**
  * Phase ARCH-1.3: the health graph of the COMBINED runtime — the class that used
@@ -81,6 +82,9 @@ import { TokenAuthModule } from '../platform/auth/token-auth.module';
     // REAL registry posture — without this the probe could only report
     // `not-configured` even while revocation is wired and healthy.
     TokenAuthModule,
+    // Phase 7.29: binds the durable principal-status authority, so the readiness report can state
+    // WHICH guarantees this process actually holds instead of inferring them from a broker flag.
+    PrincipalRevocationModule,
   ],
   controllers: [HealthController],
   providers: createHealthProviders('combined'),

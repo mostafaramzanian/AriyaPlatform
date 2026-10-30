@@ -60,6 +60,17 @@ export class WarehouseController {
     return this.warehouses.create(actor, dto);
   }
 
+  /**
+   * A literal child of `warehouses`, declared ABOVE `warehouses/:id` so the
+   * UUID route can never shadow it — the KPI strip's aggregate read.
+   */
+  @Get('warehouses/overview')
+  @Roles(Permissions.INVENTORY_READ)
+  overview(@Request() req: ExRequest) {
+    const actor = resolveInventoryActor(req);
+    return this.warehouses.overview(actor);
+  }
+
   @Get('warehouses/:id')
   @Roles(Permissions.INVENTORY_READ)
   find(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {

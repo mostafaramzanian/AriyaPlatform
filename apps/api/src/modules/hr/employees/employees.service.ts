@@ -4,7 +4,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EmployeeRepository } from './employees.repository';
+import {
+  EmployeeRepository,
+  type EmployeeProfileCreateData,
+  type EmployeeProfilePatchData,
+} from './employees.repository';
 import {
   EMPLOYEES_XLSX_MIME,
   renderEmployeesXlsx,
@@ -483,7 +487,12 @@ export class EmployeesService {
       throw new ConflictException('An employee with this code already exists in this tenant');
     }
 
-    const employee = await this.insertEmployeeOrConflict(actor, dto, employeeCode);
+    const employee = await this.insertEmployeeOrConflict(
+      actor,
+      dto,
+      employeeCode,
+      this.buildProfileData(dto)
+    );
 
     await this.audit.record(actor, {
       action: HR_AUDIT_ACTION.CREATE,
@@ -520,10 +529,81 @@ export class EmployeesService {
    * intervals — a different failure with a different meaning — still surfaces unchanged
    * rather than being reported as a duplicate code.
    */
+  /**
+   * Maps the optional personal-profile fields of the create DTO onto
+   * `EmployeeProfile` columns. Returns `null` when nothing was supplied, so a
+   * bare personnel registration never writes an empty profile row.
+   */
+  private buildProfileData(dto: CreateEmployeeDto): EmployeeProfileCreateData | null {
+    const profile: EmployeeProfileCreateData = {
+      firstName: dto.firstName?.trim() || undefined,
+      lastName: dto.lastName?.trim() || undefined,
+      fatherName: dto.fatherName?.trim() || undefined,
+      motherName: dto.motherName?.trim() || undefined,
+      birthDate: dto.birthDate ? new Date(`${dto.birthDate}T00:00:00.000Z`) : undefined,
+      maritalStatus: dto.maritalStatus as EmployeeProfileCreateData['maritalStatus'],
+      nationalCode: dto.nationalCode?.trim() || undefined,
+      educationDegree: dto.educationDegree as EmployeeProfileCreateData['educationDegree'],
+      phoneLandline: dto.phoneLandline?.trim() || undefined,
+      phoneMobile: dto.phoneMobile?.trim() || undefined,
+      homeAddress: dto.homeAddress?.trim() || undefined,
+    };
+
+    return Object.values(profile).some((value) => value !== undefined) ? profile : null;
+  }
+
+  /**
+   * The PATCH counterpart: only the keys the DTO actually carries are written;
+   * `null` and `''` both become a stored `NULL` — the explicit clear.
+   */
+  private buildProfilePatch(dto: UpdateEmployeeDto): EmployeeProfilePatchData | null {
+    const patch: EmployeeProfilePatchData = {};
+    const put = <K extends keyof EmployeeProfilePatchData>(
+      key: K,
+      value: EmployeeProfilePatchData[K] | undefined
+    ) => {
+      if (value !== undefined) patch[key] = value;
+    };
+    const str = (value: string | null | undefined) =>
+      value === undefined ? undefined : (value?.trim() ?? '') === '' ? null : value!.trim();
+
+    put('firstName', str(dto.firstName));
+    put('lastName', str(dto.lastName));
+    put('fatherName', str(dto.fatherName));
+    put('motherName', str(dto.motherName));
+    put(
+      'birthDate',
+      dto.birthDate === undefined
+        ? undefined
+        : dto.birthDate === null
+          ? null
+          : new Date(`${dto.birthDate}T00:00:00.000Z`)
+    );
+    put(
+      'maritalStatus',
+      dto.maritalStatus === undefined
+        ? undefined
+        : (dto.maritalStatus as EmployeeProfilePatchData['maritalStatus'])
+    );
+    put('nationalCode', str(dto.nationalCode));
+    put(
+      'educationDegree',
+      dto.educationDegree === undefined
+        ? undefined
+        : (dto.educationDegree as EmployeeProfilePatchData['educationDegree'])
+    );
+    put('phoneLandline', str(dto.phoneLandline));
+    put('phoneMobile', str(dto.phoneMobile));
+    put('homeAddress', str(dto.homeAddress));
+
+    return Object.keys(patch).length > 0 ? patch : null;
+  }
+
   private async insertEmployeeOrConflict(
     actor: HrActor,
     dto: CreateEmployeeDto,
-    employeeCode: string
+    employeeCode: string,
+    profile?: EmployeeProfileCreateData | null
   ) {
     try {
       return await this.employees.createWithFirstInterval(
@@ -533,7 +613,8 @@ export class EmployeesService {
           employeeCode,
           status: dto.status ?? null,
         },
-        (employeeId) => this.employment.buildIntervalData(actor, employeeId, dto)
+        (employeeId) => this.employment.buildIntervalData(actor, employeeId, dto),
+        profile
       );
     } catch (err) {
       if (this.isUniqueViolation(err)) {
@@ -623,6 +704,13 @@ export class EmployeesService {
       ...(dto.status !== undefined ? { status: dto.status } : {}),
     });
 
+    // Personal-profile patch: only the keys actually present in the DTO are
+    // written — `null`/'' clear, absent keys are left alone.
+    const profilePatch = this.buildProfilePatch(dto);
+    if (profilePatch) {
+      await this.employees.upsertProfile(actor.tenantId, id, profilePatch);
+    }
+
     await this.audit.record(actor, {
       action: HR_AUDIT_ACTION.UPDATE,
       resource: HR_AUDIT_RESOURCE.EMPLOYEE,
@@ -636,12 +724,16 @@ export class EmployeesService {
         employeeCode: updated.employeeCode,
         status: updated.status,
         userId: updated.userId,
+        ...(profilePatch ? { profile: profilePatch } : {}),
       },
-      changedFields: ['employeeCode', 'status', 'userId'].filter((field) => {
-        if (field === 'employeeCode') return employeeCode !== undefined;
-        if (field === 'status') return dto.status !== undefined;
-        return dto.userId !== undefined;
-      }),
+      changedFields: [
+        ...['employeeCode', 'status', 'userId'].filter((field) => {
+          if (field === 'employeeCode') return employeeCode !== undefined;
+          if (field === 'status') return dto.status !== undefined;
+          return dto.userId !== undefined;
+        }),
+        ...(profilePatch ? ['profile'] : []),
+      ],
     });
 
     return this.getOne(actor, id);
@@ -755,6 +847,7 @@ export class EmployeesService {
       status: string;
       createdAt: Date;
       updatedAt: Date;
+      profile?: Record<string, unknown> | null;
     },
     current: EmploymentRecordView | null,
     unitById: Map<string, { id: string; code: string; name: string }>,
@@ -787,6 +880,7 @@ export class EmployeesService {
             position,
           }
         : null,
+      ...(employee.profile ? { profile: employee.profile } : {}),
       ...(history ? { employmentHistory: history } : {}),
     };
   }

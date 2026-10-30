@@ -1,5 +1,10 @@
 import 'reflect-metadata';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { AttendanceService } from './attendance.service';
 import { AttendanceRepository } from './attendance.repository';
 import { HrActor } from '../hr-actor';
@@ -82,16 +87,22 @@ function makeService() {
     ),
   };
 
-  const employees = { findById: jest.fn() };
+  const employees = { findById: jest.fn(), listByIdentityUserId: jest.fn() };
   const audit = { record: jest.fn() };
+  // Unrestricted by default: no policy narrows the broad read grant. The
+  // policy-narrowing cases below stub `resolve` per test.
+  const visibility = {
+    resolve: jest.fn().mockResolvedValue({ allowedEmployeeIds: null, policy: null }),
+  };
 
   const service = new AttendanceService(
     new AttendanceRepository(prisma as never),
     employees as never,
-    audit as never
+    audit as never,
+    visibility as never
   );
 
-  return { service, prisma, employees, audit };
+  return { service, prisma, employees, audit, visibility };
 }
 
 /** The row a successful write returns, as the repository would hand it back. */
@@ -514,5 +525,168 @@ describe('AttendanceService.list — one day filter, two spellings, no ambiguity
       where: { id: 'att-1', tenantId: TENANT },
       include: { employee: { select: { id: true, employeeCode: true } } },
     });
+  });
+
+  it('narrows the register to the caller’s policy scope — the allowed set is the filter', async () => {
+    const { service, prisma, visibility } = makeService();
+    // A DIRECT_REPORTS-style policy: the caller may see exactly these two employees.
+    visibility.resolve.mockResolvedValue({
+      allowedEmployeeIds: [EMPLOYEE_ID, 'aaaaaaaa-1111-2222-3333-444455556666'],
+      policy: { id: 'pol-1', scope: 'DIRECT_REPORTS', organizationUnitId: null, includeDescendants: false, canExport: false },
+    });
+    prisma.attendance.findMany.mockResolvedValue([]);
+    prisma.attendance.count.mockResolvedValue(0);
+
+    await service.list(ACTOR, {});
+
+    const where = prisma.attendance.findMany.mock.calls[0][0].where;
+    expect(where.tenantId).toBe(TENANT);
+    expect(where.employeeId).toEqual({
+      in: [EMPLOYEE_ID, 'aaaaaaaa-1111-2222-3333-444455556666'],
+    });
+  });
+
+  it('answers an EMPTY page for an employeeId outside the caller’s scope — never a wider read', async () => {
+    const { service, prisma, visibility } = makeService();
+    visibility.resolve.mockResolvedValue({
+      allowedEmployeeIds: [EMPLOYEE_ID],
+      policy: { id: 'pol-1', scope: 'DIRECT_REPORTS', organizationUnitId: null, includeDescendants: false, canExport: false },
+    });
+
+    const page = await service.list(ACTOR, {
+      employeeId: 'bbbbbbbb-1111-2222-3333-444455556666',
+    });
+
+    expect(page).toEqual({ items: [], total: 0, page: 1, pageSize: 20 });
+    // The refusal happens BEFORE the query: an out-of-scope probe costs no read
+    // and reveals nothing about whether the id exists.
+    expect(prisma.attendance.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('AttendanceService.listMine — self-service is a resolved scope, never a supplied one', () => {
+  const OTHER_EMPLOYEE_ID = 'aaaaaaaa-1111-2222-3333-444455556666';
+
+  it('fails closed when the actor carries no authenticated userId', async () => {
+    const { service, prisma, employees } = makeService();
+    const anonymous: HrActor = { ...ACTOR, userId: null };
+
+    await expect(service.listMine(anonymous, {})).rejects.toBeInstanceOf(
+      ForbiddenException
+    );
+    expect(employees.listByIdentityUserId).not.toHaveBeenCalled();
+    expect(prisma.attendance.findMany).not.toHaveBeenCalled();
+  });
+
+  it('reports linked:false and reads NOTHING when the account has no employee record', async () => {
+    const { service, prisma, employees } = makeService();
+    employees.listByIdentityUserId.mockResolvedValue([]);
+
+    const result = await service.listMine(ACTOR, {});
+
+    expect(result).toMatchObject({ linked: false, items: [], total: 0 });
+    expect(prisma.attendance.findMany).not.toHaveBeenCalled();
+    // The lookup is tenant-scoped AND user-scoped — both, always.
+    expect(employees.listByIdentityUserId).toHaveBeenCalledWith(TENANT, 'user-1');
+  });
+
+  it('constrains the page to EVERY linked employee id of this tenant — findMany, not findFirst', async () => {
+    const { service, prisma, employees } = makeService();
+    employees.listByIdentityUserId.mockResolvedValue([
+      { id: EMPLOYEE_ID, employeeCode: 'E-1', status: 'ACTIVE' },
+      { id: OTHER_EMPLOYEE_ID, employeeCode: 'E-2', status: 'TERMINATED' },
+    ]);
+    prisma.attendance.findMany.mockResolvedValue([createdRow]);
+    prisma.attendance.count.mockResolvedValue(1);
+
+    const result = await service.listMine(ACTOR, {});
+
+    expect(result.linked).toBe(true);
+    expect(result.items).toHaveLength(1);
+    const where = prisma.attendance.findMany.mock.calls[0][0].where;
+    expect(where.tenantId).toBe(TENANT);
+    expect(where.employeeId).toEqual({ in: [EMPLOYEE_ID, OTHER_EMPLOYEE_ID] });
+    // Totals share the same predicate — the count cannot describe a wider set.
+    expect(prisma.attendance.count.mock.calls[0][0].where.employeeId).toEqual({
+      in: [EMPLOYEE_ID, OTHER_EMPLOYEE_ID],
+    });
+  });
+
+  it('applies the day and source filters INSIDE the self scope, never instead of it', async () => {
+    const { service, prisma, employees } = makeService();
+    employees.listByIdentityUserId.mockResolvedValue([
+      { id: EMPLOYEE_ID, employeeCode: 'E-1', status: 'ACTIVE' },
+    ]);
+    prisma.attendance.findMany.mockResolvedValue([]);
+    prisma.attendance.count.mockResolvedValue(0);
+
+    await service.listMine(ACTOR, { from: '2026-09-01', to: '2026-09-30', source: 'MANUAL' });
+
+    const where = prisma.attendance.findMany.mock.calls[0][0].where;
+    expect(where.employeeId).toEqual({ in: [EMPLOYEE_ID] });
+    expect(where.source).toBe('MANUAL');
+    expect(where.workDate).toEqual({
+      gte: new Date('2026-09-01T00:00:00.000Z'),
+      lte: new Date('2026-09-30T00:00:00.000Z'),
+    });
+  });
+
+  it('returns today, the scoped summary and monthly buckets — fact arithmetic, no invented status', async () => {
+    const { service, prisma, employees } = makeService();
+    employees.listByIdentityUserId.mockResolvedValue([
+      { id: EMPLOYEE_ID, employeeCode: 'E-1', status: 'ACTIVE' },
+    ]);
+
+    const closed = {
+      ...createdRow,
+      clockIn: new Date(CLOCK_IN),
+      clockOut: new Date(CLOCK_OUT),
+      source: 'DEVICE',
+    };
+    const manualRow = {
+      ...createdRow,
+      id: 'att-m',
+      dateKey: '1405/06/28',
+      clockIn: new Date('2026-09-19T05:00:00.000Z'),
+      clockOut: new Date('2026-09-19T13:00:00.000Z'),
+      source: 'MANUAL',
+      reason: 'فراموشی پانچ',
+    };
+    const openRow = { ...closed, id: 'att-open', clockOut: null };
+
+    // Three self-scoped reads happen per call: the PAGE, TODAY and the SUMMARY.
+    // Each is a findMany under the same employeeIds constraint.
+    prisma.attendance.findMany
+      .mockResolvedValueOnce([closed]) // the page
+      .mockResolvedValueOnce([openRow]) // today
+      .mockResolvedValueOnce([closed, manualRow, openRow]); // the summary rows
+    prisma.attendance.count.mockResolvedValue(1);
+
+    const result = await service.listMine(ACTOR, {});
+
+    expect(result.linked).toBe(true);
+    // today: the punch window of the current Jalali day, serialized like items.
+    expect(result.today?.rows).toHaveLength(1);
+    expect(result.today?.dateKey).toMatch(/^\d{4}\/\d{2}\/\d{2}$/);
+    // summary: 9h closed + 8h manual + 1 open → 2 closed days, 1 open, 1 correction.
+    expect(result.summary).toEqual({
+      recordedDays: 3,
+      closedDays: 2,
+      openDays: 1,
+      manualCorrections: 1,
+      totalWorkedMinutes: 540 + 480,
+      avgWorkedMinutes: 510,
+    });
+    // monthly: one bucket per Jalali month key present in the scope.
+    expect(result.monthly).toContainEqual({
+      monthKey: '1405/06',
+      days: 3,
+      workedMinutes: 1020,
+    });
+    // All three reads share the self scope — never the tenant register.
+    for (const call of prisma.attendance.findMany.mock.calls) {
+      expect(call[0].where.tenantId).toBe(TENANT);
+      expect(call[0].where.employeeId).toEqual({ in: [EMPLOYEE_ID] });
+    }
   });
 });

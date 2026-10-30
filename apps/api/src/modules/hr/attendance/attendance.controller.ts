@@ -24,6 +24,7 @@ import {
   ClockInDto,
   ClockOutDto,
   ListAttendanceQueryDto,
+  ListMyAttendanceQueryDto,
 } from '../dto/attendance.dto';
 
 /**
@@ -32,13 +33,14 @@ import {
  * TWO PERMISSIONS: `hr.attendance.read` on every GET and `hr.attendance.manage` on every
  * write, the same split as employees, organization and positions, for the same reason.
  *
- * THERE IS NO SELF-SERVICE ROUTE (`/hr/attendance/me`), AND ITS ABSENCE IS THE DESIGN.
- * "My own attendance" needs an authoritative employee→login link; HR stores `userId` as
- * an OPTIONAL, non-unique identifier and this phase does not treat that as a licence to
- * expose a personal surface (see the note in the Core seed migration and `hr-actor.ts`).
- * An ungated route would also contradict this module's rule that EVERY HR route carries
- * an `hr.*` permission — a rule `hr-isolation.spec.ts` enforces mechanically. Self-service
- * arrives with its own permission and its own phase.
+ * THE SELF-SERVICE ROUTE IS `GET /hr/attendance/me`, AND ITS OWN PERMISSION IS THE
+ * BOUNDARY. It is gated on `hr.attendance.read.self` — NOT `hr.attendance.read`, so a
+ * staff account reads its own rows without holding the register — and its subject is
+ * RESOLVED server-side: `listMine` turns `actor.tenantId` + `actor.userId` into the
+ * linked employee ids (`findMany`, because `Employee.userId` is non-unique by design)
+ * and constrains the read to exactly those. The self query DTO has no identity field,
+ * so a planted `employeeId`/`tenantId` is a 400, not a wider read. Declared BEFORE the
+ * parameterised `:id` route so `me` can never be parsed as a row id.
  *
  * THERE IS NO DELETE ROUTE EITHER. Attendance is evidence: a punch that should not count
  * is CORRECTED (a `MANUAL` row stating why, §13), never removed — which is what makes the
@@ -70,6 +72,19 @@ export class AttendanceController {
   @Roles(Permissions.HR_ATTENDANCE_READ)
   async list(@Request() req: ExRequest, @Query() query: ListAttendanceQueryDto) {
     return this.attendance.list(resolveHrActor(req), query);
+  }
+
+  /**
+   * The personal page, before `:id` — the literal segment wins.
+   *
+   * `me` answers for the CALLER ONLY: the service resolves the linked employee records
+   * from the actor, never from the query. A caller that sends `employeeId`/`userId`/
+   * `tenantId` gets a 400 from the whitelist pipe, not a wider page.
+   */
+  @Get('me')
+  @Roles(Permissions.HR_ATTENDANCE_READ_SELF)
+  async listMine(@Request() req: ExRequest, @Query() query: ListMyAttendanceQueryDto) {
+    return this.attendance.listMine(resolveHrActor(req), query);
   }
 
   @Get(':id')

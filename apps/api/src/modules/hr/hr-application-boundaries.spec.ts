@@ -151,6 +151,7 @@ describe('51-HR-ARCH-1B — the layer inventory', () => {
     // 55 added the NINTH through TWELFTH: the Mission request surface, the Mission approval
     // decision surface and the Mission policy authoring surface, mirroring the leave split.
     expect(APPLICATION_SERVICES.map(name).sort()).toEqual([
+      'attendance/attendance-visibility.service.ts',
       'attendance/attendance.service.ts',
       'employees/employees.service.ts',
       'employment/employment.service.ts',

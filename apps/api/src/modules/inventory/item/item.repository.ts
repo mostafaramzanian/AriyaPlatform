@@ -22,14 +22,24 @@ export class ItemRepository {
 
   list(
     tenantId: string,
-    filters: { search?: string; itemType?: ItemType; activeOnly: boolean },
+    filters: {
+      search?: string;
+      itemType?: ItemType;
+      /** Set it and `activeOnly` no longer applies — 'INACTIVE' lists the inactive. */
+      status?: 'ACTIVE' | 'INACTIVE';
+      activeOnly: boolean;
+    },
     page: number,
     pageSize: number
   ): Promise<{ items: InventoryItem[]; total: number }> {
     const where: Prisma.InventoryItemWhereInput = {
       tenantId,
       ...(filters.itemType ? { itemType: filters.itemType } : {}),
-      ...(filters.activeOnly ? { status: 'ACTIVE' } : {}),
+      ...(filters.status
+        ? { status: filters.status }
+        : filters.activeOnly
+          ? { status: 'ACTIVE' }
+          : {}),
       ...(filters.search
         ? {
             OR: [
@@ -48,6 +58,40 @@ export class ItemRepository {
       }),
       this.prisma.inventoryItem.count({ where }),
     ]).then(([items, total]) => ({ items, total }));
+  }
+
+  /**
+   * `GET /inventory/items/overview` — the KPI strip's tenant-wide aggregate:
+   * items by lifecycle status, items by type, and how many carry at least one
+   * declared conversion ratio («دارای چندواحدی تبدیل خودکار»).
+   */
+  async overview(tenantId: string) {
+    const [statusGroups, typeGroups, multiUnit] = await Promise.all([
+      this.prisma.inventoryItem.groupBy({
+        by: ['status'],
+        where: { tenantId },
+        _count: { _all: true },
+      }),
+      this.prisma.inventoryItem.groupBy({
+        by: ['itemType'],
+        where: { tenantId },
+        _count: { _all: true },
+      }),
+      this.prisma.inventoryItem.count({
+        where: { tenantId, units: { some: {} } },
+      }),
+    ]);
+    const pick = (rows: Array<{ status: string; _count: { _all: number } }>, status: string) =>
+      rows.find((r) => r.status === status)?._count._all ?? 0;
+    return {
+      items: {
+        active: pick(statusGroups, 'ACTIVE'),
+        inactive: pick(statusGroups, 'INACTIVE'),
+        total: statusGroups.reduce((sum, g) => sum + g._count._all, 0),
+      },
+      types: typeGroups.map((g) => ({ itemType: g.itemType, count: g._count._all })),
+      multiUnit,
+    };
   }
 
   findById(tenantId: string, id: string, tx?: InventoryTransactionHandle) {

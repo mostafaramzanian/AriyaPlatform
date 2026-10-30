@@ -4,13 +4,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { InventoryItem, StockAdjustment, StockCount, StockIssue, StockMovement, StockTransfer } from './stock-types';
+import type { InventoryItem, MovementsOverview, StockAdjustment, StockCount, StockIssue, StockMovement, StockOverview, StockStats, StockTransfer, TransfersOverview } from './stock-types';
 import type { Warehouse } from '../warehouse/warehouse-types';
 import type { InventoryActor } from '../inventory-actor';
 import { InventoryAuditGateway } from '../inventory-audit.gateway';
+import { InventoryIdentityGateway } from '../inventory-identity.gateway';
 import { INVENTORY_AUDIT_RESOURCE } from '../inventory.constants';
 import { InventoryUnitOfWork } from '../database/inventory-transaction';
 import { ItemRepository } from '../item/item.repository';
+import { InventoryChangeFanout } from '../inventory-realtime';
+import { Optional } from '@nestjs/common';
 import { WarehouseRepository } from '../warehouse/warehouse.repository';
 import { StockRepository } from './stock.repository';
 import {
@@ -99,7 +102,10 @@ export class StockService {
     private readonly items: ItemRepository,
     private readonly warehouses: WarehouseRepository,
     private readonly uow: InventoryUnitOfWork,
-    private readonly audit: InventoryAuditGateway
+    private readonly audit: InventoryAuditGateway,
+    private readonly identity: InventoryIdentityGateway,
+    /** Live fan-out; optional so spec constructors stay positional-safe. */
+    @Optional() private readonly fanout?: InventoryChangeFanout
   ) {}
 
   // -------------------------------------------------------------------------
@@ -262,6 +268,7 @@ export class StockService {
           sourceId: dto.sourceId,
         },
       });
+      await this.fanout?.emit(actor, 'stock', movement.id);
       return movement;
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -355,6 +362,7 @@ export class StockService {
         issuedTo: dto.issuedTo.trim(),
       },
     });
+    await this.fanout?.emit(actor, 'stock', issue.id);
     return issue;
   }
 
@@ -437,6 +445,7 @@ export class StockService {
           sourceId: dto.sourceId,
         },
       });
+      await this.fanout?.emit(actor, 'stock', movement.id);
       return movement;
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -537,6 +546,7 @@ export class StockService {
         reason: dto.reason,
       },
     });
+    await this.fanout?.emit(actor, 'stock', adjustment.id);
     return adjustment;
   }
 
@@ -600,6 +610,7 @@ export class StockService {
         resourceId: reversal.id,
         newValue: { reversesMovementId: original.id, kind: original.kind },
       });
+      await this.fanout?.emit(actor, 'stock', reversal.id);
       return reversal;
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -666,6 +677,7 @@ export class StockService {
         unit: dto.unit,
       },
     });
+    await this.fanout?.emit(actor, 'transfer', transfer.id);
     return transfer;
   }
 
@@ -731,6 +743,7 @@ export class StockService {
       oldValue: { status: 'DRAFT' },
       newValue: { status: 'DISPATCHED' },
     });
+    await this.fanout?.emit(actor, 'transfer', transfer.id);
     return { ...transfer, status: 'DISPATCHED' };
   }
 
@@ -792,6 +805,7 @@ export class StockService {
       oldValue: { status: 'DISPATCHED' },
       newValue: { status: 'RECEIVED' },
     });
+    await this.fanout?.emit(actor, 'transfer', transfer.id);
     return { ...transfer, status: 'RECEIVED' };
   }
 
@@ -822,6 +836,7 @@ export class StockService {
       oldValue: { status: 'DRAFT' },
       newValue: { status: 'CANCELLED' },
     });
+    await this.fanout?.emit(actor, 'transfer', transfer.id);
     return { ...transfer, status: 'CANCELLED' };
   }
 
@@ -863,6 +878,7 @@ export class StockService {
       resourceId: count.id,
       newValue: { warehouseId: dto.warehouseId, lineCount: lines.length },
     });
+    await this.fanout?.emit(actor, 'count', count.id);
     return count;
   }
 
@@ -885,6 +901,7 @@ export class StockService {
     if (updated.count === 0) {
       throw new ConflictException('This line is already counted; a count entry is not editable — post a variance or start a recount.');
     }
+    await this.fanout?.emit(actor, 'count', countId);
   }
 
   /** POST: every non-zero variance becomes a COUNT_VARIANCE movement plus a
@@ -953,6 +970,7 @@ export class StockService {
       oldValue: { status: 'OPEN' },
       newValue: { status: 'POSTED' },
     });
+    await this.fanout?.emit(actor, 'count', countId);
     return this.stock.findCount(actor.tenantId, countId) as Promise<StockCount>;
   }
 
@@ -984,8 +1002,89 @@ export class StockService {
     };
   }
 
+  /**
+   * THE STOCK SCREEN'S KPI STRIP — `GET /inventory/stock/overview`.
+   *
+   * THE ONE RULE THIS METHOD OWNS is `available = onHand − reserved − blocked`, computed
+   * with the SAME two helpers the per-row contract above uses (`addQuantity` /
+   * `negateQuantity`), so the strip's total and the rows under it are one definition read
+   * twice rather than two implementations that can drift.
+   *
+   * `Decimal(18,4)` LEAVES THE SYSTEM HERE, converted once — exactly as in `stats` — because
+   * the wire speaks numbers to a chart and to a formatter. The scope the repository applies
+   * is the caller's tenant plus the view's own `warehouseId`/`search`, never a scope this
+   * boundary invents.
+   */
+  async overview(
+    actor: InventoryActor,
+    filters: Parameters<StockRepository['overview']>[1]
+  ): Promise<StockOverview> {
+    const projection = await this.stock.overview(actor.tenantId, filters);
+    const available = addQuantity(
+      addQuantity(projection.quantities.onHand, negateQuantity(projection.quantities.reserved)),
+      negateQuantity(projection.quantities.blocked)
+    );
+    return {
+      ...projection,
+      quantities: {
+        onHand: Number(projection.quantities.onHand),
+        reserved: Number(projection.quantities.reserved),
+        blocked: Number(projection.quantities.blocked),
+        available: Number(available),
+      },
+    };
+  }
+
   listTransfers(actor: InventoryActor, filters: Parameters<StockRepository['listTransfers']>[1], page: number, pageSize: number) {
     return this.stock.listTransfers(actor.tenantId, filters, page, pageSize);
+  }
+
+  /**
+   * THE TRANSFERS SCREEN'S KPI STRIP — `GET /inventory/stock/transfers/overview`.
+   *
+   * SCOPE: the actor's tenant, and nothing else. The strip's four captions are month and status
+   * facts («کل انتقالات ماه جاری», «اقلام در حال ترانزیت», «پیشنویسهای معلق ارسال», «تحویل
+   * موفق»), not properties of a filter — a card reading «پیشنویسها: ۰» while the table below it
+   * was filtered to «در راه» would be a caption contradicting its own screen, which is the exact
+   * class of lie the stock strip's filter-sharing contract exists to prevent. So this read takes
+   * no filters (the same shape `stats` documents) and the four status counts always partition
+   * `total`, so the strip stays checkable against itself.
+   *
+   * NO DECIMAL EGRESS, and therefore no conversion step: every figure is a `count`. That is why
+   * this method is a pass-through where `overview` had to convert — there is no storage format
+   * for a caller to re-parse, and inventing one would be a second definition of nothing.
+   */
+  async transfersOverview(actor: InventoryActor): Promise<TransfersOverview> {
+    return this.stock.transfersOverview(actor.tenantId);
+  }
+
+  /**
+   * THE LEDGER SCREEN'S KPI STRIP — `GET /inventory/stock/movements/overview`.
+   *
+   * SCOPE: the actor's tenant and nothing else. The strip's captions are facts about TODAY and
+   * about the LEDGER («کل تراکنش‌های امروز», «اصلاحات و برگشت ثبت»), not properties of the
+   * table's filter — a strip that followed the search box would print «کل تراکنش‌های امروز: ۰»
+   * while the ledger underneath plainly held a day of rows. So this read takes no filters, the
+   * same shape `transfersOverview` documents, and the screen stays free to filter its table.
+   *
+   * THE ONE THING THIS BOUNDARY OWNS IS THE `Decimal(18,4)` EGRESS: the three Σ figures leave the
+   * datastore as strings and become numbers here, exactly once — a formatter and a percentage
+   * cannot compute with the storage format. Every count arrives as a count and leaves as one.
+   */
+  async movementsOverview(actor: InventoryActor): Promise<MovementsOverview> {
+    const projection = await this.stock.movementsOverview(actor.tenantId);
+    return {
+      ...projection,
+      today: {
+        ...projection.today,
+        inboundQuantity: Number(projection.today.inboundQuantity),
+        outboundQuantity: Number(projection.today.outboundQuantity),
+      },
+      ledger: {
+        ...projection.ledger,
+        netQuantity: Number(projection.ledger.netQuantity),
+      },
+    };
   }
 
   listIssues(actor: InventoryActor, filters: Parameters<StockRepository['listIssues']>[1], page: number, pageSize: number) {
@@ -996,8 +1095,164 @@ export class StockService {
     return this.stock.listAdjustments(actor.tenantId, filters, page, pageSize);
   }
 
-  listCounts(actor: InventoryActor, filters: Parameters<StockRepository['listCounts']>[1], page: number, pageSize: number) {
-    return this.stock.listCounts(actor.tenantId, filters, page, pageSize);
+  /**
+   * THE COUNTS REGISTER — `GET /inventory/stock-counts`.
+   *
+   * EVERY ROW LEAVES WITH ITS «مسئول شمارش» RESOLVED, in ONE batched read for the
+   * whole page — the identity projection is a rendering aid, so a person who left
+   * (or a machine-context `system` row) resolves to `counter: null` and the screen
+   * renders its own fallback rather than an error.
+   */
+  async listCounts(
+    actor: InventoryActor,
+    filters: Parameters<StockRepository['listCounts']>[1],
+    page: number,
+    pageSize: number
+  ) {
+    const result = await this.stock.listCounts(actor.tenantId, filters, page, pageSize);
+    const profiles = await this.identity.profilesFor(result.items.map((row) => row.createdByUserId));
+    return {
+      ...result,
+      items: result.items.map((row) => ({
+        ...row,
+        counter: profiles.get(row.createdByUserId) ?? null,
+      })),
+    };
+  }
+
+  /**
+   * THE COUNTS SCREEN'S KPI STRIP — `GET /inventory/stock/stock-counts/overview`.
+   *
+   * SCOPE: the actor's tenant and nothing else; the strip takes no filters, the same
+   * shape `transfersOverview` documents, because its captions name lifecycle and
+   * variance facts, not properties of the table's filter.
+   *
+   * `accuracy` is the match ratio over POSTED sessions' counted lines — `null` when
+   * no posted line exists yet, so the card says «بدون داده» instead of printing ۱۰۰٪
+   * on an empty denominator. `netVariance` is the Σ the datastore already computed;
+   * this boundary is the one place it stops being a `Decimal(18,4)` string.
+   */
+  async countsOverview(actor: InventoryActor) {
+    const projection = await this.stock.countsOverview(actor.tenantId);
+    const byStatus = new Map(
+      projection.grouped.map((g) => [g.status as string, g._count._all])
+    );
+    const countedLines = projection.matched + projection.surplus + projection.shortage;
+    return {
+      sessions: {
+        total: projection.grouped.reduce((sum, g) => sum + g._count._all, 0),
+        open: byStatus.get('OPEN') ?? 0,
+        posted: byStatus.get('POSTED') ?? 0,
+        cancelled: byStatus.get('CANCELLED') ?? 0,
+      },
+      accuracy: {
+        countedLines,
+        matchedLines: projection.matched,
+        percent: countedLines > 0 ? (projection.matched / countedLines) * 100 : null,
+      },
+      variance: {
+        net: Number(projection.netVariance ?? 0),
+        surplusLines: projection.surplus,
+        shortageLines: projection.shortage,
+      },
+      lastPosted: projection.lastPosted
+        ? {
+            postedAt: projection.lastPosted.postedAt,
+            warehouseId: projection.lastPosted.warehouseId,
+            warehouseCode: projection.lastPosted.warehouse?.code ?? null,
+            warehouseName: projection.lastPosted.warehouse?.name ?? null,
+          }
+        : null,
+    };
+  }
+
+  /**
+   * CANCEL A COUNT SESSION — the design's «توقف جلسه» control.
+   *
+   * ONLY AN `OPEN` SESSION CAN BE CANCELLED: a POSTED one already wrote its variance
+   * movements, and a CANCELLED one is terminal — the flip is guarded in the predicate
+   * (`status: 'OPEN'`), so two concurrent cancels cannot both report success. Cancelling
+   * writes NO ledger rows: a session that never posted only forfeits its entered figures.
+   */
+  async cancelCount(actor: InventoryActor, countId: string): Promise<StockCount> {
+    const count = await this.stock.findCount(actor.tenantId, countId);
+    if (!count) throw new NotFoundException('Stock count not found.');
+    if (count.status !== 'OPEN') {
+      throw new ConflictException(`Count is ${count.status}; only OPEN can be cancelled.`);
+    }
+    const flipped = await this.stock.setCountStatus(undefined, actor.tenantId, countId, 'OPEN', {
+      status: 'CANCELLED',
+    });
+    if (flipped.count === 0) {
+      throw new ConflictException('Count was concurrently closed; it was not cancelled twice.');
+    }
+    await this.auditWrite(actor, {
+      action: 'inventory.count.cancel',
+      resource: INVENTORY_AUDIT_RESOURCE.COUNT,
+      resourceId: countId,
+      oldValue: { status: 'OPEN' },
+      newValue: { status: 'CANCELLED' },
+    });
+    return this.stock.findCount(actor.tenantId, countId) as Promise<StockCount>;
+  }
+
+  /**
+   * THE WAREHOUSE DASHBOARD AGGREGATE — `GET /inventory/stats`.
+   *
+   * WHICH LAYER ANSWERS WHICH FIGURE, STATED HERE BECAUSE THE SPLIT IS THE DESIGN:
+   *   - the layer counts are the datastore's business, and `StockRepository.stats`
+   *     answers them as `count`/`groupBy` statements over this tenant's rows;
+   *   - `alerts.driftedCells` is an ACCOUNTING RULE (Σ ledger versus the stored
+   *     projection), and that rule already has exactly one implementation —
+   *     `reconcile` below. Re-deriving it for the dashboard would create a second
+   *     one, and two implementations of one rule eventually disagree, so this
+   *     method calls `reconcile` and takes its `drifted.length`. The dashboard's
+   *     alert card and the reconciliation screen therefore cannot report different
+   *     numbers, because they are not different code.
+   *     THE COST IS REAL AND DELIBERATE: a full-tenant reconciliation is the same
+   *     read one click away on that screen, and it issues grouped statements, never
+   *     a statement per cell. If a tenant ever grows past what one dashboard load
+   *     should pay for, the fix belongs here — a cached figure or a narrower scope —
+   *     and not in a second drift computation;
+   *   - the donut's ordering and `share` ratio are presentation arithmetic on the
+   *     Decimal strings the repository returns, so they belong to this boundary:
+   *     the chart receives plain numbers and never has to parse a `Decimal`.
+   *
+   * `Decimal(18,4)` leaves the system HERE, converted once. Every figure that
+   * stays an integer count is passed through untouched.
+   */
+  async stats(actor: InventoryActor): Promise<StockStats> {
+    const [projection, reconciliation] = await Promise.all([
+      this.stock.stats(actor.tenantId),
+      this.reconcile(actor),
+    ]);
+
+    // Σ over the slices IS the denominator of every `share` in this response —
+    // computed once, so the ratios of one chart always add up to the same whole.
+    const slices = projection.distribution
+      .map((cell) => ({ ...cell, onHand: Number(cell.onHand) }))
+      // A non-finite or non-positive group contributes no share of anything: it
+      // holds nothing to be a fraction OF, and a NaN reaching the chart's CSS would
+      // paint nothing at all.
+      .filter((cell) => Number.isFinite(cell.onHand) && cell.onHand > 0);
+    const totalOnHand = slices.reduce((sum, cell) => sum + cell.onHand, 0);
+
+    return {
+      ...projection,
+      alerts: { ...projection.alerts, driftedCells: reconciliation.drifted.length },
+      distribution: slices
+        // Heaviest first — a donut's first slice is its story — and the code
+        // tie-break keeps two equal warehouses from swapping places between two
+        // requests, which would make the legend flicker for no data reason.
+        .sort((left, right) => right.onHand - left.onHand || left.code.localeCompare(right.code))
+        .map((cell) => ({
+          warehouseId: cell.warehouseId,
+          code: cell.code,
+          name: cell.name,
+          onHand: cell.onHand,
+          share: totalOnHand > 0 ? cell.onHand / totalOnHand : 0,
+        })),
+    };
   }
 
   findTransfer(actor: InventoryActor, id: string) {

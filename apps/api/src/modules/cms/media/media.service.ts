@@ -1,4 +1,5 @@
-import { Injectable, Inject, InternalServerErrorException, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Optional, Inject, InternalServerErrorException, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
+import { CmsChangeFanout } from '../cms-realtime';
 import { CmsPrismaService } from '../../../database/cms-prisma.service';
 import { IStorageProvider } from '../../../storage/i-storage.provider';
 import { Prisma } from '../../../generated/cms-client';
@@ -8,7 +9,7 @@ import { normalizeSlug } from '../common/sanitize.util';
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
-  constructor(private readonly prisma: CmsPrismaService, @Inject('IStorageProvider') private readonly storage: IStorageProvider) {}
+  constructor(private readonly prisma: CmsPrismaService, @Inject('IStorageProvider') private readonly storage: IStorageProvider, @Optional() private readonly fanout?: CmsChangeFanout) {}
 
   private mimeToMediaType(mime: string) {
     const lower = (mime || '').toLowerCase();
@@ -61,6 +62,7 @@ export class MediaService {
 
     try {
       const created = await this.prisma.media.create({ data });
+      await this.fanout?.emit(uploadedBy, 'media', created.id);
       return created;
     } catch (err) {
       this.logger.error({ err }, 'DB insert failed after storage upload - attempting cleanup');
@@ -86,6 +88,7 @@ export class MediaService {
     if (!existing) throw new NotFoundException('Media not found');
     if (existing.deletedAt) throw new NotFoundException('Media already deleted');
     const updated = await this.prisma.media.update({ where: { id }, data: { deletedAt: new Date() } });
+    await this.fanout?.emit(undefined, 'media', id);
     return updated;
   }
 }

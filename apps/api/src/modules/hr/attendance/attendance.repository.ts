@@ -55,6 +55,8 @@ export class AttendanceRepository {
     tenantId: string,
     filter: {
       employeeId?: string;
+      /** Self-service scope: the caller's OWN linked employee ids, resolved server-side. */
+      employeeIds?: string[];
       from?: Date;
       to?: Date;
       source?: HrAttendanceSource;
@@ -64,6 +66,7 @@ export class AttendanceRepository {
     return {
       tenantId,
       ...(filter.employeeId ? { employeeId: filter.employeeId } : {}),
+      ...(filter.employeeIds ? { employeeId: { in: filter.employeeIds } } : {}),
       ...(filter.source ? { source: filter.source } : {}),
       ...(filter.from || filter.to
         ? {
@@ -95,6 +98,7 @@ export class AttendanceRepository {
     tenantId: string,
     filter: {
       employeeId?: string;
+      employeeIds?: string[];
       from?: Date;
       to?: Date;
       source?: HrAttendanceSource;
@@ -138,6 +142,7 @@ export class AttendanceRepository {
     tenantId: string,
     filter: {
       employeeId?: string;
+      employeeIds?: string[];
       from?: Date;
       to?: Date;
       source?: HrAttendanceSource;
@@ -153,6 +158,50 @@ export class AttendanceRepository {
     });
 
     return new Map(rows.map((row) => [row.source, row._count._all]));
+  }
+
+  /**
+   * How many rows of the SAME filtered population have no clock-out — the report's
+   * "open punch window" figure. ONE count over the SAME `buildWhere` predicate, so
+   * the number and the page can never disagree about what the filter meant.
+   */
+  async countOpen(
+    tenantId: string,
+    filter: {
+      employeeId?: string;
+      employeeIds?: string[];
+      from?: Date;
+      to?: Date;
+      source?: HrAttendanceSource;
+      search?: string;
+    }
+  ): Promise<number> {
+    return this.prisma.attendance.count({
+      where: { ...AttendanceRepository.buildWhere(tenantId, filter), clockOut: null },
+    });
+  }
+
+  /**
+   * Self-service summary read: the FACT COLUMNS of the caller's own rows over the
+   * same `buildWhere` predicate the page read uses — unpaginated, because a summary
+   * that only counted the visible page would under-report the period it claims to
+   * describe. Only the four columns the aggregation reads are selected; every
+   * derived figure is computed in the service, not stored anywhere.
+   */
+  async listSelfSummaryRows(
+    tenantId: string,
+    filter: {
+      employeeIds: string[];
+      from?: Date;
+      to?: Date;
+      source?: HrAttendanceSource;
+    }
+  ) {
+    return this.prisma.attendance.findMany({
+      where: AttendanceRepository.buildWhere(tenantId, filter),
+      select: { dateKey: true, clockIn: true, clockOut: true, source: true },
+      orderBy: [{ workDate: 'asc' }, { id: 'asc' }],
+    });
   }
 
   /** The whole row plus its employee label, or `null` — another tenant's row is absent. */

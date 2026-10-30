@@ -10,6 +10,8 @@ import { Prisma } from '../../../generated/cms-client';
 import { sanitizeMarkdown, sanitizeText, normalizeSlug } from '../common/sanitize.util';
 import { calculateReadingTime } from '../common/reading-time.util';
 import { AuditService } from '../../../common/audit.service';
+import { CmsChangeFanout } from '../cms-realtime';
+import { CmsPublicEventsService } from '../cms-public-events';
 
 @Injectable()
 export class BlogService {
@@ -27,6 +29,8 @@ export class BlogService {
     // process (no Core PrismaService available), Audit is simply skipped
     // instead of the module graph failing to resolve.
     @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly fanout?: CmsChangeFanout,
+    @Optional() private readonly publicEvents?: CmsPublicEventsService
   ) {}
 
   private getAuditContext() {
@@ -217,6 +221,7 @@ export class BlogService {
         this.logger.warn({ err: e }, 'Failed to invalidate caches after blog create');
       }
 
+      await this.fanout?.emit(userId, 'post', created.id);
       return created;
     } catch (error: unknown) {
       this.logger.error({ err: error, dto, userId }, 'Blog create failed');
@@ -286,6 +291,8 @@ export class BlogService {
         this.logger.warn({ err: e }, 'Failed to invalidate caches after blog update');
       }
 
+      await this.fanout?.emit(userId, 'post', updated.id);
+      if (updated.status === 'PUBLISHED') this.publicEvents?.contentChanged();
       return updated;
     } catch (error: unknown) {
       if (this.isPrismaConflict(error)) throw new ConflictException('Slug already exists');
@@ -324,6 +331,8 @@ export class BlogService {
     } catch (e) {
       this.logger.warn({ err: e }, 'Failed to invalidate caches after blog delete');
     }
+    await this.fanout?.emit(userId, 'post', deleted.id);
+    if (existing.status === 'PUBLISHED') this.publicEvents?.contentChanged();
     return deleted;
   }
 
@@ -357,6 +366,7 @@ export class BlogService {
     } catch (e) {
       this.logger.warn({ err: e }, 'Failed to invalidate caches after blog restore');
     }
+    await this.fanout?.emit(userId, 'post', restored.id);
     return restored;
   }
 
@@ -389,6 +399,8 @@ export class BlogService {
     }
     await this.publisher.publish('blog.published', { id, publishedAt, userId });
     await this.invalidateCaches(post.slug);
+    await this.fanout?.emit(userId, 'post', published.id);
+    this.publicEvents?.contentChanged();
     return published;
   }
 
@@ -415,6 +427,8 @@ export class BlogService {
     }
     await this.publisher.publish('blog.unpublished', { id, userId });
     await this.invalidateCaches(post.slug);
+    await this.fanout?.emit(userId, 'post', unpub.id);
+    this.publicEvents?.contentChanged();
     return unpub;
   }
 
@@ -445,6 +459,7 @@ export class BlogService {
     }
     await this.publisher.publish('blog.scheduled', { id, scheduledAt, userId });
     await this.invalidateCaches(post.slug);
+    await this.fanout?.emit(userId, 'post', scheduled.id);
     return scheduled;
   }
 
@@ -472,6 +487,8 @@ export class BlogService {
     }
     await this.publisher.publish('blog.archived', { id, userId });
     await this.invalidateCaches(post.slug);
+    await this.fanout?.emit(userId, 'post', archived.id);
+    this.publicEvents?.contentChanged();
     return archived;
   }
 

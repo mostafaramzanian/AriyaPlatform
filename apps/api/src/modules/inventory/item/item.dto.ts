@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
@@ -91,6 +91,19 @@ export class AddItemUnitDto {
   ratioToBase!: number;
 }
 
+/**
+ * Query strings arrive as text — `@Type(() => Boolean)` would run the raw
+ * `Boolean('false')` and turn an explicit "false" into `true`. Parse the
+ * documented values; anything else is left untouched so `@IsBoolean` rejects
+ * it with a 400 instead of silently coercing.
+ */
+const toOptionalBoolean = ({ value }: { value: unknown }): unknown => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (value === true || value === 'true' || value === '1') return true;
+  if (value === false || value === 'false' || value === '0') return false;
+  return value;
+};
+
 export class ListItemsQueryDto extends InventoryPageQueryDto {
   @IsOptional()
   @IsString()
@@ -102,7 +115,15 @@ export class ListItemsQueryDto extends InventoryPageQueryDto {
   itemType?: ItemType;
 
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(toOptionalBoolean)
   @IsBoolean()
   activeOnly?: boolean = true;
+
+  /**
+   * The «وضعیت» filter: set it and `activeOnly` no longer applies — 'INACTIVE'
+   * asks for exactly the rows a plain `activeOnly` switch can never reach.
+   */
+  @IsOptional()
+  @IsIn(['ACTIVE', 'INACTIVE'])
+  status?: 'ACTIVE' | 'INACTIVE';
 }

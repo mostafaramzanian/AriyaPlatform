@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AttendanceRepository } from '../attendance/attendance.repository';
+import { AttendanceVisibilityService } from '../attendance/attendance-visibility.service';
 import { HR_PERSONNEL_TRAFFIC_SOURCES } from '../attendance/hr-attendance-source';
 import { attendanceWorkDateKey, resolveAttendanceDayBounds } from '../attendance/attendance-window';
 import { HrAuditGateway } from '../hr-audit.gateway';
@@ -64,8 +65,13 @@ export class HrPersonnelTrafficReportingReaderService implements HrPersonnelTraf
 
   constructor(
     private readonly attendance: AttendanceRepository,
-    private readonly audit: HrAuditGateway
+    private readonly audit: HrAuditGateway,
+    private readonly visibility: AttendanceVisibilityService
   ) {}
+
+  // The class surface is EXACTLY the four contract reads — the visibility
+  // question therefore lives in the module-level `resolveAllowedEmployeeIds`
+  // below, so the seam exposes no fifth method.
 
   /**
    * One filtered page of the register, newest day first.
@@ -80,9 +86,13 @@ export class HrPersonnelTrafficReportingReaderService implements HrPersonnelTraf
     query: HrPersonnelTrafficReportQuery
   ): Promise<HrPersonnelTrafficReportPage> {
     const window = resolveReportWindow(query);
+    const allowedEmployeeIds = await resolveAllowedEmployeeIds(this.visibility, scope);
     const [rows, total] = await this.attendance.listPage(
       scope.tenantId,
-      toRepositoryFilter(query),
+      {
+        ...toRepositoryFilter(query),
+        ...(allowedEmployeeIds !== null ? { employeeIds: allowedEmployeeIds } : {}),
+      },
       { skip: (window.page - 1) * window.pageSize, take: window.pageSize }
     );
 
@@ -105,7 +115,15 @@ export class HrPersonnelTrafficReportingReaderService implements HrPersonnelTraf
     scope: HrPersonnelTrafficReportingScope,
     query: HrPersonnelTrafficReportQuery
   ): Promise<HrPersonnelTrafficReportSummary> {
-    const counts = await this.attendance.countBySource(scope.tenantId, toRepositoryFilter(query));
+    const allowedEmployeeIds = await resolveAllowedEmployeeIds(this.visibility, scope);
+    const scopedFilter = {
+      ...toRepositoryFilter(query),
+      ...(allowedEmployeeIds !== null ? { employeeIds: allowedEmployeeIds } : {}),
+    };
+    const [counts, openCount] = await Promise.all([
+      this.attendance.countBySource(scope.tenantId, scopedFilter),
+      this.attendance.countOpen(scope.tenantId, scopedFilter),
+    ]);
 
     const bySource: Record<string, number> = {};
     let total = 0;
@@ -114,7 +132,7 @@ export class HrPersonnelTrafficReportingReaderService implements HrPersonnelTraf
       bySource[source] = count;
       total += count;
     }
-    return { total, bySource };
+    return { total, bySource, openCount };
   }
 
   /** One register row, or `null` for an id this tenant does not hold. */
@@ -124,6 +142,12 @@ export class HrPersonnelTrafficReportingReaderService implements HrPersonnelTraf
   ): Promise<HrPersonnelTrafficReportRow | null> {
     const row = await this.attendance.findById(scope.tenantId, attendanceId);
     if (!row) return null;
+    // A row outside the caller's allowed set answers `null`, exactly as a foreign
+    // or missing id does — existence of an out-of-scope row must not leak.
+    const allowedEmployeeIds = await resolveAllowedEmployeeIds(this.visibility, scope);
+    if (allowedEmployeeIds !== null && !allowedEmployeeIds.includes(row.employee.id)) {
+      return null;
+    }
     return toReportRow(row);
   }
 
@@ -140,6 +164,13 @@ export class HrPersonnelTrafficReportingReaderService implements HrPersonnelTraf
   ): Promise<HrPersonnelTrafficReportTimelinePage> {
     const row = await this.attendance.findById(scope.tenantId, attendanceId);
     if (!row) {
+      return { items: [], page: 1, pageSize: HR_DEFAULT_PAGE_SIZE, total: 0 };
+    }
+
+    // The same scope rule as `getReportRow`: an out-of-scope row's timeline is an
+    // empty page, not a window into a person the caller may not see.
+    const allowedEmployeeIds = await resolveAllowedEmployeeIds(this.visibility, scope);
+    if (allowedEmployeeIds !== null && !allowedEmployeeIds.includes(row.employee.id)) {
       return { items: [], page: 1, pageSize: HR_DEFAULT_PAGE_SIZE, total: 0 };
     }
 
@@ -174,6 +205,22 @@ export class HrPersonnelTrafficReportingReaderService implements HrPersonnelTraf
       total: result.page.total,
     };
   }
+}
+
+/**
+ * The caller's allowed employee set, or `null` when the broad grant stands.
+ *
+ * The SAME question the register's own `list` asks: an explicit per-user policy
+ * narrows `hr.attendance.read` to the set `AttendanceVisibilityService.resolve`
+ * computes, so the report and the register can never disagree about who the
+ * caller may see — one resolver answers both surfaces.
+ */
+async function resolveAllowedEmployeeIds(
+  visibility: AttendanceVisibilityService,
+  scope: HrPersonnelTrafficReportingScope
+): Promise<string[] | null> {
+  const resolved = await visibility.resolve(scope.tenantId, scope.userId);
+  return resolved.allowedEmployeeIds;
 }
 
 /** The HR page-size pair — one place the report resolves its window. */

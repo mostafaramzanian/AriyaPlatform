@@ -6,6 +6,7 @@ import {
   dedupeIds,
   UserDirectoryContract,
 } from './user-directory.contract';
+import type { PermissionAudienceContract } from './permission-audience.contract';
 
 /**
  * Phase 50-MOD-CORR: the CORE implementation of the user-directory port.
@@ -44,9 +45,36 @@ const PROFILE_SELECT = {
 
 type ProfileRow = Prisma.UserGetPayload<{ select: typeof PROFILE_SELECT }>;
 
+/**
+ * Phase RT-4.2: the operational statuses an approver audience may hold. The
+ * enum carries no ACTIVE flag, so the allowlist names the EMPLOYEE-class
+ * identities — VISITOR/LEAD/CUSTOMER/PARTNER-class accounts cannot act in a
+ * tenant's workflows and must not be addressed as if they could.
+ */
+const OPERATIONAL_AUDIENCE_STATUSES = ['EMPLOYEE', 'ADMIN', 'SUPER_ADMIN'] as const;
+
 @Injectable()
-export class CoreUserDirectoryAdapter implements UserDirectoryContract {
+export class CoreUserDirectoryAdapter implements UserDirectoryContract, PermissionAudienceContract {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Phase RT-4.2: the reverse of `getUserPermissions` — which users in this
+   * tenant hold `permissionName` through a role binding. One query, tenant
+   * scoped, EMPLOYEE-class statuses only, ids only; the caller applies its own
+   * actor exclusion. An empty array means nobody holds it — never broadcast.
+   */
+  async userIdsWithPermission(tenantId: string, permissionName: string): Promise<string[]> {
+    if (!tenantId || !permissionName) return [];
+    const rows = await this.prisma.userRole.findMany({
+      where: {
+        role: { permissions: { some: { permission: { name: permissionName } } } },
+        user: { tenantId, status: { in: [...OPERATIONAL_AUDIENCE_STATUSES] } },
+      },
+      select: { userId: true },
+      distinct: ['userId'],
+    });
+    return rows.map((row) => row.userId);
+  }
 
   /**
    * Batched profile read. One query for the whole page of letters, not one per row —

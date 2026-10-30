@@ -50,12 +50,80 @@ export class PositionsService {
       {
         organizationUnitId: query.organizationUnitId,
         status: query.status,
+        seniorityBand: query.seniorityBand,
+        vacancy: query.vacancy,
         search: query.search,
       },
       { skip, take }
     );
 
-    return { items, total, page, pageSize };
+    // شاغل فعلی per row: ONE batched read for the whole page — the holders column
+    // and the vacancy badge are derived from open intervals, never stored.
+    const holderRows = await this.positions.listHolders(
+      actor.tenantId,
+      items.map((item) => item.id)
+    );
+    const holdersByPosition = new Map<
+      string,
+      { employeeId: string; employeeCode: string; firstName: string | null; lastName: string | null }[]
+    >();
+    for (const row of holderRows) {
+      const list = holdersByPosition.get(row.positionId) ?? [];
+      list.push({
+        employeeId: row.employee.id,
+        employeeCode: row.employee.employeeCode,
+        firstName: row.employee.profile?.firstName ?? null,
+        lastName: row.employee.profile?.lastName ?? null,
+      });
+      holdersByPosition.set(row.positionId, list);
+    }
+
+    return {
+      items: items.map((item) => ({
+        ...item,
+        holders: holdersByPosition.get(item.id) ?? [],
+      })),
+      total,
+      page,
+      pageSize,
+    };
+  }
+
+  /**
+   * The KPI strip of the positions screen: every number is a real aggregate over
+   * the caller's tenant. «جایگاه‌های دارای تصدی» counts slots with ≥1 open
+   * interval; «بلاتصدی» is the complement among ACTIVE slots — a vacancy is a
+   * state, not a row.
+   */
+  async summary(actor: HrActor) {
+    const now = new Date();
+    const quarterStart = new Date(
+      Date.UTC(now.getUTCFullYear(), Math.floor(now.getUTCMonth() / 3) * 3, 1)
+    );
+
+    const [agg, occupied] = await Promise.all([
+      this.positions.summary(actor.tenantId, quarterStart),
+      this.positions.countOccupied(actor.tenantId),
+    ]);
+
+    const bands = Object.fromEntries(
+      agg.byBand
+        .filter((row) => row.seniorityBand !== null)
+        .map((row) => [row.seniorityBand, row.count])
+    );
+    const vacant = Math.max(0, agg.active - occupied);
+    const occupancyRate = agg.active > 0 ? Math.round((occupied / agg.active) * 1000) / 10 : 0;
+
+    return {
+      total: agg.total,
+      active: agg.active,
+      occupied,
+      vacant,
+      occupancyRate,
+      vacancyRate: agg.active > 0 ? Math.round((vacant / agg.active) * 1000) / 10 : 0,
+      createdThisQuarter: agg.createdThisQuarter,
+      bands,
+    };
   }
 
   async getOne(actor: HrActor, id: string) {
@@ -109,6 +177,9 @@ export class PositionsService {
         code: dto.code,
         title: dto.title,
         status: dto.status,
+        seniorityBand: dto.seniorityBand,
+        grade: dto.grade,
+        capacity: dto.capacity,
       });
     } catch (err) {
       if (this.isUniqueViolation(err)) {
@@ -150,6 +221,9 @@ export class PositionsService {
         ? { organizationUnitId: dto.organizationUnitId }
         : {}),
       ...(dto.status !== undefined ? { status: dto.status } : {}),
+      ...(dto.seniorityBand !== undefined ? { seniorityBand: dto.seniorityBand } : {}),
+      ...(dto.grade !== undefined ? { grade: dto.grade } : {}),
+      ...(dto.capacity !== undefined ? { capacity: dto.capacity } : {}),
     });
 
     await this.audit.record(actor, {

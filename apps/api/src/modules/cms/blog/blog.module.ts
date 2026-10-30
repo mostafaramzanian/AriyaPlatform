@@ -15,12 +15,15 @@ import { AuditService } from '../../../common/audit.service';
 // CmsPrismaModule/CmsPrismaService below; it never touches PrismaModule.
 // This means CMS's own data is fully isolated in cms_db, but CMS's audit
 // trail remains a real, approved dependency on Core's database.
+import { UserDirectoryModule } from '../../../platform/user-directory/user-directory.module';
+import { CmsChangeFanout } from '../cms-realtime';
+import { CmsPublicEventsService, BlogPublicEventsController } from '../cms-public-events';
 import { PrismaModule } from '../../../database/prisma.module';
 
 @Module({
-  imports: [CmsPrismaModule, PrismaModule, CacheModule.register(), NotificationModule],
-  controllers: [BlogController],
-  providers: [BlogService, BlogRepository, CacheService, RequestContextService, AuditService],
+  imports: [UserDirectoryModule, CmsPrismaModule, PrismaModule, CacheModule.register(), NotificationModule],
+  controllers: [BlogController, BlogPublicEventsController],
+  providers: [CmsChangeFanout, CmsPublicEventsService, BlogService, BlogRepository, CacheService, RequestContextService, AuditService],
   exports: [BlogService],
 })
 export class BlogModule {}

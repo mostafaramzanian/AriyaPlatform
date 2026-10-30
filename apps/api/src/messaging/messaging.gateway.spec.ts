@@ -6,11 +6,14 @@ import { MessagingService } from './messaging.service';
 import {
   MessagingGateway,
   WS_CLOSE_UNAUTHORIZED,
+  WS_CLOSE_UNAVAILABLE,
   WS_SEND_LIMIT,
   WS_SEND_WINDOW_MS,
 } from './messaging.gateway';
 import { type ConnectionRegistryPort } from './connection-registry';
 import { TokenVerifier } from '../platform/auth/token-verifier';
+import { InMemoryRevocationRegistry, type TokenRevocationRegistry } from '../platform/auth/token-revocation';
+import type { PrincipalStatusAuthority } from '../platform/auth/principal-status.contract';
 import {
   TokenRejectedError,
   type TokenRejectionReason,
@@ -38,13 +41,22 @@ import {
  * no Core read, legacy trust re-reads the user exactly as before the phase.
  */
 
-/** A stand-in `ws` socket recording every frame and close call. */
+/** A stand-in `ws` socket recording every frame, close call and control frame. */
 interface FakeSocket {
   readyState: number;
   frames: string[];
   closes: { code: number; reason: string }[];
   send: jest.Mock<void, [string]>;
   close: jest.Mock<void, [number?, string?]>;
+  /**
+   * Phase 7.24 / B-724-3: the handshake now registers a `pong` listener, so the double
+   * models the control-frame surface the gateway uses. This spec never starts the
+   * heartbeat — it only has to tolerate the registration.
+   */
+  ping: jest.Mock<void, []>;
+  terminate: jest.Mock<void, []>;
+  on: jest.Mock;
+  removeListener: jest.Mock;
 }
 
 const makeSocket = (readyState: number = WebSocket.OPEN): FakeSocket => {
@@ -61,6 +73,12 @@ const makeSocket = (readyState: number = WebSocket.OPEN): FakeSocket => {
     socket.closes.push({ code: code ?? 1000, reason: reason ?? '' });
     socket.readyState = WebSocket.CLOSED;
   });
+  socket.ping = jest.fn();
+  socket.terminate = jest.fn(() => {
+    socket.readyState = WebSocket.CLOSED;
+  });
+  socket.on = jest.fn();
+  socket.removeListener = jest.fn();
 
   return socket;
 };
@@ -85,11 +103,21 @@ describe('MessagingGateway', () => {
   let gateway: MessagingGateway;
   let messaging: jest.Mocked<Pick<
     MessagingService,
-    'listMessages' | 'sendMessage' | 'markRead' | 'relayTyping' | 'announcePresence'
+    'listMessages' | 'sendMessage' | 'markRead' | 'relayTyping' | 'announcePresence' | 'recordLastSeen'
   >>;
   let verifier: { verify: jest.Mock };
   let prisma: { user: { findUnique: jest.Mock } };
   let registry: jest.Mocked<ConnectionRegistryPort>;
+  /** Phase 7.24 / B-724-4: the revocation seam the gateway registers itself with at init. */
+  let revocation: { registerEvictionTarget: jest.Mock; isRevoked: jest.Mock };
+  /**
+   * Phase 7.29: the durable authority double.
+   *
+   * `active` + `durable` is the PRODUCT posture (the combined runtime binds the Core row), so the
+   * handshake and re-validation paths below exercise the same branch a deployment takes. The
+   * `declared-absent` posture is a separate, explicit case, not this default.
+   */
+  let principalStatus: { check: jest.Mock; posture: jest.Mock };
 
   const userId = '11111111-1111-4111-8111-111111111111';
   const conversationId = '22222222-2222-4222-8222-222222222222';
@@ -148,6 +176,10 @@ describe('MessagingGateway', () => {
       markRead: jest.fn().mockResolvedValue(undefined),
       relayTyping: jest.fn().mockResolvedValue(undefined),
       announcePresence: jest.fn().mockResolvedValue(undefined),
+      // «Last seen» is written by the disconnect path, so its double must exist or the
+      // gateway's `await this.messaging.recordLastSeen(...)` would throw before the
+      // offline announcement is reached.
+      recordLastSeen: jest.fn().mockResolvedValue(undefined),
     } as unknown as typeof messaging;
 
     verifier = { verify: jest.fn().mockResolvedValue(verifiedClaims()) };
@@ -157,8 +189,17 @@ describe('MessagingGateway', () => {
       register: jest.fn(),
       unregister: jest.fn(),
       isOnline: jest.fn().mockReturnValue(false),
+      lastSeenAt: jest.fn().mockReturnValue(null),
       onlineAmong: jest.fn().mockReturnValue([]),
       publishToUsers: jest.fn().mockReturnValue(0),
+    };
+
+    revocation = { registerEvictionTarget: jest.fn(), isRevoked: jest.fn().mockReturnValue(false) };
+
+    principalStatus = {
+      // Nothing is revoked and the identity is allowed, until a test says otherwise.
+      check: jest.fn().mockResolvedValue({ status: 'active', detail: null }),
+      posture: jest.fn().mockReturnValue({ mode: 'durable', detail: 'test double' }),
     };
 
     gateway = new MessagingGateway(
@@ -166,6 +207,8 @@ describe('MessagingGateway', () => {
       verifier as unknown as TokenVerifier,
       prisma as unknown as PrismaService,
       registry as ConnectionRegistryPort,
+      revocation as unknown as TokenRevocationRegistry,
+      principalStatus as unknown as PrincipalStatusAuthority,
     );
 
     // The gateway logs rejected handshakes and failed writes at debug level.
@@ -438,6 +481,38 @@ describe('MessagingGateway', () => {
 
       // Closing one tab must not make the user look offline in another.
       expect(messaging.announcePresence).not.toHaveBeenCalled();
+    });
+
+    it('records the last-seen moment before announcing offline', async () => {
+      const socket = await connect();
+      registry.isOnline.mockReturnValue(false);
+      messaging.recordLastSeen.mockClear();
+      messaging.announcePresence.mockClear();
+
+      const order: string[] = [];
+      messaging.recordLastSeen.mockImplementation(async () => {
+        order.push('recordLastSeen');
+      });
+      messaging.announcePresence.mockImplementation(async () => {
+        order.push('announcePresence');
+      });
+
+      await gateway.handleDisconnect(asClient(socket));
+
+      // A reader of `presenceFor` must never see "offline" without a timestamp to show.
+      expect(messaging.recordLastSeen).toHaveBeenCalledWith(userId);
+      expect(order).toEqual(['recordLastSeen', 'announcePresence']);
+    });
+
+    it('records no last-seen while another connection of the same user is live', async () => {
+      const socket = await connect();
+      registry.isOnline.mockReturnValue(true);
+      messaging.recordLastSeen.mockClear();
+
+      await gateway.handleDisconnect(asClient(socket));
+
+      // Closing one tab must not date the user as "last seen" while they are still here.
+      expect(messaging.recordLastSeen).not.toHaveBeenCalled();
     });
 
     it('swallows a failure to announce offline', async () => {
@@ -890,4 +965,300 @@ describe('MessagingGateway', () => {
 
 
 
+  /**
+   * Phase 7.24 / B-724-4 (F-724-06): a revocation has to reach the sockets that are ALREADY
+   * open.
+   *
+   * The handshake was the only point at which a connected socket was authorized, so recording
+   * a revocation in the deny-set left that socket receiving frames until its own token
+   * expired. These cases pin the eviction: the revoked user's connections and nobody else's,
+   * driven through the REAL seam (`apply` → registered target) rather than by calling the
+   * eviction method directly, one teardown per socket, and no identity in the log.
+   */
+  describe('a revoked user is evicted from its live sockets', () => {
+    const otherUser = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    it('registers itself as the eviction target at init', () => {
+      gateway.onModuleInit();
+      try {
+        expect(revocation.registerEvictionTarget).toHaveBeenCalledWith(gateway);
+      } finally {
+        gateway.onModuleDestroy();
+      }
+    });
+
+    it('closes every socket of the revoked user and leaves other users connected', async () => {
+      const firstTab = await connect();
+      const secondTab = await connect();
+      // A different account, holding a token of its own that was never revoked.
+      verifier.verify.mockResolvedValue(verifiedClaims({ sub: otherUser }));
+      prisma.user.findUnique.mockResolvedValue({ ...userRow, id: otherUser });
+      const bystander = await connect();
+
+      expect(gateway.evictRevokedUser(userId)).toBe(2);
+
+      // BOTH tabs. A revocation is not a per-socket event, and leaving the second tab
+      // connected would leave the revoked session live in another window.
+      expect(firstTab.closes).toEqual([
+        { code: WS_CLOSE_UNAUTHORIZED, reason: 'Session revoked' },
+      ]);
+      expect(secondTab.closes).toEqual([
+        { code: WS_CLOSE_UNAUTHORIZED, reason: 'Session revoked' },
+      ]);
+      expect(bystander.closes).toEqual([]);
+      expect(bystander.frames).toEqual([]);
+    });
+
+    it('evicts through the real seam: an APPLIED event closes the sockets', async () => {
+      const revocationRegistry = new InMemoryRevocationRegistry(300);
+      gateway = new MessagingGateway(
+        messaging as unknown as MessagingService,
+        verifier as unknown as TokenVerifier,
+        prisma as unknown as PrismaService,
+        registry as ConnectionRegistryPort,
+        revocationRegistry,
+        // Phase 7.29: the same product posture as the suite's default gateway — a real deny-set, and
+        // a durable authority that allows the identity.
+        {
+          check: jest.fn().mockResolvedValue({ status: 'active', detail: null }),
+          posture: jest.fn().mockReturnValue({ mode: 'durable', detail: 'test double' }),
+        } as unknown as PrincipalStatusAuthority,
+      );
+      gateway.onModuleInit();
+
+      try {
+        const tab = await connect();
+        const event = { userId, ver: 2, tid: tenantId, revokedAt: new Date().toISOString() };
+
+        expect(revocationRegistry.apply(event)).toBe('applied');
+        expect(tab.closes).toEqual([
+          { code: WS_CLOSE_UNAUTHORIZED, reason: 'Session revoked' },
+        ]);
+
+        // A re-delivered revocation is the SAME revocation: the deny-set refuses it as stale
+        // and nothing is closed a second time.
+        expect(revocationRegistry.apply(event)).toBe('stale');
+        expect(tab.closes).toHaveLength(1);
+      } finally {
+        gateway.onModuleDestroy();
+      }
+    });
+
+    it('tears the connection down exactly once, through the ordinary disconnect path', async () => {
+      const tab = await connect();
+      registry.isOnline.mockReturnValue(false);
+
+      gateway.evictRevokedUser(userId);
+      // What the socket's own close event triggers in a running process.
+      await gateway.handleDisconnect(asClient(tab));
+
+      expect(registry.unregister).toHaveBeenCalledTimes(1);
+      expect(messaging.announcePresence).toHaveBeenCalledWith(userId, 'offline');
+
+      // A duplicate callback for the same socket finds no state, so nothing is unregistered
+      // or announced twice — no ghost "online" entry is left behind.
+      await gateway.handleDisconnect(asClient(tab));
+      expect(registry.unregister).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a missing user id', async () => {
+      const tab = await connect();
+
+      expect(gateway.evictRevokedUser('')).toBe(0);
+      expect(tab.closes).toEqual([]);
+    });
+
+    it('reports how many connections were closed, never who they belonged to', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      await connect();
+
+      expect(gateway.evictRevokedUser(userId)).toBe(1);
+
+      const logged = JSON.stringify(warn.mock.calls);
+      expect(logged).toContain('Closed live sockets after a token revocation');
+      expect(logged).not.toContain(userId);
+    });
+  });
+
+  /**
+   * PHASE 7.29 — the durable principal-status boundary on the SOCKET transport.
+   *
+   * What is asserted here is the point of the phase, as behaviour rather than as design: a
+   * signature-valid token belonging to an account that durable state no longer allows must not hold a
+   * socket, must not open a new one, and must not have its frames acted upon — even while the
+   * transport is still open, and with no broker anywhere in the picture.
+   *
+   * The authority is a double, so this suite is about the GATEWAY's use of the answer. The answer
+   * itself (existence, version, tenant) is proven against the real Core row in
+   * `principal-status.core.spec.ts`, and end to end across two real processes by the isolated runner.
+   */
+  describe('durable principal status', () => {
+    /** Handshakes with an asymmetric token, so the claim tenant is the one that gets compared. */
+    const connectAsymmetric = async () => {
+      stubVerifier(asymmetricClaims());
+      const socket = makeSocket();
+      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+      socket.frames.length = 0;
+      return socket;
+    };
+
+    it('refuses a handshake when durable state says the credential version is revoked', async () => {
+      principalStatus.check.mockResolvedValue({ status: 'revoked', detail: 'version behind' });
+
+      const socket = await connectAsymmetric();
+
+      expect(socket.closes).toEqual([
+        { code: WS_CLOSE_UNAUTHORIZED, reason: 'Token is no longer valid' },
+      ]);
+      expect(registry.register).not.toHaveBeenCalled();
+      expect(messaging.announcePresence).not.toHaveBeenCalled();
+      // The tenant claim is compared against the row — for an asymmetric token, and only for one
+      // (the legacy bridge resolves the tenant FROM the row, so it has no claim to distrust).
+      expect(principalStatus.check).toHaveBeenCalledWith({
+        userId,
+        ver: 1,
+        tenantIdClaim: tenantId,
+      });
+    });
+
+    it('refuses a handshake for an account that no longer exists', async () => {
+      principalStatus.check.mockResolvedValue({ status: 'unknown-principal', detail: 'no row' });
+
+      const socket = await connectAsymmetric();
+
+      // A deleted account and a revoked token are the SAME refusal to the client: distinguishing
+      // them would tell a holder of a stolen token which of the two happened.
+      expect(socket.closes).toEqual([
+        { code: WS_CLOSE_UNAUTHORIZED, reason: 'Token is no longer valid' },
+      ]);
+      expect(registry.register).not.toHaveBeenCalled();
+    });
+
+    it('refuses a handshake when the token names a tenant the account does not hold', async () => {
+      principalStatus.check.mockResolvedValue({ status: 'tenant-mismatch', detail: 'moved tenant' });
+
+      const socket = await connectAsymmetric();
+
+      expect(socket.closes).toEqual([
+        { code: WS_CLOSE_UNAUTHORIZED, reason: 'Token is no longer valid' },
+      ]);
+      expect(registry.register).not.toHaveBeenCalled();
+    });
+
+    it('fails closed, distinguishably, when the authority cannot answer at all', async () => {
+      principalStatus.check.mockResolvedValue({ status: 'unavailable', detail: 'database down' });
+
+      const socket = await connectAsymmetric();
+
+      // 4503, not 4401: "could not be verified" is not "your credentials are bad", and a client that
+      // conflated them would refresh a perfectly valid token on every dependency blip.
+      expect(socket.closes).toEqual([
+        { code: WS_CLOSE_UNAVAILABLE, reason: 'Authentication could not be verified' },
+      ]);
+      expect(registry.register).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the authority THROWS instead of answering', async () => {
+      principalStatus.check.mockRejectedValue(new Error('connection reset'));
+
+      const socket = await connectAsymmetric();
+
+      expect(socket.closes).toEqual([
+        { code: WS_CLOSE_UNAVAILABLE, reason: 'Authentication could not be verified' },
+      ]);
+      expect(registry.register).not.toHaveBeenCalled();
+    });
+
+    it('accepts the handshake in a runtime that DECLARES the source absent', async () => {
+      principalStatus.posture.mockReturnValue({ mode: 'declared-absent', detail: 'no Core here' });
+
+      const socket = await connectAsymmetric();
+
+      // The documented degraded posture: the deny-set and the TTL bound still apply. The runtime says
+      // so through `posture()` and readiness reports it — what it never does is claim the durable
+      // check passed.
+      expect(socket.closes).toEqual([]);
+      expect(registry.register).toHaveBeenCalledTimes(1);
+      expect(principalStatus.check).not.toHaveBeenCalled();
+    });
+
+    it('refuses an OPERATION on an open socket the deny-set already knows is revoked', async () => {
+      const socket = await connectAsymmetric();
+      expect(socket.closes).toEqual([]);
+
+      // A revocation this process has applied (locally, or from the feed) whose close has not reached
+      // the client yet: the transport is open, the credential is not valid any more.
+      revocation.isRevoked.mockReturnValue(true);
+      messaging.listMessages.mockClear();
+
+      await gateway.onSubscribe(asClient(socket), { conversationId });
+
+      expect(socket.closes).toEqual([{ code: WS_CLOSE_UNAUTHORIZED, reason: 'Session revoked' }]);
+      // The frame reached NO service: "close it and hope" is not the guarantee this phase promises.
+      expect(messaging.listMessages).not.toHaveBeenCalled();
+    });
+
+    /** A gateway whose re-check interval is the given value, so the gate is observable. */
+    const gatewayWithInterval = (ms: string) => {
+      process.env.AUTH_PRINCIPAL_RECHECK_MS = ms;
+      return new MessagingGateway(
+        messaging as unknown as MessagingService,
+        verifier as unknown as TokenVerifier,
+        prisma as unknown as PrismaService,
+        registry as ConnectionRegistryPort,
+        revocation as unknown as TokenRevocationRegistry,
+        principalStatus as unknown as PrincipalStatusAuthority,
+      );
+    };
+
+    it('does not re-ask the authority inside the re-check interval', async () => {
+      const slow = gatewayWithInterval('60000');
+
+      try {
+        const socket = makeSocket();
+        await slow.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+        socket.frames.length = 0;
+        const afterHandshake = principalStatus.check.mock.calls.length;
+
+        await slow.onSubscribe(asClient(socket), { conversationId });
+        await slow.onMarkRead(asClient(socket), { conversationId });
+
+        // The interval gates the QUESTION, not the answer: two operations inside it cost no query,
+        // while the deny-set (free, synchronous) was still consulted for both.
+        expect(principalStatus.check.mock.calls.length).toBe(afterHandshake);
+        expect(messaging.listMessages).toHaveBeenCalledTimes(1);
+        expect(revocation.isRevoked).toHaveBeenCalled();
+      } finally {
+        slow.onModuleDestroy();
+        delete process.env.AUTH_PRINCIPAL_RECHECK_MS;
+      }
+    });
+
+    it('refuses the next operation once the interval elapsed and the answer turned negative', async () => {
+      const quick = gatewayWithInterval('1000');
+
+      try {
+        const socket = makeSocket();
+        await quick.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+        socket.frames.length = 0;
+
+        // Revoked by ANOTHER process whose event this one never received (no broker configured): the
+        // durable row is the only thing that can tell this socket the truth, and the interval is how
+        // long it takes to ask. NOT a cache of the answer — a bound on how long the question waits.
+        principalStatus.check.mockResolvedValue({ status: 'revoked', detail: 'revoked elsewhere' });
+        await new Promise((resolve) => setTimeout(resolve, 1_100));
+
+        messaging.listMessages.mockClear();
+        await quick.onSubscribe(asClient(socket), { conversationId });
+
+        expect(socket.closes).toEqual([
+          { code: WS_CLOSE_UNAUTHORIZED, reason: 'Token is no longer valid' },
+        ]);
+        expect(messaging.listMessages).not.toHaveBeenCalled();
+      } finally {
+        quick.onModuleDestroy();
+        delete process.env.AUTH_PRINCIPAL_RECHECK_MS;
+      }
+    });
+  });
 });

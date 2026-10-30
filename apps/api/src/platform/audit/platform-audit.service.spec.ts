@@ -472,6 +472,11 @@ describe('PlatformAuditService', () => {
           { code: 'P2003' }
         );
       });
+      // PHASE 7.12: this fixture carries NO `meta.field_name`, and that is load-bearing — a bare
+      // `P2003` is not enough to name the actor refusal, so this case keeps the transient code. The
+      // constraint NAME does the naming (with the `(index)` suffix Prisma adds); the MESSAGE above
+      // names it too and is deliberately never consulted. Both halves are pinned in the describe
+      // at the end of this file.
 
       const result = await service.record(event({ actorId: 'user-that-does-not-exist' }));
 
@@ -522,5 +527,287 @@ describe('PlatformAuditService', () => {
       // rewrite of who acted.
       expect(table.rows.get(event().auditId)?.userId).toBe('user-that-did-not-exist');
     });
+  });
+
+  describe('naming the actor refusal — `P2003` on ONE constraint (PHASE 7.12)', () => {
+    /**
+     * The exact Prisma failure the nine historical outbox rows produce, as PHASE 7.9/7.10 measured
+     * it: `code: 'P2003'` with the PostgreSQL constraint name in `meta.field_name`, which Prisma
+     * suffixes with `(index)`.
+     */
+    const refusal = (meta?: unknown) =>
+      Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003', meta });
+
+    /** One write attempt that fails this way, returning the rejection the caller would observe. */
+    const reject = (meta?: unknown) => {
+      table.auditLog.create.mockImplementationOnce(async () => {
+        throw refusal(meta);
+      });
+
+      return service.record(event({ actorId: 'user-that-does-not-exist' }));
+    };
+
+    it('recognises the actor constraint in BOTH spellings Prisma reports, and each one earns the ONE fallback', async () => {
+      for (const field of ['AuditLog_userId_fkey', 'AuditLog_userId_fkey (index)']) {
+        // A fresh table per spelling, so "how many inserts?" stays a per-case question.
+        table = fakeTable();
+        service = new PlatformAuditService(table as unknown as PrismaService);
+
+        const result = await reject({ modelName: 'AuditLog', field_name: field });
+
+        // PHASE 7.13: recognising the refusal is no longer the end of the story - it is the ONE
+        // case that earns a second insert, and with a live actor table that insert succeeds.
+        expect(result).toEqual({
+          status: 'recorded',
+          auditId: event().auditId,
+          auditLogId: 'log-1',
+        });
+        expect(table.auditLog.create).toHaveBeenCalledTimes(2);
+      }
+    });
+
+    it('does NOT name a bare `P2003`, another constraint, or a name that merely CONTAINS the actor key', async () => {
+      // A bare code is not enough: `AuditLog` can hold more than one referenceable column, and a
+      // substring match would name the actor for a `AuditLog_tenantId_fkey` refusal too.
+      const unnameable = [
+        undefined,
+        { modelName: 'AuditLog' },
+        { modelName: 'AuditLog', field_name: 'AuditLog_tenantId_fkey (index)' },
+        { modelName: 'AuditLog', field_name: 'XAuditLog_userId_fkey' },
+        { modelName: 'AuditLog', field_name: 42 },
+      ];
+
+      for (const meta of unnameable) {
+        const result = await reject(meta);
+
+        expect(result.code).toBe('AUDIT_WRITE_FAILED');
+      }
+    });
+
+    it('keeps the TRANSIENT code for a failure an outage could explain', async () => {
+      table.auditLog.create.mockImplementationOnce(async () => {
+        throw Object.assign(new Error('timed out'), { code: 'P1008' });
+      });
+
+      expect((await service.record(event())).code).toBe('AUDIT_WRITE_FAILED');
+    });
+
+    it('keeps the raw error in the log line — the only place the constraint name survives', async () => {
+      const thrown = refusal({
+        modelName: 'AuditLog',
+        field_name: 'AuditLog_userId_fkey (index)',
+      });
+      table.auditLog.create.mockImplementationOnce(async () => {
+        throw thrown;
+      });
+
+      const result = await service.record(event({ actorId: 'user-that-does-not-exist' }));
+
+      // PHASE 7.13: the recognised refusal is HANDLED now, so it is reported as a warning on the
+      // fallback path instead of as an error - but the raw error still travels with it, because
+      // this is still the only place the PostgreSQL constraint name survives.
+      expect(result.status).toBe('recorded');
+      const calls = (Logger.prototype.warn as unknown as jest.Mock).mock.calls;
+      const logged = calls[calls.length - 1][0] as { err?: unknown; stage?: string };
+
+      expect(logged.err).toBe(thrown);
+      expect(logged.stage).toBe('record.actor.unlinked');
+    });
+
+    it('records the row with the actor intact and the link dropped, and says so', async () => {
+      const result = await reject({
+        modelName: 'AuditLog',
+        field_name: 'AuditLog_userId_fkey (index)',
+      });
+
+      // PHASE 7.13 replaced "refuse and keep nothing" with "record and keep the actor": exactly
+      // TWO inserts (the refused one, then the permitted fallback), ONE stored row, and a
+      // `recorded` verdict that is true because a row really exists.
+      expect(result.status).toBe('recorded');
+      expect(result.auditLogId).toBe('log-1');
+      expect(table.rows.size).toBe(1);
+      expect(table.auditLog.create).toHaveBeenCalledTimes(2);
+
+      // The two inserts differ in exactly ONE key: the relational link.
+      const [primary, fallback] = table.auditLog.create.mock.calls.map(
+        (call: [{ data: Record<string, unknown> }]) => call[0].data
+      );
+      expect(primary.userId).toBe('user-that-does-not-exist');
+      expect(primary.actorIdSnapshot).toBe('user-that-does-not-exist');
+      expect(fallback.userId).toBeUndefined();
+      expect(fallback.actorIdSnapshot).toBe('user-that-does-not-exist');
+      expect({ ...fallback, userId: 'user-that-does-not-exist' }).toEqual(primary);
+      // The actor it could not resolve is the actor it presented — never a null machine context.
+      expect(table.auditLog.create.mock.calls[0][0].data.userId).toBe('user-that-does-not-exist');
+    });
+  });
+});
+
+/**
+ * PHASE 7.13 - ACTOR IDENTITY DURABILITY.
+ *
+ * The focused claims of this phase, kept in their own block so the two sets of expectations
+ * (PHASE 7.12's naming and this phase's fallback) can be read apart:
+ *
+ *  1. the snapshot is written by the SAME insert as the row - no lookup, no extra round trip;
+ *  2. the fallback exists for the ACTOR constraint and for nothing else;
+ *  3. when both inserts fail, nothing is stored and the code stays `AUDIT_ACTOR_UNRESOLVED`;
+ *  4. an exact redelivery of an unlinked row is a `duplicate`, not a `conflict` - which is the
+ *     whole point of keeping the actor's identity beside the relation;
+ *  5. a legacy row (no snapshot) classifies by its relation, exactly as it did before.
+ */
+describe('actor identity durability (PHASE 7.13)', () => {
+  let table: FakeTable;
+  let service: PlatformAuditService;
+
+  beforeEach(() => {
+    table = fakeTable();
+    service = new PlatformAuditService(table as unknown as PrismaService);
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  /** The refusal Prisma produces for a deleted actor, with the constraint name it reports. */
+  const actorRefusal = () =>
+    Object.assign(new Error('Foreign key constraint violated'), {
+      code: 'P2003',
+      meta: { modelName: 'AuditLog', field_name: 'AuditLog_userId_fkey (index)' },
+    });
+
+  it('writes the actor snapshot in the SAME insert, at the SAME cost (one lookup, one insert)', async () => {
+    const result = await service.record(event({ actorId: 'user-1' }));
+
+    expect(result.status).toBe('recorded');
+    expect(table.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(table.auditLog.create.mock.calls[0][0].data).toMatchObject({
+      userId: 'user-1',
+      actorIdSnapshot: 'user-1',
+    });
+
+    // THE STRUCTURAL PERFORMANCE GATE OF THIS PHASE: the success path is still exactly one
+    // `findUnique` plus one `create`. The snapshot is a column in the insert that already
+    // happened, not a second statement.
+    expect(table.auditLog.findUnique).toHaveBeenCalledTimes(1);
+    expect(
+      table.auditLog.findUnique.mock.calls.length + table.auditLog.create.mock.calls.length
+    ).toBe(2);
+  });
+
+  it('does NOT take the fallback for another constraint, or for an outage', async () => {
+    const refusals = [
+      Object.assign(new Error('fk'), {
+        code: 'P2003',
+        meta: { modelName: 'AuditLog', field_name: 'AuditLog_tenantId_fkey (index)' },
+      }),
+      Object.assign(new Error('timed out'), { code: 'P1008' }),
+      Object.assign(new Error('deadlock detected'), { code: 'P2034' }),
+    ];
+
+    for (const refusal of refusals) {
+      // A fresh table per case, so "how many attempts?" stays a per-case question.
+      table = fakeTable();
+      service = new PlatformAuditService(table as unknown as PrismaService);
+      table.auditLog.create.mockImplementationOnce(async () => {
+        throw refusal;
+      });
+
+      const result = await service.record(event());
+
+      expect(result.code).toBe('AUDIT_WRITE_FAILED');
+      // ONE attempt: the fallback is scoped to the actor constraint, so these keep the retryable
+      // path they had before this phase.
+      expect(table.auditLog.create).toHaveBeenCalledTimes(1);
+      expect(table.rows.size).toBe(0);
+    }
+  });
+
+  it('stores nothing and reports the actor code when the fallback is refused too', async () => {
+    table.auditLog.create
+      .mockImplementationOnce(async () => {
+        throw actorRefusal();
+      })
+      .mockImplementationOnce(async () => {
+        throw actorRefusal();
+      });
+
+    const result = await service.record(event({ actorId: 'user-that-does-not-exist' }));
+
+    expect(result).toEqual({
+      status: 'rejected',
+      auditId: event().auditId,
+      auditLogId: null,
+      code: 'AUDIT_ACTOR_UNRESOLVED',
+    });
+    // Exactly two attempts and no third: the fallback never recurses.
+    expect(table.auditLog.create).toHaveBeenCalledTimes(2);
+    expect(table.rows.size).toBe(0);
+  });
+
+  it('classifies an exact redelivery of an unlinked row as a duplicate, never a conflict', async () => {
+    table.auditLog.create.mockImplementationOnce(async () => {
+      throw actorRefusal();
+    });
+
+    const first = await service.record(event({ actorId: 'user-that-does-not-exist' }));
+    const replay = await service.record(event({ actorId: 'user-that-does-not-exist' }));
+
+    expect(first.status).toBe('recorded');
+    // The stored row's relational actor is NULL and its snapshot still names the actor, so the
+    // replay compares the actor with the actor instead of `null` with the actor.
+    expect(table.rows.get(event().auditId)?.userId).toBeNull();
+    expect(table.rows.get(event().auditId)?.actorIdSnapshot).toBe('user-that-does-not-exist');
+    expect(replay).toEqual({
+      status: 'duplicate',
+      auditId: event().auditId,
+      auditLogId: 'log-1',
+    });
+    expect(table.rows.size).toBe(1);
+  });
+
+  it('still classifies a LEGACY row (no snapshot) by its relation', async () => {
+    // A row written before this phase: the snapshot column is NULL, so `userId` is all it can
+    // prove - and that is exactly what the previous digest compared, which is why this change
+    // cannot turn historical replays into conflicts.
+    table.rows.set(event().auditId, {
+      id: 'legacy-1',
+      auditId: event().auditId,
+      tenantId: 'tenant-north',
+      requestId: 'req-1',
+      correlationId: null,
+      userId: 'user-1',
+      actorIdSnapshot: null,
+      ipAddress: null,
+      userAgent: null,
+      sessionId: null,
+      action: 'CREATE',
+      resourceType: 'employee',
+      resourceId: 'emp-1',
+      oldValue: null,
+      newValue: null,
+      changedFields: [],
+      success: true,
+      reason: null,
+      durationMs: null,
+    });
+
+    const result = await service.record(event());
+
+    expect(result.status).toBe('duplicate');
+    expect(table.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('does not invent an actor for a machine context', async () => {
+    const result = await service.record(event({ actorId: undefined }));
+
+    expect(result.status).toBe('recorded');
+    const data = table.auditLog.create.mock.calls[0][0].data as Record<string, unknown>;
+    expect(data.userId).toBeUndefined();
+    expect(data.actorIdSnapshot).toBeUndefined();
+    expect(table.rows.get(event().auditId)?.actorIdSnapshot).toBeNull();
   });
 });

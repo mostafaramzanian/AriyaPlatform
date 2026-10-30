@@ -20,7 +20,7 @@ import type { HrPersonnelTrafficReportingScope } from './hr-personnel-traffic-re
  *     is re-thrown with its code, never an empty page.
  */
 function scope(tenantId = 'tenant-a'): HrPersonnelTrafficReportingScope {
-  return { tenantId };
+  return { tenantId, userId: 'user-1' };
 }
 
 const WORK_DATE = new Date('2026-09-18T00:00:00.000Z');
@@ -54,6 +54,7 @@ const RAW_ROW: {
 function build() {
   const listPage = jest.fn().mockResolvedValue([[RAW_ROW], 1]);
   const countBySource = jest.fn().mockResolvedValue(new Map<string, number>([['DEVICE', 1]]));
+  const countOpen = jest.fn().mockResolvedValue(0);
   const findById = jest.fn().mockResolvedValue(RAW_ROW);
   const auditRead = jest.fn().mockResolvedValue({
     status: 'recorded',
@@ -76,11 +77,13 @@ function build() {
   });
 
   const reader = new HrPersonnelTrafficReportingReaderService(
-    { listPage, countBySource, findById } as never,
-    { read: auditRead } as never
+    { listPage, countBySource, countOpen, findById } as never,
+    { read: auditRead } as never,
+    // Unrestricted by default — the scope-policy behaviour has its own cases below.
+    { resolve: jest.fn().mockResolvedValue({ allowedEmployeeIds: null, policy: null }) } as never
   );
 
-  return { reader, listPage, countBySource, findById, auditRead };
+  return { reader, listPage, countBySource, countOpen, findById, auditRead };
 }
 
 describe('HrPersonnelTrafficReportingReaderService — the approved read seam', () => {
@@ -129,7 +132,8 @@ describe('HrPersonnelTrafficReportingReaderService — the approved read seam', 
     const findById = jest.fn().mockResolvedValue(open);
     const openReader = new HrPersonnelTrafficReportingReaderService(
       { findById } as never,
-      {} as never
+      {} as never,
+      { resolve: jest.fn().mockResolvedValue({ allowedEmployeeIds: null, policy: null }) } as never
     );
 
     const row = await openReader.getReportRow(scope(), RAW_ROW.id);
@@ -204,7 +208,7 @@ describe('HrPersonnelTrafficReportingReaderService — the approved read seam', 
 
     const summary = await reader.getReportSummary(scope(), {});
 
-    expect(summary).toEqual({ total: 1, bySource: { DEVICE: 1, MANUAL: 0 } });
+    expect(summary).toEqual({ total: 1, bySource: { DEVICE: 1, MANUAL: 0 }, openCount: 0 });
   });
 
   it('returns null for a row the tenant does not hold — never a partial row or a throw', async () => {

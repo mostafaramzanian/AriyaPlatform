@@ -3,11 +3,12 @@ import { PrismaModule } from '../database/prisma.module';
 import { StorageModule } from '../storage/storage.module';
 import { NotificationModule } from '../notifications/notification.module';
 import { TokenAuthModule } from '../platform/auth/token-auth.module';
+import { PrincipalRevocationModule } from '../auth/principal-revocation.module';
 import { MessagingService } from './messaging.service';
 import { MessagingAttachmentService } from './messaging-attachment.service';
 import { MessagingController } from './messaging.controller';
 import { MessagingGateway } from './messaging.gateway';
-import { CONNECTION_REGISTRY, InProcessConnectionRegistry } from './connection-registry';
+import { ConnectionRegistryModule } from './connection-registry.module';
 
 /**
  * Phase 49F: Internal Messaging.
@@ -33,18 +34,30 @@ import { CONNECTION_REGISTRY, InProcessConnectionRegistry } from './connection-r
   imports: [
     PrismaModule,
     StorageModule,
+    // The shared fan-out registry (global singleton — see connection-registry.module.ts).
+    ConnectionRegistryModule,
     // Reused so an offline recipient still learns about a message through the
     // existing Notification Center rather than a parallel mechanism.
     NotificationModule,
     // The platform token verifier — the same one the HTTP guard chain uses.
     TokenAuthModule,
+    /*
+     * Phase 7.29: the DURABLE principal-status authority. The gateway asks it during the handshake and
+     * on every re-validation, so the token has to be resolvable HERE — in the module that constructs
+     * the gateway — and not only where a guard happens to live. This is the edge the multi-process
+     * scenario caught: without it the application does not boot at all, which is a far better outcome
+     * than a socket boundary that silently enforces nothing.
+     *
+     * No cycle: that module depends on `PrismaModule`, `NotificationModule` and `TokenAuthModule`, and
+     * none of them knows anything about messaging.
+     */
+    PrincipalRevocationModule,
   ],
   controllers: [MessagingController],
   providers: [
     MessagingService,
     MessagingAttachmentService,
     MessagingGateway,
-    { provide: CONNECTION_REGISTRY, useClass: InProcessConnectionRegistry },
   ],
   exports: [MessagingService],
 })

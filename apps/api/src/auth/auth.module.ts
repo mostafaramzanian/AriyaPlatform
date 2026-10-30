@@ -16,6 +16,7 @@ import { SessionService } from './services/session.service';
 import { RbacModule } from './rbac/rbac.module';
 import { AuditService } from '../common/audit.service';
 import { TokenAuthModule } from '../platform/auth/token-auth.module';
+import { PrincipalRevocationModule } from './principal-revocation.module';
 
 /**
  * Phase 51-HR-ARCH-3A: `JwtModule.registerAsync` used to live here, giving this module its
@@ -30,6 +31,9 @@ import { TokenAuthModule } from '../platform/auth/token-auth.module';
     PassportModule,
     CacheModule.register(),
     TokenAuthModule,
+    // Phase 7.29: `AuthService.incrementTokenVersion` delegates to the one revocation act, so this
+    // module must import the module that provides it.
+    PrincipalRevocationModule,
     UsersModule,
     PrismaModule,
     NotificationModule,

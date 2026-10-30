@@ -86,6 +86,27 @@ export interface RevocationSnapshot {
 export const MAX_DENY_SET_ENTRIES = 50_000;
 
 /**
+ * Phase 7.24 / B-724-4 (F-724-06): something that holds LIVE connections for a user.
+ *
+ * The deny-set alone answers "may this token be used?" at the next verification. An
+ * ALREADY-CONNECTED socket never asks again — the handshake was the only verification point —
+ * so a revocation that stops at the deny-set lets a revoked session keep receiving frames
+ * until its token expires on its own. This is the seam that closes that gap without the
+ * platform layer knowing what a socket is: the holder registers itself, and the registry
+ * tells it which user to drop.
+ */
+export interface RevocationEvictionTarget {
+  /**
+   * Ends every live connection held for `userId` and reports how many there were.
+   *
+   * MUST NOT throw: the caller has already written the deny-set entry, and an eviction
+   * failure must not be convertible into a failed revocation. A target that throws is
+   * reported and skipped (see `InMemoryRevocationRegistry.evict`).
+   */
+  evictRevokedUser(userId: string): number;
+}
+
+/**
  * The deny-set, as an interface.
  *
  * An abstract class rather than a bare interface so it can also serve as a Nest DI
@@ -98,6 +119,45 @@ export abstract class TokenRevocationRegistry {
 
   /** Applies one `platform.revocation@v1` event. Never throws; reports the outcome. */
   abstract apply(event: unknown, receivedAtMs?: number): RevocationEventOutcome;
+
+  /**
+   * Phase 7.29: records a revocation THIS PROCESS performed itself.
+   *
+   * WHY A SECOND ENTRY POINT, AND WHY IT IS NOT A BYPASS
+   * ---------------------------------------------------
+   * `apply` validates the `platform.revocation@v1` WIRE contract, because everything it is handed
+   * arrived as bytes from somewhere else. A revocation this process has just committed to its own
+   * database has no wire to validate: the facts are not claims about the world, they ARE the world,
+   * and they are already durable before this call happens (the caller writes first, records second —
+   * see `PrincipalRevocationService`).
+   *
+   * It exists because the alternative was measured and found wanting in Phase 7.28 §D: the publisher
+   * path announces a revocation to the BROKER, so a deployment with no broker never filled its own
+   * process's deny-set from its own revocation — the process that performed the revocation was the
+   * one place guaranteed NOT to evict the sockets it was holding. Recording locally does not depend
+   * on any transport existing, which is what makes eviction immediate in the local process and makes
+   * the broker what the ADR always said it was: the fast path to the OTHER processes.
+   *
+   * MONOTONICITY IS SHARED, NOT DUPLICATED. Both entry points end in the same private write, so a
+   * locally recorded revocation is exactly as "sticky" as an applied event, and a later stale event
+   * cannot lower it.
+   */
+  abstract recordLocalRevocation(
+    userId: string,
+    ver: number,
+    revokedAtIso?: string,
+    receivedAtMs?: number,
+  ): RevocationEventOutcome;
+
+  /**
+   * Phase 7.24 / B-724-4 (F-724-06): registers a holder of live connections as an eviction
+   * target, called when (and only when) an event is APPLIED.
+   *
+   * On the registry rather than on the feed, deliberately: the registry is the one thing
+   * every transport goes through, so a second feed (or a caller applying an event by hand)
+   * cannot record a revocation and silently skip the eviction of already-connected sockets.
+   */
+  abstract registerEvictionTarget(target: RevocationEvictionTarget): void;
 
   abstract markFeedWired(): void;
 
@@ -114,6 +174,13 @@ export class InMemoryRevocationRegistry extends TokenRevocationRegistry implemen
 
   /** userId → highest revoked version, with the instant this entry may be dropped. */
   private readonly entries = new Map<string, { ver: number; expiresAtMs: number }>();
+
+  /**
+   * Phase 7.24 / B-724-4 (F-724-06): the holders of live connections, to be told which user
+   * to drop. A SET, not a single callback, so a runtime with more than one socket surface
+   * can evict them all without either surface knowing about the other.
+   */
+  private readonly evictionTargets = new Set<RevocationEvictionTarget>();
 
   private feedState: RevocationFeedState = 'unwired';
   private feedDetail: string | null = 'no revocation feed has been registered';
@@ -177,7 +244,53 @@ export class InMemoryRevocationRegistry extends TokenRevocationRegistry implemen
       return 'rejected';
     }
 
-    const { userId, ver, revokedAt } = parsed.event;
+    // Validation is over: from here the two entry points share the one write below.
+    return this.record(parsed.event.userId, parsed.event.ver, parsed.event.revokedAt, receivedAtMs);
+  }
+
+  /**
+   * Phase 7.29: records a revocation this process committed itself (see the abstract declaration
+   * for why this is not a bypass of `apply`'s contract).
+   *
+   * The arguments are validated for the same reason `apply` validates its event, even though the
+   * caller is trusted: a caller bug that produced `NaN` or an empty id would otherwise write a DENY
+   * ENTRY THAT MATCHES NOTHING, which is a revocation that looks applied and enforces nothing.
+   */
+  recordLocalRevocation(
+    userId: string,
+    ver: number,
+    revokedAtIso: string = new Date().toISOString(),
+    receivedAtMs: number = this.now(),
+  ): RevocationEventOutcome {
+    if (typeof userId !== 'string' || userId.trim().length === 0) {
+      this.logger.warn(
+        `${REVOCATION_EVENT_CONTRACT}: refused to record a local revocation with no subject`,
+      );
+      return 'rejected';
+    }
+    if (!Number.isInteger(ver) || ver < 0) {
+      this.logger.warn(
+        `${REVOCATION_EVENT_CONTRACT}: refused to record a local revocation for a non-integer version`,
+      );
+      return 'rejected';
+    }
+
+    return this.record(userId, ver, revokedAtIso, receivedAtMs);
+  }
+
+  /**
+   * The write BOTH entry points end in, so monotonicity, the size bound, the last-event stamp and
+   * the eviction cannot be true of one path and false of the other.
+   *
+   * Monotonic by construction: out-of-order or re-delivered events cannot lower the bar, so neither
+   * a hostile feed nor a duplicated local act can be used to un-revoke somebody.
+   */
+  private record(
+    userId: string,
+    ver: number,
+    revokedAt: string,
+    receivedAtMs: number,
+  ): RevocationEventOutcome {
     const existing = this.entries.get(userId);
     const existingLive = existing !== undefined && existing.expiresAtMs > receivedAtMs;
 
@@ -194,7 +307,45 @@ export class InMemoryRevocationRegistry extends TokenRevocationRegistry implemen
     this.entries.set(userId, { ver, expiresAtMs: receivedAtMs + this.maxTtlSeconds * 1000 });
     this.lastEventAt = revokedAt;
 
+    /*
+     * Phase 7.24 / B-724-4 (F-724-06): the revocation is APPLIED — evict the user's live
+     * connections NOW.
+     *
+     * Only on `applied`: a 'stale' event is an out-of-order or re-delivered revocation for a
+     * user who is already denied (and already evicted), and a 'rejected' one changed no
+     * state, so evicting on either would close healthy sockets on a duplicate frame. The
+     * deny-set entry above is written first, so a target that throws cannot leave a user
+     * both undefended and un-evicted.
+     */
+    this.evict(userId);
+
     return 'applied';
+  }
+
+  registerEvictionTarget(target: RevocationEvictionTarget): void {
+    this.evictionTargets.add(target);
+  }
+
+  /**
+   * Tells every registered holder to drop `userId`'s live connections.
+   *
+   * A target that throws must not turn an applied revocation into a failed one: `apply` has
+   * no failure mode by contract (a feed cannot be told "try again" by a socket that would not
+   * close), and the deny-set entry is what bounds access from here. The failure is REPORTED
+   * rather than swallowed, because a silently broken eviction is exactly the state F-724-06
+   * describes.
+   */
+  private evict(userId: string): void {
+    for (const target of this.evictionTargets) {
+      try {
+        target.evictRevokedUser(userId);
+      } catch (err) {
+        this.logger.warn(
+          { err },
+          `${REVOCATION_EVENT_CONTRACT}: an eviction target failed; the deny-set entry stands`,
+        );
+      }
+    }
   }
 
   markFeedWired(): void {

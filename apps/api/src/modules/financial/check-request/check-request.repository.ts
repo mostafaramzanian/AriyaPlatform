@@ -287,6 +287,63 @@ export class CheckRequestRepository {
   }
 
   /**
+   * The acting user's ACTIONABLE slice: requests whose current state offers an
+   * action the caller's capabilities cover.
+   *
+   * `statuses` are the states a PERMISSION-backed action can fire from.
+   * `selfExcludedStatuses` are the subset whose actor policy forbids acting on
+   * your own request — they additionally exclude `requesterUserId = userId`.
+   * `requesterStatuses` are the states whose only action is the requester's
+   * (`submit`), so they match ONLY the actor's own rows.
+   * The service computes the three lists from the process definition; the
+   * repository only applies them inside the tenant predicate.
+   */
+  async listActionable(
+    tenantId: string,
+    scope: {
+      statuses: number[];
+      selfExcludedStatuses: number[];
+      requesterStatuses: number[];
+      userId: string;
+    },
+    take: number
+  ): Promise<{ items: CheckRequestRecord[]; total: number }> {
+    const capability: Prisma.CheckRequestWhereInput = {
+      status: { in: scope.statuses },
+      ...(scope.selfExcludedStatuses.length > 0
+        ? {
+            NOT: {
+              status: { in: scope.selfExcludedStatuses },
+              requesterUserId: scope.userId,
+            },
+          }
+        : {}),
+    };
+    const requester: Prisma.CheckRequestWhereInput = {
+      status: { in: scope.requesterStatuses },
+      requesterUserId: scope.userId,
+    };
+    const where: Prisma.CheckRequestWhereInput = {
+      tenantId,
+      OR: [
+        ...(scope.statuses.length > 0 ? [capability] : []),
+        ...(scope.requesterStatuses.length > 0 ? [requester] : []),
+      ],
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.checkRequest.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take,
+      }),
+      this.prisma.checkRequest.count({ where }),
+    ]);
+
+    return { items, total };
+  }
+
+  /**
    * Phase REPORTING-CHECK-REQUEST-REPORT: bounded per-status counts over the
    * SAME filter the list answers — the report summary's database aggregation.
    * One `groupBy`, no row loading, so the summary never materialises the

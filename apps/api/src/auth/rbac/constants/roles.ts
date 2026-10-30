@@ -86,13 +86,29 @@ export const RolePermissions = {
     Permissions.HR_POSITIONS_MANAGE,
     // Attendance register (Phase 51-HR-3). Same rule as the six above: the whole
     // catalogue belongs to SUPER_ADMIN, and the seed migration grants the same two
-    // rows to this role in core_db.
+    // rows to this role in core_db. `hr.attendance.read.self` is included with the
+    // catalogue as of the self-service surface (`GET /hr/attendance/me`).
     Permissions.HR_ATTENDANCE_READ,
     Permissions.HR_ATTENDANCE_MANAGE,
+    Permissions.HR_ATTENDANCE_READ_SELF,
+    // Scope administration is ADMIN-level authority over WHO may see whose
+    // attendance — not a register read or write.
+    Permissions.HR_ATTENDANCE_SCOPE_MANAGE,
     // Leave (Phase 51-HR-3A). The whole catalogue by definition, including the pair that
     // covers both the leave register and the tenant-owned leave-type catalogue.
     Permissions.HR_LEAVE_READ,
     Permissions.HR_LEAVE_MANAGE,
+    Permissions.HR_LEAVE_READ_SELF,
+    Permissions.HR_MISSION_READ_SELF,
+    // Direct-manager workflow: SUPER_ADMIN holds the catalogue, which now includes
+    // the decision remits and the direct-reports reads. The approve strings were
+    // already seeded to this role in core_db (20260922120000 / 20260923131000) —
+    // the array below is what any code-side seeding path reads, so the mirror is
+    // corrected rather than introduced.
+    Permissions.HR_LEAVE_APPROVE,
+    Permissions.HR_LEAVE_READ_TEAM,
+    Permissions.HR_MISSION_APPROVE,
+    Permissions.HR_MISSION_READ_TEAM,
     // Production — BOM (Phase PRODUCTION-BOM-HEADER). SUPER_ADMIN holds the whole
     // catalogue by definition, so it holds all three BOM permissions. The module's routes
     // are gated on these, and the seed migration grants the same three rows to this role
@@ -191,13 +207,33 @@ export const RolePermissions = {
     // silently to an existing role.
     Permissions.HR_ATTENDANCE_READ,
     Permissions.HR_ATTENDANCE_MANAGE,
+    // `hr.attendance.read.self` lets an administrator who is ALSO staff read their own
+    // page through the same self route an employee uses — it widens nothing the register
+    // pair above does not already cover.
+    Permissions.HR_ATTENDANCE_READ_SELF,
+    // Scope administration is ADMIN-level authority over WHO may see whose
+    // attendance — not a register read or write.
+    Permissions.HR_ATTENDANCE_SCOPE_MANAGE,
     // Leave (Phase 51-HR-3A). ADMIN records and withdraws the tenant's leave requests
     // and maintains its leave-type catalogue. Still NO other role by default, for the
     // reason above: which days a person is absent is personnel data. `hr.leave.approve`
-    // does not exist in this phase — approval policy is deferred, and the permission
-    // arrives with the state it gates.
+    // and `hr.mission.approve` DO exist now — the direct-manager workflow supplies the
+    // authority they gate — and both are mirrored below.
     Permissions.HR_LEAVE_READ,
     Permissions.HR_LEAVE_MANAGE,
+    // `hr.leave.read.self` / `hr.mission.read.self` let an administrator who is ALSO
+    // staff read their own leave and mission pages through the same self routes an
+    // employee uses — they widen nothing the register pairs above do not already cover.
+    Permissions.HR_LEAVE_READ_SELF,
+    Permissions.HR_MISSION_READ_SELF,
+    // Direct-manager workflow: the decision remits were already seeded to ADMIN in
+    // core_db (20260922120000 / 20260923131000); the mirror is completed here, and the
+    // direct-reports reads join it — an administrator who manages people may read
+    // their requests without holding the tenant-wide register.
+    Permissions.HR_LEAVE_APPROVE,
+    Permissions.HR_LEAVE_READ_TEAM,
+    Permissions.HR_MISSION_APPROVE,
+    Permissions.HR_MISSION_READ_TEAM,
     // Production — BOM (Phase PRODUCTION-BOM-HEADER). ADMIN is the tenant's
     // administrator, so it holds all three BOM permissions. Still NO other role by
     // default: reading the register, authoring a BOM and DECIDING one are the
@@ -335,6 +371,31 @@ export const RolePermissions = {
     Permissions.MEETINGS_READ,
     // Read blog
     Permissions.BLOG_READ,
+    // HR SELF-SERVICE (Phase self-service): the `me` routes — `/hr/attendance/me`,
+    // `/hr/leave-requests/me`, `/hr/missions/me` — read the authenticated account's
+    // own linked employee records, resolved server-side. These are deliberately the
+    // ONLY hr.* strings EMPLOYEE holds: the tenant-wide `*.read` / `*.manage` /
+    // The tenant-wide `*.read` / `*.manage` / `*.policy` remits stay outside the
+    // staff role — but the direct-manager workflow makes EMPLOYEE an APPROVER and a
+    // MANAGER in narrow, server-scoped senses, so four further strings join:
+    //
+    //   * `hr.leave.read.team` / `hr.mission.read.team` — the `/team` routes, scoped
+    //     to DIRECT REPORTS through the active employment edges. A non-manager's
+    //     scope resolves to an empty set, so the grant is safe for every staff
+    //     account and only becomes meaningful on the reporting line.
+    //   * `hr.leave.approve` / `hr.mission.approve` — the decision CAPABILITY, which
+    //     the step check still constrains: holding the string never implies "may
+    //     decide this request"; the actor must ALSO be the resolved approver of the
+    //     ACTIVE step (§25.2). Without it, an ordinary line manager could never
+    //     decide the request routed to them — the role check would refuse before
+    //     the flow check was ever reached.
+    Permissions.HR_ATTENDANCE_READ_SELF,
+    Permissions.HR_LEAVE_READ_SELF,
+    Permissions.HR_MISSION_READ_SELF,
+    Permissions.HR_LEAVE_READ_TEAM,
+    Permissions.HR_MISSION_READ_TEAM,
+    Permissions.HR_LEAVE_APPROVE,
+    Permissions.HR_MISSION_APPROVE,
   ],
 
   VISITOR: [

@@ -3,6 +3,26 @@ import { HrPrismaService } from '../database/hr-prisma.service';
 import type { HrEmployeeStatus } from '../dto/hr-query.dto';
 import type { EmploymentIntervalCreateData } from '../employment/employment.repository';
 
+/** The writable personal-profile columns of `EmployeeProfile` (§: onboarding). */
+export interface EmployeeProfileCreateData {
+  firstName?: string;
+  lastName?: string;
+  fatherName?: string;
+  motherName?: string;
+  birthDate?: Date;
+  maritalStatus?: 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED';
+  nationalCode?: string;
+  educationDegree?: 'DIPLOMA' | 'ASSOCIATE' | 'BACHELOR' | 'MASTER' | 'DOCTORATE' | 'OTHER';
+  phoneLandline?: string;
+  phoneMobile?: string;
+  homeAddress?: string;
+}
+
+/** PATCH shape of the profile: every key nullable — `null` is an explicit clear. */
+export type EmployeeProfilePatchData = {
+  [K in keyof EmployeeProfileCreateData]?: EmployeeProfileCreateData[K] | null;
+};
+
 /**
  * Phase 51-HR-ARCH-1: the `Employee` PERSISTENCE boundary.
  *
@@ -135,9 +155,9 @@ export class EmployeeRepository {
     };
   }
 
-  /** The whole employee row, or `null` — another tenant's employee is indistinguishable. */
+  /** The whole employee row — including its personal profile — or `null`. */
   async findById(tenantId: string, id: string) {
-    return this.prisma.employee.findFirst({ where: { id, tenantId } });
+    return this.prisma.employee.findFirst({ where: { id, tenantId }, include: { profile: true } });
   }
 
   /**
@@ -164,6 +184,25 @@ export class EmployeeRepository {
   async findByIdentityUserId(tenantId: string, userId: string) {
     return this.prisma.employee.findFirst({
       where: { tenantId, userId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /**
+   * EVERY personnel record linked to a Core identity in this tenant (self-service).
+   *
+   * WHY `findMany` AND NOT `findFirst`: `Employee.userId` is non-unique BY DESIGN — a
+   * reassigned login leaves the former holder's record naming it. Picking one row
+   * arbitrarily would silently scope self-service data to whichever record the planner
+   * returned first; the self read instead treats ALL linked records as the caller's
+   * scope, which is both deterministic and the honest answer to «which records of mine
+   * may I see». The result is only `{ id, employeeCode }` — the caller needs the ids
+   * to scope a further query, and the code to show the person which file a row is in.
+   */
+  async listByIdentityUserId(tenantId: string, userId: string) {
+    return this.prisma.employee.findMany({
+      where: { tenantId, userId },
+      select: { id: true, employeeCode: true, status: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
   }
@@ -224,7 +263,8 @@ export class EmployeeRepository {
       employeeCode: string;
       status: HrEmployeeStatus | null;
     },
-    firstInterval: (employeeId: string) => EmploymentIntervalCreateData
+    firstInterval: (employeeId: string) => EmploymentIntervalCreateData,
+    profile?: EmployeeProfileCreateData | null
   ) {
     return this.prisma.$transaction(async (tx) => {
       const created = await tx.employee.create({
@@ -238,7 +278,30 @@ export class EmployeeRepository {
 
       await tx.employmentRecord.create({ data: firstInterval(created.id) });
 
+      if (profile) {
+        await tx.employeeProfile.create({
+          data: { tenantId: employee.tenantId, employeeId: created.id, ...profile },
+        });
+      }
+
       return created;
+    });
+  }
+
+  /**
+   * Upserts the personal profile of a tenant-scoped employee. Every key in
+   * `data` is written as given — `null` values are REAL clears, which is what
+   * PATCH semantics mean for a one-to-one profile row.
+   */
+  async upsertProfile(
+    tenantId: string,
+    employeeId: string,
+    data: EmployeeProfilePatchData
+  ) {
+    return this.prisma.employeeProfile.upsert({
+      where: { tenantId_employeeId: { tenantId, employeeId } },
+      create: { tenantId, employeeId, ...data },
+      update: data,
     });
   }
 
