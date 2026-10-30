@@ -1123,9 +1123,14 @@ Commerce specifics:
    Left/Right (RTL: arrows reversed visually but follow focus order), `aria-controls`.
    Precedent: `CorrReferralDialog` / `CoreSettingsCenter`.
 5. **Dialogs:** `role="dialog" aria-modal="true" aria-labelledby`; focus moves to the
-   dialog on open, is trapped while open, restored to the opener on close; Escape
-   closes non-destructive dialogs; backdrop click never discards typed form data
-   (explicit «انصراف») **[UX DECISION]**.
+   dialog on open, is trapped while open, restored to the opener on close. **Dismissal is
+   the platform rule** (revised in `PLATFORM-POPUP-DISMISSAL.md` and implemented once in
+   `apps/web/src/hooks/use-dismissable-overlay.ts`): BOTH Escape and a click on the empty
+   backdrop close the surface — the backdrop one never fires for a click inside the panel,
+   so typed form data is still only discarded by a deliberate act, and `onCancel` is where
+   a dirty form asks «discard?» (`CommerceSettingsGuard`). While a mutation is in flight
+   (`pending`) neither path acts. Escape is bound on `document` and only the topmost open
+   popup reacts, so a confirmation raised over a drawer unwinds alone **[UX DECISION]**.
 6. **Live regions:** mutation outcomes announce via `role="status"` (success) /
    `role="alert"` (error) — `HrNotice` pattern; busy submits set `aria-busy`.
 7. **Forms:** every input has a `<label>` (or `aria-label`), errors wired with

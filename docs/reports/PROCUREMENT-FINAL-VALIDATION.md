@@ -4647,3 +4647,295 @@ Step 12 ran 18:10:44Z → 18:12:05Z (81 s); the log contains zero `##[error]` li
 **What this does not establish.** Not that the next run is green. §R-10.6's row 6 is the record of a report-only push going red on a step that had just passed twice with identical `apps/api` sources, and the run that this amendment's own push triggers is again one this file cannot contain (§R-10.8's property, third application). What HAS changed is the failing class: the `e2e-checks` job has now executed four times on this branch, its environment steps have passed every time, and it has failed exactly once on an assertion — the one removed here. A future red at step 12 is evidence about the environment (§R-3) or about a different assertion, and never again evidence about test K's premise.
 
 **Push discipline, obeyed and restated because it was obeyed.** One file, report only — `docs/reports/PROCUREMENT-FINAL-VALIDATION.md`. No spec change, no product code, no workflow, and none of the other 530 entries this workspace's `git status` lists (the `apps/web` edits, the four root `PHASE_A_*` deletions, and the rest) is staged or claimed. §R-10.5's distinction is why this paragraph exists at all: the commit is the artifact, and the run is about the commit.
+
+## S. TRANSFER CLOSURE — 2026-10-20 (session 13): the Purchase module's acceptance matrix, the one gap the commit still carries, and the verdict
+
+This is the campaign's last section, and it is written for the reader §R-11.8 leaves behind. It answers the three questions §R handed to a successor: **is the code the tests ran the code the commit carries** (§S-2); **what, criterion by criterion, has the Purchase module actually been observed to do** (§S-5); and **what does that sum support at handover** (§S-9). It adds no test, changes no product code, provisions no database and deploys nothing — the whole of its output is the text below and one file's modification (§S-10). Every measurement in it is against `ui-redesign` at `6ebdb4c` — `6ebdb4cab95fe757caa791705449156e3ca13481`, *"docs(report): record the hosted verdict §R-11 could not contain — run #15 (be7d2e5) is green"*, committed 2026-10-20 21:46:54 +0330.
+
+### S-1 — What this session did, and the four things it refused to do
+
+| What | How it was measured | Result |
+|---|---|---|
+| A fresh execution attempt on the current source, isolated cluster | two launcher-driven runs of `commerce-lifecycle.e2e-spec.ts` against `localhost:5545` (§S-6) | run 30: `Tests: 64 failed, 64 total`, exit 1; run 31, a repeat through its own launcher: identical. Both in the class §R-11.6 recorded; neither is a code failure and neither yields fresh evidence |
+| The §R-11.7 retarget as a mitigation | **not repeated** | §R-11.5's table already holds the retarget and §R-11.6 already records the same class there. A third attempt would produce nothing §S-6.3 does not already classify |
+| Artifact-versus-worktree reads | `git status --porcelain`, `git diff --numstat`, `git show HEAD:<path>`, and an A/B `docker compose config` render (§S-2, §S-3) | the shared code is byte-identical; the *difference* is three files, counted in §S-3 |
+| Citation reads | `runtime-datasources.ts`, `health.service.spec.ts`, `.github/workflows/ci.yml`, `apps/api/package.json`, the two specs' own test titles | §S-5's matrix cites test names read from the files, not from memory |
+| Writes | — | **one file**: this section. No spec, no product code, no compose, no initdb, no workflow, nothing staged (§S-10) |
+
+**The four things this session refused to do**, each for the reason §R's own record gives:
+
+1. **No third e2e attempt.** Runs 30 and 31 already reproduce the class twice on the current source; §R-11.6 records it on a second cluster and §R-11.5 shows the server was up throughout. Re-running is not evidence-producing, so §S-5 carries run 26's result as *carried* rather than reporting a fresh one as if it were new (LIM-3).
+2. **No edit to the three provisioning files** §S-3 counts. They are a real gap in the committed tree, and the fix is a commit — which is the owner's decision, not a session's (LIM-1).
+3. **No commit and no push.** §R-10.5's distinction is why: the commit is the artifact and the run is about the commit. This section is unpushed, and LIM-8 says what that means for handover rather than letting the reader assume it shipped.
+4. **No deployment, and no write to any populated database.** §L-6.2's steps 2–9 remain unexecuted for want of authorization, §P-8's boundary held all session, and the only cluster contacted was `localhost:5545` — the one `apps/api/.env.e2e` names as expected (§P-2).
+
+### S-2 — The artifact contract, measured: the code under test is the committed code
+
+The claim the rest of this verdict rests on, measured before anything else was concluded from it. `git status --porcelain -- apps/api` returns **twelve untracked paths and zero modified, zero deleted**:
+
+```
+?? apps/api/.env.e2e                        ?? apps/api/prisma/.tmp-prefix-seed.ts
+?? apps/api/.tmp-costcenter-check.sql       ?? apps/api/prisma/.tmp-q1-extract-check.ts
+?? apps/api/.tmp-run-api.ps1                ?? apps/api/prisma/.tmp-q1-probe.ts
+?? apps/api/contract-out.txt                ?? apps/api/prisma/.tmp-q1-probe2.ts
+?? apps/api/lint-out.txt                    ?? apps/api/prisma/.tmp-q1-verify.ts
+?? apps/api/r10-err.txt                     ?? apps/api/unit-out.txt
+```
+
+Eleven are this campaign's own scratch (`.tmp*`, `-out.txt`, `r10-err.txt`) and `apps/api/.env.e2e` is the tracked-by-design harness input that git sees as untracked (§P-2). None is imported by a module and none is referenced by `jest-e2e.json`. Therefore:
+
+**HEAD's `apps/api` is byte-identical to this workspace's `apps/api`.** Every module, every spec, every Prisma schema and its migration directory, `jest-e2e.json`, `package.json`, `Dockerfile.backend` and `.env.example` inside the commit are the bytes every test in this report ran. Three consequences, each a claim this report made earlier and each now carrying its premise:
+
+1. §R-11.8's green hosted gate ran those bytes: `seed-conformance` 7/7, `financial-check-issuance` 28/28, `inventory-entitlement` 6/6, `procurement-real-posting` 11/11 — 52 tests, none of them against a copy of the artifact. `apps/api/package.json:29` enumerates exactly those four specs in `test:e2e:ci`, which is what `.github/workflows/ci.yml:286` runs.
+2. §P-5's local runs 01–29 ran them too, with one named exception window: runs 19 and 21–25 carried the `src`/spec edits §P-6–§P-7 describe, all reverted before run 28 (186 passed / 186, 8 suites, exit 0).
+3. No row of §S-5's matrix can be dismissed as an uncommitted api-side edit, because there is no uncommitted api-side edit to point at.
+
+**What the workspace holds and the commit does not** — counted, not remembered. `git status --porcelain` returns **537 entries: 121 modified, 4 deleted, 412 untracked**.
+
+| Group | Count | Relevance to this transfer |
+|---|---|---|
+| `apps/web/**` | 117 of the 121 modified | the uncommitted UI-redesign line of work; outside this module and outside every e2e gate |
+| `docker-compose.yml`, `infrastructure/postgres/initdb/01-create-databases.sql`, `docs/DEPLOYMENT.md` | 3 of the 121 modified | **the gap** — §S-3 |
+| `docs/PHASE-UI-0-COMMERCE-UX-CONTRACT.md` | 1 modified | the same UI line of work |
+| `PHASE_A_COMPLETION_REPORT.md`, `PHASE_A_FINAL_SUMMARY.txt`, `PHASE_A_FINAL_SUMMARY.zip`, `PHASE_A_REPORT.html` | 4 deleted at the repository root | §R-11.8 records them as not staged; they are still not staged |
+| all 412 untracked paths | — | scratch, run logs, `-out.txt` captures, five untracked `docs/*.md`, and the twelve above — none claimed by this section |
+| `docs/reports/PROCUREMENT-FINAL-VALIDATION.md` | 0 before this append | identical to HEAD (`git diff --numstat` returns nothing); this append is its only change |
+
+### S-3 — The gap in the committed tree, every number measured
+
+Three files, and it is a provisioning-and-documentation gap rather than a code gap: §S-2 puts every line of `apps/api` on both sides of it.
+
+| File | HEAD | Worktree | Diffstat | What the difference does |
+|---|---|---|---|---|
+| `docker-compose.yml` | 0 × `INVENTORY_DATABASE_URL` | 2 × (one comment, one variable) | 13 insertions, 0 deletions | the committed definition's `api` service never sets a datasource the runtime policy declares **required** |
+| `infrastructure/postgres/initdb/01-create-databases.sql` | 0 × `inventory_db` | 4 × (three comment lines, one `CREATE DATABASE`) | 11 insertions, 0 deletions | on a **fresh** volume the initdb script creates eight of the nine owner databases |
+| `docs/DEPLOYMENT.md` | "Seven databases", "all six Prisma clients", a six-owner `db:migrate` order, "all six owners"; no `finance_db` row, no `inventory_db` row | "Nine databases", both rows added, the nine-owner order | 29 insertions, 4 deletions | the committed deployment document is stale for `finance_db` **as well as** `inventory_db`, and its `db:migrate` description omits `production`, `financial` and `inventory` |
+| **total** | | | **53 insertions, 4 deletions** (`git diff --numstat`) | |
+
+The runtime consequence is rendered rather than inferred from the YAML's prose. Both definitions were passed to `docker compose config`, which exited 0 on each — so both are valid Compose — and the rendered output was counted:
+
+```
+HEAD (the commit):  docker compose -f <git show HEAD:docker-compose.yml> config
+   exit 0 — INVENTORY_DATABASE_URL: 0 occurrences      FINANCE_DATABASE_URL: 1 occurrence
+worktree:           docker compose -f docker-compose.yml config
+   exit 0 — INVENTORY_DATABASE_URL: 1 occurrence
+     INVENTORY_DATABASE_URL: postgresql://aria_user:aria_password@postgres:5432/inventory_db
+```
+
+The neighbour's single occurrence is the control that makes the zero meaningful: the render is complete enough to carry *another* datasource, so the absence of this one is specific to it and not an artefact of the command. What that absence costs is a declared property of the runtime, not a prediction: `apps/api/src/runtime-datasources.ts:194` reads `INVENTORY_DATABASE_URL: 'required'`, `health.service.spec.ts:111` and `:145` assert `ok('inventoryDatabase', 'required')`, and §L-6.2's step 2 already records the boot refusal this produces — *"the api container refuses to boot (hard `required` datasource, §K-3)"*. A committed definition that omits the variable therefore describes a stack whose `api` service cannot start until an operator supplies it by hand.
+
+Two smaller inconsistencies in the same family were found while counting, and both are recorded rather than judged:
+
+- **The committed harness comments still say six.** `apps/api/test/global-setup.ts:24` reads *"It provisions the SIX owned databases"* and `:48` *"Run per-owner Prisma migrations for all six datasources"*, while the same file's loop migrates **nine** — the nine `No pending migrations to apply.` lines §S-6.1 quotes are that file's own output. The file is unmodified versus HEAD (§S-2), so the stale count is in the commit. It is a comment, not a contract: no assertion reads it, and the migrated set is derived from the policy.
+- **The api template's `inventory_db` stub points at a different cluster port than its eight siblings.** `git show HEAD:apps/api/.env.example` gives the other datasources `localhost:5433` and `inventory_db` `localhost:15433` with the user `aria_dev_local`. `15433` is this workspace's *development* cluster (`ariya-dev-postgres`, system id `7696399482676613158`, a FORBIDDEN target — §P-2, §Q-4), and `5433` is the compose-published port the other eight use. Intent unknown; the file is a template whose header says *"Copy this file to BOTH .env and .env.local"*, and the deployed runtime receives its URLs from the orchestrator, so this is a reader-facing inconsistency and not a runtime defect. It is listed here because a receiving team copying the template is exactly the failure mode this section is about.
+
+Committing the three files is a decision this session did not take (LIM-1); §S-4 states where that decision reaches and where it does not.
+
+### S-4 — Where that gap reaches, and where it does not
+
+Four reach statements, each resting on a section already in this file rather than on a preference about deploy hygiene.
+
+**It does not reach the pinned deployment.** §L-6.1 fixes the deployed definition *outside* this repository (`E:\ERP`), and §L-6.2 already lists the steps that deployment needs: step 2 creates `inventory_db` on the target cluster, step 3 supplies `INVENTORY_DATABASE_URL` through the operator's environment rather than a tracked file. Those are the acts the worktree's two edits automate, so for the pinned environment the gap is a missed automation of steps the runbook already requires — not a missing step. The volume fact reinforces it: initdb runs only on a **fresh** volume (§L-6.1, and `docs/DEPLOYMENT.md`'s own text says so), so on `E:\ERP`'s existing volume the manual `CREATE DATABASE` is the only route whether or not that line is committed.
+
+**It does not reach the artifact.** The rebuilt image (§L-2, §L-3, digest-verified) carries `prisma/inventory` for every implemented owner and can migrate its own database: §L-4 proved `npm run prisma:migrate:inventory` resolves the right project locally *and* inside the isolated runtime. The image does not read the repository's compose file, and §L-3's contents list is a statement about the image rather than about the compose file that built it.
+
+**It does not reach CI.** `.github/workflows/ci.yml:182-184` creates nine databases by name — `finance_db` and `inventory_db` among them — before `npm run db:migrate --workspace=apps/api` (`:208`); three jobs export `INVENTORY_DATABASE_URL` (`:218`, `:231`, `:299`); and the harness step at `:285` fails the job if any of the nine owner URLs is absent from the environment. The hosted gate provisions from the workflow, not from the committed compose file or initdb script — which is why §R-11.8's green and §S-3's zero coexist without contradiction.
+
+**It does reach a bring-up from the committed tree.** A team that runs the committed `docker-compose.yml` against a fresh volume, guided by the committed `docs/DEPLOYMENT.md`, gets three things §S-3 measured: eight owner databases instead of nine; an `api` service whose rendered environment has no `INVENTORY_DATABASE_URL`; and a document that calls the stack seven databases and six owners. Combined with `runtime-datasources.ts:194`'s `required`, the observable result is a stack whose `api` container refuses to serve (§L-6.2 step 2's own words). That is the single FAIL row of §S-5's matrix, and LIM-1 is the file list that closes it.
+
+**What this does not establish.** Not that any particular receiving team is blocked. Which path that team takes — the committed tree, or the pinned deployment's runbook — is the *transfer's own definition* rather than a property of the artifact, and §S-9 states plainly which of the two this verdict is written against. The measurement above is what lets that sentence be written instead of a guess.
+
+### S-5 — The Purchase acceptance matrix
+
+Every row is finite, cited to the artifact's own test titles and to the run that measured it, and labelled with one of six statuses defined here so that the next reader cannot widen them by accident:
+
+- **PASS (hosted)** — measured in §R-11.8's green `e2e-checks` job, on the commit, in CI.
+- **PASS (local)** — measured in this campaign's own runs, on the same bytes (§S-2), on the isolated cluster.
+- **PASS (carried)** — measured earlier in the campaign and not re-measured here, with the reason §S-6 gives.
+- **FAIL** — measured, and the measurement is a defect.
+- **NOT VERIFIED** — no measurement exists, at any time, in any environment.
+- **NOT APPLICABLE** — the premise the row needs does not hold here (§P-5.2's precedent for the word).
+
+The citations are the specs' own `it(...)` titles, read from the files: `procurement-real-posting.e2e-spec.ts` (`:353` describe, `:577`–`:1003` A–K) and `commerce-lifecycle.e2e-spec.ts` (`:455`, `:1463`, `:1803`, `:2147`, `:2591`, `:3563`, `:3928` describes, 64 tests).
+
+#### S-5.1 The matrix
+
+A row's status is its **strongest** evidence, not an average; where a row's evidence spans hosted and local, the cell says which is which.
+
+| # | Acceptance criterion | Evidence, cited to the artifact's own test titles | Status |
+|---|---|---|---|
+| AC-01 | A partial receipt yields exactly ONE posting, ONE attempt, ONE movement and ONE balance cell | `procurement-real-posting` **D** `:629` in the hosted gate (§R-11.8: 11 passed / 11); corroborated locally by `commerce-lifecycle` **V-B** `:1007` | **PASS (hosted)** |
+| AC-02 | The remainder of the line posts a SECOND movement, and an over-receipt is refused — and written nowhere | `procurement-real-posting` **E** `:720` (over-receipt → 409); `commerce-lifecycle` **V-B** `:1007` | **PASS (hosted)** |
+| AC-03 | Retrying a posting is idempotent: one movement, one attempt, and the ledger refuses a second | `procurement-real-posting` **F** `:783` | **PASS (hosted)** |
+| AC-04 | A compensating line posts the OUTBOUND movement and decrements the same cell | `procurement-real-posting` **G** `:856`; `commerce-lifecycle` **W3-C** `:2654` (*"net received is the fact"*) | **PASS (hosted)** |
+| AC-05 | Finance creates a check request against the **real** purchase-order number, stored in `finance_db` against the requester — bridge-resolved, never free text | `procurement-real-posting` **H** `:909` — 201, `CHECK_REQUEST_STATUS.DRAFT`, `orderReference === docA.documentNumber`, then the row read back from `finance_db` with its `tenantId` and `requesterUserId` | **PASS (hosted)** |
+| AC-06 | Finance refuses an unknown order number, a missing one, and another tenant's — and stores nothing for the refused tenant | `procurement-real-posting` **I** `:942` — three refusals with their own codes (`CHECK_REQUEST_ORDER_REFERENCE_UNKNOWN`, `..._REQUIRED`) and `count({ tenantId: B }) === 0` | **PASS (hosted)** |
+| AC-07 | Tenant isolation: a second tenant runs the same flow into its own rows and cannot reach the first's; a foreign purchase id leaks nothing | `procurement-real-posting` **K** `:1003` (hosted); `commerce-lifecycle` **C7-H** `:3894` (foreign purchase id → 404, *no* audit count or event leakage) and **W3-J** `:3406` (the merged `/history` is tenant-scoped; local) | **PASS (hosted for K; local for C7-H/W3-J)** |
+| AC-08 | Authorization is enforced before any act: anonymous 401, role-less 403 on **both** write surfaces, and the refusals change nothing | `procurement-real-posting` **J** `:981` (401, 403 on receipt, 403 on retry, on-hand unchanged); `commerce-lifecycle` **C2-C** `:1611` (*"authenticates, entitles and checks the permission before any act"*) | **PASS (hosted)** |
+| AC-09 | Every lifecycle move travels through the audit and notification ports; an audit outage answers 503 `AUDIT_READ_FAILED` rather than an empty history; paging is deterministic, duplicate-free and lossless | `commerce-lifecycle` **V-seam** `:1435`, **C7-G** `:3868`, **C7-F** `:3824` | **PASS (local)** |
+| AC-10 | The posting facade and the order-reference bridge are the **real** providers — no double in the graph | `procurement-real-posting` **A** `:577` | **PASS (hosted)** |
+| AC-11 | The receiving catalogue is created over Inventory HTTP and persisted in `inventory_db` | `procurement-real-posting` **B** `:593` | **PASS (hosted)** |
+| AC-12 | A purchase document with a STOCKED line reaches SUBMITTED | `procurement-real-posting` **C** `:614` | **PASS (hosted)** |
+| AC-13 | The purchase completion policy and the CLOSED transition; the confirmed-closure rule and status-event history | `commerce-lifecycle` **C4-R** `:2147` and **W3** `:2591` | **PASS (local)** |
+| AC-14 | A full receipt with money still owed **refuses** — a receipt record is not settlement | `commerce-lifecycle` **W3-B** `:2642` | **PASS (local)** |
+| AC-15 | The price-quotation confirm/return loop end to end (GAP-6) | `commerce-lifecycle` `:3928` describe, its own scope | **PASS (local)** |
+| AC-16 | The 64-test lifecycle suite re-measured on the **current** source | runs 30 and 31: `Tests: 64 failed, 64 total`, every failure at boot (§S-6) | **NOT VERIFIED (fresh)** — carried: run 26, **70 passed / 70**, exit 0 (§P-5), and runs 04 and 17 before it |
+| AC-17 | The wired CI gate on the commit | §R-11.8's green job: `seed-conformance` 7/7, `financial-check-issuance` 28/28, `inventory-entitlement` 6/6, `procurement-real-posting` 11/11 | **PASS (hosted)** |
+| AC-18 | Bring-up from the committed tree: compose + initdb + `docs/DEPLOYMENT.md` | §S-3's render A/B — 0 × `INVENTORY_DATABASE_URL`, eight of nine databases, a document that says seven databases and six owners | **FAIL** (the one FAIL row; LIM-1 closes it) |
+| AC-19 | Deployment into the pinned environment | §L-6.2's steps 2–9, **all unexecuted** | **NOT VERIFIED** |
+| AC-20 | Backup and restore **in the deployed environment** | §K-9's drill executed on the isolated cluster; §H holds the policy; retention, dump target and restore target still need an owner | **NOT VERIFIED** (the procedure itself is PASS locally) |
+| AC-21 | Undoing a bad migration — a schema rollback | §L-6.3: no down-migration exists and none was tested | **NOT VERIFIED** |
+| AC-22 | Concurrency, load, and multi-tenant volume on the posting path | no section of this report measures any of the three | **NOT VERIFIED** |
+| AC-23 | `module-entitlement-runtime.e2e-spec.ts` — the runtime entitlement closure | §P-5.2: its premise (162 D16-seeded tenants in a live `core_db`) does not hold in a disposable cluster | **NOT APPLICABLE** |
+
+**The count, stated plainly.** 23 rows: **16 PASS** (11 hosted, 4 local, and AC-07 carrying both), **1 FAIL** (AC-18), **5 NOT VERIFIED** (AC-16, AC-19, AC-20, AC-21, AC-22), **1 NOT APPLICABLE** (AC-23). Nothing in the table is inferred from another row: AC-01 ... AC-15 and AC-17 each name the assertion that measured them, and AC-16 ... AC-22 each name the absence.
+
+**What the matrix does not measure, said once so no reader has to infer it.** Every PASS above is a statement about *behaviour on a disposable, freshly-migrated cluster*, observed either on GitHub's runner or in this workspace, at the sizes the fixtures create (a handful of tenants, one or two documents, single-process `--runInBand`). None of it is a statement about throughput, contention, a populated production-lineage database, or the deployed topology — those are AC-19 through AC-22, and they are listed rather than implied.
+
+### S-6 — The fresh attempt that failed, classified rather than excused
+
+#### S-6.1 What the two runs' own logs say
+
+Both logs sit in `.tmp-P2-logs/`, each produced by a launcher that echoes its own exit code, exactly as §P-5's runs were. Counts below are `Select-String`-measured over each log's whole text, not sampled:
+
+| Run | Log | Size | `[E2E] Cluster identity matches the expected test cluster.` | `No pending migrations to apply.` | `Can't reach database server` | Exit and last line |
+|---|---|---|---|---|---|---|
+| 30 | `30-commerce-lifecycle-current-source.log` | 9,770,458 B | 1 | 9 | 128 | 1 — `Tests: 64 failed, 64 total` |
+| 31 | `31-commerce-lifecycle-retry.log` | 4,955,097 B | 1 | 9 | 65 | 1 — `Tests: 64 failed, 64 total` |
+
+The three middle columns together are the whole finding. **Inside each single process**, `test/global-setup.ts` attested the cluster §P-2 pins and reported `No pending migrations to apply.` **nine times** — once per owner — and every one of the 64 tests then died trying to reach that same server. A global setup that runs nine per-owner migrations cannot have done so against an unreachable server; a suite that afterwards cannot open a connection to it is describing the transport between the process and the server, not the server's state.
+
+`Tests: 64 failed, 64 total` with no assertion output anywhere is the signature of a boot failure rather than a functional one, and it is the same shape §R-11.6 recorded five times (three of five attempts "died at boot"). §R-11.6 also records, from the other cluster, that the server was up throughout — `RestartCount=0`, `select 1` → `1`, no docker events in 30 minutes, no port pile-up — which is why that section attributes the failures to the transport instead of reporting a database outage.
+
+#### S-6.2 What the cluster was doing while they ran
+
+Measured in this session, after the runs, all against the same container:
+
+| Observation | Command | Result |
+|---|---|---|
+| Container state | `docker inspect aria-e2e-postgres --format '{{.State.Status}} {{.State.StartedAt}} {{.RestartCount}}'` | `running`, started `2026-10-19T17:46:15Z` (≈26 h before the measurement), `RestartCount=0`, image `pgvector/pgvector:pg16` |
+| Is the server the pinned one | `... psql -U aria_user -d postgres -tA -c 'select system_identifier from pg_control_system()'` | `7698436718383018022` — **equal** to `E2E_PG_EXPECTED_SYSTEM_ID` in `apps/api/.env.e2e`, so the answering server is the cluster §P-2 pins and not a stranger on a reused port |
+| SQL reachable | `... psql -U aria_user -d commerce_db -tA -c 'select 1'` | `1` |
+| Connection budget | `select count(*) from pg_stat_activity` / `show max_connections` | 6 sessions / 100 — not saturated, and not near it |
+| Host transport | `New-Object System.Net.Sockets.TcpClient` + `ConnectAsync('127.0.0.1',5545)`, 3 s budget | `True` |
+| Health endpoint | `docker inspect ... .State.Health` | **no such key** — this container defines no healthcheck, so `healthy` is not an available claim for it; state, SQL and TCP are what can be asserted |
+
+So the cluster was running, identifiable, query-able, unsaturated and reachable from the host while two consecutive 64-test runs could not open a connection to it. That is a statement about the *process-to-server transport* and nothing else — and it is the same conclusion §R-11.5's table reaches for the other cluster by a different route, which is why the class is one class and not two.
+
+#### S-6.3 Why the attempts stopped, and what stopping costs
+
+§R-11.7 had already retargeted to `localhost:5546` (`aria-r11-pg`, system id `7698802747575025714`) and §R-11.6 records the identical class there — five local attempts in that section, three of them dying at boot. That is what makes the retarget not a mitigation: the class is neither port-specific nor container-specific, and a third attempt here would add a third instance of a phenomenon that already has seven instances and no mechanism. **The decision was to stop**, because a run that cannot produce a measurement is not evidence, and re-running a suite whose failure is upstream of its first assertion does not change the artifact.
+
+What stopping costs is named in §S-5 rather than hidden: **AC-16 is NOT VERIFIED (fresh)**. The newest green of the 64-test lifecycle suite remains run 26 (70 passed / 70, 2 suites, exit 0 — §P-5), with runs 04, 17 and 23 before it and run 28 (186 passed / 186, 8 suites) after the `src` revert; and the commit's own wired gate is green for its 52 tests. So the module's *regression* claim at handover rests on a **carried** green plus a fresh hosted gate — not on a fresh local lifecycle run — and LIM-3 states that in those words.
+
+**What this does not establish.** Not that the artifact's suite is broken, and not that the cluster is: both directions are excluded by the same two runs (§S-6.1's nine migrations, §S-6.2's reachability). It also does not explain the transport failure, and no attempt was made to "fix" it by editing anything — nothing in the artifact was changed to make a run pass, at any point in this session.
+
+### S-7 — The transfer-readiness checklist
+
+The eight things a receiving team needs, each marked with what this campaign measured and what it did not.
+
+| Item | What exists, cited | Status |
+|---|---|---|
+| Build from source | §L-2's rebuild and §L-3's contents list — the image carries `prisma/<owner>` for every implemented owner and was digest-verified on the isolated runtime; `Dockerfile.backend` runs `npm run build --workspace=apps/api`, which generates all nine clients and compiles `dist/` | **PASS** |
+| Migration ordering | one order, stated on three surfaces: `core → cms → observability → correspondence → hr → commerce → production → financial → inventory`, per-owner `prisma migrate deploy`, no command touching another owner's database. §L-4 proved `prisma:migrate:inventory` resolves its own project locally *and* inside the runtime; §E and §K-8 record the isolated cluster at nine owners / zero pending | **PASS**, with **LIM-1** for the two *committed* surfaces (initdb and the doc), since only the worktree carries the nine-owner text |
+| Environment variables | the runtime needs nine owner URLs (§K-3, §L-6.2); `apps/api/.env.example` at HEAD documents all nine (§S-3 notes the `inventory_db` stub's port); CI fails the job if any of the nine is absent (`ci.yml:285`) | **PASS** for the api template; **LIM-1** for the committed compose file |
+| Health and readiness | `health.service.spec.ts` asserts `ok('inventoryDatabase', 'required')`; `docs/DEPLOYMENT.md` describes the api's healthcheck as bound to its *"datasource answers"*, `web` on `/` and `nginx` on `/health`; §K-3 is the measurement on the isolated runtime | **PASS** on the isolated runtime; **NOT VERIFIED** in a deployment (AC-19) |
+| Backup and restore | §K-9's drill on the isolated cluster; §H's policy | procedure **PASS** locally; owner, retention, dump target and a deployed drill are undecided — **LIM-4** |
+| Rollback | §L-6.3 documents what rollback cannot do here; no down-migration exists and none was tested | **NOT VERIFIED** — **LIM-5** |
+| Monitoring and the outbox | §L-7's retired image still hot-looping the outbox; §M-4's before-baseline; the cutoff-scoped acceptance query re-verified at T4 (§L-11.3) | **baseline only**: the "after" sample requires the deploy — **LIM-6** |
+| Isolation, secrets, targets | §P-2's three-way isolation proof; the two FORBIDDEN system ids; `INVENTORY_DATABASE_URL` supplied by the orchestrator and never committed | **PASS** |
+
+Two rows of that table are worth a sentence each, because they are the ones a checklist invites a reader to over-read. **Build** is PASS because the image exists and was inspected, not because anyone built it in the pinned environment — §L-2 built it here, on this host. **Migration ordering** is PASS as a property of the commands and a measurement of their resolution, not as a record of a production run: the nine-owner order has been executed against disposable clusters (§P-5's runs, §S-6.1's nine `No pending migrations`), which is exactly the environment the arriving database is not.
+
+### S-8 — Limitations carried by this verdict
+
+Each limitation is a thing a receiving team must act on, own, or accept — written so that accepting it is a decision rather than an oversight. They are labelled `LIM-1` … `LIM-9` deliberately: this report already uses §L-1 … §L-11 for Section L's own parts, and a bare `L-1` here would read as that section rather than as this list. Where a limitation rests on a section, it names it.
+
+**LIM-1 — The three provisioning files are uncommitted, and the committed tree's bring-up path is incomplete.** `docker-compose.yml` (13 insertions, 0 deletions), `initdb/01-create-databases.sql` (11/0) and `docs/DEPLOYMENT.md` (29/4) — 53 insertions and 4 deletions in total — carry the nine-owner text in the worktree only; the first two are untracked and the third is modified. This is the file list behind AC-18's FAIL and §S-4's fourth reach statement. It does not touch the pinned deployment (§L-6.1/§L-6.2), the rebuilt image (§L-2/§L-3), or the hosted gate (§R-11.8 / `ci.yml:182-184`, `:285`). **Owner decision required**: commit these three files as one isolated change (a reviewed, non-deploying commit that would turn AC-18 to PASS) or accept them as a transfer limitation and hand the edits over outside git. Until that decision is made, this report records the gap as open and measured, not as resolved.
+
+**LIM-2 — The 64-test lifecycle suite is not one of the specs the wired CI gate runs.** The gate step (`.github/workflows/ci.yml:286`) invokes `npm run test:e2e:ci` (`apps/api/package.json:29`), whose four specs are the ones §R-11.8 measured: `seed-conformance` 7, `financial-check-issuance` 28, `inventory-entitlement` 6, `procurement-real-posting` 11 — 52 tests. `commerce-lifecycle.e2e-spec.ts`, the suite that carries AC-09, AC-13, AC-14 and AC-15 as well as the tenant-history rows of AC-07, is **not** in that set, so nothing in CI re-runs it when `apps/api/src` changes. Its coverage at handover therefore depends on a person remembering to run it locally, which is precisely the state §S-6's two runs found it in.
+
+**LIM-3 — No fresh local measurement of the 64-test lifecycle suite exists for the current bytes.** AC-16 is `NOT VERIFIED (fresh)`: runs 30 and 31 both returned `Tests: 64 failed, 64 total` at the transport layer (§S-6.1/§S-6.2), before any assertion, and a third attempt was refused as non-evidence-producing (§S-6.3). The suite's newest green is run 26 (70 passed / 70, exit 0), with runs 04, 17 and 23 before it; run 28 (186 passed / 186, 8 suites) postdates the `src` revert. The four specs the gate *does* run are green on the commit (§R-11.8). So the lifecycle suite's regression evidence is **carried**, not fresh, and the receiving team should treat the first local run of it as a piece of acceptance work rather than a formality.
+
+**LIM-4 — Backup and restore have a tested procedure and no owner.** §K-9 executed the dump/restore drill against the isolated cluster and §H records the policy, but retention period, dump destination, restore target and the person accountable for the drill in the deployed environment are all still unassigned — AC-20. This is the limitation most likely to be forgotten, because the *procedure* row reads PASS and only the *ownership* row is empty.
+
+**LIM-5 — Rollback of a bad migration was not tested, because no down-migration exists.** §L-6.3 states the limit; nothing in the repository implements or tests a schema rollback, and the campaign did not attempt one — AC-21. A receiving team that needs rollback has to decide between a database-level restore (§K-9's procedure, LIM-4's missing owner) and writing down-migrations, and should make that choice before the first production migration rather than after it.
+
+**LIM-6 — The monitoring "after" sample cannot exist before the deploy.** §M-4's baseline and §L-11.3's cutoff-scoped acceptance query are measured; the comparison that would show the outbox draining, or not, in the pinned environment requires AC-19's deploy to have happened. §L-7's retired image still hot-looping the outbox is the standing evidence that this metric is live rather than theoretical. Nothing about the artifact blocks this; it is simply downstream of an action this session was not permitted to take.
+
+**LIM-7 — The two runs' failure is unexplained, and the retarget was disproven as a mitigation.** §S-6.2 excludes the pinned cluster's state, saturation and reachability; §R-11.6 and §R-11.7 exclude the port and the container; §S-6.1's nine completed migrations in the same process exclude the artifact's own setup from "unreachable server". What remains is not identified — and the sharpest form of the puzzle is that in each run the *same process* reached the server well enough for nine per-owner migrations to report `No pending migrations to apply.` and then failed to open a connection for all 64 tests. This report names that as open, rather than labelling it "transport" and closing it. The consequence is LIM-3: one carried green stands in for a fresh lifecycle measurement.
+
+**LIM-8 — This section is unpushed, so the handover's own record is not yet in the repository's history.** §S-1's fourth refusal: the session neither committed nor pushed, because §R-10.5's distinction makes the commit the artifact and the run a statement about the commit. Every measurement in §S is reproducible from the tree as it stands (§S-10 lists the commands), but a receiving team that clones the remote will not see §S-4's gap analysis, §S-5's matrix or §S-9's verdict until the owner commits this file. That is a deliberate handover step, not an oversight — and it is the same step that would carry LIM-1's three files if the owner takes that decision.
+
+**LIM-9 — The two committed text inconsistencies §S-3 records.** `test/global-setup.ts:24` and `:48` still say *SIX*/*six* owners where the file migrates nine, and `.env.example:360` gives the inventory datasource a **different user** and the FORBIDDEN dev-cluster port `localhost:15433` where its eight siblings use `localhost:5433`. §S-3 has the measurements and the exact strings; the limitation is that these are reader-facing and unfixed, in a repository whose receiving team will copy the template. Neither is behavioural: no assertion reads either text, and the deployed runtime receives its URLs from the orchestrator rather than from a tracked file.
+
+
+### S-9 — The verdict
+
+#### S-9.1 What this verdict is a verdict about
+
+The subject is the **Purchase / Procurement module's transfer-acceptance**, assessed on the committed artifact: `ui-redesign` at `6ebdb4c`, `apps/api` at HEAD byte-identical to the worktree (§S-2), with the hosted gate green on those bytes (AC-17, §R-11.8). Two transfer paths exist, and §S-4's measurements separate them, so the verdict names both instead of averaging them:
+
+- **Path A — bring the stack up from the committed tree**: clone, read `docs/DEPLOYMENT.md`, run `docker-compose.yml`; the initdb script provisions on a fresh volume. **This is the path AC-18 FAILs.**
+- **Path B — deploy the artifact into the pinned environment** following §L-6.2's runbook: the operator creates `inventory_db` and supplies the nine datasource URLs; the image migrates its own databases. **AC-18 does not touch this path.**
+
+The verdict is written against **the committed artifact as the deliverable, with path A inside the transfer's scope** — because "clone the repository and bring it up" is the first thing a receiving team attempts, and a delivery that only works when the reader ignores two of its own files is not a completed transfer. That is why the verdict carries a qualifier instead of standing alone, and why the qualifier's content is a three-file decision rather than a code change.
+
+#### S-9.2 The verdict: **READY WITH LIMITATIONS**
+
+The three states are separated by measurements, not by tone. **NOT READY** would need either a broken artifact contract or acceptance rows the evidence contradicts: §S-2 measured the first and found the bytes the tests ran identical to the bytes the commit carries, and §S-5's 16 PASS rows each name the assertion that produced them — including a fresh, hosted, commit-pinned gate of 52 tests over four specs (§R-11.8), and the two rows that prove the graph under test is *real* rather than doubled (AC-10's posting facade and order-reference bridge, AC-11's catalogue created over Inventory HTTP). **READY**, unqualified, would need AC-18 to pass and AC-19 to have been executed; AC-18 is the one FAIL and AC-19 is untouched, so an unqualified READY would be a claim the measurements do not support. What remains is the middle state, and it is the only one the evidence reaches.
+
+Stated as a handover sentence: **the Purchase module is fit to transfer, its deployment path is documented and unaffected, and the delivered tree's self-host path is incomplete by exactly three files — 53 insertions and 4 deletions — whose resolution is an owner decision rather than a code defect (LIM-1).** Behind that sentence: 16 PASS (AC-01 … AC-15, AC-17), 1 FAIL (AC-18), 5 NOT VERIFIED (AC-16, AC-19 … AC-22), 1 NOT APPLICABLE (AC-23); and nine limitations, of which LIM-1 needs a decision, LIM-2, LIM-3 and LIM-7 describe evidence carried rather than fresh, LIM-4, LIM-5, LIM-6 and LIM-9 need owners or edits, and LIM-8 records that this section is still unpushed.
+
+#### S-9.3 What would change this verdict
+
+A verdict that cannot be moved by a measurement is an opinion. Each row below names the measurement that would move it, and none of them requires re-reading the code:
+
+| Trigger | What would be measured | Verdict becomes |
+|---|---|---|
+| The owner commits the three files as one isolated change (LIM-1) | a `docker compose config` re-render of the *committed* file showing `INVENTORY_DATABASE_URL: 1` and a nine-line initdb script | **READY** for paths A *and* B; the qualifier survives, its content narrowed to AC-16 and AC-19 … AC-22 |
+| A fresh lifecycle run reaches its assertions and passes | `commerce-lifecycle.e2e-spec.ts` green on the current bytes | unchanged verdict; LIM-3 and half of LIM-7 drop away |
+| A fresh lifecycle run fails **with assertion output** | any of AC-09, AC-13, AC-14, AC-15 red for a reason other than boot | **NOT READY** — their only local support would be contradicted, and the carried green would stop being usable evidence |
+| §L-6.2's steps are executed and the `api` container boots and answers | AC-19's deploy, `health` beyond the boot refusal | an unqualified **READY** comes within reach; LIM-4's ownership question then decides whether it is reached |
+| A deployment boots without `INVENTORY_DATABASE_URL` being supplied | AC-19 with the variable absent and no boot refusal | **NOT READY** — the `required` policy would be wrong, and §S-3's zero would stop being a defect |
+| The transfer is defined as **path A only** — the committed tree *is* the contract | a definition, not a measurement | today's state is **NOT READY** until LIM-1 is resolved; this row is why §S-9.1 states the scope it was written against |
+
+**The one decision this section asks for.** LIM-1: commit `docker-compose.yml`, `infrastructure/postgres/initdb/01-create-databases.sql` and `docs/DEPLOYMENT.md` as one isolated, non-deploying change — or accept them as a documented transfer limitation and hand the three files over outside git. Either answer is compatible with the verdict above; what is not compatible is leaving the decision unrecorded, because the row AC-18 currently reads FAIL and a receiving team cannot tell whether that is a known gap or an unknown one.
+
+#### S-9.4 What this verdict is **not**
+
+1. **Not a deployment authorization.** §L-6.2's steps 2–9 remain AWAITING AUTHORIZATION; no populated database was written, no environment was deployed, and the only cluster contacted was `localhost:5545` (§P-2, §P-8).
+2. **Not a statement about production data or the deployed topology.** AC-19 … AC-22 are `NOT VERIFIED` in every environment, and §S-5's closing note bounds what a PASS here even means: disposable, freshly-migrated clusters at fixture scale.
+3. **Not a verdict on modules other than Purchase / Procurement.** The other owners' states live in their own sections (§E, §K-8, §P-5, §R-11); where a row above borrows their evidence, the row says which.
+4. **Not a claim that the transport class is benign.** LIM-7 names it as unexplained, including the anomaly that nine migrations completed inside the same process that then failed to open a connection — and a green hosted gate does not explain it, it only means the class was not hit on that runner.
+5. **Not a re-verification of the 64-test lifecycle suite** (LIM-3), and **not a claim about throughput, concurrency or volume** (AC-22). The comments and template inconsistency §S-3 records (LIM-9) are also recorded, not repaired: this section changed no product code, no spec, no compose file, no initdb script and no workflow.
+
+### S-10 — Reproducing this section, and the integrity of the append
+
+**What changed.** One file: this one, and only by appending. No spec, no product code, no `docker-compose.yml`, no initdb script, no workflow, no committed fixture — and `git status --porcelain -- apps/api` re-measured after this append returns the same twelve untracked paths, zero modified and zero deleted (§S-2). The two untracked scratch files this section created (`.tmp-S-section.md`, the draft that was appended, and `.tmp-head-compose.yml`, command 3's `HEAD` render input) are left in place, and `git diff --no-index` between that draft and the text that landed in this file reports 5 insertions and 5 deletions — three causes: the blank separator line inserted before the heading, the blank line removed from inside §S-5.1's matrix so that all 23 rows form one table, and four of §S-10's own count lines (the `What changed` sentence, the bytes row, the two-notes paragraph and command 2), which were set from measurements taken after the append.
+
+**The append, measured.**
+
+| | Before this section | After this section |
+|---|---|---|
+| Bytes | 416,457 | 464,353 |
+| Lines (CRLF-terminated) | 4,649 | 4,941 |
+| Bare LF | 0 | 0 |
+| `U+FFFD` replacement characters | 0 | 0 |
+| Code-fence markers (must be even) | 110 | 114 |
+| SHA-256 | `596D8B2DD6E2077DE90F6FB66DC50D435C06187894885FEC76695E4BBCA12861` | **deliberately not recorded here** |
+
+Two notes on that table, because both are choices rather than omissions. The append-only proof is the numstat, not the byte count: `git diff --numstat -- docs/reports/PROCUREMENT-FINAL-VALIDATION.md` reads **292 insertions, 0 deletions** — a `0` in the second column cannot be produced by an edit that removes or rewrites a line. And the post-append digest is not recorded *inside* the file on purpose: a document cannot contain its own post-edit digest, since writing one would itself change the digest it names. What a reader can verify instead is the pre-append digest above (`596D…2861` hashes this file's **worktree bytes** as they stood immediately before the append — CRLF, 416,457 bytes; `HEAD`'s blob holds the same content LF-normalised at 411,808 bytes, because this clone runs `core.autocrlf=true`, so `git show HEAD:…` will not reproduce that digest), the insertions-only numstat, and the counts in the rows — all from the commands below.
+
+**The commands, in the order they were run.** They are the whole of this section's evidence; nothing in §S-1 … §S-9 rests on a measurement that is not produced by one of them or by a section they cite.
+
+1. `git status --porcelain -- apps/api` — 12 untracked, 0 modified, 0 deleted (§S-2).
+2. `git status --porcelain` (whole workspace) and `git diff --numstat` — 539 entries when taken (122 modified — this file among them, 4 deleted, 413 untracked; the untracked set carries §S-3's initdb file plus §S's own two scratch files, per the note above); the three-file difference §S-3 counts.
+3. `git show HEAD:docker-compose.yml > .tmp-head-compose.yml` then `docker compose -f .tmp-head-compose.yml config` and `docker compose -f docker-compose.yml config`, each piped through a count of `INVENTORY_DATABASE_URL` with `FINANCE_DATABASE_URL` as the control — exit 0 both sides, 0 vs 1 (§S-3).
+4. `git show HEAD:apps/api/.env.example | Select-String 'inventory_db'` — line 360, `localhost:15433` (§S-3, LIM-9).
+5. `docker exec aria-e2e-postgres psql -U aria_user -d postgres -tA -c 'select system_identifier from pg_control_system()'` — `7698436718383018022`, equal to `E2E_PG_EXPECTED_SYSTEM_ID` (§S-6.2).
+6. `Select-String -Path .tmp-P2-logs/30-*.log, .tmp-P2-logs/31-*.log -Pattern "No pending migrations|Can't reach database server|Cluster identity matches"` — 9, 128 and 1 for run 30; 9, 65 and 1 for run 31 (§S-6.1).
+7. `Select-String -Path 'apps/api/package.json' -Pattern 'test:e2e'` and `Select-String -Path '.github/workflows/ci.yml' -Pattern 'test:e2e:ci'` — the four specs the wired gate runs (LIM-2).
+8. `Select-String -Path 'docs/reports/PROCUREMENT-FINAL-VALIDATION.md' -Pattern '^#{2,4} [A-Z]'` — the section-existence check for every cross-reference above (§S-1's citation row).
+
+**Handover position.** This section is unpushed (LIM-8), and that is the same decision §R-10.5's distinction protects: the commit is the artifact and the run is a statement about the commit, so the owner decides when the record joins the history. The next actor is therefore the owner, with one decision in front of them — LIM-1, commit the three provisioning files as one isolated change or accept them in writing — after which §S-9.3's table states exactly what the verdict becomes. Nothing else in this module is waiting on a session.

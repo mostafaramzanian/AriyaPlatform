@@ -27,7 +27,7 @@ Correspondence route and must never be substituted into the `api` service.
   always rebuilds the image from the current tree. Do not run stale local images;
   the compose contract is build-from-source.
 - `Dockerfile.backend` runs `npm run build --workspace=apps/api`, which generates
-  all six Prisma clients, compiles `dist/`, and prunes `observability-client`
+  all nine Prisma clients, compiles `dist/`, and prunes `observability-client`
   (the combined runtime marks observability `optional`).
 - `Dockerfile.frontend` inlines `NEXT_PUBLIC_*` at build time via ARGs
   (`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`). Compose supplies them through
@@ -35,7 +35,7 @@ Correspondence route and must never be substituted into the `api` service.
 
 ## Databases
 
-Seven databases on the single postgres service, all owned by `aria_user`:
+Nine databases on the single postgres service, all owned by `aria_user`:
 
 | Database | Owner | Required by `combined` | Migration |
 |---|---|---|---|
@@ -45,7 +45,30 @@ Seven databases on the single postgres service, all owned by `aria_user`:
 | `hr_db` | HR | yes | `npm run db:migrate:hr` |
 | `commerce_db` | Commerce | yes | `npm run db:migrate:commerce` |
 | `production_db` | Production (BOM) | yes | `npm run db:migrate:production` |
+| `finance_db` | Financial | yes | `npm run db:migrate:financial` |
+| `inventory_db` | Inventory / انبارداری | yes | `npm run db:migrate:inventory` |
 | `observability_db` | Observability | optional | `npm run db:migrate:observability` |
+
+`required` is a boot condition, not a preference: the combined runtime connects every
+required datasource during module init, so an api container started without
+`INVENTORY_DATABASE_URL` — or pointed at an `inventory_db` that has not been migrated —
+refuses to start instead of serving a half-working surface. Both prerequisites belong to
+the deployment step, before the api container is recreated:
+
+```bash
+# 1. create the database on the target cluster (idempotent; the initdb script does this
+#    automatically only on a FRESH volume)
+docker exec -i <postgres-container> psql -U aria_user -d postgres \
+  -c "CREATE DATABASE inventory_db OWNER aria_user"
+# 2. point the runtime at it through the operator's environment (never a tracked file)
+#    INVENTORY_DATABASE_URL=postgresql://<user>:<password>@<host>:<port>/inventory_db
+# 3. apply its OWN migration history, from the repository or from inside the image
+npm run prisma:migrate:inventory
+```
+
+The combined image carries `prisma/<owner>` for every implemented owner
+(`docker-artifact-guard.spec.ts` derives the expected set from the runtime policy), so
+`npm run prisma:migrate:<owner>` also works inside the container.
 
 Creation: `infrastructure/postgres/initdb/01-create-databases.sql` is mounted at
 `/docker-entrypoint-initdb.d` and runs automatically on first init of a **fresh**
@@ -57,11 +80,46 @@ docker exec -i aria-erp-postgres psql -U aria_user -d aria_erp \
 ```
 
 Migrations are a dedicated deployment step, never container startup. Order:
-`db:migrate` runs core → cms → observability → correspondence → hr → commerce;
+`db:migrate` runs core → cms → observability → correspondence → hr → commerce →
+production → financial → inventory (`prisma migrate deploy` per owner, in that order —
+no command updates more than its own owner's database);
 for deployments prefer the per-owner `db:migrate:*` commands. Host-side Prisma
 commands read `apps/api/.env` (which should point at `localhost:5544` when using
 the e2e dbproxy, or `localhost:5433` for the published compose port — pick one
 and keep it consistent).
+
+## First install — the acts a fresh deployment still needs after its migrations
+
+Migrations carry the SCHEMA. They do not carry everything the public website needs before a form
+submission can be kept, and Phase 8.5.1 measured the remaining gaps on a fresh volume:
+
+1. **The tenant that owns public leads.** `POST /api/v1/public/leads` resolves its tenant from
+   `PUBLIC_LEAD_TENANT_CODE` and never from the request body (that is the tenancy guarantee), then
+   requires a matching `core_db."Tenant"."code"`. `docker-compose.yml` interpolates that variable
+   from the deploy environment. With it unset the endpoint answers **503
+   `LEAD_INTAKE_NOT_CONFIGURED`**; with a code that matches no row, **503
+   `LEAD_INTAKE_TENANT_NOT_FOUND`**. Both are fail-closed on purpose: the website's four forms then
+   tell the visitor that intake is not enabled on this deployment, instead of reporting a lead that
+   was not kept (Phase 8.1 removed exactly that lie).
+
+   ```bash
+   # provision the tenant once, before expecting a form submission to be kept
+   docker exec -i <postgres-container> psql -U aria_user -d core_db -c \
+     "INSERT INTO \"Tenant\" (id, code, status, region, \"createdAt\", \"updatedAt\") \
+      VALUES ('<tenant-id>', '<TENANT_CODE>', 'active', '<region>', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);"
+   # and name it in the operator's environment (never a tracked file)
+   # PUBLIC_LEAD_TENANT_CODE=<TENANT_CODE>
+   ```
+
+   `npm run db:seed` can create `tenant-test-1` for you, but it is a DEVELOPMENT tool (see Seed),
+   and it cannot run against the deployed api image.
+
+2. **The website → API hop.** The Next.js server posts to the API by SERVICE NAME, through
+   `INTERNAL_API_URL`, which `docker-compose.yml` sets to `http://api:3001/api/v1` for the `web`
+   service. It is deliberately not a `NEXT_PUBLIC_*` value: it is an internal address that must not
+   reach a browser bundle. Without it the server falls back to the build-time
+   `NEXT_PUBLIC_API_URL` — the BROWSER origin — and every form answers 503 because the web
+   container has no such route.
 
 ## Secrets
 
@@ -121,7 +179,7 @@ datasource answers); `web` healthchecks `/`; `nginx` healthchecks `/health`.
 
 `npm run test:e2e --workspace=apps/api` uses `apps/api/jest-e2e.json`, which wires
 `test/global-setup.ts` (loads `.env.e2e`, waits for postgres on the published
-port, runs `db:migrate` for all six owners, then `db:seed`) and
+port, runs `db:migrate` for all nine owners, then `db:seed`) and
 `test/global-teardown.ts`. Host-side access to the compose postgres is via the
 `e2e-dbproxy` service on `localhost:5544`:
 
@@ -136,6 +194,15 @@ npm run test:e2e --workspace=apps/api
 `tenant-test-1`, super-admin `admin@localhost`). It is a development/test tool
 and **refuses to run under `NODE_ENV=production`**. There is no production seed
 path; provision production administrators through the platform.
+
+Where that tool can actually run is narrower than the sentence above implies, and Phase 8.5.1
+verified both halves: `apps/api/prisma/seed.ts` exists in the repository but is **not copied into
+the deployed image**, and the image ships **no `ts-node`**. So `npm run db:seed` cannot be run
+against a running `api` container at all — it is a host-side, repository-side command. That is the
+correct shape for it (an image that could seed itself is an image that can be made to insert
+development data into a production database by one mistyped command), but it does mean the
+first-install procedure is: migrate every owner, then provision the few rows a deployment genuinely
+needs — a tenant, its administrators — deliberately.
 
 ## CI
 
