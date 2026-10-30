@@ -63,7 +63,12 @@ describe('PrincipalRevocationService', () => {
 
     // The property Phase 7.28 §D measured as missing: the process that revoked also STOPS accepting
     // the revoked version, with no transport in the path.
-    expect(registry.isRevoked('user-1', 7)).toBe(true);
+    //
+    // PHASE 8.6.4: the revoked version is the one the superseded tokens CARRY (`7 - 1`), not the
+    // version the durable write just created. The row went to 7, so the tokens that were live before
+    // the act held 6 and are dead; a token minted afterwards holds 7 and is NOT.
+    expect(registry.isRevoked('user-1', 6)).toBe(true);
+    expect(registry.isRevoked('user-1', 7)).toBe(false);
     expect(registry.isRevoked('user-1', 8)).toBe(false);
   });
 
@@ -81,13 +86,16 @@ describe('PrincipalRevocationService', () => {
     expect(evicted).toEqual(['user-1']);
   });
 
-  it('publishes the contract vocabulary with the COMMITTED version', async () => {
+  it('publishes the contract vocabulary with the version the revoked tokens carry', async () => {
     await service.revoke('user-1', 'admin_revocation');
 
+    // `ver` is the highest DEAD version — the contract's meaning, asserted by
+    // `token-revocation-feed.spec.ts` (an event carrying 5 revokes 5 and not 6). The committed
+    // version is 7, so the dead ceiling is 6.
     expect(publisher.publish).toHaveBeenCalledWith('platform.revocation', {
       contract: 'platform.revocation@v1',
       userId: 'user-1',
-      ver: 7,
+      ver: 6,
       tid: 'tenant-1',
       revokedAt: expect.any(String),
     });
@@ -113,7 +121,7 @@ describe('PrincipalRevocationService', () => {
 
     await expect(service.revoke('user-1', 'admin_revocation')).rejects.toThrow('deadlock detected');
     // Nothing was recorded and nothing was announced: the three steps cannot disagree.
-    expect(registry.isRevoked('user-1', 7)).toBe(false);
+    expect(registry.isRevoked('user-1', 6)).toBe(false);
     expect(publisher.publish).not.toHaveBeenCalled();
   });
 
@@ -123,7 +131,7 @@ describe('PrincipalRevocationService', () => {
     const outcome = await service.revoke('user-1', 'admin_revocation');
 
     expect(outcome).toMatchObject({ durable: true, ver: 7, localRecord: 'applied', published: false });
-    expect(registry.isRevoked('user-1', 7)).toBe(true);
+    expect(registry.isRevoked('user-1', 6)).toBe(true);
   });
 
   it('skips the event for a tenant-less account and still records it locally', async () => {
@@ -134,7 +142,8 @@ describe('PrincipalRevocationService', () => {
     // `tid` is required by the contract, so there is no valid event to send. The LOCAL record is what
     // keeps that from being a hole, and the degraded propagation is reported rather than hidden.
     expect(outcome).toMatchObject({ durable: true, localRecord: 'applied', published: false });
-    expect(registry.isRevoked('user-orphan', 3)).toBe(true);
+    expect(registry.isRevoked('user-orphan', 2)).toBe(true);
+    expect(registry.isRevoked('user-orphan', 3)).toBe(false);
     expect(publisher.publish).not.toHaveBeenCalled();
   });
 
@@ -145,9 +154,32 @@ describe('PrincipalRevocationService', () => {
     const second = await service.revoke('user-1', 'second');
 
     expect(second.ver).toBe(8);
-    expect(registry.isRevoked('user-1', 8)).toBe(true);
-    // An older version stays revoked, and nothing was un-revoked along the way.
     expect(registry.isRevoked('user-1', 7)).toBe(true);
+    // An older version stays revoked, and nothing was un-revoked along the way.
+    expect(registry.isRevoked('user-1', 6)).toBe(true);
+    // ...and the version the second act created is the live one, so it stays accepted.
+    expect(registry.isRevoked('user-1', 8)).toBe(false);
     expect(registry.snapshot().denySetEntries).toBe(1);
+  });
+
+  /**
+   * PHASE 8.6.4 — CG-1 REGRESSION.
+   *
+   * The defect this pins: the act recorded the POST-increment version, so the `<=` deny-set rule
+   * also refused the version that act had just brought into existence. An administrator who
+   * established their password through the supported bootstrap flow could authenticate (HTTP 200)
+   * and was then refused (HTTP 401) on every protected request for the whole TTL-bound window —
+   * because `token_version_incremented` is itself a revocation act.
+   */
+  it('does not revoke the version it just created: a token minted AFTER the act is accepted', async () => {
+    const outcome = await service.revoke('user-1', 'token_version_incremented');
+
+    // The row is now at 7. A token minted from that row carries 7 — the version a client receives by
+    // authenticating again — and must NOT be in the deny-set.
+    expect(outcome.ver).toBe(7);
+    expect(registry.isRevoked('user-1', outcome.ver as number)).toBe(false);
+    // The versions the act superseded remain revoked, which is the entire point of the act.
+    expect(registry.isRevoked('user-1', 6)).toBe(true);
+    expect(registry.isRevoked('user-1', 5)).toBe(true);
   });
 });

@@ -91,17 +91,34 @@ export class PrincipalRevocationService {
       throw err;
     }
 
+    // THE VERSION THAT GOES ON THE WIRE IS THE HIGHEST DEAD ONE, NOT THE NEW LIVE ONE.
+    //
+    // `updated.tokenVersion` is the version the NEXT token will carry. The tokens this act
+    // revokes are the ones minted BEFORE it, and those carry `updated.tokenVersion - 1` —
+    // which is precisely what `platform.revocation@v1` means by `ver`, and what
+    // `TokenRevocationRegistry.isRevoked` implements ("a token whose `ver` is at or below the
+    // revoked version is rejected", i.e. `<=`).
+    //
+    // Recording the POST-increment version here made the rule `<=` swallow the version it had
+    // just created: after a revocation took the row from 5 to 6, the deny-set held 6, so the
+    // legitimate token the user obtained by logging in again (ver 6) was refused with
+    // `token-revoked` for the whole TTL-bound window. The visible symptom was an administrator
+    // who could authenticate and then got HTTP 401 on every protected request — reachable
+    // exactly through the supported bootstrap flow, because establishing a password IS a
+    // revocation act (`token_version_incremented`).
+    const revokedThrough = updated.tokenVersion - 1;
+
     // Step 2 — this process, now, without a broker.
     const localRecord = this.registry.recordLocalRevocation(
       userId,
-      updated.tokenVersion,
+      revokedThrough,
       revokedAt,
     );
 
     // Step 3 — the other processes, best effort, never fatal.
     const published = await this.disseminate(
       userId,
-      updated.tokenVersion,
+      revokedThrough,
       updated.tenantId,
       revokedAt,
     );
@@ -110,6 +127,7 @@ export class PrincipalRevocationService {
       {
         reason,
         newVer: updated.tokenVersion,
+        revokedThrough,
         localRecord,
         published,
         durationMs: Date.now() - startedAt,
@@ -122,7 +140,7 @@ export class PrincipalRevocationService {
       ver: updated.tokenVersion,
       localRecord,
       published,
-      detail: `access tokens at or below version ${updated.tokenVersion} are revoked`,
+      detail: `access tokens at or below version ${revokedThrough} are revoked`,
     };
   }
 
