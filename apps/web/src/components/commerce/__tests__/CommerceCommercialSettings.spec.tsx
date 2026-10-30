@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CommerceCommercialSettings } from '../settings/CommerceCommercialSettings';
@@ -201,6 +201,39 @@ describe('CommerceCommercialSettings — groups', () => {
         liaisonUserId: null,
       })
     );
+  });
+
+  /**
+   * THE PLATFORM POPUP RULE (docs/PLATFORM-POPUP-DISMISSAL.md) on the surface the user
+   * reported: «گروه بازرگانی جدید». Both ways out are asserted, AND the one click that must
+   * NOT dismiss — a click inside the panel — because that is what protects typed fields.
+   */
+  it('closes the create dialog on Escape AND on a click on the empty backdrop', async () => {
+    const user = userEvent.setup();
+    renderCommercial(true);
+    await screen.findByText('گروه فناوری اطلاعات');
+
+    const dialogId = 'commerce-commercial-group-create-dialog';
+    const openCreate = async () => {
+      await user.click(screen.getByTestId('commerce-commercial-group-create-open'));
+      return screen.findByTestId(dialogId);
+    };
+
+    // 1) Escape.
+    await openCreate();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId(dialogId)).not.toBeInTheDocument());
+
+    // 2) The empty area: `fireEvent` dispatches ON the backdrop itself, which is exactly
+    // the target a real click on the grey area produces.
+    const dialog = await openCreate();
+    await user.click(within(dialog).getByTestId('commerce-commercial-group-name'));
+    expect(screen.getByTestId(dialogId)).toBeInTheDocument();
+    fireEvent.click(dialog);
+    await waitFor(() => expect(screen.queryByTestId(dialogId)).not.toBeInTheDocument());
+
+    // Neither dismissal wrote anything.
+    expect(createGroupMock).not.toHaveBeenCalled();
   });
 });
 

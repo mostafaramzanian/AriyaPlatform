@@ -131,7 +131,7 @@ export interface KpiListResult {
   comparisons: Record<string, KpiComparison | null>;
   /** Approved definitions BEFORE authorization filtered them â€” the honest denominator. */
   total: number;
-  /** How many of `total` this caller may read â€” `Û³ Ø§Ø² Ûµ`, never a shrunken catalogue. */
+  /** How many of `total` this caller may read â€” `۳ از ۵`, never a shrunken catalogue. */
   visible: number;
 }
 

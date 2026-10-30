@@ -42,10 +42,8 @@
  * migration is needed.
  */
 export const WIDGET_IDS = [
-  'identity',
-  'access',
-  'notifications',
-  'reminders',
+  'action-center',
+  'communications-center',
 ] as const;
 
 export type WidgetId = (typeof WIDGET_IDS)[number];
@@ -69,10 +67,8 @@ export interface WidgetLayoutEntry {
  * it does not render, and so the label and the id can never drift apart.
  */
 export const WIDGET_LABELS: Record<WidgetId, string> = {
-  identity: 'حساب کاربری',
-  access: 'نقش‌ها و دسترسی‌ها',
-  notifications: 'اعلان‌ها',
-  reminders: 'یادآورها',
+  'action-center': 'کارتابل هوشمند',
+  'communications-center': 'اطلاعیه‌ها و یادآورها',
 };
 
 /** The label for an id, falling back to the id so an unknown one is still nameable. */
@@ -94,10 +90,13 @@ export function widgetLabel(id: string): string {
  * so a future wide widget is a one-line change, not a mechanism change.
  */
 export const WIDGET_SPAN: Record<WidgetId, boolean> = {
-  identity: false,
-  access: false,
-  notifications: false,
-  reminders: false,
+  // The kartable and the announcements/reminders card share ONE row
+  // half-and-half: the smart inbox on the right (first in RTL), the
+  // announcements/reminders tabs on the left.
+  // lg:grid-cols-3 — the kartable takes two thirds of the row (Stitch 7/12),
+  // the announcements/reminders card the remaining third (5/12).
+  'action-center': true,
+  'communications-center': false,
 };
 
 /** True when the widget spans both columns. Unknown ids render half-width. */

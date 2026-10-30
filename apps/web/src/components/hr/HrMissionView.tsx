@@ -48,20 +48,20 @@ import {
 import { HrBadge, HrCard, HrField, HrNotice, HrPageHeading } from './hr-ui';
 
 /**
- * Phase 55 Step 8B: the EMPLOYEE Mission surface â€” register, detail, and the employee's own acts.
+ * Phase 55 Step 8B: the EMPLOYEE Mission surface — register, detail, and the employee's own acts.
  *
  * WHAT THIS SCREEN IS, AND WHAT IT IS NOT
  * --------------------------------------
  * It is the REQUEST-FACING surface: what was asked for, where it stands, why it came back, and the
  * four acts the employee owns (create, edit, submit/resubmit, withdraw) plus the mission report.
- * The manager's decision surface and the administrator's configuration surface are NOT here â€” they
+ * The manager's decision surface and the administrator's configuration surface are NOT here — they
  * are separate grants over separate objects, and a screen that offered them would be offering
  * controls whose calls it cannot make.
  *
  * THE SERVER OWNS EVERY AUTHORITY ANSWER. Nothing below resolves an approver, derives a route,
  * decides self-approval legality, predicts an active step or computes decisionability. Where the
  * screen needs to know whether an act is possible it reads a predicate in
- * `hr-mission-eligibility.ts`, each of which names the one service check it mirrors â€” and, for the
+ * `hr-mission-eligibility.ts`, each of which names the one service check it mirrors — and, for the
  * approval flow, it renders `instance.canDecide` / per-step `decidableByActor` exactly as received.
  *
  * THE CLASSIFICATION IS READ, NOT DERIVED. `durationMode`, `locationType` and `engagementType`
@@ -86,10 +86,10 @@ function describe(err: unknown, fallback: string): string {
   return err instanceof Error && err.message.length > 0 ? err.message : fallback;
 }
 
-/** `YYYY-MM-DD` and a real calendar day â€” the same shape the DTO's `HR_ISO_DATE_PATTERN` accepts. */
+/** `YYYY-MM-DD` and a real calendar day — the same shape the DTO's `HR_ISO_DATE_PATTERN` accepts. */
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** `HH:mm` â€” what the DTO's time pattern accepts, and what the server stores. */
+/** `HH:mm` — what the DTO's time pattern accepts, and what the server stores. */
 const ISO_TIME = /^\d{2}:\d{2}$/;
 
 /** The employee's own request draft, exactly the fields the employee authored. */
@@ -150,7 +150,7 @@ function draftFromRequest(request: HrMissionRequest): RequestDraft {
 }
 
 /**
- * THE REASON A REQUEST CAME BACK â€” or a refusal, never both, and never a substitute.
+ * THE REASON A REQUEST CAME BACK — or a refusal, never both, and never a substitute.
  *
  * `correctionReasonFor` / `rejectionReasonFor` return `null` unless the status is the one that owns
  * the column, so this component can render the ABSENCE as absence. There is no fallback sentence and
@@ -196,16 +196,16 @@ function RequestFacts({ request }: { request: HrMissionRequest }) {
 
   return (
     <dl className="flex flex-wrap gap-x-6 gap-y-2">
-      <HrField label="Ù…Ø¯Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª">{missionDurationLabel(request.durationMode)}</HrField>
-      <HrField label="Ù…Ø­Ù„ Ù…Ø§Ù…ÙˆØ±ÛŒØª">{missionLocationLabel(request.locationType)}</HrField>
-      <HrField label="Ù†ÙˆØ¹ Ù‡Ù…Ú©Ø§Ø±ÛŒ">
+      <HrField label="مدت ماموریت">{missionDurationLabel(request.durationMode)}</HrField>
+      <HrField label="محل ماموریت">{missionLocationLabel(request.locationType)}</HrField>
+      <HrField label="نوع همکاری">
         {missionEngagementLabel(request.engagementType)}
       </HrField>
-      <HrField label="ØªØ§Ø±ÛŒØ® Ø´Ø±ÙˆØ¹">{missionDayLabel(request.startDate)}</HrField>
-      <HrField label="ØªØ§Ø±ÛŒØ® Ù¾Ø§ÛŒØ§Ù†">{missionDayLabel(request.endDate)}</HrField>
-      {/* The two stored days VERBATIM beside the Persian rendering â€” the range is INCLUSIVE, so a
+      <HrField label="تاریخ شروع">{missionDayLabel(request.startDate)}</HrField>
+      <HrField label="تاریخ پایان">{missionDayLabel(request.endDate)}</HrField>
+      {/* The two stored days VERBATIM beside the Persian rendering — the range is INCLUSIVE, so a
           single-day mission legitimately repeats its day and hiding that would hide the contract. */}
-      <HrField label="Ø¨Ø§Ø²Ù‡ (Ù…ÛŒÙ„Ø§Ø¯ÛŒ)">
+      <HrField label="بازه (میلادی)">
         <span className="font-mono text-xs" data-testid={`hr-mission-range-${request.id}`}>
           {missionRangeLabel(request.startDate, request.endDate)}
         </span>
@@ -213,17 +213,17 @@ function RequestFacts({ request }: { request: HrMissionRequest }) {
       {/* Present only on an HOURLY mission: a DAILY one has no hours to render, and showing empty
           clock fields would imply they were lost rather than never applicable. */}
       {timeRange !== null && (
-        <HrField label="Ø³Ø§Ø¹Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª">
+        <HrField label="ساعت ماموریت">
           <span className="font-mono text-xs" data-testid={`hr-mission-time-${request.id}`}>
             {timeRange}
           </span>
         </HrField>
       )}
-      <HrField label="Ù…Ù‚ØµØ¯">
-        {request.destination ?? <span className="text-muted-foreground">â€”</span>}
+      <HrField label="مقصد">
+        {request.destination ?? <span className="text-muted-foreground">—</span>}
       </HrField>
-      <HrField label="Ø´Ø±Ø­ Ù…Ø§Ù…ÙˆØ±ÛŒØª">
-        {request.description ?? <span className="text-muted-foreground">â€”</span>}
+      <HrField label="شرح ماموریت">
+        {request.description ?? <span className="text-muted-foreground">—</span>}
       </HrField>
     </dl>
   );
@@ -233,7 +233,7 @@ function RequestFacts({ request }: { request: HrMissionRequest }) {
  * ONE option group as a required single choice.
  *
  * EVERY group is rendered the way the catalogue declares it: one choice, never several, and an
- * INACTIVE option is not selectable at all â€” a disabled `<option>` rather than one the server would
+ * INACTIVE option is not selectable at all — a disabled `<option>` rather than one the server would
  * refuse after the employee had already submitted. Which groups exist, what they are called and which
  * are required all come from the catalogue, so nothing here hardcodes `DURATION` or `LOCATION`.
  */
@@ -256,7 +256,7 @@ function OptionGroupSelect({
     <Select
       id={`hr-mission-group-${group.id}`}
       name={`missionGroup-${group.id}`}
-      label={group.required ? `${group.label} (Ø§Ù„Ø²Ø§Ù…ÛŒ)` : group.label}
+      label={group.required ? `${group.label} (الزامی)` : group.label}
       options={options}
       value={value}
       disabled={disabled}
@@ -267,17 +267,17 @@ function OptionGroupSelect({
 }
 
 /**
- * THE REQUEST FORM â€” create, edit and resubmit, in one component.
+ * THE REQUEST FORM — create, edit and resubmit, in one component.
  *
  * WHY ONE FORM FOR THREE ACTS. All three author the same fields; what differs is which ROUTE is
  * called and whether the request already exists. Three copies of this layout would be three places to
- * change when a field is added, and the three would drift â€” so the act is a PROP and the layout is
+ * change when a field is added, and the three would drift — so the act is a PROP and the layout is
  * written once.
  *
  * WHAT THE FORM DOES NOT DECIDE. It does not derive `durationMode`, `locationType` or
  * `engagementType`: those are the server's reading of the `selections` this form collects, so the
  * classifications appear only in the read-only summary of a SAVED request. It also does not offer a
- * project picker when the engagement is project work â€” Phase 55 links no project.
+ * project picker when the engagement is project work — Phase 55 links no project.
  */
 function RequestForm({
   draft,
@@ -319,7 +319,7 @@ function RequestForm({
   /**
    * The date rule mirroring `validateMissionDateTime`, expressed for IMMEDIATE feedback only.
    *
-   * The server re-validates and remains the authority â€” this exists so an employee learns about a
+   * The server re-validates and remains the authority — this exists so an employee learns about a
    * cross-midnight hourly mission in the form rather than through a `400`. The MODE comes from the
    * `DURATION` group's own selection, which is the same source the server reads it from; when the
    * catalogue has no duration group, or none is chosen yet, NO date rule is applied here rather than
@@ -340,16 +340,16 @@ function RequestForm({
       // and keeps `endDate` pinned to `startDate` rather than letting a second day be chosen.
       if (form.startDate !== form.endDate) {
         dateIssue =
-          'Ø¨Ø±Ø§ÛŒ Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø³Ø§Ø¹ØªÛŒØŒ ØªØ§Ø±ÛŒØ® Ø´Ø±ÙˆØ¹ Ùˆ Ù¾Ø§ÛŒØ§Ù† Ø¨Ø§ÛŒØ¯ ÛŒÚ© Ø±ÙˆØ² Ø¨Ø§Ø´Ø¯.';
+          'برای ماموریت ساعتی، تاریخ شروع و پایان باید یک روز باشد.';
       } else if (!ISO_TIME.test(form.startTime) || !ISO_TIME.test(form.endTime)) {
         dateIssue =
-          'Ø¨Ø±Ø§ÛŒ Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø³Ø§Ø¹ØªÛŒØŒ Ø³Ø§Ø¹Øª Ø´Ø±ÙˆØ¹ Ùˆ Ù¾Ø§ÛŒØ§Ù† Ù„Ø§Ø²Ù… Ø§Ø³Øª.';
+          'برای ماموریت ساعتی، ساعت شروع و پایان لازم است.';
       } else if (form.startTime >= form.endTime) {
-        dateIssue = 'Ø³Ø§Ø¹Øª Ù¾Ø§ÛŒØ§Ù† Ø¨Ø§ÛŒØ¯ Ø¨Ø¹Ø¯ Ø§Ø² Ø³Ø§Ø¹Øª Ø´Ø±ÙˆØ¹ Ø¨Ø§Ø´Ø¯.';
+        dateIssue = 'ساعت پایان باید بعد از ساعت شروع باشد.';
       }
     } else if (form.endDate < form.startDate) {
       dateIssue =
-        'ØªØ§Ø±ÛŒØ® Ù¾Ø§ÛŒØ§Ù† Ù†Ù…ÛŒâ€ŒØªÙˆØ§Ù†Ø¯ Ù‚Ø¨Ù„ Ø§Ø² ØªØ§Ø±ÛŒØ® Ø´Ø±ÙˆØ¹ Ø¨Ø§Ø´Ø¯.';
+        'تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.';
     }
   }
 
@@ -368,13 +368,13 @@ function RequestForm({
         <Input
           id="hr-mission-start-date"
           name="startDate"
-          label="ØªØ§Ø±ÛŒØ® Ø´Ø±ÙˆØ¹"
+          label="تاریخ شروع"
           type="date"
           value={form.startDate}
           disabled={isBusy}
           onChange={(event) => {
             const value = event.target.value;
-            // Starting an HOURLY mission moves `endDate` with it â€” the same-day rule is the
+            // Starting an HOURLY mission moves `endDate` with it — the same-day rule is the
             // server's, and letting the form hold a different day would only produce a refusal.
             setForm((prev) => ({
               ...prev,
@@ -386,7 +386,7 @@ function RequestForm({
         <Input
           id="hr-mission-end-date"
           name="endDate"
-          label="ØªØ§Ø±ÛŒØ® Ù¾Ø§ÛŒØ§Ù†"
+          label="تاریخ پایان"
           type="date"
           value={form.endDate}
           disabled={isBusy || isHourly}
@@ -397,7 +397,7 @@ function RequestForm({
             <Input
               id="hr-mission-start-time"
               name="startTime"
-              label="Ø³Ø§Ø¹Øª Ø´Ø±ÙˆØ¹"
+              label="ساعت شروع"
               type="time"
               value={form.startTime}
               disabled={isBusy}
@@ -406,7 +406,7 @@ function RequestForm({
             <Input
               id="hr-mission-end-time"
               name="endTime"
-              label="Ø³Ø§Ø¹Øª Ù¾Ø§ÛŒØ§Ù†"
+              label="ساعت پایان"
               type="time"
               value={form.endTime}
               disabled={isBusy}
@@ -417,7 +417,7 @@ function RequestForm({
       </div>
 
       {/* The catalogue's own groups, in the order the server returned them. A REQUIRED group with no
-          choice blocks submission â€” the same rule the server enforces, stated before the request is
+          choice blocks submission — the same rule the server enforces, stated before the request is
           sent rather than learned from a refusal. */}
       <div className="flex flex-wrap gap-4">
         {groups.map((group) => (
@@ -436,7 +436,7 @@ function RequestForm({
       <Input
         id="hr-mission-destination"
         name="destination"
-        label="Ù…Ù‚ØµØ¯"
+        label="مقصد"
         value={form.destination}
         disabled={isBusy}
         onChange={(event) => set('destination', event.target.value)}
@@ -444,7 +444,7 @@ function RequestForm({
       <Textarea
         id="hr-mission-description"
         name="description"
-        label="Ø´Ø±Ø­ Ù…Ø§Ù…ÙˆØ±ÛŒØª"
+        label="شرح ماموریت"
         rows={3}
         value={form.description}
         disabled={isBusy}
@@ -458,8 +458,8 @@ function RequestForm({
       )}
       {missingGroups.length > 0 && (
         <p className="text-xs text-destructive" data-testid="hr-mission-group-issue">
-          Ø§Ù†ØªØ®Ø§Ø¨ Ù…ÙˆØ§Ø±Ø¯ Ø§Ù„Ø²Ø§Ù…ÛŒ Ù…Ø§Ù†Ø¯Ù‡ Ø§Ø³Øª:{' '}
-          {missingGroups.map((group) => group.label).join('ØŒ ')}
+          انتخاب موارد الزامی مانده است:{' '}
+          {missingGroups.map((group) => group.label).join('، ')}
         </p>
       )}
 
@@ -475,7 +475,7 @@ function RequestForm({
             onClick={onCancel}
             className="bg-muted text-foreground hover:bg-muted/80"
           >
-            Ø§Ù†ØµØ±Ø§Ù
+            انصراف
           </Button>
         )}
       </div>
@@ -484,7 +484,7 @@ function RequestForm({
 }
 
 /**
- * ONE REQUEST'S DETAIL â€” the read half of the surface, and the half the employee acts FROM.
+ * ONE REQUEST'S DETAIL — the read half of the surface, and the half the employee acts FROM.
  *
  * THE ORDER IS DELIBERATE: the DECISION REASON comes first, above the facts. On a returned or
  * refused request that reason is the single most important thing on the screen, and burying it under
@@ -555,14 +555,14 @@ function MissionDetail({
 
       <RequestFacts request={request} />
 
-      {/* The flow SUMMARY the detail read carries â€” an object, not an approval. The status beside it
+      {/* The flow SUMMARY the detail read carries — an object, not an approval. The status beside it
           is the REQUEST's, because whether the mission stands is `status` and not the instance. */}
       {request.approval != null && (
         <p
           className="mt-4 text-xs text-muted-foreground"
           data-testid={`hr-mission-flow-${request.id}`}
         >
-          Ú¯Ø±Ø¯Ø´ ØªØ£ÛŒÛŒØ¯ Ø§ÛŒÙ† Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ø¨Ø§Ø² Ø´Ø¯Ù‡ Ø§Ø³Øª.
+          گردش تأیید این درخواست باز شده است.
         </p>
       )}
 
@@ -575,7 +575,7 @@ function MissionDetail({
             onClick={onEdit}
             className="bg-muted text-foreground hover:bg-muted/80"
           >
-            ÙˆÛŒØ±Ø§ÛŒØ´
+            ویرایش
           </Button>
         )}
         {canManage && canSubmitMission(request.status) && (
@@ -585,7 +585,7 @@ function MissionDetail({
             disabled={isBusy}
             onClick={onSubmit}
           >
-            Ø§Ø±Ø³Ø§Ù„ Ø¨Ø±Ø§ÛŒ ØªØ£ÛŒÛŒØ¯
+            ارسال برای تأیید
           </Button>
         )}
         {canManage && canResubmitMission(request.status) && (
@@ -595,7 +595,7 @@ function MissionDetail({
             disabled={isBusy}
             onClick={onResubmit}
           >
-            ÙˆÛŒØ±Ø§ÛŒØ´ Ùˆ Ø§Ø±Ø³Ø§Ù„ Ø¯ÙˆØ¨Ø§Ø±Ù‡
+            ویرایش و ارسال دوباره
           </Button>
         )}
         {canManage && canCancelMission(request.status) && (
@@ -606,20 +606,20 @@ function MissionDetail({
             onClick={onCancel}
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
-            Ù„ØºÙˆ Ø¯Ø±Ø®ÙˆØ§Ø³Øª
+            لغو درخواست
           </Button>
         )}
       </div>
 
       {/* THE REPORT, offered only where the server accepts one: `submitReport` refuses anything that
           is not APPROVED. There is no report LIST here, because the backend exposes creation and no
-          employee-readable read â€” inventing a history would be inventing a contract. */}
+          employee-readable read — inventing a history would be inventing a contract. */}
       {canManage && reportable && (
         <div className="mt-4 flex flex-col gap-3">
           <Textarea
             id={`hr-mission-report-${request.id}`}
             name={`missionReport-${request.id}`}
-            label="Ú¯Ø²Ø§Ø±Ø´ Ù…Ø§Ù…ÙˆØ±ÛŒØª"
+            label="گزارش ماموریت"
             rows={3}
             value={reportContent}
             disabled={isReportBusy}
@@ -633,7 +633,7 @@ function MissionDetail({
               disabled={isReportBusy || reportContent.trim() === ''}
               onClick={onReport}
             >
-              Ø«Ø¨Øª Ú¯Ø²Ø§Ø±Ø´
+              ثبت گزارش
             </Button>
           </div>
         </div>
@@ -647,7 +647,7 @@ function MissionDetail({
  *
  * TWO READS, TWO GRANTS. The register answers to `hr.mission.read`; every write answers to
  * `hr.mission.manage`. The catalogue is read with the REGISTER's grant and its own failure is
- * tolerated â€” without options nothing can be CREATED, but the existing requests are still perfectly
+ * tolerated — without options nothing can be CREATED, but the existing requests are still perfectly
  * readable, so a catalogue refusal must not blank the screen. That is why the two reads are separate
  * effects with separate failure flags rather than one combined "page state".
  */
@@ -657,7 +657,7 @@ export function HrMissionView() {
   const canRead = permissions.includes(MISSION_READ);
   const canManage = permissions.includes(MISSION_MANAGE);
   // The directory grant, needed ONLY for the "who is this for" picker on the create form. Absent, the
-  // register and every existing request are unaffected â€” only creating is unavailable, which is
+  // register and every existing request are unaffected — only creating is unavailable, which is
   // honest rather than a picker that would 403.
   const canReadEmployees = permissions.includes('hr.employees.read');
 
@@ -700,7 +700,7 @@ export function HrMissionView() {
    *
    * `CreateMissionRequestDto.employeeId` is REQUIRED, and this screen cannot derive it: the register
    * says which employee a request belongs to, but nothing on this surface resolves the CALLER's own
-   * personnel record â€” `hr.mission.read` does not imply `hr.employees.read`, and inferring identity
+   * personnel record — `hr.mission.read` does not imply `hr.employees.read`, and inferring identity
    * from the session is exactly what the brief forbids. So the employee chooses, from the directory
    * the SAME way `HrLeaveView` does, and the server validates tenancy when the request is made.
    */
@@ -740,7 +740,7 @@ export function HrMissionView() {
     null
   );
 
-  // The register. One request per (page, pageSize, reload) â€” the effective page facts come BACK from
+  // The register. One request per (page, pageSize, reload) — the effective page facts come BACK from
   // the server, so a clamped page size is reported rather than assumed.
   React.useEffect(() => {
     if (isPermissionsLoading || !canRead) return;
@@ -760,7 +760,7 @@ export function HrMissionView() {
         setItems([]);
         setTotal(0);
         setError(
-          describe(err, 'Ø¯Ø±ÛŒØ§ÙØª ÙÙ‡Ø±Ø³Øª Ù…Ø§Ù…ÙˆØ±ÛŒØªâ€ŒÙ‡Ø§ Ø¨Ø§ Ø®Ø·Ø§ Ù…ÙˆØ§Ø¬Ù‡ Ø´Ø¯.')
+          describe(err, 'دریافت فهرست ماموریت‌ها با خطا مواجه شد.')
         );
         setStatus(err instanceof CoreApiError ? err.status : null);
       })
@@ -841,7 +841,7 @@ export function HrMissionView() {
         if (!active) return;
         setSelected(null);
         setDetailError(
-          describe(err, 'Ø¯Ø±ÛŒØ§ÙØª Ø¬Ø²Ø¦ÛŒØ§Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø¨Ø§ Ø®Ø·Ø§ Ù…ÙˆØ§Ø¬Ù‡ Ø´Ø¯.')
+          describe(err, 'دریافت جزئیات ماموریت با خطا مواجه شد.')
         );
       })
       .finally(() => {
@@ -875,7 +875,7 @@ export function HrMissionView() {
   };
 
   /**
-   * CREATE. The body carries the employee the mission is FOR and the authored fields â€” nothing else.
+   * CREATE. The body carries the employee the mission is FOR and the authored fields — nothing else.
    * There is no `tenantId`, no `actorId`, no `approverId`, no `projectId` and no status: the actor is
    * derived server-side, the initial status is a domain constant, and the classification is the
    * server's own reading of `selections`.
@@ -883,7 +883,7 @@ export function HrMissionView() {
    * WHO THE REQUEST IS FOR is the EMPLOYEE'S OWN RECORD, and that is the one thing this screen
    * cannot read for itself: the register tells us which employee a request belongs to, but nothing
    * here resolves the CALLER's own personnel record. So the employee picks the person the mission is
-   * for from the employee directory â€” the same shape `HrLeaveView` uses â€” and the server validates
+   * for from the employee directory — the same shape `HrLeaveView` uses — and the server validates
    * that the id belongs to the caller's tenant.
    */
   const submitCreate = async (draft: RequestDraft) => {
@@ -905,20 +905,20 @@ export function HrMissionView() {
       });
 
       setFormMode(null);
-      setNotice({ tone: 'ok', message: 'Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø«Ø¨Øª Ø´Ø¯.' });
+      setNotice({ tone: 'ok', message: 'درخواست ماموریت ثبت شد.' });
       setSelectedId(created.id);
       refresh();
     } catch (err: unknown) {
       setNotice({
         tone: 'error',
-        message: describe(err, 'Ø«Ø¨Øª Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø¨Ø§ Ø®Ø·Ø§ Ù…ÙˆØ§Ø¬Ù‡ Ø´Ø¯.'),
+        message: describe(err, 'ثبت درخواست ماموریت با خطا مواجه شد.'),
       });
     } finally {
       setSubmitting(false);
     }
   };
 
-  /** CANCEL â€” the reason is the DTO's required field, audited rather than stored on the request. */
+  /** CANCEL — the reason is the DTO's required field, audited rather than stored on the request. */
   const cancelNow = async () => {
     if (!canManage || selected === null || isBusy) return;
     if (cancelReason.trim() === '') return;
@@ -930,19 +930,19 @@ export function HrMissionView() {
       await cancelMission(selected.id, { reason: cancelReason.trim() });
       setCancelReason('');
       setCancelling(false);
-      setNotice({ tone: 'ok', message: 'Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª Ù„ØºÙˆ Ø´Ø¯.' });
+      setNotice({ tone: 'ok', message: 'درخواست ماموریت لغو شد.' });
       refresh();
     } catch (err: unknown) {
       setNotice({
         tone: 'error',
-        message: describe(err, 'Ù„ØºÙˆ Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø¨Ø§ Ø®Ø·Ø§ Ù…ÙˆØ§Ø¬Ù‡ Ø´Ø¯.'),
+        message: describe(err, 'لغو درخواست ماموریت با خطا مواجه شد.'),
       });
     } finally {
       setBusy(false);
     }
   };
 
-  /** The mission report â€” content and nothing else. The server accepts it only for an APPROVED
+  /** The mission report — content and nothing else. The server accepts it only for an APPROVED
    *  mission, and its refusal arrives as a `409` this screen shows rather than pre-empts. */
   const reportNow = async () => {
     if (!canManage || selected === null || isReporting) return;
@@ -954,11 +954,11 @@ export function HrMissionView() {
     try {
       await submitMissionReport(selected.id, { content: reportContent.trim() });
       setReportContent('');
-      setNotice({ tone: 'ok', message: 'Ú¯Ø²Ø§Ø±Ø´ Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø«Ø¨Øª Ø´Ø¯.' });
+      setNotice({ tone: 'ok', message: 'گزارش ماموریت ثبت شد.' });
     } catch (err: unknown) {
       setNotice({
         tone: 'error',
-        message: describe(err, 'Ø«Ø¨Øª Ú¯Ø²Ø§Ø±Ø´ Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø¨Ø§ Ø®Ø·Ø§ Ù…ÙˆØ§Ø¬Ù‡ Ø´Ø¯.'),
+        message: describe(err, 'ثبت گزارش ماموریت با خطا مواجه شد.'),
       });
     } finally {
       setReporting(false);
@@ -1060,25 +1060,23 @@ export function HrMissionView() {
   };
 
   const table =
-    error !== null && status === 403 ? (
-      <CoreForbidden />
-    ) : error !== null ? (
+    error !== null ? (
       <CoreError message={error} onRetry={refresh} />
     ) : isLoading ? (
       <CoreLoading lines={6} />
     ) : items.length === 0 ? (
-      <CoreEmpty message="Ù‡Ù†ÙˆØ² Ù…Ø§Ù…ÙˆØ±ÛŒØªÛŒ Ø«Ø¨Øª Ù†Ø´Ø¯Ù‡ Ø§Ø³Øª." />
+      <CoreEmpty message="هنوز ماموریتی ثبت نشده است." />
     ) : (
       <div className="overflow-x-auto rounded-2xl border border-border bg-card">
         <table className="w-full min-w-[48rem] text-right" data-testid="hr-mission-table">
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
-              <th className="px-4 py-3 font-medium">Ú©Ø§Ø±Ù…Ù†Ø¯</th>
-              <th className="px-4 py-3 font-medium">Ø¨Ø§Ø²Ù‡ (Ù…ÛŒÙ„Ø§Ø¯ÛŒ)</th>
-              <th className="px-4 py-3 font-medium">Ù…Ø¯Øª</th>
-              <th className="px-4 py-3 font-medium">Ù…Ù‚ØµØ¯</th>
-              <th className="px-4 py-3 font-medium">ÙˆØ¶Ø¹ÛŒØª</th>
-              <th className="px-4 py-3 font-medium">Ø§Ù‚Ø¯Ø§Ù…</th>
+              <th className="px-4 py-3 font-medium">کارمند</th>
+              <th className="px-4 py-3 font-medium">بازه (میلادی)</th>
+              <th className="px-4 py-3 font-medium">مدت</th>
+              <th className="px-4 py-3 font-medium">مقصد</th>
+              <th className="px-4 py-3 font-medium">وضعیت</th>
+              <th className="px-4 py-3 font-medium">اقدام</th>
             </tr>
           </thead>
           <tbody>
@@ -1089,14 +1087,14 @@ export function HrMissionView() {
                 data-testid={`hr-mission-row-${row.id}`}
               >
                 <td className="px-4 py-3 text-sm">
-                  {row.employee?.employeeCode ?? <span className="text-muted-foreground">â€”</span>}
+                  {row.employee?.employeeCode ?? <span className="text-muted-foreground">—</span>}
                 </td>
                 <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                   {missionRangeLabel(row.startDate, row.endDate)}
                 </td>
                 <td className="px-4 py-3 text-sm">{missionDurationLabel(row.durationMode)}</td>
                 <td className="px-4 py-3 text-sm text-muted-foreground">
-                  {row.destination ?? 'â€”'}
+                  {row.destination ?? '—'}
                 </td>
                 <td className="px-4 py-3 text-sm">
                   <HrBadge
@@ -1118,7 +1116,7 @@ export function HrMissionView() {
                     }}
                     className="bg-muted text-foreground hover:bg-muted/80"
                   >
-                    Ø¬Ø²Ø¦ÛŒØ§Øª
+                    جزئیات
                   </Button>
                 </td>
               </tr>
@@ -1127,6 +1125,11 @@ export function HrMissionView() {
         </table>
       </div>
     );
+
+  // A server-side 403 replaces the WHOLE surface (platform rule: no access → no partial UI).
+  if (error !== null && status === 403) {
+    return <CoreForbidden message={error} />;
+  }
 
   return renderMissionView({
     canRead,
@@ -1181,7 +1184,7 @@ export function HrMissionView() {
 }
 
 /**
- * The view's own props, gathered so the render can live beside â€” rather than inside â€” the hundred
+ * The view's own props, gathered so the render can live beside — rather than inside — the hundred
  * lines of state and handlers that produce them. Nothing here is derived from the request's status:
  * every flag is either a grant or an in-flight/failed read.
  */
@@ -1280,19 +1283,19 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
   // ONCE here rather than as four separate failures.
   if (!canRead) {
     return (
-      <CoreForbidden message="Ø¨Ø±Ø§ÛŒ Ù…Ø´Ø§Ù‡Ø¯Ù‡ Ù…Ø§Ù…ÙˆØ±ÛŒØªâ€ŒÙ‡Ø§ Ø¨Ù‡ Ù…Ø¬ÙˆØ² hr.mission.read Ù†ÛŒØ§Ø² Ø¯Ø§Ø±ÛŒØ¯." />
+      <CoreForbidden message="برای مشاهده ماموریت‌ها به مجوز hr.mission.read نیاز دارید." />
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
       <HrPageHeading
-        title="Ù…Ø§Ù…ÙˆØ±ÛŒØªâ€ŒÙ‡Ø§"
-        description="Ø«Ø¨Øª Ùˆ Ù¾ÛŒÚ¯ÛŒØ±ÛŒ Ù…Ø§Ù…ÙˆØ±ÛŒØªâ€ŒÙ‡Ø§ÛŒ Ø§Ø¯Ø§Ø±ÛŒ"
+        title="ماموریت‌ها"
+        description="ثبت و پیگیری ماموریت‌های اداری"
         actions={
           canManage && canReadEmployees && groups.length > 0 ? (
             <Button type="button" data-testid="hr-mission-create-open" onClick={openCreate}>
-              Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø¬Ø¯ÛŒØ¯
+              ماموریت جدید
             </Button>
           ) : undefined
         }
@@ -1305,7 +1308,7 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
       {canManage && isCatalogueFailed && (
         <HrNotice
           tone="error"
-          message="Ù¾ÛŒÚ©Ø±Ø¨Ù†Ø¯ÛŒ Ú¯Ø²ÛŒÙ†Ù‡â€ŒÙ‡Ø§ÛŒ Ù…Ø§Ù…ÙˆØ±ÛŒØª Ø®ÙˆØ§Ù†Ø¯Ù‡ Ù†Ø´Ø¯Ø› Ø«Ø¨Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª ØªØ§Ø²Ù‡ Ù…Ù…Ú©Ù† Ù†ÛŒØ³Øª."
+          message="پیکربندی گزینه‌های ماموریت خوانده نشد؛ ثبت ماموریت تازه ممکن نیست."
         />
       )}
 
@@ -1315,7 +1318,7 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
             <Select
               id="hr-mission-employee"
               name="employeeId"
-              label="Ú©Ø§Ø±Ù…Ù†Ø¯"
+              label="کارمند"
               options={employees}
               value={employeeId}
               disabled={isSubmitting}
@@ -1325,9 +1328,9 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
           <RequestForm
             draft={formDraft}
             groups={groups}
-            submitLabel="Ø«Ø¨Øª Ù…Ø§Ù…ÙˆØ±ÛŒØª"
+            submitLabel="ثبت ماموریت"
             isBusy={isSubmitting || employeeId === ''}
-            busyLabel="Ø¯Ø± Ø­Ø§Ù„ Ø«Ø¨Øª..."
+            busyLabel="در حال ثبت..."
             onSubmit={submitCreate}
             onCancel={() => setFormMode(null)}
           />
@@ -1338,9 +1341,10 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <p className="text-muted-foreground" data-testid="hr-mission-total">
-          {/* The SERVER's total for the query â€” never a count of the rows on screen. */}
-          {total.toLocaleString('fa-IR')} Ù…Ø§Ù…ÙˆØ±ÛŒØª
+          {/* The SERVER's total for the query — never a count of the rows on screen. */}
+          {total.toLocaleString('fa-IR')} ماموریت
         </p>
+        {pageCount > 1 && (
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -1349,10 +1353,10 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
             onClick={() => setPage((value) => Math.max(1, value - 1))}
             className="bg-muted text-foreground hover:bg-muted/80 disabled:opacity-40"
           >
-            Ù‚Ø¨Ù„ÛŒ
+            قبلی
           </Button>
           <span className="text-muted-foreground">
-            ØµÙØ­Ù‡ {page.toLocaleString('fa-IR')} Ø§Ø² {pageCount.toLocaleString('fa-IR')}
+            صفحه {page.toLocaleString('fa-IR')} از {pageCount.toLocaleString('fa-IR')}
           </span>
           <Button
             type="button"
@@ -1361,9 +1365,10 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
             onClick={() => setPage((value) => value + 1)}
             className="bg-muted text-foreground hover:bg-muted/80 disabled:opacity-40"
           >
-            Ø¨Ø¹Ø¯ÛŒ
+            بعدی
           </Button>
         </div>
+        )}
       </div>
 
       {isDetailLoading && <CoreLoading lines={5} />}
@@ -1377,10 +1382,10 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
                 draft={formDraft}
                 groups={groups}
                 submitLabel={
-                  formMode === 'edit' ? 'Ø°Ø®ÛŒØ±Ù‡ ØªØºÛŒÛŒØ±Ø§Øª' : 'Ø§Ø±Ø³Ø§Ù„ Ø¯ÙˆØ¨Ø§Ø±Ù‡'
+                  formMode === 'edit' ? 'ذخیره تغییرات' : 'ارسال دوباره'
                 }
                 isBusy={isSubmitting}
-                busyLabel="Ø¯Ø± Ø­Ø§Ù„ Ø§Ø±Ø³Ø§Ù„..."
+                busyLabel="در حال ارسال..."
                 onSubmit={formMode === 'edit' ? submitEdit : submitResubmit}
                 onCancel={() => setFormMode(null)}
               />
@@ -1406,14 +1411,14 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
         </>
       )}
 
-      {/* THE WITHDRAWAL REASON â€” required by `CancelMissionRequestDto`, so the control refuses to send
+      {/* THE WITHDRAWAL REASON — required by `CancelMissionRequestDto`, so the control refuses to send
           an empty one and no reason is ever manufactured on the employee's behalf. */}
       {selected !== null && cancelling && (
         <HrCard className="mt-4" testId={`hr-mission-cancel-form-${selected.id}`}>
           <Textarea
             id={`hr-mission-cancel-reason-${selected.id}`}
             name={`cancelReason-${selected.id}`}
-            label="Ø¯Ù„ÛŒÙ„ Ù„ØºÙˆ (Ø§Ù„Ø²Ø§Ù…ÛŒ)"
+            label="دلیل لغو (الزامی)"
             rows={3}
             value={cancelReason}
             disabled={isBusy}
@@ -1426,7 +1431,7 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
               disabled={isBusy || cancelReason.trim() === ''}
               onClick={cancelNow}
             >
-              Ø«Ø¨Øª Ù„ØºÙˆ
+              ثبت لغو
             </Button>
             <Button
               type="button"
@@ -1438,7 +1443,7 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
               }}
               className="bg-muted text-foreground hover:bg-muted/80"
             >
-              Ø§Ù†ØµØ±Ø§Ù
+              انصراف
             </Button>
           </div>
         </HrCard>

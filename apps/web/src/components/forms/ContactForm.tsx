@@ -8,36 +8,61 @@ import { Textarea } from '@/components/ui/textarea';
 import { contactFormSchema, type ContactFormData } from '@/lib/validation';
 import { Alert } from '@/components/ui/alert';
 
+const EMPTY_FORM: Partial<ContactFormData> = {};
+
+/**
+ * PHASE 8.1 — honest outcomes.
+ *
+ * The message a visitor writes is stored verbatim in `core_db."Lead".notes` (source
+ * `website:contact`) by the route handler, which is why the success text may say the message
+ * arrived. It may NOT say when someone will answer, and it may not swallow a failure: before this
+ * phase `/api/contact` answered `{ success: true }` after a `console.log`, so every message —
+ * including ones sent while nothing was listening — produced "پیام با موفقیت ارسال شد!".
+ */
+const VALIDATION_MESSAGE = 'اطلاعات فرم کامل یا معتبر نیست. لطفاً موارد لازم را بررسی کنید.';
+const NETWORK_MESSAGE = 'ارسال پیام انجام نشد. لطفاً چند لحظه بعد دوباره تلاش کنید.';
+const FALLBACK_SUCCESS = 'پیام شما ثبت شد.';
+
 export function ContactForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
-  const [formData, setFormData] = useState<Partial<ContactFormData>>({});
+  const [successMessage, setSuccessMessage] = useState('');
+  const [formData, setFormData] = useState<Partial<ContactFormData>>(EMPTY_FORM);
+  /** Honeypot — see `BookDemoForm` for why it lives outside `formData`. */
+  const [honeypot, setHoneypot] = useState('');
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setLoading(true);
     setError('');
 
-    try {
-      const validated = contactFormSchema.parse(formData);
+    const parsed = contactFormSchema.safeParse(formData);
 
+    if (!parsed.success) {
+      setError(VALIDATION_MESSAGE);
+      return;
+    }
+
+    setLoading(true);
+
+    try {
       const response = await fetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(validated),
+        body: JSON.stringify({ ...parsed.data, companyWebsite: honeypot }),
       });
 
+      const payload = (await response.json().catch(() => null)) as { message?: string } | null;
+
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Failed to submit form');
+        setError(payload?.message || NETWORK_MESSAGE);
+        return;
       }
 
-      setSuccess(true);
-      setFormData({});
-      setTimeout(() => setSuccess(false), 5000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error submitting form');
+      setSuccessMessage(payload?.message || FALLBACK_SUCCESS);
+      setFormData(EMPTY_FORM);
+      setHoneypot('');
+    } catch {
+      setError(NETWORK_MESSAGE);
     } finally {
       setLoading(false);
     }
@@ -50,9 +75,14 @@ export function ContactForm() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   }
 
-  if (success) {
+  if (successMessage) {
     return (
-      <Alert type="success" message="پیام با موفقیت ارسال شد! به زودی با شما تماس خواهیم گرفت." />
+      <div className="space-y-4">
+        <Alert type="success" message={successMessage} />
+        <Button type="button" onClick={() => setSuccessMessage('')}>
+          ارسال پیام دیگر
+        </Button>
+      </div>
     );
   }
 
@@ -104,6 +134,20 @@ export function ContactForm() {
         rows={5}
         required
       />
+
+      {/* Honeypot — off-screen, out of the tab order, hidden from assistive technology. */}
+      <div aria-hidden="true" className="absolute h-px w-px overflow-hidden opacity-0">
+        <label htmlFor="contact-company-website">وب‌سایت شرکت</label>
+        <input
+          id="contact-company-website"
+          name="companyWebsite"
+          type="text"
+          tabIndex={-1}
+          autoComplete="off"
+          value={honeypot}
+          onChange={(e) => setHoneypot(e.target.value)}
+        />
+      </div>
 
       {error && <Alert type="error" message={error} />}
 

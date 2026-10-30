@@ -70,6 +70,14 @@ export interface UserPreferences {
   textScale: number;
   motion: MotionPreference;
   sidebarCollapsed: boolean;
+  /**
+   * Opt-in switches for the two navigation personalization features. BOTH DEFAULT
+   * FALSE — an untouched account sees no favourite stars and no recent-visits group
+   * until it enables them under «تنظیمات». They gate presentation only: the stored
+   * lists are kept while a feature is off, so re-enabling restores it.
+   */
+  navFavoritesEnabled: boolean;
+  navRecentEnabled: boolean;
   /** Already filtered to targets the caller may currently open. */
   navFavorites: string[];
   /** Already filtered, and never contains an audit surface. */
@@ -100,6 +108,8 @@ export interface PreferencePatch {
   textScale?: TextScaleStep;
   motion?: MotionPreference;
   sidebarCollapsed?: boolean;
+  navFavoritesEnabled?: boolean;
+  navRecentEnabled?: boolean;
   navFavorites?: string[];
   navRecent?: string[];
   dashboardLayout?: PreferenceLayoutEntry[];
@@ -114,13 +124,24 @@ export interface PreferencePatch {
  * source of truth. The server's answer always replaces this.
  */
 export const PREFERENCE_DEFAULTS: Readonly<
-  Pick<UserPreferences, 'theme' | 'density' | 'textScale' | 'motion' | 'sidebarCollapsed'>
+  Pick<
+    UserPreferences,
+    | 'theme'
+    | 'density'
+    | 'textScale'
+    | 'motion'
+    | 'sidebarCollapsed'
+    | 'navFavoritesEnabled'
+    | 'navRecentEnabled'
+  >
 > = {
   theme: 'SYSTEM',
   density: 'COMFORTABLE',
   textScale: 100,
   motion: 'SYSTEM',
   sidebarCollapsed: false,
+  navFavoritesEnabled: false,
+  navRecentEnabled: false,
 };
 
 const THEMES: readonly ThemePreference[] = ['SYSTEM', 'LIGHT', 'DARK'];
@@ -183,6 +204,14 @@ export function normalizePreferences(raw: Partial<UserPreferences> | null): User
       typeof raw?.sidebarCollapsed === 'boolean'
         ? raw.sidebarCollapsed
         : PREFERENCE_DEFAULTS.sidebarCollapsed,
+    navFavoritesEnabled:
+      typeof raw?.navFavoritesEnabled === 'boolean'
+        ? raw.navFavoritesEnabled
+        : PREFERENCE_DEFAULTS.navFavoritesEnabled,
+    navRecentEnabled:
+      typeof raw?.navRecentEnabled === 'boolean'
+        ? raw.navRecentEnabled
+        : PREFERENCE_DEFAULTS.navRecentEnabled,
     navFavorites: stringList(raw?.navFavorites),
     navRecent: stringList(raw?.navRecent),
     dashboardLayout: layoutList(raw?.dashboardLayout),

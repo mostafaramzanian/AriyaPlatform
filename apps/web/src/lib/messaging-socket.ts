@@ -29,6 +29,8 @@ export type ServerEvent =
   | 'conversation.updated'
   | 'message.created'
   | 'message.read'
+  | 'message.pinned'
+  | 'message.unpinned'
   | 'typing.changed'
   | 'presence.changed'
   | 'error';
@@ -38,6 +40,10 @@ export interface MessagingSocketHandlers {
   onMessage?: (message: Message) => void;
   onConversationUpdated?: (conversation: Conversation) => void;
   onRead?: (data: { conversationId: string; userId: string; lastReadAt: string }) => void;
+  /** Pin state changed — the payload is the FULL updated message row, so the
+      stream/banner patch in place and never need a re-fetch to render. */
+  onPinned?: (message: Message) => void;
+  onUnpinned?: (message: Message) => void;
   onTyping?: (data: { conversationId: string; userId: string; isTyping: boolean }) => void;
   onPresence?: (data: PresenceEntry) => void;
   onError?: (data: { message: string }) => void;
@@ -283,6 +289,14 @@ export class MessagingSocket {
         );
         break;
 
+      case 'message.pinned':
+        this.handlers.onPinned?.(frame.data as Message);
+        break;
+
+      case 'message.unpinned':
+        this.handlers.onUnpinned?.(frame.data as Message);
+        break;
+
       case 'typing.changed':
         this.handlers.onTyping?.(
           frame.data as { conversationId: string; userId: string; isTyping: boolean },
@@ -313,11 +327,23 @@ export class MessagingSocket {
    * conversation normally.
    */
   private async recover(conversationId: string): Promise<void> {
-    const anchor = this.anchors.get(conversationId);
-    if (!anchor) return;
+    const anchor = this.anchors.get(conversationId) ?? null;
 
+    // AN ANCHOR OF `null` IS NOT "NOTHING TO RECOVER".
+    //
+    // It means this client cannot prove what it holds — the usual cause is that it
+    // subscribed while the thread was EMPTY, so page one carried no message to seed an
+    // anchor from. Returning early there lost the FIRST message of such a conversation if it
+    // was written while the socket was down: the re-subscribe re-delivers page one, but
+    // nothing folds that page into the thread, so the row stayed invisible until a manual
+    // reload. Read the newest page instead and let the caller merge it; `mergeMessages` is
+    // insert-only and keyed by id, so re-reading rows the UI already has cannot duplicate or
+    // reorder anything.
     try {
-      const page = await listMessages(conversationId, { after: anchor, limit: 100 });
+      const page = await listMessages(
+        conversationId,
+        anchor ? { after: anchor, limit: 100 } : { limit: 100 },
+      );
       if (page.items.length === 0) return;
 
       // The API returns newest-first; recovery is replayed oldest-first so the UI can

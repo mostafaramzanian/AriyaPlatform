@@ -2,16 +2,29 @@
 
 import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import {
+  BrainCircuit,
+  Boxes,
+  Navigation,
+  Palette,
+  ScrollText,
+  ShoppingCart,
+  Users2,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useCorePermissions } from './useCorePermissions';
 import { CoreLoading } from './CoreStates';
 import { CoreAppearanceSettings } from './CoreAppearanceSettings';
+import { CoreNavigationSettings } from './CoreNavigationSettings';
 import { CoreAIProvidersView } from './CoreAIProvidersView';
 import { CoreIntegrationsView } from './CoreIntegrationsView';
 import { CoreModulesView } from './CoreModulesView';
 import { CoreObservabilityView } from './CoreObservabilityView';
 import { CommerceSettingsView } from '@/components/commerce/settings/CommerceSettingsView';
+import { HrSettingsView } from '@/components/hr/settings/HrSettingsView';
 
 /**
  * Phase 49C-2: the unified Settings Center — ONE surface for personal AND platform
@@ -24,6 +37,17 @@ import { CommerceSettingsView } from '@/components/commerce/settings/CommerceSet
  * configuration panel (`CommerceSettingsView`), which is the ONE place the purchase
  * process, its workflows and the commercial configuration are administered. No settings
  * logic, fetch, form or permission is re-implemented here.
+ *
+ * CONFIGURATION BRIEF (platform-wide): the SAME rule now covers the module configuration
+ * surfaces, which are settings rather than primary navigation. The HR domain is the first
+ * arrival — «پیکربندی ماموریت‌ها» and «سیاست‌های مرخصی» left the HR rail sub-tree (their
+ * hrefs stay declared nav targets in `CORE_NAV`, so direct URLs, titles, favourites and
+ * recent visits are untouched) and are mounted here as the `hr` tab's sections. The tab is
+ * the ONE place a caller holding only a configuration grant still has a path, which is
+ * why it is gated on the UNION of those grants rather than on a read. The tab's third
+ * section — the leave-type catalogue — is the same story one step smaller: it was a CARD
+ * inside the leave register, so there is no href to keep declared, only the panel to mount
+ * and its own grant (`hr.leave.manage`) to add to that union.
  *
  * PERMISSION MODEL (unchanged semantics): the personal tab is always visible to the
  * authenticated user; platform tabs reuse the SAME permission strings the platform
@@ -47,11 +71,13 @@ import { CommerceSettingsView } from '@/components/commerce/settings/CommerceSet
  */
 type SettingsTabId =
   | 'appearance'
+  | 'navigation'
   | 'ai'
   | 'integrations'
   | 'modules'
   | 'observability'
-  | 'commerce';
+  | 'commerce'
+  | 'hr';
 
 interface SettingsTab {
   id: SettingsTabId;
@@ -59,10 +85,32 @@ interface SettingsTab {
   group: 'personal' | 'platform';
   /** The platform permission whose absence hides this tab (presentation gate only). */
   permission?: string;
+  /**
+   * CONFIGURATION BRIEF: the same UNION gate `CoreNavItem.anyOfPermissions` declares, for the
+   * tabs whose domain spans more than one grant. It exists because a configuration tab is the
+   * ONLY path to its surfaces once the rail rows are gone: gating it on a single string would
+   * hide a section from a caller who holds that section's grant but not the sibling's. A tab
+   * declares EITHER `permission` OR `anyOfPermissions`; a tab with neither is personal and
+   * always visible.
+   */
+  anyOfPermissions?: readonly string[];
 }
 
 const SETTINGS_TABS: ReadonlyArray<SettingsTab> = [
   { id: 'appearance', label: 'ظاهر و دسترس‌پذیری', group: 'personal' },
+  /*
+   * ui-redesign: «اطلاعیه‌های سازمان» moved out of settings — it is now a
+   * first-class sidebar destination at /admin/announcements (permission-aware:
+   * managers see the composer; employees see their feed).
+   */
+  /*
+   * ui-redesign: «ناوبری» holds the two OPT-IN sidebar features (favourites, recent
+   * visits) — off by default at every layer. It carries NO permission: the flags are
+   * per-user preferences under `/me/preferences`, so gating them behind an admin
+   * permission would make the feature unreachable for the users it exists for. It
+   * sits in the «پلتفرم» group by product decision.
+   */
+  { id: 'navigation', label: 'ناوبری', group: 'platform' },
   { id: 'ai', label: 'هوش مصنوعی', group: 'platform', permission: 'admin.ai.read' },
   {
     id: 'integrations',
@@ -94,11 +142,50 @@ const SETTINGS_TABS: ReadonlyArray<SettingsTab> = [
    */
   {
     id: 'commerce',
-    label: 'تدارکات و فرآیند خرید',
+    // RENAME (UI vocabulary): «بازرگانی» is the module's display name; the id and the
+    // `commerce.read` gate below are unchanged.
+    label: 'بازرگانی و فرآیند خرید',
     group: 'platform',
     permission: 'commerce.read',
   },
+  /*
+   * CONFIGURATION BRIEF: the HR configuration domain, moved out of the HR rail sub-tree into
+   * this center — the same product decision as the Commerce tab above, applied to a module whose
+   * configuration rows were already in the sidebar. It owns NO rail row: its two destinations
+   * («پیکربندی ماموریت‌ها», «سیاست‌های مرخصی») are declared in the rail-hidden `platform` bucket
+   * of `CORE_NAV` so their hrefs stay nav targets, and they are mounted as this tab's sections by
+   * `HrSettingsView`.
+   *
+   * THE GATE IS THE UNION OF THE DOMAIN'S GRANTS, NOT A READ. Two of the sections exercise
+   * configuration authority (`hr.mission.policy`, `hr.leave.policy` — the grants their controllers
+   * enforce) and the third is the leave-type catalogue, whose two write routes enforce
+   * `hr.leave.manage`; a caller may hold any one of the three without the others, and a
+   * single-string gate would hide the tab from the one-grant caller the domain exists for.
+   * `hr.leave.manage` is an ACTION grant and the rail deliberately gives it no row (a read is what
+   * entitles somebody to open a page) — but the catalogue was administered from the leave register
+   * before this move, so leaving that grant out of the union would strand exactly the callers who
+   * used to maintain it. Each section then re-checks its own grant before it issues anything, so
+   * an unauthorized section is never offered. Presentation only — every route behind these panels
+   * stays server-authorized exactly as before.
+   */
+  {
+    id: 'hr',
+    label: 'منابع انسانی',
+    group: 'platform',
+    anyOfPermissions: ['hr.mission.policy', 'hr.leave.policy', 'hr.leave.manage', 'hr.attendance.scope.manage'],
+  },
 ];
+
+const TAB_ICONS: Record<SettingsTabId, LucideIcon> = {
+  appearance: Palette,
+  navigation: Navigation,
+  ai: BrainCircuit,
+  integrations: Workflow,
+  modules: Boxes,
+  observability: ScrollText,
+  commerce: ShoppingCart,
+  hr: Users2,
+};
 
 const GROUP_LABELS: Record<SettingsTab['group'], string> = {
   personal: 'شخصی',
@@ -133,9 +220,14 @@ export function CoreSettingsCenter() {
   const enforcePermissions = !permissionsLoading && !permissionsError;
   const visibleTabs = React.useMemo(
     () =>
-      SETTINGS_TABS.filter(
-        (tab) => !tab.permission || !enforcePermissions || permissions.includes(tab.permission),
-      ),
+      SETTINGS_TABS.filter((tab) => {
+        // A tab with no gate at all is the personal tab: always visible.
+        if (!tab.permission && !tab.anyOfPermissions) return true;
+        // A transient RBAC failure must never hide a gated tab (the rail's own convention).
+        if (!enforcePermissions) return true;
+        if (tab.permission) return permissions.includes(tab.permission);
+        return tab.anyOfPermissions!.some((permission) => permissions.includes(permission));
+      }),
     [enforcePermissions, permissions],
   );
 
@@ -236,83 +328,114 @@ function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router 
   }
 
   return (
-    <div className="space-y-core-gap">
+    <div className="space-y-6">
       {/*
-        Settings Center header. The browser tab + shell header title come from the
-        route metadata / the 49C-1 alias («تنظیمات»); this block is the in-page
-        hierarchy: title, purpose line, then the tabs, then ONE active panel.
+        Settings Center hero (stitch reference anatomy): eyebrow chip, title and
+        purpose line. No fabricated save/reset actions — every preference applies
+        instantly through its own PATCH, so the honest affordance is the note.
       */}
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold text-foreground">تنظیمات</h2>
-        <p className="text-xs text-muted-foreground">مدیریت تنظیمات شخصی و پلتفرم</p>
-      </div>
+      <section className="rounded-2xl border border-border bg-card p-6 shadow-sm md:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium tracking-wider text-muted-foreground">
+              سامانه مرکزی / پیکربندی هسته / <span className="text-foreground">تنظیمات</span>
+            </p>
+            <h2 className="mt-2 text-xl font-bold text-foreground md:text-2xl">تنظیمات سامانه</h2>
+            <p className="mt-1.5 max-w-xl text-sm text-muted-foreground">
+              مدیریت شخصی‌سازی تجربه کاربری، کنترل رابط‌های تعاملی و دسترسی‌پذیری بصری سامانه — تغییرات به‌صورت آنی اعمال و ذخیره می‌شوند.
+            </p>
+          </div>
+        </div>
+      </section>
 
-      {/*
-        ONE tablist — no nested tab systems. Group captions are presentation-only
-        (`role="presentation"` removes them from the tablist's children for assistive
-        tech), and the tablist itself scrolls horizontally when the long Persian
-        labels need it — the page never does.
-      */}
-      <div
-        role="tablist"
-        aria-label="بخش‌های تنظیمات"
-        className="core-card flex items-center gap-1 overflow-x-auto p-2"
-      >
-        {visibleTabs.map((tab, index) => {
-          const showGroupCaption =
-            index === 0 || (index > 0 && visibleTabs[index - 1].group !== tab.group);
-          return (
-            <React.Fragment key={tab.id}>
-              {showGroupCaption ? (
-                <span
-                  role="presentation"
-                  aria-hidden="true"
-                  className="shrink-0 select-none px-2 text-xs font-medium text-muted-foreground"
+      <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
+        {/*
+          ONE tablist — no nested tab systems. The reference's left rail IS this
+          tablist: group captions are presentation-only (`role="presentation"`
+          removes them from the tablist's children for assistive tech). On mobile
+          it stays a horizontally scrolling strip; from lg it becomes the vertical
+          rail. Semantics (role/aria-controls/roving tabindex/arrow keys) unchanged.
+        */}
+        <div
+          role="tablist"
+          aria-label="بخش‌های تنظیمات"
+          className="flex gap-2 overflow-x-auto lg:flex-col lg:gap-1 lg:overflow-visible"
+        >
+          {visibleTabs.map((tab, index) => {
+            const showGroupCaption =
+              index === 0 || (index > 0 && visibleTabs[index - 1].group !== tab.group);
+            const TabIcon = TAB_ICONS[tab.id];
+            return (
+              <React.Fragment key={tab.id}>
+                {showGroupCaption ? (
+                  <span
+                    role="presentation"
+                    aria-hidden="true"
+                    className={cn(
+                      'shrink-0 select-none px-2 text-xs font-medium text-muted-foreground',
+                      index === 0 ? 'lg:mb-1' : 'lg:mt-4 lg:mb-1',
+                      'self-center lg:self-start',
+                    )}
+                  >
+                    {GROUP_LABELS[tab.group]}
+                  </span>
+                ) : null}
+                <button
+                  ref={(node) => {
+                    tabRefs.current[index] = node;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`settings-tab-${tab.id}`}
+                  aria-selected={activeTab === tab.id}
+                  aria-controls={`settings-panel-${tab.id}`}
+                  tabIndex={activeTab === tab.id ? 0 : -1}
+                  onClick={() => selectTab(tab.id)}
+                  onKeyDown={handleTabKeyDown}
+                  className={cn(
+                    'flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl border px-4 py-3 text-sm font-medium transition',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    activeTab === tab.id
+                      ? 'border-primary/40 bg-primary/5 text-primary shadow-sm'
+                      : 'border-border bg-card text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                    'lg:whitespace-normal lg:text-start',
+                  )}
                 >
-                  {GROUP_LABELS[tab.group]}
-                </span>
-              ) : null}
-              <button
-                ref={(node) => {
-                  tabRefs.current[index] = node;
-                }}
-                type="button"
-                role="tab"
-                id={`settings-tab-${tab.id}`}
-                aria-selected={activeTab === tab.id}
-                aria-controls={`settings-panel-${tab.id}`}
-                tabIndex={activeTab === tab.id ? 0 : -1}
-                onClick={() => selectTab(tab.id)}
-                onKeyDown={handleTabKeyDown}
-                className={cn(
-                  'shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-medium transition',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  activeTab === tab.id
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
-                )}
-              >
-                {tab.label}
-              </button>
-            </React.Fragment>
-          );
-        })}
-      </div>
+                  <TabIcon className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 truncate">{tab.label}</span>
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </div>
+        <div className="min-w-0">
 
       {/*
         ONE mounted panel at a time. The personal panel keeps the 49C-1 max width so
         the preference card stays a comfortable settings column; the platform panels
         render the SAME full-width views that used to live behind the sidebar links.
       */}
+      {/* announcements tab removed — /admin/announcements is the dedicated destination. */}
       {activeTab === 'appearance' ? (
         <div
           role="tabpanel"
           id="settings-panel-appearance"
           aria-labelledby="settings-tab-appearance"
           tabIndex={0}
-          className="mx-auto w-full max-w-4xl"
+          className="w-full"
         >
           <CoreAppearanceSettings />
+        </div>
+      ) : null}
+      {activeTab === 'navigation' ? (
+        <div
+          role="tabpanel"
+          id="settings-panel-navigation"
+          aria-labelledby="settings-tab-navigation"
+          tabIndex={0}
+          className="w-full"
+        >
+          <CoreNavigationSettings />
         </div>
       ) : null}
       {activeTab === 'ai' ? (
@@ -372,6 +495,24 @@ function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router 
           <CommerceSettingsView />
         </div>
       ) : null}
+      {/*
+        CONFIGURATION BRIEF: the HR configuration domain. Mounted exactly like the panels above —
+        one at a time, nothing prefetched — and it owns its own internal navigation (پیکربندی
+        ماموریت‌ها / انواع و سیاست‌های مرخصی) behind the same extended `?view=` param, so the two
+        surfaces that used to be HR rail rows are reached without a second settings route.
+      */}
+      {activeTab === 'hr' ? (
+        <div
+          role="tabpanel"
+          id="settings-panel-hr"
+          aria-labelledby="settings-tab-hr"
+          tabIndex={0}
+        >
+          <HrSettingsView />
+        </div>
+      ) : null}
+        </div>
+      </div>
     </div>
   );
 }

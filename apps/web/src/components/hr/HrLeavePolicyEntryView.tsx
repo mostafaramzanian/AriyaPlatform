@@ -18,6 +18,7 @@ import {
   type HrEffectiveLeavePolicy,
   type HrLeaveLimit,
 } from '@/lib/hr-leave-policy-api';
+import { JalaliDateInput } from '@/components/ui/jalali-date-input';
 
 /**
  * Phase 54-I (§12, §15.4, §27, §30): the ENTRY SURFACE for leave-policy configuration and simulation.
@@ -201,10 +202,9 @@ export function HrLeavePolicyEntryView() {
             <label className="text-xs text-muted-foreground" htmlFor="hr-policy-as-of">
               روز (اختیاری)
             </label>
-            <input
+            <JalaliDateInput
               id="hr-policy-as-of"
               data-testid="hr-policy-as-of"
-              type="date"
               className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
               value={asOf}
               onChange={(event) => setAsOf(event.target.value)}

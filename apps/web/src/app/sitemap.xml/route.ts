@@ -1,38 +1,16 @@
 import { NextResponse } from 'next/server';
+import { PUBLIC_SITEMAP_PATHS } from '@/lib/sitemap-paths';
 
+/**
+ * The sitemap: the serialisation of `PUBLIC_SITEMAP_PATHS`.
+ *
+ * The list itself, and why it holds only routes that exist (PHASE 8.6.1, R-3),
+ * live in `src/lib/sitemap-paths.ts`.
+ */
 export async function GET() {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
-  const staticPages = [
-    '',
-    '/product',
-    '/modules',
-    '/pricing',
-    '/roi-calculator',
-    '/case-studies',
-    '/partners',
-    '/support',
-    '/resources',
-    '/blog',
-    '/integration',
-    '/about',
-    '/contact',
-    '/contact-sales',
-    '/request-demo',
-    '/book-meeting',
-    '/legal',
-    '/security',
-    '/sla',
-    '/status',
-    '/docs',
-    '/release-notes',
-    '/careers',
-    '/roadmap',
-    '/privacy',
-    '/terms'
-  ];
-
-  const urls = staticPages.map((path) => {
+  const urls = PUBLIC_SITEMAP_PATHS.map((path) => {
     const loc = `${baseUrl}${path}`;
     return `<url><loc>${loc}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`;
   }).join('\n');

@@ -31,7 +31,7 @@ export function InboxStamp({
   };
 
   return (
-    <li className="rounded-2xl border border-border bg-card p-4 shadow-card transition hover:border-primary/40">
+    <li className="px-4 py-3.5 transition hover:bg-secondary/40 sm:px-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <button

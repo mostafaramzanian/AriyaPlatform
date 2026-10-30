@@ -1,5 +1,12 @@
 import { toPersianDigits } from './calendar-api';
-import { coreGet, corePatch, corePost } from './core-http';
+import { coreGet, corePatch, corePost, corePostForm, corePut } from './core-http';
+import type {
+  HrLeaveApprovalResolutionReason,
+  HrLeaveApprovalStepStatus,
+  HrLeaveStepDecision,
+} from './hr-leave-approval-api';
+import { authenticatedFetch } from './auth-api';
+import { API_ENDPOINT } from './constants';
 
 /**
  * Phase 51-HR-2: the Human Resources client for apps/web.
@@ -27,6 +34,40 @@ import { coreGet, corePatch, corePost } from './core-http';
 /** Matches `HR_DEFAULT_PAGE_SIZE` / `HR_MAX_PAGE_SIZE` in the API's hr.constants.ts. */
 export const HR_DEFAULT_PAGE_SIZE = 20;
 export const HR_MAX_PAGE_SIZE = 100;
+
+export type HrAttendanceVisibilityScope =
+  | 'SELF'
+  | 'DIRECT_REPORTS'
+  | 'REPORTING_TREE'
+  | 'ORGANIZATION_UNIT'
+  | 'TENANT';
+
+export interface HrAttendanceVisibilityPolicyInput {
+  scope: HrAttendanceVisibilityScope;
+  organizationUnitId?: string;
+  includeDescendants: boolean;
+  canExport: boolean;
+}
+
+export interface HrAttendanceVisibilityPolicy {
+  userId: string;
+  scope: HrAttendanceVisibilityScope;
+  organizationUnitId: string | null;
+  includeDescendants: boolean;
+  canExport: boolean;
+  updatedAt: string;
+}
+
+export function fetchHrAttendanceVisibilityPolicies(): Promise<HrAttendanceVisibilityPolicy[]> {
+  return coreGet('/hr/attendance-visibility-policies');
+}
+
+export function upsertHrAttendanceVisibilityPolicy(
+  userId: string,
+  input: HrAttendanceVisibilityPolicyInput,
+): Promise<HrAttendanceVisibilityPolicy> {
+  return corePut(`/hr/attendance-visibility-policies/${encodeURIComponent(userId)}`, input);
+}
 
 export type HrEmployeeStatus = 'ACTIVE' | 'INACTIVE' | 'TERMINATED';
 /** The statuses an administrator may SET directly — never TERMINATED (see the header). */
@@ -65,6 +106,9 @@ export interface HrPositionRef {
   title: string;
 }
 
+/** عملیاتی / ستادی — the chart-legend role of a unit, not an authorization flag. */
+export type HrOrganizationUnitKind = 'OPERATIONAL' | 'STAFF';
+
 export interface HrOrganizationUnit {
   id: string;
   tenantId: string;
@@ -72,6 +116,17 @@ export interface HrOrganizationUnit {
   name: string;
   parentId: string | null;
   status: HrRecordStatus;
+  /** Optional profile labels the org-chart detail card renders; all nullable. */
+  kind?: HrOrganizationUnitKind;
+  managerName?: string | null;
+  location?: string | null;
+  /** Whole tomans as a digit string (DECIMAL wire format), never a float. */
+  monthlyBudget?: string | null;
+  responsibility?: string | null;
+  /** Live count of ACTIVE employment records, present on list/tree/detail reads. */
+  headcount?: number;
+  /** Live count of position slots defined inside this unit. */
+  positionsCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -102,6 +157,36 @@ export interface HrOrganizationSummary {
   activeEmployees: number;
 }
 
+/** A seniority band (رده ارشدیت) — the four-class ladder the catalogue groups by. */
+export type HrSeniorityBand = 'EXECUTIVE' | 'MANAGERIAL' | 'SPECIALIST' | 'STAFF';
+
+export const HR_SENIORITY_BANDS: readonly HrSeniorityBand[] = [
+  'EXECUTIVE',
+  'MANAGERIAL',
+  'SPECIALIST',
+  'STAFF',
+];
+
+const SENIORITY_BAND_LABELS: Record<HrSeniorityBand, string> = {
+  EXECUTIVE: 'مدیر ارشد اجرایی (C-Level)',
+  MANAGERIAL: 'سرپرست / تیم لید',
+  SPECIALIST: 'کارشناس ارشد / متخصص',
+  STAFF: 'کارشناس عملیاتی',
+};
+
+export function hrSeniorityBandLabel(band: string | null | undefined): string {
+  if (!band) return 'بدون رده';
+  return SENIORITY_BAND_LABELS[band as HrSeniorityBand] ?? band;
+}
+
+/** The current holder of a position slot — derived from an open interval. */
+export interface HrPositionHolder {
+  employeeId: string;
+  employeeCode: string;
+  firstName: string | null;
+  lastName: string | null;
+}
+
 export interface HrPosition {
   id: string;
   tenantId: string;
@@ -109,10 +194,30 @@ export interface HrPosition {
   code: string;
   title: string;
   status: HrRecordStatus;
+  /** رده ارشدیت — null when the slot declares no band. */
+  seniorityBand: string | null;
+  /** گرید شغلی — free integer inside the tenant's grading scale. */
+  grade: number | null;
+  /** ظرفیت مصوب — approved headcount; a vacant seat is open-intervals < this. */
+  capacity: number | null;
   createdAt: string;
   updatedAt: string;
   /** Present on the list and detail reads; absent on a create/update echo. */
   organizationUnit?: HrUnitRef;
+  /** Present on the LIST read: the people holding this slot right now (open intervals). */
+  holders?: HrPositionHolder[];
+}
+
+/** The KPI strip of the positions screen — `GET /hr/positions/summary`. */
+export interface HrPositionSummary {
+  total: number;
+  active: number;
+  occupied: number;
+  vacant: number;
+  occupancyRate: number;
+  vacancyRate: number;
+  createdThisQuarter: number;
+  bands: Record<string, number>;
 }
 
 export interface HrEmploymentRecord {
@@ -158,8 +263,23 @@ export interface HrEmployee {
 }
 
 /** The DETAIL read: the same row plus its whole interval history, newest first. */
+export interface HrEmployeeProfile {
+  firstName?: string | null;
+  lastName?: string | null;
+  fatherName?: string | null;
+  motherName?: string | null;
+  birthDate?: string | null;
+  maritalStatus?: 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED' | null;
+  nationalCode?: string | null;
+  educationDegree?: 'DIPLOMA' | 'ASSOCIATE' | 'BACHELOR' | 'MASTER' | 'DOCTORATE' | 'OTHER' | null;
+  phoneLandline?: string | null;
+  phoneMobile?: string | null;
+  homeAddress?: string | null;
+}
+
 export interface HrEmployeeDetail extends HrEmployee {
   employmentHistory: HrEmploymentRecord[];
+  profile?: HrEmployeeProfile;
 }
 
 export interface HrPage<T> {
@@ -183,6 +303,8 @@ export interface HrEmployeeQuery {
   status?: HrEmployeeStatus;
   organizationUnitId?: string;
   positionId?: string;
+  /** `true` = has a system account; `false` = «فاقد حساب». Omit = both. */
+  linked?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -191,6 +313,9 @@ export interface HrPositionQuery {
   search?: string;
   organizationUnitId?: string;
   status?: HrRecordStatus;
+  seniorityBand?: string;
+  /** OCCUPIED = ≥1 open interval; VACANT = an ACTIVE slot with none — derived, not stored. */
+  vacancy?: 'OCCUPIED' | 'VACANT';
   page?: number;
   pageSize?: number;
 }
@@ -231,6 +356,7 @@ export function buildEmployeeQuery(input: HrEmployeeQuery = {}): string {
     ['status', input.status],
     ['organizationUnitId', input.organizationUnitId],
     ['positionId', input.positionId],
+    ['linked', input.linked === undefined ? undefined : input.linked ? 'true' : 'false'],
     ['page', input.page],
     ['pageSize', cappedPageSize(input.pageSize)],
   ]);
@@ -241,6 +367,8 @@ export function buildPositionQuery(input: HrPositionQuery = {}): string {
     ['search', text(input.search)],
     ['organizationUnitId', input.organizationUnitId],
     ['status', input.status],
+    ['seniorityBand', input.seniorityBand],
+    ['vacancy', input.vacancy],
     ['page', input.page],
     ['pageSize', cappedPageSize(input.pageSize)],
   ]);
@@ -280,6 +408,10 @@ export function fetchHrPosition(id: string): Promise<HrPosition> {
   return coreGet<HrPosition>(`/hr/positions/${id}`);
 }
 
+export function fetchHrPositionSummary(): Promise<HrPositionSummary> {
+  return coreGet<HrPositionSummary>('/hr/positions/summary');
+}
+
 export function fetchHrEmployees(input: HrEmployeeQuery = {}): Promise<HrPage<HrEmployee>> {
   return coreGet<HrPage<HrEmployee>>(`/hr/employees${buildEmployeeQuery(input)}`);
 }
@@ -294,6 +426,71 @@ export function fetchHrEmploymentHistory(id: string): Promise<HrEmploymentRecord
   return coreGet<HrEmploymentRecord[]>(`/hr/employees/${id}/employment-records`);
 }
 
+/**
+ * The KPI strip of the redesigned directory — `GET /hr/employees/summary`.
+ * Every number is the server's own count over `Employee` + the org catalogue.
+ */
+export interface HrEmployeeSummary {
+  total: number;
+  active: number;
+  /** Employees with a linked Core identity — the «متصل» pill's population. */
+  linkedAccounts: number;
+  /** Personnel records with no system account — the «فاقد حساب» population. */
+  missingAccounts: number;
+  /** Employees with no open employment interval — «نیازمند بررسی». */
+  withoutAssignment: number;
+  hiredLast90Days: number;
+  /** Six slots, oldest first, gap-filled with 0 — the sparkline series. */
+  monthlyHires: number[];
+  units: number;
+  activeUnits: number;
+  positions: number;
+  activePositions: number;
+}
+
+export function fetchHrEmployeeSummary(): Promise<HrEmployeeSummary> {
+  return coreGet<HrEmployeeSummary>('/hr/employees/summary');
+}
+
+/**
+ * «خروجی اکسل» — downloads the SAME filtered directory as a workbook. The blob is a
+ * real .xlsx (OpenXML); the caller turns it into an object URL and clicks a link.
+ */
+export async function downloadHrEmployeesXlsx(input: HrEmployeeQuery = {}): Promise<Blob> {
+  const response = await authenticatedFetch(
+    `${API_ENDPOINT}/hr/employees/export/xlsx${buildEmployeeQuery({ ...input, pageSize: undefined, page: undefined })}`,
+    { method: 'GET' },
+  );
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? 'دریافت خروجی اکسل با خطا مواجه شد.');
+  }
+  return response.blob();
+}
+
+/** One row of the «بارگذاری گروهی» CSV, already parsed client-side. */
+export interface HrEmployeeImportRow {
+  employeeCode: string;
+  employmentType: HrEmploymentType;
+  /** `YYYY-MM-DD`. */
+  startDate: string;
+  unitCode: string;
+  positionCode: string;
+  managerEmployeeCode?: string;
+  userId?: string;
+}
+
+export interface HrEmployeeImportReport {
+  total: number;
+  created: number;
+  failed: number;
+  results: Array<{ row: number; employeeCode: string; ok: boolean; message?: string }>;
+}
+
+export function importHrEmployees(rows: HrEmployeeImportRow[]): Promise<HrEmployeeImportReport> {
+  return corePost<HrEmployeeImportReport>('/hr/employees/import', { rows });
+}
+
 // ---------------------------------------------------------------------------
 // Writes
 // ---------------------------------------------------------------------------
@@ -306,11 +503,25 @@ export interface HrUnitInput {
   name: string;
   /** Omitted means "a root unit". An absent parent is absence, never a `null` field. */
   parentId?: string;
+  kind?: HrOrganizationUnitKind;
+  managerName?: string;
+  location?: string;
+  monthlyBudget?: string;
+  responsibility?: string;
 }
 
 export interface HrUnitPatch {
   code?: string;
   name?: string;
+  kind?: HrOrganizationUnitKind;
+  /**
+   * `null` CLEARS the label; omitting the field leaves it untouched — the same
+   * presence semantics as `parentId` below.
+   */
+  managerName?: string | null;
+  location?: string | null;
+  monthlyBudget?: string | null;
+  responsibility?: string | null;
   /**
    * `null` detaches the unit to the ROOT; omitting the field leaves it where it is.
    *
@@ -326,12 +537,18 @@ export interface HrPositionInput {
   code: string;
   title: string;
   organizationUnitId: string;
+  seniorityBand?: string;
+  grade?: number;
+  capacity?: number;
 }
 
 export interface HrPositionPatch {
   title?: string;
   organizationUnitId?: string;
   status?: HrRecordStatus;
+  seniorityBand?: string | null;
+  grade?: number | null;
+  capacity?: number;
 }
 
 /** The FIRST interval, required on create: an employee with no unit has no answer. */
@@ -344,6 +561,18 @@ export interface HrEmployeeInput {
   managerEmployeeId?: string;
   userId?: string;
   status?: HrManualEmployeeStatus;
+  // Optional personal profile (HR-owned PII) — stored on EmployeeProfile.
+  firstName?: string;
+  lastName?: string;
+  fatherName?: string;
+  motherName?: string;
+  birthDate?: string;
+  maritalStatus?: 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED';
+  nationalCode?: string;
+  educationDegree?: 'DIPLOMA' | 'ASSOCIATE' | 'BACHELOR' | 'MASTER' | 'DOCTORATE' | 'OTHER';
+  phoneLandline?: string;
+  phoneMobile?: string;
+  homeAddress?: string;
 }
 
 /** A transfer, promotion or renewal. Always a NEW interval, never an edit. */
@@ -360,6 +589,18 @@ export interface HrEmployeePatch {
   /** `null` explicitly unlinks the login; omitting the field leaves it as it was. */
   userId?: string | null;
   status?: HrManualEmployeeStatus;
+  // Personal profile — `null`/`''` clears the stored value; omitted = untouched.
+  firstName?: string | null;
+  lastName?: string | null;
+  fatherName?: string | null;
+  motherName?: string | null;
+  birthDate?: string | null;
+  maritalStatus?: 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED' | null;
+  nationalCode?: string | null;
+  educationDegree?: 'DIPLOMA' | 'ASSOCIATE' | 'BACHELOR' | 'MASTER' | 'DOCTORATE' | 'OTHER' | null;
+  phoneLandline?: string | null;
+  phoneMobile?: string | null;
+  homeAddress?: string | null;
 }
 
 export interface HrTerminationInput {
@@ -394,6 +635,18 @@ export function setHrPositionStatus(id: string, status: HrRecordStatus): Promise
 
 export function createHrEmployee(input: HrEmployeeInput): Promise<HrEmployeeDetail> {
   return corePost<HrEmployeeDetail>('/hr/employees', input);
+}
+
+/**
+ * «تولید‌خودکار» — the next free personnel code (`GET /hr/employees/next-code`).
+ *
+ * A SUGGESTION, not a reservation: the server answers with the code one above the
+ * highest existing sequence for the current Jalali year, and the create path's unique
+ * index remains the arbiter if two operators generate the same candidate. The route is
+ * gated on `hr.employees.manage` — the same grant the create form itself requires.
+ */
+export function fetchNextHrEmployeeCode(): Promise<{ employeeCode: string }> {
+  return coreGet<{ employeeCode: string }>('/hr/employees/next-code');
 }
 
 export function updateHrEmployee(id: string, input: HrEmployeePatch): Promise<HrEmployee> {
@@ -648,6 +901,53 @@ export function fetchHrAttendance(input: HrAttendanceQuery = {}): Promise<HrPage
   return coreGet<HrPage<HrAttendance>>(`/hr/attendance${buildAttendanceQuery(input)}`);
 }
 
+/**
+ * The SELF-SERVICE page — `GET /hr/attendance/me`.
+ *
+ * `linked` is the endpoint's own verdict: `false` means the authenticated account is
+ * attached to NO employee record of this tenant, and `items`/`total` are empty by
+ * definition — the API never falls back to the tenant register. `employees` lists the
+ * linked personnel files (a non-unique `Employee.userId` means there can be more than
+ * one), so the page can say WHICH file each row belongs to.
+ *
+ * The query carries no identity field: the subject is resolved server-side from the
+ * authenticated actor, and sending `employeeId`/`tenantId` is a 400, not a wider read.
+ */
+export interface HrMyAttendancePage extends HrPage<HrAttendance> {
+  linked: boolean;
+  employees: Array<{ id: string; employeeCode: string; status: string }>;
+  /**
+   * TODAY'S punches, independent of the register's current filter — the live
+   * status card's answer to "what did today record so far". `rows` are the same
+   * serialized shape as `items`; absent on the unlinked response.
+   */
+  today?: { dateKey: string; rows: HrAttendance[] };
+  /**
+   * FACT-ARITHMETIC over the whole filtered scope (not the visible page):
+   * recorded days, open days, corrections and the elapsed minutes a CLOSED window
+   * carries. The register still stores no status — nothing here invents one.
+   */
+  summary?: {
+    recordedDays: number;
+    closedDays: number;
+    openDays: number;
+    manualCorrections: number;
+    totalWorkedMinutes: number;
+    avgWorkedMinutes: number;
+  };
+  /** Per-Jalali-month buckets (`YYYY/MM`) over the same scope, ascending. */
+  monthly?: Array<{ monthKey: string; days: number; workedMinutes: number }>;
+}
+
+export type HrMyAttendanceQuery = Pick<
+  HrAttendanceQuery,
+  'from' | 'to' | 'dateKey' | 'source' | 'page' | 'pageSize'
+>;
+
+export function fetchMyHrAttendance(input: HrMyAttendanceQuery = {}): Promise<HrMyAttendancePage> {
+  return coreGet<HrMyAttendancePage>(`/hr/attendance/me${buildAttendanceQuery(input)}`);
+}
+
 // ---------------------------------------------------------------------------
 // Attendance presentation
 // ---------------------------------------------------------------------------
@@ -832,6 +1132,10 @@ export interface HrLeaveRequest {
   startDate: string;
   /** The LAST day covered, `YYYY-MM-DD` and INCLUSIVE. Equal to `startDate` for one day. */
   endDate: string;
+  /** `HH:MM` window — set ONLY on a `HOURLY` type's request; `null` on a daily one. */
+  startTime: string | null;
+  /** `HH:MM` window end — set ONLY on a `HOURLY` type's request; `null` on a daily one. */
+  endTime: string | null;
   /** Why the leave was asked for. Required by the API; trimmed, never blank. */
   reason: string;
   /** `PENDING` while it stands, `CANCELLED` once withdrawn — and terminal thereafter. */
@@ -859,6 +1163,8 @@ export interface HrLeaveType {
   /** Whatever the tenant calls this leave. This system never interprets it. */
   name: string;
   status: HrRecordStatus;
+  /** Whether this kind is asked for by the DAY (default) or by the HOUR. */
+  granularity: 'DAILY' | 'HOURLY';
   createdAt: string;
   updatedAt: string;
 }
@@ -929,6 +1235,175 @@ export function fetchHrLeaveTypes(input: HrLeaveTypeQuery = {}): Promise<HrPage<
 }
 
 /**
+ * The SELF-SERVICE leave page — `GET /hr/leave-requests/me`, gated on
+ * `hr.leave.read.self` (NOT the register's `hr.leave.read`). The subject is
+ * resolved server-side; the query carries no identity field.
+ */
+export interface HrMyLeavePage extends HrPage<HrLeaveRequest> {
+  linked: boolean;
+  employees: Array<{ id: string; employeeCode: string; status?: string }>;
+}
+
+export type HrMyLeaveQuery = Pick<
+  HrLeaveRequestQuery,
+  'leaveTypeId' | 'status' | 'from' | 'to' | 'page' | 'pageSize'
+>;
+
+export function fetchMyHrLeaveRequests(
+  input: HrMyLeaveQuery = {}
+): Promise<HrMyLeavePage> {
+  return coreGet<HrMyLeavePage>(
+    `/hr/leave-requests/me${buildLeaveRequestQuery(input)}`
+  );
+}
+
+/**
+ * One evaluated leave limit, as the runtime judged it TODAY for one of the
+ * caller's own employee records — the entitlement position, COMPUTED from the
+ * governing policy rather than read from a stored counter (there is none).
+ *
+ * `decidable: false` means §16.6's insufficient context: the configuration could
+ * not be counted, so `consumed`/`remaining` are deliberately absent rather than a
+ * fabricated zero.
+ */
+export interface HrMyLeaveLimitBalance {
+  limitId: string;
+  decidable: boolean;
+  refusal?: string;
+  countingBasis?: 'REQUEST_COUNT' | 'DAY_COUNT';
+  maximum?: number;
+  consumed?: number;
+  remaining?: number;
+  exceeded?: boolean;
+  windowStart?: string;
+  windowEnd?: string;
+}
+
+export interface HrMyLeaveBalance {
+  employeeId: string;
+  employeeCode: string;
+  leaveType: { id: string; code: string; name: string; granularity: 'DAILY' | 'HOURLY' };
+  /** `false` = no published policy governs this leave type today (§16.7). */
+  governed: boolean;
+  limits: HrMyLeaveLimitBalance[];
+}
+
+/** `GET /hr/leave-requests/me/balance`, gated on `hr.leave.read.self`. */
+export interface HrMyLeaveBalancePage {
+  linked: boolean;
+  employees: Array<{ id: string; employeeCode: string }>;
+  balances: HrMyLeaveBalance[];
+}
+
+export function fetchMyHrLeaveBalance(): Promise<HrMyLeaveBalancePage> {
+  return coreGet<HrMyLeaveBalancePage>('/hr/leave-requests/me/balance');
+}
+
+/**
+ * The MANAGER's approval queue — `GET /hr/leave-requests/approvals/pending`, gated on
+ * `hr.leave.approve` (NOT `hr.leave.read`: the whole content of the read is "what am I
+ * entitled to decide", so the decision grant is the gate the controller declares).
+ *
+ * No query and no parameter: `LeaveApprovalService.listMyQueue` resolves the rows from the
+ * AUTHENTICATED ACTOR — the UNION of every personnel record linked to the login — so an
+ * unlinked account answers `[]` rather than a 403. The queue is what is WAITING, never a
+ * search an operator narrows, which is why it returns a bare array and not a page.
+ *
+ * THE ROW IS THE AWAITING STEP, NOT THE REQUEST. `listAwaitingSteps` returns the
+ * `LeaveApprovalStepInstance` row — a step born `ACTIVE` is what the decider is being asked
+ * — carrying the two employee-label relations (`resolvedApproverEmployee`,
+ * `decidedByEmployee`) and a projected `approvalInstance` with the request's id and the
+ * SNAPSHOTTED day range it was routed under. The request's own fields — its employee, its
+ * leave type, its reason — are deliberately NOT on this read: the projection answers "which
+ * step, over which days, under which rule version", and the decision routes re-resolve the
+ * request by id.
+ *
+ * DAYS ARRIVE AS RAW `Date` SERIALISATIONS (`...T00:00:00.000Z`): this projection is NOT
+ * passed through `serializeInstance`, so `requestStartDate`/`requestEndDate` keep the
+ * database instant form. A screen slices to `YYYY-MM-DD` before labelling — the same day
+ * `serializeInstance` would have produced — rather than parsing an instant.
+ */
+export interface HrLeaveApprovalQueueInstanceRef {
+  id: string;
+  /** The REQUEST this step decides — the id `POST :id/approve` and `POST :id/reject` take. */
+  leaveRequestId: string;
+  /** The request's first day, snapshotted at routing time (§17.4); ISO serialisation, slice(0,10). */
+  requestStartDate: string;
+  /** The request's last day, snapshotted at routing time; ISO serialisation, slice(0,10). */
+  requestEndDate: string;
+  /** The flow's total step count — a stored number, never a list length a client computed. */
+  stepCount: number;
+}
+
+/**
+ * One step the server queued for the calling actor — the row
+ * `LeaveApprovalRepository.listAwaitingSteps` emits, field for field.
+ *
+ * The sixteen scalar columns of `LeaveApprovalStepInstance` plus the two labelled relations
+ * and the projected instance — exactly what `STEP_LABEL` and the `approvalInstance` select
+ * include, and nothing more. `tenantId`, `createdAt` and `updatedAt` are on the row spread
+ * and are deliberately NOT declared here: they are pre-existing pass-throughs this screen
+ * never reads, the same stance `HrLeaveApprovalStep` takes on the flow read.
+ */
+export interface HrLeaveApprovalQueueItem {
+  /** The STEP's own id — identifies the queue row, never the request being decided. */
+  id: string;
+  approvalInstanceId: string;
+  approvalStepDefinitionId: string;
+  /** Position in the flow, 1-based; rendered beside `stepCount` as «مرحلهٔ ۱ از ۲». */
+  order: number;
+  /** The step's status — `ACTIVE` is the only status this read can return. */
+  status: HrLeaveApprovalStepStatus;
+  resolvedApproverEmployeeId: string | null;
+  resolutionReason: HrLeaveApprovalResolutionReason;
+  resolutionSignal: string | null;
+  decision: HrLeaveStepDecision;
+  decidedByEmployeeId: string | null;
+  decisionReason: string | null;
+  decidedAt: string | null;
+  /** The rule version the step was routed under — shown so the decider sees WHICH rule asks. */
+  ruleVersionLabel: string | null;
+  /** The person ASKED — the calling actor's own label on the queue row. */
+  resolvedApproverEmployee: { id: string; employeeCode: string } | null;
+  decidedByEmployee: { id: string; employeeCode: string } | null;
+  approvalInstance: HrLeaveApprovalQueueInstanceRef;
+}
+
+export function fetchMyLeaveApprovals(): Promise<HrLeaveApprovalQueueItem[]> {
+  return coreGet<HrLeaveApprovalQueueItem[]>('/hr/leave-requests/approvals/pending');
+}
+
+/**
+ * The DIRECT REPORTS' requests — `GET /hr/leave-requests/team`, gated on
+ * `hr.leave.read.team` (NOT the register's `hr.leave.read`).
+ *
+ * THE SCOPE IS RESOLVED, NEVER SUPPLIED — exactly like `listMine`, and then narrowed by the
+ * reporting line rather than by the identity link: the actor's linked personnel records become
+ * the manager side of the active employment edges, and the page is constrained to THEIR direct
+ * reports. A caller who manages nobody gets an EMPTY page rather than a refusal, and the DTO
+ * has no `employeeId` a caller could widen the read with.
+ *
+ * `linked`/`employees` are reported for parity with `listMine`: `linked: false` distinguishes
+ * "the login is attached to no personnel file" from "linked but manages nobody".
+ */
+export interface HrTeamLeavePage extends HrPage<HrLeaveRequest> {
+  hasDirectReports?: boolean;
+  linked: boolean;
+  employees: Array<{ id: string; employeeCode: string; status?: string }>;
+}
+
+export type HrTeamLeaveQuery = Pick<
+  HrLeaveRequestQuery,
+  'leaveTypeId' | 'status' | 'from' | 'to' | 'page' | 'pageSize'
+>;
+
+export function fetchTeamLeaveRequests(
+  input: HrTeamLeaveQuery = {}
+): Promise<HrTeamLeavePage> {
+  return coreGet<HrTeamLeavePage>(`/hr/leave-requests/team${buildLeaveRequestQuery(input)}`);
+}
+
+/**
  * Submits a request: `POST /hr/leave-requests`.
  *
  * NO `status` AND NO `cancelledAt` HERE, which is the point: the initial state is a DOMAIN
@@ -973,6 +1448,52 @@ export interface HrLeaveTypeInput {
  */
 export function createHrLeaveRequest(input: HrLeaveRequestInput): Promise<HrLeaveRequest> {
   return corePost<HrLeaveRequest>('/hr/leave-requests', input);
+}
+
+/**
+ * The stored identifying columns of the ONE optional evidence file — exactly what
+ * `LeaveService.uploadMineAttachment` returns, and nothing else: the bytes stay server-side
+ * until `GET /hr/leave-requests/:id/attachment` is asked for them.
+ */
+export interface HrLeaveAttachmentRef {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/**
+ * Attaches the ONE optional evidence file to the CALLER's own request —
+ * `POST /hr/leave-requests/:id/attachment`, gated on `hr.leave.read.self` like the other
+ * self-service routes, which is why there is no register-level upload here.
+ *
+ * IT GOES THROUGH `corePostForm`, LIKE EVERY OTHER MUTATION IN THIS FILE. This call used to
+ * hand-roll `fetch` with a `localStorage` bearer header and `NEXT_PUBLIC_API_URL`, which broke
+ * this file's own contract («`core-http` is used exclusively, so there is exactly one session
+ * mechanism, one error mapping and one response-envelope rule for the whole admin surface»):
+ * it re-read the token itself, skipped the shared 401/403 mapping, was the ONLY place in the
+ * client that read an environment variable, and returned the raw envelope rather than the
+ * unwrapped row. `authenticatedFetch` already skips its JSON default for a `FormData` body and
+ * lets the browser set the multipart boundary, so the hand-rolled version bought nothing.
+ */
+export function uploadHrLeaveAttachment(
+  id: string,
+  file: File
+): Promise<HrLeaveAttachmentRef> {
+  const body = new FormData();
+  body.append('file', file);
+  return corePostForm<HrLeaveAttachmentRef>(`/hr/leave-requests/${id}/attachment`, body);
+}
+
+/**
+ * The SELF-SERVICE submit — `POST /hr/leave-requests/me`, gated on
+ * `hr.leave.read.self`. The wire has NO `employeeId`: the server resolves the
+ * caller's own linked employee from the authenticated identity.
+ */
+export function submitMyHrLeaveRequest(
+  input: Omit<HrLeaveRequestInput, 'employeeId'>
+): Promise<HrLeaveRequest> {
+  return corePost<HrLeaveRequest>('/hr/leave-requests/me', input);
 }
 
 /**

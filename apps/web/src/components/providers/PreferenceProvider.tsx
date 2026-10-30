@@ -72,6 +72,13 @@ interface PreferenceContextValue extends PreferenceState {
   setMotion: (motion: MotionPreference) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
+  /**
+   * Opt-in switches for the two navigation personalization features — both default
+   * OFF. Disabling hides the feature but keeps the stored lists, so re-enabling
+   * restores rather than wipes.
+   */
+  setNavFavoritesEnabled: (enabled: boolean) => void;
+  setNavRecentEnabled: (enabled: boolean) => void;
   /** Adds or removes a favourite. Refuses silently past `MAX_NAV_FAVORITES`. */
   toggleFavorite: (href: string) => void;
   isFavorite: (href: string) => boolean;
@@ -382,6 +389,23 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
     setSidebarCollapsed(!stateRef.current.preferences.sidebarCollapsed);
   }, [setSidebarCollapsed]);
 
+  const setNavFavoritesEnabled = React.useCallback(
+    (navFavoritesEnabled: boolean) => {
+      commit(
+        { ...stateRef.current.preferences, navFavoritesEnabled },
+        { navFavoritesEnabled },
+      );
+    },
+    [commit],
+  );
+
+  const setNavRecentEnabled = React.useCallback(
+    (navRecentEnabled: boolean) => {
+      commit({ ...stateRef.current.preferences, navRecentEnabled }, { navRecentEnabled });
+    },
+    [commit],
+  );
+
   /* ---------------------------- nav personalization ---------------------------- */
 
   const isFavorite = React.useCallback(
@@ -392,6 +416,9 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
   const toggleFavorite = React.useCallback(
     (href: string) => {
       const current = stateRef.current.preferences;
+      // The feature is opt-in and OFF by default: with it off there is no star to
+      // click, and a stray call must not silently write a list the UI never shows.
+      if (!current.navFavoritesEnabled) return;
       const removing = current.navFavorites.includes(href);
 
       // Past the cap, do nothing rather than send a request the DTO's `ArrayMaxSize`
@@ -422,6 +449,10 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
    */
   const recordVisit = React.useCallback((href: string) => {
     const current = stateRef.current.preferences;
+    // The feature is opt-in and OFF by default: with it off NOTHING is recorded —
+    // the sidebar neither renders the group nor writes history the user never asked
+    // for. Re-enabling restores the stored list rather than resuming from empty.
+    if (!current.navRecentEnabled) return;
     if (current.navRecent[0] === href) return; // Already the newest — nothing to record.
 
     const navRecent = [href, ...current.navRecent.filter((entry) => entry !== href)].slice(
@@ -523,6 +554,8 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       setMotion,
       setSidebarCollapsed,
       toggleSidebar,
+      setNavFavoritesEnabled,
+      setNavRecentEnabled,
       toggleFavorite,
       isFavorite,
       recordVisit,
@@ -541,6 +574,8 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       setMotion,
       setSidebarCollapsed,
       toggleSidebar,
+      setNavFavoritesEnabled,
+      setNavRecentEnabled,
       toggleFavorite,
       isFavorite,
       recordVisit,

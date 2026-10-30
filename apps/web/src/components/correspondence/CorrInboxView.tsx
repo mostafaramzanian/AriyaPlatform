@@ -2,28 +2,61 @@
 
 import * as React from 'react';
 import { useReloadToken } from '@/hooks/use-reload-token';
-import { listInbox, listReferralInbox, markLetter, removeInboxItem, updateReferralStatus, type InboxItem } from '@/lib/correspondence-api';
+import {
+  fetchCartableSummary,
+  listInbox,
+  listReferralInbox,
+  markLetter,
+  removeInboxItem,
+  updateReferralStatus,
+  type CartableQuery,
+  type CartableSummary,
+  type InboxItem,
+} from '@/lib/correspondence-api';
 import { InboxSurface } from './InboxRow';
 
 /**
- * Phase 50: کارتابل (نامه‌های دریافتی). Two REAL sources: letters addressed to me
- * (TO/CC/BCC rows) and letters referred to me (referral rows). Every action —
- * مشاهده، اقدام، حذف از صندوق — is a server mutation on MY rows.
+ * پیشخوان مکاتبات — the operational Correspondence workspace (Phase 50 cartable
+ * + Stitch(15) redesign). Two REAL cartable sources: letters addressed to me and
+ * referrals to me. Every filter reaches the server; the KPI strip is fed by
+ * GET /correspondence/cartable/summary — actor-scoped counts, never derived in
+ * the browser.
  */
 export function CorrInboxView() {
   const [items, setItems] = React.useState<InboxItem[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const [summary, setSummary] = React.useState<CartableSummary | null>(null);
+  const [summaryError, setSummaryError] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState<'letters' | 'referrals'>('letters');
-  // Re-arms loading/cleared in the retry/action handlers and the tab switch
-  // below (same commit as the token/tab bump), so the fetch effect needs no
-  // in-effect setter resets. First mount is covered by `isLoading: true`.
+  // Server-side cartable filters. `filters.q` is the DEBOUNCED value that the
+  // fetch effect depends on; `searchText` is the live input value.
+  const [filters, setFilters] = React.useState<CartableQuery>({});
+  const [searchText, setSearchText] = React.useState('');
   const { token: reloadToken, reload } = useReloadToken(setIsLoading, setError);
 
   React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setFilters((prev) => (prev.q === searchText ? prev : { ...prev, q: searchText || undefined }));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchText]);
+
+  const onFiltersChange = (next: CartableQuery) => {
+    setSearchText(next.q ?? '');
+    // Only non-search fields mutate `filters` here — `q` joins the server query
+    // exclusively through the debounced effect, so typing never refetches.
+    setFilters((prev) => {
+      const { q: _ignored, ...rest } = next;
+      return { ...prev, ...rest };
+    });
+  };
+
+  React.useEffect(() => {
     let active = true;
-    const loader = tab === 'letters' ? listInbox({ limit: 50 }) : listReferralInbox({ limit: 50 });
+    const query: CartableQuery = { limit: 50, ...filters };
+    const loader = tab === 'letters' ? listInbox(query) : listReferralInbox(query);
     loader
       .then((result) => {
         if (active) setItems(result.items);
@@ -37,7 +70,27 @@ export function CorrInboxView() {
     return () => {
       active = false;
     };
-  }, [tab, reloadToken]);
+  }, [tab, filters, reloadToken]);
+
+  React.useEffect(() => {
+    let active = true;
+    fetchCartableSummary()
+      .then((result) => {
+        if (active) {
+          setSummary(result);
+          setSummaryError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setSummary(null);
+          setSummaryError(err instanceof Error ? err.message : 'دریافت شاخص‌های کارتابل ناموفق بود.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadToken]);
 
   const handleViewed = async (item: InboxItem) => {
     setActionError(null);
@@ -78,10 +131,11 @@ export function CorrInboxView() {
     }
   };
 
-  // Tab switches re-arm loading/cleared in this handler (same commit as the
-  // tab state change), replacing the removed in-effect setter resets.
+  // Tab switches re-arm loading/cleared in this handler and reset the state
+  // filter (its vocabulary differs per source: read-stamps vs referral status).
   const switchTab = (next: 'letters' | 'referrals') => {
     setTab(next);
+    setFilters((prev) => ({ ...prev, state: undefined }));
     setIsLoading(true);
     setError(null);
   };
@@ -94,6 +148,10 @@ export function CorrInboxView() {
       isLoading={isLoading}
       error={error}
       actionError={actionError}
+      summary={summary}
+      summaryError={summaryError}
+      filters={{ ...filters, q: searchText }}
+      onFiltersChange={onFiltersChange}
       onViewed={handleViewed}
       onActed={handleActed}
       onRemove={handleRemove}

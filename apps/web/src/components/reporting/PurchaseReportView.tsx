@@ -8,6 +8,7 @@ import { CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreSta
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useReloadToken } from '@/hooks/use-reload-token';
+import { CoreApiError } from '@/lib/core-http';
 import { toPersianDigits } from '@/lib/calendar-api';
 import {
   fetchPurchaseReport,
@@ -108,9 +109,10 @@ export function PurchaseReportView() {
   const [data, setData] = React.useState<ReportingPurchasePage | null>(null);
   const [isLoading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [httpStatus, setHttpStatus] = React.useState<number | null>(null);
   // Re-arms loading/cleared in the retry handler (same commit as the token
   // bump), so the fetch effect below needs no in-effect setter resets.
-  const { token: reloadToken, reload } = useReloadToken(setLoading, setError);
+  const { token: reloadToken, reload } = useReloadToken(setLoading, (value: null) => { setError(value); setHttpStatus(value); });
 
   // THE query — one object the list fetch, the chart buckets and the exported
   // file all derive from, so table, bars and file can never disagree about the
@@ -145,6 +147,7 @@ export function PurchaseReportView() {
       .catch((err: unknown) => {
         if (!active) return;
         const body = (err as { details?: { code?: string } }).details;
+        setHttpStatus(err instanceof CoreApiError ? err.status : null);
         setError(
           body?.code === 'AUDIT_READ_FAILED'
             ? 'تاریخچه سند در حال حاضر در دسترس نیست. لطفاً دوباره تلاش کنید.'
@@ -183,6 +186,15 @@ export function PurchaseReportView() {
     );
   }
 
+  // A server-side 403 replaces the WHOLE surface (platform rule: no access → no partial UI).
+  if (error !== null && httpStatus === 403) {
+    return (
+      <div data-testid="purchase-report-view">
+        <CoreForbidden message="سرور دسترسی به این گزارش را رد کرد." />
+      </div>
+    );
+  }
+
   return (
     <div data-testid="purchase-report-view">
       <div className="mb-6 flex flex-col gap-3">
@@ -196,7 +208,7 @@ export function PurchaseReportView() {
           </h3>
           <p className="mt-1 max-w-3xl text-sm leading-7 text-muted-foreground">
             وضعیت فعلی درخواست‌های خرید و توزیع آن‌ها در مراحل چرخه عمر؛ برای مشاهده و بررسی است و
-            هیچ تغییری در داده‌های تدارکات ایجاد نمی‌کند.
+            هیچ تغییری در داده‌های بازرگانی ایجاد نمی‌کند.
           </p>
         </div>
       </div>

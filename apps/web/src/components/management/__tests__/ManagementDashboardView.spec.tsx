@@ -164,13 +164,19 @@ describe('permission gate: a card the caller cannot read is never issued', () =>
     expect(totalSourceCalls()).toBe(0);
   });
 
-  it('a source 403 AFTER an authorized request still shows the card FORBIDDEN state', async () => {
+  it('a source 403 AFTER an authorized request hides the whole card — no shell, no data', async () => {
     setPermissions([COMMERCE]);
     mocked.commerce.mockRejectedValue(new CoreApiError('forbidden', 403));
     render(<ManagementDashboardView />);
 
-    expect(await screen.findByTestId('mgt-que-01-forbidden')).toBeInTheDocument();
+    // The card never renders: no frame, no count, no denied placeholder.
+    await waitFor(() => {
+      expect(screen.queryByTestId('mgt-que-01')).not.toBeInTheDocument();
+    });
     expect(screen.queryByTestId('mgt-que-01-count')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mgt-que-01-forbidden')).not.toBeInTheDocument();
+    // The dashboard itself still renders for the remits that DID resolve.
+    expect(screen.getByTestId('mgt-dashboard')).toBeInTheDocument();
   });
 
   it('never sends a tenantId in any source call', async () => {
@@ -255,12 +261,15 @@ describe('KPI card semantics', () => {
 });
 
 describe('error semantics', () => {
-  it('maps 403 to FORBIDDEN', async () => {
+  it('maps 403 to a hidden card (forbidden renders nothing)', async () => {
     setPermissions([COMMERCE]);
     mocked.commerce.mockRejectedValue(new CoreApiError('forbidden', 403));
     render(<ManagementDashboardView />);
 
-    expect(await screen.findByTestId('mgt-que-01-forbidden')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByTestId('mgt-que-01')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('mgt-que-01-forbidden')).not.toBeInTheDocument();
   });
 
   it('maps 404 to UNAVAILABLE', async () => {

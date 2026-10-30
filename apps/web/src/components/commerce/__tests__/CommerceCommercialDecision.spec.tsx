@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CommerceCommercialSection } from '../purchase/CommerceCommercialSection';
@@ -404,5 +404,59 @@ describe('CommerceCommercialDecision — refusals, focus and keyboard', () => {
     // The detached trigger cannot take focus; the section itself does (browser QA run5).
     expect(screen.queryByTestId('commerce-decision-panel')).not.toBeInTheDocument();
     expect(screen.getByTestId('commerce-commercial-section')).toHaveFocus();
+  });
+
+  /**
+   * THE PLATFORM POPUP RULE (docs/PLATFORM-POPUP-DISMISSAL.md) on the confirmation this
+   * panel raises. It is a LATER layer than the panel, so Escape unwinds IT ALONE — the
+   * panel, the chosen decision and the typed comment stay exactly where they were — and
+   * while the decision request is in flight BOTH paths are inert.
+   */
+  it('unwinds the confirmation alone on Escape/backdrop, and neither while the request is in flight', async () => {
+    let resolveDecide: (value: ReturnType<typeof commercialApproval>) => void = noop;
+    decideMock.mockImplementation(
+      () => new Promise((resolve) => (resolveDecide = resolve as never))
+    );
+
+    const user = userEvent.setup();
+    renderSection({});
+    await user.click(screen.getByTestId('commerce-decision-open-approval-1'));
+    await screen.findByTestId('commerce-decision-panel');
+    await user.click(screen.getByLabelText('تأیید بازرگانی'));
+    await user.type(screen.getByLabelText(/نظر \/ توضیح/), 'یادداشت من');
+
+    const confirmId = 'commerce-decision-confirm';
+    const openConfirm = async () => {
+      await user.click(screen.getByTestId('commerce-decision-submit'));
+      return screen.findByTestId(confirmId);
+    };
+
+    // Escape closes the confirmation and nothing else.
+    await openConfirm();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId(confirmId)).not.toBeInTheDocument());
+    const panel = screen.getByTestId('commerce-decision-panel');
+    expect(within(panel).getByLabelText(/نظر \/ توضیح/)).toHaveValue('یادداشت من');
+
+    // The empty area around the confirmation dismisses it; a click INSIDE it never does.
+    let confirm = await openConfirm();
+    await user.click(within(confirm).getByText('آیا این تصمیم ثبت شود؟'));
+    expect(screen.getByTestId(confirmId)).toBeInTheDocument();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByTestId(confirmId)).not.toBeInTheDocument());
+
+    // In flight: the confirmation hands the request over and closes itself, and while the
+    // panel is submitting NEITHER path may abandon it.
+    confirm = await openConfirm();
+    await user.click(screen.getByTestId('commerce-decision-confirm-confirm'));
+    await waitFor(() => expect(decideMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId(confirmId)).not.toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByTestId('commerce-decision-panel')).toBeInTheDocument();
+    expect(decideMock).toHaveBeenCalledTimes(1);
+
+    resolveDecide(commercialApproval({ status: 'APPROVED' }));
+    await waitFor(() => expect(screen.getByTestId('commerce-decision-close')).toBeInTheDocument());
   });
 });

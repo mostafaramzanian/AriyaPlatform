@@ -1,4 +1,4 @@
-import { coreGet, corePost } from './core-http';
+import { coreGet, corePost, corePostForm } from './core-http';
 
 /**
  * Phase 49F: Internal Messaging HTTP client.
@@ -34,6 +34,15 @@ export interface MessagingUser {
   jobTitle: string | null;
 }
 
+/**
+ * Member as the conversation rows carry it: the public fields plus the
+ * member's own `lastReadAt` — the basis of the read-receipt tick
+ * (✓✓ = another member's lastReadAt passed this message's createdAt).
+ */
+export interface ConversationMember extends MessagingUser {
+  lastReadAt: string | null;
+}
+
 export interface MessageAttachmentRef {
   id: string;
   fileName: string;
@@ -48,6 +57,10 @@ export interface Message {
   senderId: string;
   body: string;
   clientMessageId: string | null;
+  /** Pin state — `pinnedAt` is both the flag (null = unpinned) and the banner
+      ordering key; `pinnedBy` is the member who pinned it. */
+  pinnedAt: string | null;
+  pinnedBy: string | null;
   createdAt: string;
   attachments: MessageAttachmentRef[];
 }
@@ -59,7 +72,7 @@ export interface Conversation {
   createdBy: string;
   lastMessageAt: string | null;
   createdAt: string;
-  members: MessagingUser[];
+  members: ConversationMember[];
   lastMessage: Message | null;
   /** Per-member count: messages the caller did not send and has not read. */
   unreadCount: number;
@@ -96,6 +109,8 @@ export interface MarkReadResult {
 export interface PresenceEntry {
   userId: string;
   status: 'online' | 'offline';
+  /** Server-recorded moment the user's LAST socket closed — null while online. */
+  lastSeenAt?: string | null;
 }
 
 export interface AttachmentDownload {
@@ -176,6 +191,26 @@ export function markConversationRead(id: string): Promise<MarkReadResult> {
   return corePost<MarkReadResult>(`/conversations/${encodeURIComponent(id)}/read`);
 }
 
+/** Pin / unpin — membership is the only authorization edge, enforced server-side. */
+export function pinMessage(id: string, messageId: string): Promise<Message> {
+  return corePost<Message>(
+    `/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/pin`,
+    {},
+  );
+}
+
+export function unpinMessage(id: string, messageId: string): Promise<Message> {
+  return corePost<Message>(
+    `/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/unpin`,
+    {},
+  );
+}
+
+/** Authoritative pinned list for the banner — newest pin first. */
+export function getPinnedMessages(id: string): Promise<Message[]> {
+  return coreGet<Message[]>(`/conversations/${encodeURIComponent(id)}/pinned`);
+}
+
 export function getPresence(id: string): Promise<PresenceEntry[]> {
   return coreGet<PresenceEntry[]>(`/conversations/${encodeURIComponent(id)}/presence`);
 }
@@ -184,6 +219,20 @@ export function getAttachmentDownload(attachmentId: string): Promise<AttachmentD
   return coreGet<AttachmentDownload>(
     `/conversations/attachments/${encodeURIComponent(attachmentId)}`,
   );
+}
+
+/**
+ * Uploads one file for later binding: the returned attachment id goes into
+ * `sendMessage`'s `attachmentIds`. Same membership check as the thread —
+ * a file can never reach a conversation the caller does not belong to.
+ */
+export async function uploadMessageAttachment(
+  conversationId: string,
+  file: File,
+): Promise<MessageAttachmentRef> {
+  const body = new FormData();
+  body.append('file', file);
+  return corePostForm(`/conversations/${encodeURIComponent(conversationId)}/attachments`, body);
 }
 
 /** Generates a `clientMessageId`. Random per attempt, stable across retries. */

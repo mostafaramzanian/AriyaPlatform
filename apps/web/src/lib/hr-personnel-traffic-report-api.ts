@@ -58,6 +58,8 @@ export interface ReportingPersonnelTrafficRow {
 export interface ReportingPersonnelTrafficSummary {
   total: number;
   bySource: Record<string, number>;
+  /** Rows of the SAME population with no clock-out — a stored fact, not a verdict. */
+  openCount: number;
 }
 
 export interface ReportingPersonnelTrafficPage {

@@ -19,6 +19,12 @@ import {
   listRetentionRuns,
   listSecurityEvents,
 } from '@/lib/observability-api';
+import { fetchHrLeaveTypes } from '@/lib/hr-api';
+import {
+  fetchMissionApprovalDefinitions,
+  fetchMissionOptionGroups,
+  fetchMissionPolicyVersions,
+} from '@/lib/hr-mission-api';
 
 /**
  * Phase 49C-2 coverage for the unified Settings Center.
@@ -82,6 +88,23 @@ jest.mock('@/lib/observability-api', () => ({
   listRetentionRuns: jest.fn(),
 }));
 
+/*
+ * CONFIGURATION BRIEF: the HR configuration tab mounts the REAL HR screens, so their own reads are
+ * stubbed at the transport seam — exactly like the platform views above. Nothing about the screens
+ * is faked: the spec asserts their test ids and the calls they issue.
+ */
+jest.mock('@/lib/hr-mission-api', () => ({
+  ...jest.requireActual('@/lib/hr-mission-api'),
+  fetchMissionOptionGroups: jest.fn(),
+  fetchMissionApprovalDefinitions: jest.fn(),
+  fetchMissionPolicyVersions: jest.fn(),
+}));
+
+jest.mock('@/lib/hr-api', () => ({
+  ...jest.requireActual('@/lib/hr-api'),
+  fetchHrLeaveTypes: jest.fn(),
+}));
+
 const useAuthMock = useAuth as jest.MockedFunction<typeof useAuth>;
 const fetchMyRbacMock = fetchMyRbac as jest.MockedFunction<typeof fetchMyRbac>;
 const fetchPreferencesMock = fetchPreferences as jest.MockedFunction<typeof fetchPreferences>;
@@ -109,6 +132,14 @@ const listAuditEventsMock = listAuditEvents as jest.MockedFunction<typeof listAu
 const listSecurityEventsMock = listSecurityEvents as jest.MockedFunction<typeof listSecurityEvents>;
 const listLifecycleEventsMock = listLifecycleEvents as jest.MockedFunction<typeof listLifecycleEvents>;
 const listRetentionRunsMock = listRetentionRuns as jest.MockedFunction<typeof listRetentionRuns>;
+const groupsMock = fetchMissionOptionGroups as jest.MockedFunction<typeof fetchMissionOptionGroups>;
+const definitionsMock = fetchMissionApprovalDefinitions as jest.MockedFunction<
+  typeof fetchMissionApprovalDefinitions
+>;
+const versionsMock = fetchMissionPolicyVersions as jest.MockedFunction<
+  typeof fetchMissionPolicyVersions
+>;
+const leaveTypesMock = fetchHrLeaveTypes as jest.MockedFunction<typeof fetchHrLeaveTypes>;
 
 const ALL_PLATFORM_PERMISSIONS = [
   'admin.ai.read',
@@ -119,6 +150,16 @@ const ALL_PLATFORM_PERMISSIONS = [
 
 /** PHASE UI-4: the Commerce configuration domain's own read gate. */
 const COMMERCE_READ = 'commerce.read';
+
+/**
+ * CONFIGURATION BRIEF: the HR configuration domain's grants. They are asserted BOTH ways below — the
+ * tab appears with ANY of them (union gate) and disappears with NONE — because a configuration tab is
+ * the only remaining path to the surfaces whose rail rows were removed. The third string,
+ * `hr.leave.manage`, is the leave-type catalogue's own write grant: its surface was a CARD in the
+ * leave register rather than a rail row, and this tab's section is now its only path.
+ */
+const HR_CATALOGUE_MANAGE = 'hr.leave.manage';
+const HR_CONFIG_PERMISSIONS = ['hr.mission.policy', 'hr.leave.policy', HR_CATALOGUE_MANAGE];
 
 const role = {
   id: 'r1',
@@ -143,6 +184,8 @@ const SERVER_PREFS: UserPreferences = {
   textScale: 100,
   motion: 'SYSTEM',
   sidebarCollapsed: false,
+  navFavoritesEnabled: false,
+  navRecentEnabled: false,
   navFavorites: [],
   navRecent: [],
   dashboardLayout: [],
@@ -213,6 +256,20 @@ describe('CoreSettingsCenter', () => {
     listSecurityEventsMock.mockResolvedValue({ items: [] } as unknown as Awaited<ReturnType<typeof listSecurityEvents>>);
     listLifecycleEventsMock.mockResolvedValue({ items: [] } as unknown as Awaited<ReturnType<typeof listLifecycleEvents>>);
     listRetentionRunsMock.mockResolvedValue({ items: [] } as unknown as Awaited<ReturnType<typeof listRetentionRuns>>);
+    // The HR configuration sections mount their REAL screens, which read their own lists on mount.
+    const emptyPage = { items: [], total: 0, page: 1, pageSize: 20 };
+    groupsMock.mockResolvedValue(
+      emptyPage as unknown as Awaited<ReturnType<typeof fetchMissionOptionGroups>>,
+    );
+    definitionsMock.mockResolvedValue(
+      emptyPage as unknown as Awaited<ReturnType<typeof fetchMissionApprovalDefinitions>>,
+    );
+    versionsMock.mockResolvedValue(
+      emptyPage as unknown as Awaited<ReturnType<typeof fetchMissionPolicyVersions>>,
+    );
+    leaveTypesMock.mockResolvedValue(
+      emptyPage as unknown as Awaited<ReturnType<typeof fetchHrLeaveTypes>>,
+    );
   });
 
   afterEach(() => {
@@ -228,7 +285,7 @@ describe('CoreSettingsCenter', () => {
     const tablist = await ready();
 
     const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs).toHaveLength(5);
+    expect(tabs).toHaveLength(6);
     expect(within(tablist).getByRole('tab', { name: 'ظاهر و دسترس‌پذیری' })).toBeInTheDocument();
     expect(within(tablist).getByRole('tab', { name: 'هوش مصنوعی' })).toBeInTheDocument();
     expect(within(tablist).getByRole('tab', { name: 'اتوماسیون و یکپارچه‌سازی' })).toBeInTheDocument();
@@ -236,7 +293,7 @@ describe('CoreSettingsCenter', () => {
     expect(within(tablist).getByRole('tab', { name: 'لاگ‌ها و رخدادها' })).toBeInTheDocument();
     // Group captions are presentation-only, never tabs (excluded from the a11y tree
     // by `aria-hidden`, so queried here from the DOM, not the role tree).
-    expect(within(tablist).getAllByRole('tab').length + tablist.querySelectorAll('[role="presentation"]').length).toBe(7);
+    expect(within(tablist).getAllByRole('tab').length + tablist.querySelectorAll('[role="presentation"]').length).toBe(8);
   });
 
   it('selects the personal tab by default and mounts ONLY its panel', async () => {
@@ -297,7 +354,7 @@ describe('CoreSettingsCenter', () => {
     renderCenter();
     const tablist = await ready();
 
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(1);
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(2);
     expect(within(tablist).getByRole('tab', { name: 'ظاهر و دسترس‌پذیری' })).toHaveAttribute('aria-selected', 'true');
     expect(within(tablist).queryByRole('tab', { name: 'هوش مصنوعی' })).not.toBeInTheDocument();
     expect(within(tablist).queryByRole('tab', { name: 'لاگ‌ها و رخدادها' })).not.toBeInTheDocument();
@@ -337,7 +394,7 @@ describe('CoreSettingsCenter', () => {
       const tablist = await ready();
 
       expect(within(tablist).queryByRole('tab', { name: 'پشتیبانی' })).not.toBeInTheDocument();
-      expect(within(tablist).getAllByRole('tab')).toHaveLength(5);
+      expect(within(tablist).getAllByRole('tab')).toHaveLength(6);
     });
 
     it('cannot be selected through ?tab=support — the removed convention falls back safely', async () => {
@@ -362,7 +419,7 @@ describe('CoreSettingsCenter', () => {
       renderCenter();
       const tablist = await ready();
 
-      expect(within(tablist).getAllByRole('tab')).toHaveLength(1);
+      expect(within(tablist).getAllByRole('tab')).toHaveLength(2);
       expect(within(tablist).queryByRole('tab', { name: 'پشتیبانی' })).not.toBeInTheDocument();
     });
   });
@@ -387,6 +444,9 @@ describe('CoreSettingsCenter', () => {
     root.setAttribute('dir', 'ltr'); // pin direction for the assertion (app is RTL)
     try {
       await user.click(within(tablist).getByRole('tab', { name: 'ظاهر و دسترس‌پذیری' }));
+      await user.keyboard('{ArrowRight}');
+      // ui-redesign: «ناوبری» is the ungated platform tab right after the personal one.
+      expect(within(tablist).getByRole('tab', { name: 'ناوبری' })).toHaveAttribute('aria-selected', 'true');
       await user.keyboard('{ArrowRight}');
       expect(within(tablist).getByRole('tab', { name: 'هوش مصنوعی' })).toHaveAttribute('aria-selected', 'true');
       expect(within(tablist).getByRole('tab', { name: 'هوش مصنوعی' })).toHaveFocus();
@@ -418,9 +478,10 @@ describe('CoreSettingsCenter', () => {
     renderCenter();
     const tablist = await ready();
 
-    // Five platform tabs since UI-4 — the four admin views plus the Commerce
-    // configuration domain; a transient RBAC failure must hide none of them.
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(6);
+    // Seven platform tabs since the CONFIGURATION BRIEF — «ناوبری», the four admin views, the
+    // Commerce configuration domain and the HR configuration domain; a transient RBAC failure must
+    // hide none of them. (The announcements tab moved out to its own sidebar destination.)
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(8);
   });
 
   /*
@@ -430,18 +491,18 @@ describe('CoreSettingsCenter', () => {
    * other platform tabs, and selecting it mounts the domain's OWN panel (its sub-navigation
    * and landing content prove it — no second `/admin/settings` route exists).
    */
-  it('surfaces «تدارکات و فرآیند خرید» for a commerce.read holder and mounts the domain panel', async () => {
+  it('surfaces «بازرگانی و فرآیند خرید» for a commerce.read holder and mounts the domain panel', async () => {
     const user = userEvent.setup();
     fetchMyRbacMock.mockResolvedValue(rbac([...ALL_PLATFORM_PERMISSIONS, COMMERCE_READ]));
 
     renderCenter();
     const tablist = await ready();
 
-    const commerceTab = within(tablist).getByRole('tab', { name: 'تدارکات و فرآیند خرید' });
+    const commerceTab = within(tablist).getByRole('tab', { name: 'بازرگانی و فرآیند خرید' });
     await user.click(commerceTab);
 
     expect(replace).toHaveBeenCalledWith('/admin/settings?tab=commerce', { scroll: false });
-    const panel = await screen.findByRole('tabpanel', { name: 'تدارکات و فرآیند خرید' });
+    const panel = await screen.findByRole('tabpanel', { name: 'بازرگانی و فرآیند خرید' });
     expect(panel.id).toBe('settings-panel-commerce');
     // The panel is the REAL domain view: its sub-navigation and landing cards render.
     expect(await within(panel).findByTestId('commerce-settings-view')).toBeInTheDocument();
@@ -463,7 +524,7 @@ describe('CoreSettingsCenter', () => {
     const tablist = await ready();
 
     expect(
-      within(tablist).queryByRole('tab', { name: 'تدارکات و فرآیند خرید' })
+      within(tablist).queryByRole('tab', { name: 'بازرگانی و فرآیند خرید' })
     ).not.toBeInTheDocument();
     // The unauthorized value resolves like any unknown id: the first visible tab.
     expect(within(tablist).getByRole('tab', { name: 'ظاهر و دسترس‌پذیری' })).toHaveAttribute(
@@ -471,5 +532,109 @@ describe('CoreSettingsCenter', () => {
       'true'
     );
     expect(screen.queryByTestId('commerce-settings-view')).not.toBeInTheDocument();
+  });
+
+  /*
+   * CONFIGURATION BRIEF: the HR configuration domain. The two surfaces that used to be HR rail rows
+   * are sections of this tab, and the leave-type catalogue — a card in the leave register — is the
+   * third, so the claims worth pinning here are the tab's own: the UNION gate (asserted for a
+   * policy-only caller AND for a manage-only one, because both had a path before the move), the
+   * fallback for a direct `?tab=hr` an unauthorized caller may not have, and the fact that the mounted
+   * panel is the domain's OWN view — its sub-navigation and its mounted section prove it.
+   */
+  it('surfaces «منابع انسانی» for an HR configuration holder and mounts the domain panel', async () => {
+    const user = userEvent.setup();
+    fetchMyRbacMock.mockResolvedValue(rbac([...ALL_PLATFORM_PERMISSIONS, ...HR_CONFIG_PERMISSIONS]));
+
+    renderCenter();
+    const tablist = await ready();
+
+    await user.click(within(tablist).getByRole('tab', { name: 'منابع انسانی' }));
+
+    expect(replace).toHaveBeenCalledWith('/admin/settings?tab=hr', { scroll: false });
+    const panel = await screen.findByRole('tabpanel', { name: 'منابع انسانی' });
+    expect(panel.id).toBe('settings-panel-hr');
+    // The panel is the REAL domain view, and its FIRST section is the one that mounts.
+    expect(await within(panel).findByTestId('hr-settings-view')).toBeInTheDocument();
+    expect(within(panel).getByTestId('hr-settings-nav-mission-configuration')).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await waitFor(() => expect(versionsMock).toHaveBeenCalledTimes(1));
+    expect(within(panel).getByTestId('hr-mission-configuration')).toBeInTheDocument();
+  });
+
+  it('keeps the HR tab for a ONE-grant caller, whose own section is the one that mounts', async () => {
+    const user = userEvent.setup();
+    // The union gate exists for exactly this caller: configuration authority without its sibling.
+    fetchMyRbacMock.mockResolvedValue(
+      rbac([...ALL_PLATFORM_PERMISSIONS, 'hr.leave.policy', 'hr.leave.read']),
+    );
+
+    renderCenter();
+    const tablist = await ready();
+    await user.click(within(tablist).getByRole('tab', { name: 'منابع انسانی' }));
+
+    const panel = await screen.findByRole('tabpanel', { name: 'منابع انسانی' });
+    await waitFor(() =>
+      expect(within(panel).getByTestId('hr-settings-nav-leave-policies')).toHaveAttribute(
+        'aria-current',
+        'true',
+      ),
+    );
+    // The other section is not offered — and therefore not mounted, so it asked for nothing.
+    expect(
+      within(panel).queryByTestId('hr-settings-nav-mission-configuration'),
+    ).not.toBeInTheDocument();
+    expect(versionsMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the HR tab for a CATALOGUE-only caller, whose own section is the one that mounts', async () => {
+    const user = userEvent.setup();
+    // The catalogue's administration used to be a card in the leave register. It is a section of this
+    // tab now, so this grant is that caller's ONLY path to it — which is why `hr.leave.manage` had to
+    // join the union even though it opens no rail row of its own (a read is what entitles somebody to
+    // open a page; a write grant is not).
+    fetchMyRbacMock.mockResolvedValue(rbac([...ALL_PLATFORM_PERMISSIONS, HR_CATALOGUE_MANAGE]));
+
+    renderCenter();
+    const tablist = await ready();
+    await user.click(within(tablist).getByRole('tab', { name: 'منابع انسانی' }));
+
+    const panel = await screen.findByRole('tabpanel', { name: 'منابع انسانی' });
+    await waitFor(() =>
+      expect(within(panel).getByTestId('hr-settings-nav-leave-types')).toHaveAttribute(
+        'aria-current',
+        'true',
+      ),
+    );
+    // The section is the REAL catalogue panel — and it states its OWN read requirement rather than
+    // having it satisfied on its behalf: a write grant is not a read grant, so nothing is fetched.
+    expect(await within(panel).findByText(/hr\.leave\.read/)).toBeInTheDocument();
+    expect(within(panel).queryByTestId('hr-leave-catalogue')).not.toBeInTheDocument();
+    expect(leaveTypesMock).not.toHaveBeenCalled();
+    // Neither policy section is offered to this caller, so neither is mounted nor read.
+    expect(
+      within(panel).queryByTestId('hr-settings-nav-mission-configuration'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByTestId('hr-settings-nav-leave-policies'),
+    ).not.toBeInTheDocument();
+    expect(versionsMock).not.toHaveBeenCalled();
+  });
+
+  it('hides the HR tab without either grant and falls back for a direct ?tab=hr', async () => {
+    mockTabParam = 'hr';
+    fetchMyRbacMock.mockResolvedValue(rbac(ALL_PLATFORM_PERMISSIONS));
+
+    renderCenter();
+    const tablist = await ready();
+
+    expect(within(tablist).queryByRole('tab', { name: 'منابع انسانی' })).not.toBeInTheDocument();
+    // The unauthorized value resolves like any unknown id: the first visible tab.
+    const visibleTabs = within(tablist).getAllByRole('tab');
+    expect(visibleTabs[0].id).toBe('settings-tab-appearance');
+    expect(visibleTabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByTestId('hr-settings-view')).not.toBeInTheDocument();
   });
 });

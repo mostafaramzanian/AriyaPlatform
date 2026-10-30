@@ -84,7 +84,13 @@ function failureState(error: unknown): CardState<never> {
  * Runs one source load. `refreshToken` is the page-level manual refresh; `retryToken` is this card's
  * own retry. The card is only mounted when issued, so an absent remit never reaches this effect.
  */
-function useCardSource<T>(load: () => Promise<T>, refreshToken: number) {
+type CardStatus = CardState<unknown>['status'];
+
+function useCardSource<T>(
+  load: () => Promise<T>,
+  refreshToken: number,
+  onStatus?: (status: CardStatus) => void,
+) {
   const [state, setState] = React.useState<CardState<T>>({ status: 'loading' });
   const [retryToken, setRetryToken] = React.useState(0);
   const retry = React.useCallback(() => setRetryToken((value) => value + 1), []);
@@ -104,10 +110,17 @@ function useCardSource<T>(load: () => Promise<T>, refreshToken: number) {
     let active = true;
     load()
       .then((data) => {
-        if (active) setState({ status: 'ready', data });
+        if (active) {
+          setState({ status: 'ready', data });
+          onStatus?.('ready');
+        }
       })
       .catch((error: unknown) => {
-        if (active) setState(failureState(error));
+        if (active) {
+          const next = failureState(error);
+          setState(next);
+          onStatus?.(next.status);
+        }
       });
     return () => {
       active = false;
@@ -162,13 +175,9 @@ function CardFailure({
   retry: () => void;
 }) {
   if (state.status === 'loading') return <CoreLoading lines={3} />;
-  if (state.status === 'forbidden') {
-    return (
-      <div data-testid={`${testId}-forbidden`}>
-        <CoreForbidden message="این کارت برای شما در دسترس نیست." />
-      </div>
-    );
-  }
+  // `forbidden` is handled by the card components BEFORE the frame renders —
+  // a refused card leaves no shell behind (platform rule: no access → no UI).
+  if (state.status === 'forbidden') return null;
   if (state.status === 'unavailable') {
     return (
       <div data-testid={`${testId}-unavailable`}>
@@ -194,6 +203,7 @@ function QueueCard({
   load,
   emptyMessage,
   refreshToken,
+  onStatus,
 }: {
   testId: string;
   title: string;
@@ -201,8 +211,11 @@ function QueueCard({
   load: () => Promise<number>;
   emptyMessage: string;
   refreshToken: number;
+  onStatus?: (status: CardStatus) => void;
 }) {
-  const { state, retry } = useCardSource(load, refreshToken);
+  const { state, retry } = useCardSource(load, refreshToken, onStatus);
+
+  if (state.status === 'forbidden') return null;
 
   return (
     <CardFrame testId={testId} title={title} subtitle="وضعیت فعلی" drillHref={drillHref}>
@@ -291,14 +304,22 @@ function KpiTile({ kpi, comparison }: { kpi: KpiResult; comparison: KpiCompariso
  * shown is read from the response; the browser never derives a month. Comparisons come from the
  * server's `comparisons`; no browser-side delta is computed.
  */
-function KpiStripCard({ refreshToken }: { refreshToken: number }) {
-  const { state, retry } = useCardSource(() => fetchKpis(), refreshToken);
+function KpiStripCard({
+  refreshToken,
+  onStatus,
+}: {
+  refreshToken: number;
+  onStatus?: (status: CardStatus) => void;
+}) {
+  const { state, retry } = useCardSource(() => fetchKpis(), refreshToken, onStatus);
   const subtitle =
     state.status === 'ready'
       ? `ماه جاری: ${state.data.period.monthName} ${toPersianDigits(state.data.period.jy)}${
           state.data.period.completed === false ? ' (در جریان)' : ''
         } · سمت سرور`
       : 'ماه جاری (سمت سرور)';
+
+  if (state.status === 'forbidden') return null;
 
   return (
     <CardFrame testId="mgt-kpi-01" title="شاخصهای کلیدی — ماه جاری" subtitle={subtitle} drillHref="/admin/kpis">
@@ -326,6 +347,7 @@ function DistributionCard<T extends { summary: { byStatus: Record<string, number
   order,
   label,
   refreshToken,
+  onStatus,
 }: {
   testId: string;
   title: string;
@@ -334,8 +356,11 @@ function DistributionCard<T extends { summary: { byStatus: Record<string, number
   order: readonly (string | number)[];
   label: (key: string) => string;
   refreshToken: number;
+  onStatus?: (status: CardStatus) => void;
 }) {
-  const { state, retry } = useCardSource(load, refreshToken);
+  const { state, retry } = useCardSource(load, refreshToken, onStatus);
+
+  if (state.status === 'forbidden') return null;
 
   return (
     <CardFrame testId={testId} title={title} subtitle="وضعیت فعلی" drillHref={drillHref}>
@@ -354,7 +379,13 @@ function DistributionCard<T extends { summary: { byStatus: Record<string, number
 }
 
 
-function CommerceQueueCard({ refreshToken }: { refreshToken: number }) {
+function CommerceQueueCard({
+  refreshToken,
+  onStatus,
+}: {
+  refreshToken: number;
+  onStatus?: (status: CardStatus) => void;
+}) {
   return (
     <QueueCard
       testId="mgt-que-01"
@@ -363,11 +394,18 @@ function CommerceQueueCard({ refreshToken }: { refreshToken: number }) {
       load={fetchCommercePendingDecisionsCount}
       emptyMessage="موردی در انتظار نیست."
       refreshToken={refreshToken}
+      onStatus={onStatus}
     />
   );
 }
 
-function MissionQueueCard({ refreshToken }: { refreshToken: number }) {
+function MissionQueueCard({
+  refreshToken,
+  onStatus,
+}: {
+  refreshToken: number;
+  onStatus?: (status: CardStatus) => void;
+}) {
   return (
     <QueueCard
       testId="mgt-que-02"
@@ -376,12 +414,19 @@ function MissionQueueCard({ refreshToken }: { refreshToken: number }) {
       load={fetchMissionApprovalsPendingCount}
       emptyMessage="موردی در انتظار نیست."
       refreshToken={refreshToken}
+      onStatus={onStatus}
     />
   );
 }
 
 /** MGT-FIN-01 drills to `/admin/reporting`, the Financial check-request register/index. */
-function FinancialDistributionCard({ refreshToken }: { refreshToken: number }) {
+function FinancialDistributionCard({
+  refreshToken,
+  onStatus,
+}: {
+  refreshToken: number;
+  onStatus?: (status: CardStatus) => void;
+}) {
   return (
     <DistributionCard
       testId="mgt-fin-01"
@@ -391,11 +436,18 @@ function FinancialDistributionCard({ refreshToken }: { refreshToken: number }) {
       order={REPORTING_CHECK_REQUEST_STATUSES}
       label={(key) => financialStatusLabel(Number(key))}
       refreshToken={refreshToken}
+      onStatus={onStatus}
     />
   );
 }
 
-function CommerceDistributionCard({ refreshToken }: { refreshToken: number }) {
+function CommerceDistributionCard({
+  refreshToken,
+  onStatus,
+}: {
+  refreshToken: number;
+  onStatus?: (status: CardStatus) => void;
+}) {
   return (
     <DistributionCard
       testId="mgt-com-01"
@@ -405,11 +457,18 @@ function CommerceDistributionCard({ refreshToken }: { refreshToken: number }) {
       order={PURCHASE_REPORT_STATUSES}
       label={commerceDocumentStatusLabel}
       refreshToken={refreshToken}
+      onStatus={onStatus}
     />
   );
 }
 
-function ProductionDistributionCard({ refreshToken }: { refreshToken: number }) {
+function ProductionDistributionCard({
+  refreshToken,
+  onStatus,
+}: {
+  refreshToken: number;
+  onStatus?: (status: CardStatus) => void;
+}) {
   return (
     <DistributionCard
       testId="mgt-prd-01"
@@ -419,6 +478,7 @@ function ProductionDistributionCard({ refreshToken }: { refreshToken: number }) 
       order={PRODUCTION_REPORT_STATUSES}
       label={(key) => PRODUCTION_BOM_STATUS_LABELS[key as keyof typeof PRODUCTION_BOM_STATUS_LABELS] ?? key}
       refreshToken={refreshToken}
+      onStatus={onStatus}
     />
   );
 }
@@ -450,7 +510,27 @@ export function ManagementDashboardView() {
   const [refreshToken, setRefreshToken] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshToken((value) => value + 1), []);
 
-  if (ready && !anyRemit) {
+  // Each mounted card reports its RESOLVED status. When every card the caller's
+  // remits issued comes back 403, the whole view IS a denial — one page-level
+  // forbidden state replaces what would otherwise be an empty shell.
+  const [cardStatuses, setCardStatuses] = React.useState<Record<string, CardStatus>>({});
+  const reportStatus = React.useCallback(
+    (key: string) => (status: CardStatus) =>
+      setCardStatuses((prev) => (prev[key] === status ? prev : { ...prev, [key]: status })),
+    [],
+  );
+  const mountedKeys = [
+    showKpi && 'kpi',
+    showCommerceQueue && 'commerce-queue',
+    showMissionQueue && 'mission-queue',
+    showFinancial && 'financial',
+    showCommerceDocs && 'commerce-docs',
+    showProduction && 'production',
+  ].filter((key): key is string => Boolean(key));
+  const allForbidden =
+    mountedKeys.length > 0 && mountedKeys.every((key) => cardStatuses[key] === 'forbidden');
+
+  if (ready && (!anyRemit || allForbidden)) {
     return (
       <div data-testid="mgt-dashboard-forbidden">
         <CoreForbidden message="این نما برای حساب شما در دسترس نیست." />
@@ -477,20 +557,30 @@ export function ManagementDashboardView() {
         </button>
       </div>
 
-      {showKpi && <KpiStripCard refreshToken={refreshToken} />}
+      {showKpi && <KpiStripCard refreshToken={refreshToken} onStatus={reportStatus('kpi')} />}
 
       {(showCommerceQueue || showMissionQueue) && (
         <div className="grid gap-4 md:grid-cols-2">
-          {showCommerceQueue && <CommerceQueueCard refreshToken={refreshToken} />}
-          {showMissionQueue && <MissionQueueCard refreshToken={refreshToken} />}
+          {showCommerceQueue && (
+            <CommerceQueueCard refreshToken={refreshToken} onStatus={reportStatus('commerce-queue')} />
+          )}
+          {showMissionQueue && (
+            <MissionQueueCard refreshToken={refreshToken} onStatus={reportStatus('mission-queue')} />
+          )}
         </div>
       )}
 
       {(showFinancial || showCommerceDocs || showProduction) && (
         <div className="grid gap-4 md:grid-cols-3">
-          {showFinancial && <FinancialDistributionCard refreshToken={refreshToken} />}
-          {showCommerceDocs && <CommerceDistributionCard refreshToken={refreshToken} />}
-          {showProduction && <ProductionDistributionCard refreshToken={refreshToken} />}
+          {showFinancial && (
+            <FinancialDistributionCard refreshToken={refreshToken} onStatus={reportStatus('financial')} />
+          )}
+          {showCommerceDocs && (
+            <CommerceDistributionCard refreshToken={refreshToken} onStatus={reportStatus('commerce-docs')} />
+          )}
+          {showProduction && (
+            <ProductionDistributionCard refreshToken={refreshToken} onStatus={reportStatus('production')} />
+          )}
         </div>
       )}
 

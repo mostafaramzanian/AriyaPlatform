@@ -14,6 +14,7 @@ import {
   sendLetter,
   updateDraft,
   uploadSignature,
+  fetchMySignature,
   uploadTempAttachment,
   fetchLetterContent,
   type CorrAttachment,
@@ -115,6 +116,24 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
       active = false;
     };
   }, [draftId, router]);
+
+  // New letter: prefill the sender's stored profile signature (registered in
+  // HR or previously uploaded) so the preview shows it and send() attaches it.
+  // Failure leaves the signature slot empty — composing still works.
+  React.useEffect(() => {
+    if (draftId) return;
+    let active = true;
+    fetchMySignature()
+      .then((sig) => {
+        if (!active || !sig) return;
+        setSignatureId(sig.id);
+        setSignatureUrl(sig.url ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [draftId]);
 
   const validate = (): string | null => {
     const subjectTrimmed = subject.trim();

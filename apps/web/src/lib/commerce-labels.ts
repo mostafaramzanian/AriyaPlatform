@@ -14,10 +14,13 @@ import type {
   CommerceIdentity,
   CommerceLineType,
   CommercePaymentMethod,
+  CommercePaymentPlanStatus,
+  CommercePaymentInstallmentStatus,
   CommercePaymentStatus,
   CommerceReceivingStatus,
   CommerceReturnState,
   CommerceWorkflowActorSource,
+  CommerceWorkflowStepDecision,
   CommerceWorkflowConditionFalseBehavior,
   CommerceWorkflowParallelJoinPolicy,
   CommerceWorkflowStepExecutionMode,
@@ -25,6 +28,7 @@ import type {
   CommerceWorkflowVersionStatus,
 } from './commerce-api';
 import { CoreApiError } from './core-http';
+import type { SupplierEntityType, SupplierStatus } from './supplier-api';
 
 /**
  * PHASE UI-1: the ONE place a backend Commerce concept becomes Persian product language.
@@ -235,6 +239,40 @@ export function commercePaymentStatusTone(status: CommercePaymentStatus | null):
 }
 
 // =============================================================================
+// PAYMENT PLAN (دستور پرداخت / رژیم پرداخت): the instruction's own vocabulary —
+// a plan is not a payment, so its words are separate from PAYMENT_STATUS_LABELS.
+// =============================================================================
+
+const PAYMENT_PLAN_STATUS_LABELS: Record<CommercePaymentPlanStatus, string> = {
+  DRAFT: 'پیش‌نویس',
+  SUBMITTED: 'ارسال‌شده',
+  APPROVED: 'تأییدشده',
+  SUPERSEDED: 'جایگزین‌شده',
+  CANCELLED: 'لغوشده',
+};
+
+export function commercePaymentPlanStatusLabel(status: string): string {
+  return PAYMENT_PLAN_STATUS_LABELS[status as CommercePaymentPlanStatus] ?? status;
+}
+
+export function commercePaymentPlanStatusTone(status: string): CommerceTone {
+  if (status === 'APPROVED') return 'ok';
+  if (status === 'SUBMITTED') return 'info';
+  if (status === 'CANCELLED' || status === 'SUPERSEDED') return 'muted';
+  return 'muted';
+}
+
+const PAYMENT_INSTALLMENT_STATUS_LABELS: Record<CommercePaymentInstallmentStatus, string> = {
+  PENDING: 'در انتظار تأیید',
+  APPROVED: 'تأییدشده',
+  CANCELLED: 'لغوشده',
+};
+
+export function commercePaymentInstallmentStatusLabel(status: string): string {
+  return PAYMENT_INSTALLMENT_STATUS_LABELS[status as CommercePaymentInstallmentStatus] ?? status;
+}
+
+// =============================================================================
 // PHASE UI-2 — receiving vocabulary (C1-R)
 // =============================================================================
 
@@ -330,6 +368,20 @@ export function commerceApprovalDecisionLabel(decision: string): string {
   return APPROVAL_DECISION_LABELS[decision as CommerceApprovalDecision] ?? decision;
 }
 
+/**
+ * The WORKFLOW-STEP decision (UI-6, C2/GAP-1): the same closed pair the DTO declares,
+ * without the «بازرگانی» qualifier — a workflow step is a generic approval, and reusing
+ * the commercial wording would name a dimension the step does not belong to.
+ */
+const WORKFLOW_STEP_DECISION_LABELS: Record<CommerceWorkflowStepDecision, string> = {
+  APPROVED: 'تأیید',
+  REJECTED: 'رد',
+};
+
+export function commerceWorkflowStepDecisionLabel(decision: string): string {
+  return WORKFLOW_STEP_DECISION_LABELS[decision as CommerceWorkflowStepDecision] ?? decision;
+}
+
 /** Tone for a decision button — redundant with its explicit word, never a replacement. */
 export function commerceApprovalDecisionTone(decision: string): 'ok' | 'danger' {
   return decision === 'REJECTED' ? 'danger' : 'ok';
@@ -366,10 +418,77 @@ const PURCHASE_AUDIT_ACTION_LABELS: Record<string, string> = {
   update: 'ویرایش درخواست خرید',
   submit: 'ارجاع برای تصمیم',
   complete: 'تکمیل سند درخواست خرید',
+  'status.change': 'تغییر وضعیت سند درخواست خرید',
+  decision: 'تصمیم بازرگانی سند درخواست خرید',
+  reopen: 'بازگردانی به پیش‌نویس',
+  close: 'تکمیل و بستن سند',
 };
 
 export function commercePurchaseAuditActionLabel(action: string): string {
   return PURCHASE_AUDIT_ACTION_LABELS[action] ?? action;
+}
+
+/**
+ * PHASE W3.2 — labels for the unified traceability stream (`GET …/history`).
+ * The THREE sources are named distinctly so a lifecycle transition, an audit
+ * record and an integration diagnostic are never displayed as the same thing.
+ */
+export function commerceHistorySourceLabel(source: string): string {
+  switch (source) {
+    case 'status':
+      return 'تغییر وضعیت';
+    case 'audit':
+      return 'ممیزی';
+    case 'posting':
+      return 'یکپارچه‌سازی موجودی';
+    default:
+      return source;
+  }
+}
+
+export function commerceHistoryOutcomeLabel(outcome: string): string {
+  switch (outcome) {
+    case 'succeeded':
+      return 'موفق';
+    case 'failed':
+      return 'ناموفق';
+    case 'pending':
+      return 'در انتظار';
+    default:
+      return outcome;
+  }
+}
+
+const POSTING_KIND_LABELS: Record<string, string> = {
+  receipt: 'ثبت ورود کالا به انبار',
+  supplier_return: 'ثبت خروج کالای برگشتی از انبار',
+  issue: 'ثبت خروج از انبار',
+};
+
+const POSTING_STATUS_LABELS: Record<string, string> = {
+  pending: 'در انتظار ارسال به انبار',
+  posted: 'ثبت‌شده در انبار',
+  failed: 'خطا در ارسال به انبار',
+};
+
+/** The Persian title of one unified-history item — never a raw code alone. */
+export function commercePurchaseHistoryItemLabel(item: {
+  source: string;
+  action: string;
+  toStatus?: string;
+}): string {
+  if (item.source === 'status') {
+    return item.toStatus
+      ? `تغییر وضعیت به ${commerceDocumentStatusLabel(item.toStatus)}`
+      : 'تغییر وضعیت';
+  }
+  if (item.source === 'posting') {
+    const [, kind, status] = item.action.split('.');
+    const kindLabel = POSTING_KIND_LABELS[kind] ?? 'عملیات انبار';
+    const statusLabel = POSTING_STATUS_LABELS[status] ?? status;
+    return `${kindLabel} — ${statusLabel}`;
+  }
+  return commercePurchaseAuditActionLabel(item.action);
 }
 
 /**
@@ -824,4 +943,58 @@ const PROJECTION_POLICY_LABELS: Record<CommerceCommercialProjectionPolicy, strin
 
 export function commerceCommercialProjectionPolicyLabel(policy: string): string {
   return PROJECTION_POLICY_LABELS[policy as CommerceCommercialProjectionPolicy] ?? policy;
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// SUPPLIER MASTER DATA — the directory's two vocabularies, in the same
+// one-word-per-concept discipline as every mapping above.
+// ────────────────────────────────────────────────────────────────────────
+
+const SUPPLIER_ENTITY_TYPE_LABELS: Record<SupplierEntityType, string> = {
+  INDIVIDUAL: 'حقیقی',
+  LEGAL: 'حقوقی',
+};
+
+/** Falls back to the raw token for a value this client does not know. */
+export function commerceSupplierEntityTypeLabel(entityType: string): string {
+  return SUPPLIER_ENTITY_TYPE_LABELS[entityType as SupplierEntityType] ?? entityType;
+}
+
+const SUPPLIER_STATUS_LABELS: Record<SupplierStatus, string> = {
+  ACTIVE: 'فعال',
+  INACTIVE: 'غیرفعال',
+};
+
+export function commerceSupplierStatusLabel(status: string): string {
+  return SUPPLIER_STATUS_LABELS[status as SupplierStatus] ?? status;
+}
+
+/** ACTIVE reads as ok; INACTIVE is a retirement, not a failure — muted, never danger. */
+export function commerceSupplierStatusTone(status: string): CommerceTone {
+  return status === 'ACTIVE' ? 'ok' : 'muted';
+}
+
+// =============================================================================
+// PHASE W3 — purchase closure refusal codes + status-event/audit labels
+// =============================================================================
+
+/**
+ * The close route's machine-readable refusal codes (409 `reasons[].code`),
+ * verbatim from `PURCHASE_COMPLETION_FAILURE` / `CLOSURE_REFUSAL` on the server.
+ * Unknown codes fall back to the raw token — a refusal is never hidden.
+ */
+const CLOSURE_REFUSAL_LABELS: Record<string, string> = {
+  PURCHASE_FULFILLMENT_INCOMPLETE: 'دریافت/تکمیل اقلام سند کامل نشده است',
+  PURCHASE_RETURN_UNRESOLVED: 'مرجوعی باز و حل‌نشده روی این سند وجود دارد',
+  PURCHASE_PAYMENT_SETTLEMENT_INCOMPLETE: 'تعهدات پرداخت به‌طور کامل تسویه نشده‌اند',
+  PURCHASE_PAYMENT_INCONSISTENT: 'وضعیت پرداخت سند ناسازگار است و نیازمند بررسی است',
+  PURCHASE_COMPLETION_INTEGRATION_UNRESOLVED: 'رسید/ارجاع انبار این سند هنوز در انبار ثبت نشده است',
+  PURCHASE_COMPLETION_STATUS_NOT_ALLOWED: 'سیاست تکمیل، بستن سند از وضعیت فعلی را مجاز نمی‌داند',
+  PURCHASE_COMPLETION_POLICY_NOT_CONFIGURED: 'سیاست تکمیل منتشرشده‌ای برای این تنانت تعریف نشده است',
+  PURCHASE_DOCUMENT_ALREADY_COMPLETED: 'این سند قبلاً تکمیل و بسته شده است',
+  PURCHASE_COMPLETION_WRITE_CONFLICT: 'وضعیت سند هم‌زمان تغییر کرد؛ لطفاً بازخوانی کنید',
+};
+
+export function commerceClosureRefusalLabel(code: string): string {
+  return CLOSURE_REFUSAL_LABELS[code] ?? code;
 }

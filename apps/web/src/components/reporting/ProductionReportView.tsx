@@ -8,6 +8,7 @@ import { CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreSta
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useReloadToken } from '@/hooks/use-reload-token';
+import { CoreApiError } from '@/lib/core-http';
 import { toPersianDigits } from '@/lib/calendar-api';
 import {
   fetchProductionReport,
@@ -108,9 +109,10 @@ export function ProductionReportView() {
   const [data, setData] = React.useState<ReportingProductionPage | null>(null);
   const [isLoading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [httpStatus, setHttpStatus] = React.useState<number | null>(null);
   // Re-arms loading/cleared in the retry handler (same commit as the token
   // bump), so the fetch effect below needs no in-effect setter resets.
-  const { token: reloadToken, reload } = useReloadToken(setLoading, setError);
+  const { token: reloadToken, reload } = useReloadToken(setLoading, (value: null) => { setError(value); setHttpStatus(value); });
 
   // THE query — one object the list fetch, the chart buckets and the exported
   // file all derive from, so table, bars and file can never disagree about the
@@ -142,8 +144,9 @@ export function ProductionReportView() {
         setData(result);
         setLoading(false);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active) return;
+        setHttpStatus(err instanceof CoreApiError ? err.status : null);
         setError('دریافت گزارش با خطا مواجه شد. لطفاً دوباره تلاش کنید.');
         setLoading(false);
       });
@@ -174,6 +177,15 @@ export function ProductionReportView() {
     return (
       <div data-testid="production-report-view">
         <CoreForbidden />
+      </div>
+    );
+  }
+
+  // A server-side 403 replaces the WHOLE surface (platform rule: no access → no partial UI).
+  if (error !== null && httpStatus === 403) {
+    return (
+      <div data-testid="production-report-view">
+        <CoreForbidden message="سرور دسترسی به این گزارش را رد کرد." />
       </div>
     );
   }

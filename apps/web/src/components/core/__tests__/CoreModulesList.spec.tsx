@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { CoreModulesList } from '../CoreModulesList';
 import { CORE_NAV } from '../core-nav';
 
@@ -50,5 +51,47 @@ describe('CoreModulesList', () => {
     expect(screen.queryByTestId('core-modules-list')).not.toBeInTheDocument();
     // Sanity: the production source would never be empty for an ungated nav.
     expect(CORE_NAV.length).toBeGreaterThan(0);
+  });
+});
+describe('CoreModulesList redesigned surface', () => {
+  it('shows the real granted/total counts and zero blocked for a full-access caller', () => {
+    render(<CoreModulesList permissions={['blog.read']} enforcePermissions roleDisplayName="مدیر ارشد" />);
+
+    expect(screen.getByText('نقش جاری: مدیر ارشد')).toBeInTheDocument();
+    const granted = screen.getByTestId('modules-granted-count').textContent;
+    const [got, total] = granted.split('/').map((s) => parseInt(s.trim(), 10));
+    expect(got).toBeGreaterThan(0);
+    expect(total).toBeGreaterThanOrEqual(got);
+    expect(screen.getByTestId('modules-blocked-count')).toHaveTextContent(String(total - got));
+  });
+
+  it('filters modules by the search box against label and href', async () => {
+    const user = userEvent.setup();
+    render(<CoreModulesList permissions={['blog.read']} enforcePermissions />);
+
+    await user.type(screen.getByLabelText('جستجوی ماژول'), 'وبلاگ');
+
+    expect(screen.getByText('وبلاگ')).toBeInTheDocument();
+    expect(screen.queryByText('حساب من')).not.toBeInTheDocument();
+  });
+
+  it('filters by access level and reports an honest empty result', async () => {
+    const user = userEvent.setup();
+    render(<CoreModulesList permissions={['blog.read']} enforcePermissions />);
+
+    // "کنترل مدیریتی" keeps only manage/approve/policy-gated items.
+    await user.click(screen.getByRole('button', { name: 'کنترل مدیریتی' }));
+    expect(screen.queryByText('وبلاگ')).not.toBeInTheDocument(); // blog.read is read-only
+
+    // A nonsense query shows the filtered-empty message, not the global empty state.
+    await user.click(screen.getByRole('button', { name: 'همه ماژول‌ها' }));
+    await user.type(screen.getByLabelText('جستجوی ماژول'), 'zzz-no-match');
+    expect(screen.getByText('ماژولی با این فیلتر یافت نشد.')).toBeInTheDocument();
+  });
+
+  it('shows an honest dash for blocked count while RBAC is unanswered', () => {
+    render(<CoreModulesList permissions={[]} enforcePermissions={false} />);
+
+    expect(screen.getByTestId('modules-blocked-count')).toHaveTextContent('—');
   });
 });

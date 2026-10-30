@@ -236,7 +236,32 @@ const EMPTY_TERMINATE_FORM: TerminateForm = { endDate: '', reason: '' };
 interface SettingsForm {
   employeeCode: string;
   userId: string;
+  firstName: string;
+  lastName: string;
+  fatherName: string;
+  motherName: string;
+  birthDate: string;
+  maritalStatus: string;
+  nationalCode: string;
+  educationDegree: string;
+  phoneLandline: string;
+  phoneMobile: string;
+  homeAddress: string;
 }
+
+const EMPTY_PROFILE_FORM = {
+  firstName: '',
+  lastName: '',
+  fatherName: '',
+  motherName: '',
+  birthDate: '',
+  maritalStatus: '',
+  nationalCode: '',
+  educationDegree: '',
+  phoneLandline: '',
+  phoneMobile: '',
+  homeAddress: '',
+};
 
 export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
   const { permissions, isLoading: isPermissionsLoading } = useCorePermissions(true);
@@ -293,6 +318,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
   const [settingsForm, setSettingsForm] = React.useState<SettingsForm>({
     employeeCode: '',
     userId: '',
+    ...EMPTY_PROFILE_FORM,
   });
   const [isSaving, setIsSaving] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
@@ -482,7 +508,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
     if (!employee) return;
 
     if (!ISO_DATE_PATTERN.test(terminateForm.endDate)) {
-      setActionError('تاریخ پایان باید به شکل YYYY-MM-DD باشد.');
+      setActionError('تاریخ پایان را از تقویم شمسی انتخاب کنید.');
       return;
     }
 
@@ -538,6 +564,27 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
       }
       // An empty field means "unlink", which is exactly what the API represents as null.
       patch.userId = userId.length > 0 ? userId : null;
+    }
+
+    // Personal profile: send only the fields that differ from the stored row;
+    // a cleared field is sent as `null` — the API's explicit "erase" signal.
+    const profile = employee.profile;
+    const baseline = (key: keyof typeof EMPTY_PROFILE_FORM): string => {
+      const raw = profile?.[key];
+      if (raw == null) return '';
+      return key === 'birthDate' ? String(raw).slice(0, 10) : String(raw);
+    };
+    (
+      Object.keys(EMPTY_PROFILE_FORM) as Array<keyof typeof EMPTY_PROFILE_FORM>
+    ).forEach((key) => {
+      const value = settingsForm[key].trim();
+      if (value === baseline(key)) return;
+      (patch as Record<string, unknown>)[key] = value === '' ? null : value;
+    });
+
+    if (patch.nationalCode !== undefined && patch.nationalCode !== null && !/^\d{10}$/.test(patch.nationalCode)) {
+      setActionError('کد ملی باید دقیقاً ۱۰ رقم باشد.');
+      return;
     }
 
     if (Object.keys(patch).length === 0) {
@@ -599,7 +646,22 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
   if (prevEmployee !== employee) {
     setPrevEmployee(employee);
     if (employee) {
-      setSettingsForm({ employeeCode: employee.employeeCode, userId: employee.userId ?? '' });
+      const p = employee.profile;
+      setSettingsForm({
+        employeeCode: employee.employeeCode,
+        userId: employee.userId ?? '',
+        firstName: p?.firstName ?? '',
+        lastName: p?.lastName ?? '',
+        fatherName: p?.fatherName ?? '',
+        motherName: p?.motherName ?? '',
+        birthDate: p?.birthDate ? p.birthDate.slice(0, 10) : '',
+        maritalStatus: p?.maritalStatus ?? '',
+        nationalCode: p?.nationalCode ?? '',
+        educationDegree: p?.educationDegree ?? '',
+        phoneLandline: p?.phoneLandline ?? '',
+        phoneMobile: p?.phoneMobile ?? '',
+        homeAddress: p?.homeAddress ?? '',
+      });
     }
   }
 
@@ -835,6 +897,50 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
         </HrCard>
       </div>
 
+      {employee.profile && (
+        <div className="mb-6">
+          <HrCard title="اطلاعات شخصی" testId="hr-detail-profile">
+            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <HrField label="نام و نام خانوادگی">
+                {[employee.profile.firstName, employee.profile.lastName].filter(Boolean).join(' ') ||
+                  '—'}
+              </HrField>
+              <HrField label="نام پدر">{employee.profile.fatherName ?? '—'}</HrField>
+              <HrField label="نام مادر">{employee.profile.motherName ?? '—'}</HrField>
+              <HrField label="تاریخ تولد">
+                {employee.profile.birthDate ? hrDateLabel(employee.profile.birthDate.slice(0, 10)) : '—'}
+              </HrField>
+              <HrField label="وضعیت تأهل">
+                {employee.profile.maritalStatus
+                  ? { SINGLE: 'مجرد', MARRIED: 'متأهل', DIVORCED: 'مطلقه/جدا شده', WIDOWED: 'بیوه' }[
+                      employee.profile.maritalStatus
+                    ]
+                  : '—'}
+              </HrField>
+              <HrField label="کد ملی">
+                <span dir="ltr">{employee.profile.nationalCode ?? '—'}</span>
+              </HrField>
+              <HrField label="آخرین مدرک تحصیلی">
+                {employee.profile.educationDegree
+                  ? { DIPLOMA: 'دیپلم', ASSOCIATE: 'کاردانی', BACHELOR: 'کارشناسی', MASTER: 'کارشناسی ارشد', DOCTORATE: 'دکتری', OTHER: 'سایر' }[
+                      employee.profile.educationDegree
+                    ]
+                  : '—'}
+              </HrField>
+              <HrField label="تلفن ثابت">
+                <span dir="ltr">{employee.profile.phoneLandline ?? '—'}</span>
+              </HrField>
+              <HrField label="تلفن همراه">
+                <span dir="ltr">{employee.profile.phoneMobile ?? '—'}</span>
+              </HrField>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <HrField label="آدرس منزل">{employee.profile.homeAddress ?? '—'}</HrField>
+              </div>
+            </dl>
+          </HrCard>
+        </div>
+      )}
+
       <HrCard title="تاریخچه بازه‌های استخدامی" testId="hr-detail-history" className="mb-6">
         <HistoryTable
           history={employee.employmentHistory}
@@ -969,9 +1075,9 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
 
           <form onSubmit={submitTerminate} className="grid gap-4 sm:grid-cols-2">
             <Input
-              label="تاریخ پایان"
+              label="تاریخ پایان (شمسی)"
               name="endDate"
-              placeholder="YYYY-MM-DD"
+              type="date"
               data-testid="hr-terminate-end-date"
               value={terminateForm.endDate}
               onChange={(event) =>
@@ -1020,7 +1126,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
       {mode === 'settings' && (
         <HrCard title="ویرایش اطلاعات کارمند" testId="hr-detail-settings-panel">
           <p className="mb-4 text-xs text-muted-foreground">
-            فقط کد کارمندی و پیوند حساب کاربری قابل ویرایش است. واحد، سمت و نوع همکاری بخشی از
+            کد کارمندی، پیوند حساب کاربری و اطلاعات شخصی قابل ویرایش است. واحد، سمت و نوع همکاری بخشی از
             تاریخچه‌اند و از طریق «انتقال / ارتقا» تغییر می‌کنند.
           </p>
 
@@ -1049,6 +1155,115 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
               خالی گذاشتن این فیلد، پیوند حساب کاربری را حذف می‌کند. فیلدی که تغییر نکرده باشد
               ارسال نمی‌شود.
             </p>
+
+            <p className="border-t border-border pt-4 text-sm font-semibold text-foreground sm:col-span-2">
+              اطلاعات شخصی
+            </p>
+            <Input
+              label="نام"
+              name="firstName"
+              data-testid="hr-settings-first-name"
+              value={settingsForm.firstName}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, firstName: e.target.value }))}
+            />
+            <Input
+              label="نام خانوادگی"
+              name="lastName"
+              data-testid="hr-settings-last-name"
+              value={settingsForm.lastName}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, lastName: e.target.value }))}
+            />
+            <Input
+              label="نام پدر"
+              name="fatherName"
+              data-testid="hr-settings-father-name"
+              value={settingsForm.fatherName}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, fatherName: e.target.value }))}
+            />
+            <Input
+              label="نام مادر"
+              name="motherName"
+              data-testid="hr-settings-mother-name"
+              value={settingsForm.motherName}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, motherName: e.target.value }))}
+            />
+            <Input
+              label="تاریخ تولد"
+              name="birthDate"
+              type="date"
+              data-testid="hr-settings-birth-date"
+              value={settingsForm.birthDate}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, birthDate: e.target.value }))}
+            />
+            <Select
+              label="وضعیت تأهل"
+              name="maritalStatus"
+              data-testid="hr-settings-marital-status"
+              value={settingsForm.maritalStatus}
+              options={[
+                { value: '', label: 'بدون مقدار' },
+                { value: 'SINGLE', label: 'مجرد' },
+                { value: 'MARRIED', label: 'متأهل' },
+                { value: 'DIVORCED', label: 'مطلقه/جدا شده' },
+                { value: 'WIDOWED', label: 'بیوه' },
+              ]}
+              onChange={(e) =>
+                setSettingsForm((prev) => ({ ...prev, maritalStatus: e.target.value }))
+              }
+            />
+            <Input
+              label="کد ملی"
+              name="nationalCode"
+              dir="ltr"
+              className="text-start"
+              data-testid="hr-settings-national-code"
+              value={settingsForm.nationalCode}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, nationalCode: e.target.value }))}
+            />
+            <Select
+              label="آخرین مدرک تحصیلی"
+              name="educationDegree"
+              data-testid="hr-settings-education-degree"
+              value={settingsForm.educationDegree}
+              options={[
+                { value: '', label: 'بدون مقدار' },
+                { value: 'DIPLOMA', label: 'دیپلم' },
+                { value: 'ASSOCIATE', label: 'کاردانی' },
+                { value: 'BACHELOR', label: 'کارشناسی' },
+                { value: 'MASTER', label: 'کارشناسی ارشد' },
+                { value: 'DOCTORATE', label: 'دکتری' },
+                { value: 'OTHER', label: 'سایر' },
+              ]}
+              onChange={(e) =>
+                setSettingsForm((prev) => ({ ...prev, educationDegree: e.target.value }))
+              }
+            />
+            <Input
+              label="تلفن ثابت"
+              name="phoneLandline"
+              dir="ltr"
+              className="text-start"
+              data-testid="hr-settings-phone-landline"
+              value={settingsForm.phoneLandline}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, phoneLandline: e.target.value }))}
+            />
+            <Input
+              label="تلفن همراه"
+              name="phoneMobile"
+              dir="ltr"
+              className="text-start"
+              data-testid="hr-settings-phone-mobile"
+              value={settingsForm.phoneMobile}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, phoneMobile: e.target.value }))}
+            />
+            <Input
+              label="آدرس منزل"
+              name="homeAddress"
+              data-testid="hr-settings-home-address"
+              className="sm:col-span-2"
+              value={settingsForm.homeAddress}
+              onChange={(e) => setSettingsForm((prev) => ({ ...prev, homeAddress: e.target.value }))}
+            />
             <div className="flex items-end gap-2">
               <Button type="submit" data-testid="hr-settings-submit" disabled={isSaving}>
                 {isSaving ? 'در حال ذخیره...' : 'ذخیره'}

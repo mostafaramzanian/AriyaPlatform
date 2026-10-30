@@ -6,7 +6,9 @@ import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
 import {
   fetchProductionBomChangeRequests,
+  fetchProductionBomChangeSummary,
   type ProductionBomChangePage,
+  type ProductionBomChangeSummary,
 } from '@/lib/production-api';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
@@ -21,12 +23,16 @@ jest.mock('@/components/providers/AuthProvider', () => ({
 jest.mock('@/lib/production-api', () => ({
   ...jest.requireActual('@/lib/production-api'),
   fetchProductionBomChangeRequests: jest.fn(),
+  fetchProductionBomChangeSummary: jest.fn(),
 }));
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
 const authMock = useAuth as jest.MockedFunction<typeof useAuth>;
 const fetchMock = fetchProductionBomChangeRequests as jest.MockedFunction<
   typeof fetchProductionBomChangeRequests
+>;
+const summaryMock = fetchProductionBomChangeSummary as jest.MockedFunction<
+  typeof fetchProductionBomChangeSummary
 >;
 
 /**
@@ -89,11 +95,22 @@ function page(items = [change()], total = items.length): ProductionBomChangePage
   return { items, total, page: 1, pageSize: 20 };
 }
 
+function summary(overrides: Partial<ProductionBomChangeSummary> = {}): ProductionBomChangeSummary {
+  return {
+    total: 9,
+    statusCounts: { DRAFT: 3, SUBMITTED: 2, APPROVED: 3, REJECTED: 1 },
+    approvedLast30Days: 2,
+    rework: 1,
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   grant(['production.bom.read', 'production.bom.manage']);
   authMock.mockReturnValue(authState());
   fetchMock.mockResolvedValue(page());
+  summaryMock.mockResolvedValue(summary());
 });
 
 describe('ProductionBomChangeListView', () => {
@@ -109,8 +126,8 @@ describe('ProductionBomChangeListView', () => {
   it('lists rows with the status badge and a link to the detail', async () => {
     render(<ProductionBomChangeListView />);
 
-    expect(await screen.findByText('تغییر اقلام پروژه الف')).toBeInTheDocument();
-    expect(screen.getByTestId('production-bom-status-DRAFT')).toBeInTheDocument();
+    expect((await screen.findAllByText('تغییر اقلام پروژه الف'))[0]).toBeInTheDocument();
+    expect(screen.getAllByTestId('production-bom-status-DRAFT').length).toBeGreaterThan(0);
     const link = screen.getByTestId(`production-change-link-${change().id}`);
     expect(link).toHaveAttribute('href', `/admin/production/changes/${change().id}`);
   });
@@ -119,14 +136,14 @@ describe('ProductionBomChangeListView', () => {
     grant(['production.bom.read']);
 
     render(<ProductionBomChangeListView />);
-    await screen.findByText('تغییر اقلام پروژه الف');
+    await screen.findAllByText('تغییر اقلام پروژه الف');
 
     expect(screen.queryByTestId('production-change-create-cta')).toBeNull();
   });
 
   it('shows the create CTA when the manage grant is present', async () => {
     render(<ProductionBomChangeListView />);
-    await screen.findByText('تغییر اقلام پروژه الف');
+    await screen.findAllByText('تغییر اقلام پروژه الف');
 
     expect(screen.getByTestId('production-change-create-cta')).toHaveAttribute(
       'href',
@@ -136,7 +153,7 @@ describe('ProductionBomChangeListView', () => {
 
   it('sends the applied filters as SERVER-side query inputs', async () => {
     render(<ProductionBomChangeListView />);
-    await screen.findByText('تغییر اقلام پروژه الف');
+    await screen.findAllByText('تغییر اقلام پروژه الف');
 
     await userEvent.type(screen.getByLabelText('جستجو بر اساس عنوان'), 'سازه');
     await userEvent.type(screen.getByLabelText('پروژه'), '42');
@@ -151,9 +168,12 @@ describe('ProductionBomChangeListView', () => {
 
   it('sends the status filter as soon as it changes', async () => {
     render(<ProductionBomChangeListView />);
-    await screen.findByText('تغییر اقلام پروژه الف');
+    await screen.findAllByText('تغییر اقلام پروژه الف');
 
-    await userEvent.selectOptions(screen.getByLabelText('وضعیت'), 'SUBMITTED');
+    await userEvent.click(screen.getByLabelText('وضعیت'));
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'ارجاع برای تایید' })
+    );
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenLastCalledWith(
@@ -186,5 +206,44 @@ describe('ProductionBomChangeListView', () => {
 
     expect(await screen.findByTestId(`production-change-link-${change().id}`)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders the KPI strip and status pills from the server summary', async () => {
+    render(<ProductionBomChangeListView />);
+    await screen.findAllByText('تغییر اقلام پروژه الف');
+    await waitFor(() => expect(summaryMock).toHaveBeenCalled());
+
+    expect(await screen.findByTestId('production-change-kpi-pending')).toHaveTextContent('۲');
+    expect(screen.getByTestId('production-change-kpi-approved')).toHaveTextContent('۲');
+    expect(screen.getByTestId('production-change-kpi-rework')).toHaveTextContent('۱');
+    expect(screen.getByTestId('production-change-kpi-drafts')).toHaveTextContent('۳');
+    // The pills carry the UNFILTERED register counts, not the rendered page's.
+    expect(screen.getByTestId('production-pill-all')).toHaveTextContent('۹');
+    expect(screen.getByTestId('production-pill-REJECTED')).toHaveTextContent('۱');
+  });
+
+  it('a status pill applies the server-side status filter', async () => {
+    render(<ProductionBomChangeListView />);
+    await screen.findAllByText('تغییر اقلام پروژه الف');
+    await waitFor(() => expect(summaryMock).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByTestId('production-pill-SUBMITTED'));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'SUBMITTED', page: 1 })
+      )
+    );
+  });
+
+  it('degrades the KPI strip to «—» when the summary fails, without blanking the list', async () => {
+    summaryMock.mockRejectedValue(new Error('down'));
+
+    render(<ProductionBomChangeListView />);
+
+    expect((await screen.findAllByText('تغییر اقلام پروژه الف'))[0]).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('production-change-kpi-pending')).toHaveTextContent('—')
+    );
   });
 });

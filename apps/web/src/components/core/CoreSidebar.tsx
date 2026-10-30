@@ -123,9 +123,9 @@ export function CoreSidebar({
   // Expanded groups are keyed by href. A parent containing the active route
   // starts open; explicit user toggles then take precedence.
   //
-  // Phase 50-LOVABLE-PARITY: items that declare `defaultOpen` (the مکاتبات
-  // submenu, mirroring Lovable's `open: { mail: true }`) seed OPEN on first
-  // render — no active child required — matching the reference sidebar exactly.
+  // Items MAY declare `defaultOpen` to seed open on first render — no item
+  // currently does (مکاتبات opted out), so every group starts closed unless it
+  // contains the active route (`containsActive` is the fallback below).
   const [expanded, setExpanded] = React.useState<Record<string, boolean>>(() => {
     const seed: Record<string, boolean> = {};
     for (const item of flattenNavItems(groups.flatMap((group) => group.items))) {
@@ -134,38 +134,81 @@ export function CoreSidebar({
     return seed;
   });
 
-  const toggleExpanded = React.useCallback((href: string) => {
-    setExpanded((current) => ({ ...current, [href]: !current[href] }));
-  }, []);
-
   const containsActive = React.useCallback(
     (item: CoreNavItem) =>
       flattenNavItems(item.children ?? []).some((child) => isNavItemActive(pathname, child.href)),
     [pathname],
   );
 
+  /*
+   * SINGLE-OPEN ACCORDION (ui-redesign): at most ONE expanded group at a time.
+   * Opening a group writes `false` for every other expandable row — an explicit
+   * close, not an absence, so the `containsActive` fallback below cannot re-open
+   * the group holding the current page while the user browses a different tree.
+   */
+  /** Every locally visible nav target — feeds the toggle fallback AND the favourites/recents resolver. */
+  const itemsByHref = React.useMemo(() => {
+    const flat = flattenNavItems(groups.flatMap((group) => group.items));
+    return new Map(flat.map((item) => [item.href, item] as const));
+  }, [groups]);
+
+  const expandableHrefs = React.useMemo(
+    () =>
+      flattenNavItems(groups.flatMap((group) => group.items))
+        .filter(isExpandable)
+        .map((item) => item.href),
+    [groups],
+  );
+
+  const toggleExpanded = React.useCallback(
+    (href: string) => {
+      setExpanded((current) => {
+        const item = itemsByHref.get(href);
+        const open = current[href] ?? (item ? containsActive(item) : false);
+        const next: Record<string, boolean> = {};
+        for (const h of expandableHrefs) next[h] = h === href ? !open : false;
+        return next;
+      });
+    },
+    [expandableHrefs, itemsByHref, containsActive],
+  );
+
+  /*
+   * Route change resets the map during render (the same adjust-during-render pattern
+   * `CoreSettingsCenter` uses, never an effect): an explicit `false` written by the
+   * accordion must not block `containsActive` from re-opening the group the user just
+   * navigated INTO — otherwise a favourite/deep-link into a closed tree would leave
+   * the active page's group collapsed. Clearing also keeps single-open honest: after
+   * navigation only the active group is open, by the `??` fallback below.
+   */
+  const [appliedPath, setAppliedPath] = React.useState(pathname);
+  if (pathname !== appliedPath) {
+    setAppliedPath(pathname);
+    setExpanded({});
+  }
+
   /* ------------------------- Phase 49K: personalization ------------------------- */
 
   const preferences = useOptionalPreferences();
+  // ui-redesign: both personalization features are OPT-IN and OFF by default —
+  // the rail renders no favourites group, no recent-visits group and no star
+  // toggles until the user enables them under «تنظیمات». When a feature is off
+  // its stored list is read as EMPTY here (not deleted — re-enabling restores it).
+  const favoritesEnabled = preferences?.preferences.navFavoritesEnabled === true;
+  const recentsEnabled = preferences?.preferences.navRecentEnabled === true;
   // The two interest sets are tenant payloads the server returns (and re-sends on
   // every read), so identity-changing literals are NOT a re-render hazard — but
   // `react-hooks/exhaustive-deps` traces the `?? []` fallback as a dependency
   // that changes on every render. Memoizing on the preferences identity gives
   // the downstream memos a stable array without changing what they compute.
   const favoriteHrefs = React.useMemo(
-    () => preferences?.preferences.navFavorites ?? [],
-    [preferences],
+    () => (favoritesEnabled ? (preferences?.preferences.navFavorites ?? []) : []),
+    [preferences, favoritesEnabled],
   );
   const recentHrefs = React.useMemo(
-    () => preferences?.preferences.navRecent ?? [],
-    [preferences],
+    () => (recentsEnabled ? (preferences?.preferences.navRecent ?? []) : []),
+    [preferences, recentsEnabled],
   );
-
-  /** Every locally visible nav target, so a stored href can be resolved to a real item. */
-  const itemsByHref = React.useMemo(() => {
-    const flat = flattenNavItems(groups.flatMap((group) => group.items));
-    return new Map(flat.map((item) => [item.href, item] as const));
-  }, [groups]);
 
   const resolve = React.useCallback(
     (hrefs: string[]) =>
@@ -222,9 +265,10 @@ export function CoreSidebar({
 
   const atFavoriteCap = favoriteHrefs.length >= MAX_NAV_FAVORITES;
   const toggleFavorite = preferences?.toggleFavorite;
-  // The star is an affordance of the expanded rail only, and only where a provider can
-  // actually persist the choice.
-  const showStars = Boolean(toggleFavorite) && !isCollapsed;
+  // The star is an affordance of the expanded rail only, only where a provider can
+  // actually persist the choice, and only while the feature is enabled — a disabled
+  // feature shows no star to click.
+  const showStars = Boolean(toggleFavorite) && favoritesEnabled && !isCollapsed;
 
   return (
     <nav
@@ -262,7 +306,7 @@ export function CoreSidebar({
               <span className="min-w-0 leading-tight">
                 <span className="block text-lg font-bold text-sidebar-foreground">آریا سیستم</span>
                 <span className="block text-[11px] text-sidebar-foreground/50">
-                  Aria ERP Platform
+                  پلتفرم هوش سازمانی
                 </span>
               </span>
             )}
@@ -293,7 +337,7 @@ export function CoreSidebar({
         <div
           id={isDrawer ? undefined : 'core-sidebar-nav'}
           className={cn(
-            'flex min-h-0 flex-1 flex-col gap-core-gap overflow-y-auto py-5',
+            'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto py-3',
             isCollapsed ? 'px-2' : 'px-3',
           )}
         >
@@ -336,16 +380,11 @@ export function CoreSidebar({
           {railGroups.map((group) => (
             <div
               key={group.id}
-              className="space-y-1.5"
+              className="space-y-1"
               data-testid="core-nav-group"
               data-group-id={group.id}
             >
-              {!isCollapsed && (
-                <div className="px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-sidebar-foreground/40">
-                  {group.label}
-                </div>
-              )}
-              <ul className="space-y-1">
+              <ul className="space-y-0.5">
                 {group.items.map((item) => {
                   // The collapsed rail has no room for a sub-tree, so groups
                   // behave as plain links there (existing rail design).
@@ -516,12 +555,12 @@ function PinnedGroup({
   onToggleFavorite?: (href: string) => void;
 }) {
   return (
-    <div className="space-y-1.5" data-testid="core-nav-group" data-group-id={groupId}>
+    <div className="space-y-1" data-testid="core-nav-group" data-group-id={groupId}>
       <div className="flex items-center gap-2 px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-sidebar-foreground/40">
         <Icon className="h-3 w-3" aria-hidden="true" />
         {label}
       </div>
-      <ul className="space-y-1">
+      <ul className="space-y-0.5">
         {items.map((item) => (
           <li key={item.href}>
             <NavRow
@@ -606,7 +645,10 @@ function NavRow({
         nested ? 'h-core-row-sm gap-2.5 rounded-lg px-3 text-[13px]' : 'h-core-row gap-3 px-3',
         collapsed && 'justify-center px-0',
         active
-          ? cn('bg-sidebar-foreground/10 text-sidebar-foreground', !nested && 'shadow-inner')
+          ? cn(
+              'text-sidebar-foreground',
+              nested ? 'bg-sidebar-foreground/10' : 'bg-sidebar-accent shadow-inner',
+            )
           : cn(
               'hover:bg-sidebar-foreground/5 hover:text-sidebar-foreground',
               nested ? 'text-sidebar-foreground/55' : 'text-sidebar-foreground/70',

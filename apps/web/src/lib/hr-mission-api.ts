@@ -253,6 +253,10 @@ export interface CreateMissionRequestInput {
   selections: HrMissionOptionSelection[];
 }
 
+/** The SELF-SERVICE submit — `POST /hr/missions/me`, gated on `hr.mission.read.self`.
+ *  The wire has NO `employeeId`: the server resolves the caller's own linked employee. */
+export type CreateMyMissionRequestInput = Omit<CreateMissionRequestInput, 'employeeId'>;
+
 /** Body of `PATCH /hr/missions/:id` — every field optional, and absence means "leave it alone". */
 export interface UpdateMissionRequestInput {
   startDate?: string;
@@ -499,6 +503,58 @@ export function fetchMissions(
 }
 
 /**
+ * The SELF-SERVICE page — `GET /hr/missions/me`, gated on `hr.mission.read.self`.
+ * The subject is resolved server-side; the query carries no identity field.
+ */
+export interface HrMyMissionPage extends HrMissionPage<HrMissionRequest> {
+  linked: boolean;
+  employees: Array<{ id: string; employeeCode: string }>;
+}
+
+export type HrMyMissionQuery = Pick<
+  HrMissionRequestQuery,
+  'status' | 'durationMode' | 'from' | 'to' | 'page' | 'pageSize'
+>;
+
+export function fetchMyMissions(
+  input: HrMyMissionQuery = {}
+): Promise<HrMyMissionPage> {
+  return coreGet<HrMyMissionPage>(`/hr/missions/me${buildMissionRequestQuery(input)}`);
+}
+
+/**
+ * The DIRECT REPORTS' requests — `GET /hr/missions/team`, gated on
+ * `hr.mission.read.team` (NOT the register's `hr.mission.read`).
+ *
+ * THE SCOPE IS RESOLVED, NEVER SUPPLIED, exactly like `listMine` — and then narrowed FURTHER by
+ * the reporting line rather than by the identity link: the actor's linked personnel records
+ * become the manager side of the active employment edges, and the page is constrained to THEIR
+ * direct reports. A caller who manages nobody gets an EMPTY page rather than a refusal, and the
+ * query carries no `employeeId` a caller could widen the read with.
+ *
+ * `linked`/`employees` are reported for parity with `listMine`: `linked: false` distinguishes
+ * "the login is attached to no personnel file" from "linked but manages nobody" — and a
+ * non-manager reads exactly that distinction rather than an error.
+ */
+export interface HrTeamMissionPage extends HrMissionPage<HrMissionRequest> {
+  hasDirectReports?: boolean;
+  linked: boolean;
+  employees: Array<{ id: string; employeeCode: string }>;
+}
+
+/** The team filter — the register's minus `employeeId`, which the route itself resolves. */
+export type HrTeamMissionQuery = Pick<
+  HrMissionRequestQuery,
+  'status' | 'durationMode' | 'from' | 'to' | 'page' | 'pageSize'
+>;
+
+export function fetchTeamMissions(
+  input: HrTeamMissionQuery = {}
+): Promise<HrTeamMissionPage> {
+  return coreGet<HrTeamMissionPage>(`/hr/missions/team${buildMissionRequestQuery(input)}`);
+}
+
+/**
  * One request — `GET /hr/missions/:id`.
  *
  * Its `approval` field is the flow SUMMARY; the detailed flow is the separate approval read below,
@@ -516,6 +572,14 @@ export function fetchMission(id: string): Promise<HrMissionRequest> {
  */
 export function createMission(input: CreateMissionRequestInput): Promise<HrMissionRequest> {
   return corePost<HrMissionRequest>('/hr/missions', input);
+}
+
+/** `POST /hr/missions/me` — the caller's own mission, submitted AND routed to the
+ *  direct manager in one act (the service's create-then-submit chain). */
+export function submitMyHrMissionRequest(
+  input: CreateMyMissionRequestInput
+): Promise<HrMissionRequest> {
+  return corePost<HrMissionRequest>('/hr/missions/me', input);
 }
 
 /** Restates a draft or correction-required request — `PATCH /hr/missions/:id`. */

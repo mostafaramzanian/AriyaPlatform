@@ -7,7 +7,9 @@ import type {
   CommerceCommercialGroup,
   CommercePaymentsRead,
   CommercePaymentRecord,
+  CommercePriceQuotation,
   CommercePurchaseDocument,
+  CommerceQuotationsRead,
   CommercePurchaseLine,
   CommercePurchasePage,
   CommerceReceipt,
@@ -17,10 +19,13 @@ import type {
   CommerceWorkflowDefinition,
   CommerceWorkflowDefinitionsPage,
   CommerceWorkflowStep,
+  CommerceWorkflowInstance,
+  CommerceWorkflowStepInstance,
   CommerceWorkflowVersion,
   CommerceWorkflowVersionsPage,
   CommerceWorkflowVersionSummary,
 } from '@/lib/commerce-api';
+import type { CommercePendingDecisionItem } from '@/lib/commerce-pending-api';
 
 /**
  * PHASE UI-1/UI-2 fixtures — the wire shapes `commerce-api.ts` mirrors, built field for field.
@@ -75,6 +80,7 @@ export function purchaseDocument(
     },
     supplierId: null,
     currency: 'IRR',
+    costCenter: null,
     subtotalAmount: '1000.0000',
     taxAmount: '0.0000',
     totalAmount: '1000.0000',
@@ -420,4 +426,131 @@ export function commercialConfigurationsPage(
   total = items.length
 ): CommerceCommercialConfigurationPage {
   return { items, page: 1, pageSize: 20, total };
+}
+
+// ---------------------------------------------------------------------------
+// PHASE GAP-6 — price quotations (the confirm/return loop over price evidence)
+// ---------------------------------------------------------------------------
+
+export function priceQuotation(
+  overrides: Partial<CommercePriceQuotation> = {}
+): CommercePriceQuotation {
+  return {
+    id: 'quotation-1',
+    purchaseDocumentId: 'doc-1',
+    version: 1,
+    supplierLabel: 'فروشنده نمونه',
+    quoteReference: 'PF-100',
+    quoteDate: '2026-10-01',
+    currency: 'IRR',
+    totalAmount: '250000.0000',
+    hasAttachment: false,
+    attachmentDownloadable: false,
+    notes: null,
+    status: 'PENDING',
+    createdByUserId: 'u-actor',
+    decidedByUserId: null,
+    decidedAt: null,
+    decisionComment: null,
+    createdAt: '2026-10-02T08:00:00.000Z',
+    updatedAt: '2026-10-02T08:00:00.000Z',
+    lines: [
+      {
+        id: 'quotation-line-1',
+        lineNumber: 1,
+        description: 'سنسور',
+        quantity: '2.0000',
+        unitPrice: '100000.0000',
+        lineTotal: '200000.0000',
+      },
+      {
+        id: 'quotation-line-2',
+        lineNumber: 2,
+        description: 'برش پلیت',
+        quantity: '1.0000',
+        unitPrice: '50000.0000',
+        lineTotal: '50000.0000',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function quotationsRead(
+  overrides: Partial<CommerceQuotationsRead> = {}
+): CommerceQuotationsRead {
+  return {
+    document: { id: 'doc-1', status: 'SUBMITTED' },
+    items: [priceQuotation()],
+    paymentRouting: {
+      basis: 'confirmedQuotationTotal',
+      cashMaxAmount: '30000000.0000',
+      classification: null,
+      sourceQuotationId: null,
+    },
+    ...overrides,
+  };
+}
+
+/**
+ * PHASE UI-6 (C2/GAP-1): one workflow RUN as `GET /commerce/workflow-instances`
+ * serializes it — the run, the pinned version, and the step instances as PERSISTED.
+ * The pending step's `resolvedApproverId` is the server's stored approver, shown raw.
+ */
+export function workflowStepInstance(
+  overrides: Partial<CommerceWorkflowStepInstance> = {}
+): CommerceWorkflowStepInstance {
+  return {
+    id: 'step-inst-1',
+    workflowStepId: 'wf-step-1',
+    status: 'PENDING',
+    resolvedApproverId: 'u-1',
+    decision: null,
+    decidedAt: null,
+    stepKey: 'finance-review',
+    stepName: 'بازبینی مالی',
+    ordering: 1,
+    ...overrides,
+  };
+}
+
+export function workflowInstance(
+  overrides: Partial<CommerceWorkflowInstance> = {}
+): CommerceWorkflowInstance {
+  return {
+    id: 'wf-inst-1',
+    subjectType: 'PURCHASE_DOCUMENT',
+    subjectId: 'doc-1',
+    status: 'RUNNING',
+    workflowDefinitionVersionId: 'wf-version-1',
+    createdAt: '2026-10-02T08:00:00.000Z',
+    updatedAt: '2026-10-02T08:00:00.000Z',
+    version: {
+      versionLabel: 'v1',
+      parallelJoinPolicy: 'ALL',
+      definition: { code: 'PURCHASE_APPROVAL', name: 'گردش تأیید خرید' },
+    },
+    steps: [workflowStepInstance()],
+    ...overrides,
+  };
+}
+
+/** One inbox row of kind WORKFLOW_STEP — the actionable record's id IS the step's. */
+export function pendingWorkflowStepItem(
+  overrides: Partial<CommercePendingDecisionItem> = {}
+): CommercePendingDecisionItem {
+  return {
+    kind: 'WORKFLOW_STEP',
+    id: 'step-inst-1',
+    status: 'PENDING',
+    createdAt: '2026-10-02T08:00:00.000Z',
+    purchaseDocumentId: 'doc-1',
+    documentNumber: 'PR-1405-0001',
+    purchaseLineId: null,
+    workflowInstanceId: 'wf-inst-1',
+    stepKey: 'finance-review',
+    stepName: 'بازبینی مالی',
+    document: null,
+    ...overrides,
+  };
 }

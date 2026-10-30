@@ -1,16 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { Bell, CalendarClock, ShieldCheck, UserCircle } from 'lucide-react';
 
 import { hasLocalSession } from '@/lib/core-http';
 import { useReloadToken } from '@/hooks/use-reload-token';
-import {
-  formatNotificationTime,
-  isUnread,
-  listNotifications,
-  type NotificationItem,
-} from '@/lib/notifications-api';
 import {
   formatReminderTime,
   listUpcomingReminders,
@@ -18,8 +11,7 @@ import {
   type ReminderItem,
 } from '@/lib/calendar-api';
 import { CoreEmpty, CoreError, CoreLoading } from './CoreStates';
-import { CoreWidgetCard } from './CoreWidgetCard';
-import { WIDGET_LABELS, isWideWidget, type WidgetId } from './core-widgets';
+import { type WidgetId } from './core-widgets';
 import type { CorePermissionsState } from './useCorePermissions';
 import { cn } from '@/lib/utils';
 
@@ -68,7 +60,7 @@ export interface CoreWidgetContext {
 export type CoreWidgetComponent = React.ComponentType<{ context: CoreWidgetContext }>;
 
 /** Widget lists stay short on purpose: this is a landing page, not the full view. */
-const WIDGET_LIST_SIZE = 5;
+export const WIDGET_LIST_SIZE = 5;
 
 /* -------------------------------------------------------------------------- */
 /* Shared list state                                                           */
@@ -90,7 +82,7 @@ interface WidgetListState<T> {
  * Skips the request entirely with no local session, exactly as `CoreDateChip` does: a
  * guaranteed 401 is noise that hides real failures.
  */
-function useWidgetList<T>(
+export function useWidgetList<T>(
   load: () => Promise<{ items: T[] }>,
   errorMessage: string,
 ): WidgetListState<T> {
@@ -146,146 +138,18 @@ function useWidgetList<T>(
   return { items, isLoading, error, reload };
 }
 
-/* -------------------------------------------------------------------------- */
-/* identity                                                                    */
-/* -------------------------------------------------------------------------- */
 
-/** Session-only: the same two fields the pre-49K dashboard showed. No request. */
-function IdentityWidget({ context }: { context: CoreWidgetContext }) {
+/** Small status chip for the card header's end side (Stitch card anatomy). Only used with REAL values. */
+export function WidgetBadge({ tone = 'primary', children }: { tone?: 'primary' | 'success'; children: React.ReactNode }) {
   return (
-    <CoreWidgetCard
-      id="identity"
-      title={WIDGET_LABELS.identity}
-      icon={UserCircle}
-      wide={isWideWidget('identity')}
-      action={{ href: '/admin/profile', label: 'مشاهده حساب من' }}
-    >
-      <dl className="divide-y divide-border text-sm">
-        <div className="flex items-center justify-between gap-4 py-3">
-          <dt className="text-muted-foreground">ایمیل</dt>
-          <dd className="min-w-0 truncate font-medium text-foreground">{context.email ?? '—'}</dd>
-        </div>
-        <div className="flex items-center justify-between gap-4 py-3">
-          <dt className="text-muted-foreground">شناسه کاربر</dt>
-          <dd className="min-w-0 truncate font-mono text-xs text-foreground">
-            {context.userId ?? '—'}
-          </dd>
-        </div>
-      </dl>
-    </CoreWidgetCard>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* access                                                                      */
-/* -------------------------------------------------------------------------- */
-
-/**
- * The RBAC summary, from the context's shared read.
- *
- * Counts and the highest role only — never the permission strings themselves, which
- * are an internal catalogue and would read as a security inventory on a landing page.
- */
-function AccessWidget({ context }: { context: CoreWidgetContext }) {
-  const { roles, permissions, highestRole, isLoading, error, reload } = context.rbac;
-
-  return (
-    <CoreWidgetCard
-      id="access"
-      title={WIDGET_LABELS.access}
-      icon={ShieldCheck}
-      wide={isWideWidget('access')}
-    >
-      {isLoading ? (
-        <CoreLoading label="در حال بارگذاری دسترسی‌ها..." lines={2} />
-      ) : error ? (
-        <CoreError message={error} onRetry={reload} />
-      ) : roles.length === 0 && permissions.length === 0 ? (
-        <CoreEmpty message="نقشی برای این حساب ثبت نشده است." />
-      ) : (
-        <dl className="divide-y divide-border text-sm">
-          <div className="flex items-center justify-between gap-4 py-3">
-            <dt className="text-muted-foreground">نقش اصلی</dt>
-            <dd className="font-medium text-foreground">{highestRole?.displayName ?? '—'}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-4 py-3">
-            <dt className="text-muted-foreground">تعداد نقش‌ها</dt>
-            <dd className="font-medium text-foreground">{roles.length}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-4 py-3">
-            <dt className="text-muted-foreground">تعداد دسترسی‌ها</dt>
-            <dd className="font-medium text-foreground">{permissions.length}</dd>
-          </div>
-        </dl>
+    <span
+      className={cn(
+        'shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+        tone === 'success' ? 'bg-success/15 text-success' : 'bg-primary/10 text-primary',
       )}
-    </CoreWidgetCard>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* notifications                                                               */
-/* -------------------------------------------------------------------------- */
-
-// Module-level so the effect dependency is stable across renders.
-const loadNotifications = () => listNotifications({ limit: WIDGET_LIST_SIZE });
-
-/**
- * The newest few notifications over the existing 49E contract (D6).
- *
- * READ-ONLY ON PURPOSE. `GET /notifications` is the only call; marking read stays in
- * the bell and the notifications page. A dashboard card that mutated state on click
- * would make "glance at the dashboard" a destructive act.
- */
-function NotificationsWidget() {
-  const { items, isLoading, error, reload } = useWidgetList<NotificationItem>(
-    loadNotifications,
-    'دریافت اعلان‌ها با خطا مواجه شد.',
-  );
-
-  return (
-    <CoreWidgetCard
-      id="notifications"
-      title={WIDGET_LABELS.notifications}
-      icon={Bell}
-      wide={isWideWidget('notifications')}
-      action={{ href: '/admin/notifications', label: 'همه اعلان‌ها' }}
     >
-      {isLoading ? (
-        <CoreLoading label="در حال بارگذاری اعلان‌ها..." lines={3} />
-      ) : error ? (
-        <CoreError message={error} onRetry={reload} />
-      ) : items.length === 0 ? (
-        <CoreEmpty message="اعلان جدیدی ندارید." />
-      ) : (
-        <ul className="divide-y divide-border" data-testid="core-widget-notification-list">
-          {items.map((item) => (
-            <li key={item.id} className="flex items-start gap-3 py-2.5 text-sm">
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-                  isUnread(item) ? 'bg-primary' : 'bg-muted',
-                )}
-              />
-              <span className="min-w-0 flex-1">
-                <span
-                  className={cn(
-                    'block truncate',
-                    isUnread(item) ? 'font-medium text-foreground' : 'text-muted-foreground',
-                  )}
-                >
-                  {item.title}
-                </span>
-                <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                  {formatNotificationTime(item.createdAt)}
-                </span>
-              </span>
-              {isUnread(item) && <span className="sr-only">خوانده‌نشده</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </CoreWidgetCard>
+      {children}
+    </span>
   );
 }
 
@@ -296,26 +160,24 @@ function NotificationsWidget() {
 const loadReminders = () => listUpcomingReminders(WIDGET_LIST_SIZE);
 
 /**
- * Upcoming reminders over the existing 49I contract (D7).
+ * Upcoming reminders over the existing 49I contract (D7), rendered WITHOUT a
+ * card: it is the «یادآورها» tab of `CommunicationsCenterWidget`
+ * (`CoreCommunicationsCenter.tsx`), which supplies the card shell, icon and
+ * «تقویم و یادآورها» link. Same fetcher, same loading/error/empty contract as
+ * the retired standalone card.
  *
  * Presentation matches `UpcomingPanel` in `CoreCalendarView` — same Jalali day string,
  * same `formatReminderTime` pill — so the same reminder does not look like two
  * different things in two places.
  */
-function RemindersWidget() {
+export function RemindersBody() {
   const { items, isLoading, error, reload } = useWidgetList<ReminderItem>(
     loadReminders,
     'دریافت یادآوری‌های پیش رو با خطا مواجه شد.',
   );
 
   return (
-    <CoreWidgetCard
-      id="reminders"
-      title={WIDGET_LABELS.reminders}
-      icon={CalendarClock}
-      wide={isWideWidget('reminders')}
-      action={{ href: '/admin/calendar', label: 'تقویم و یادآورها' }}
-    >
+    <>
       {isLoading ? (
         <CoreLoading label="در حال بارگذاری یادآورها..." lines={3} />
       ) : error ? (
@@ -326,10 +188,10 @@ function RemindersWidget() {
         <ul className="divide-y divide-border" data-testid="core-widget-reminder-list">
           {items.map((reminder) => (
             <li key={reminder.id} className="flex items-center gap-3 py-2.5 text-sm">
-              <span className="shrink-0 text-[11px] text-muted-foreground">
+              <span className="shrink-0 text-xs text-muted-foreground">
                 {toPersianDigits(reminder.date)}
               </span>
-              <span className="shrink-0 rounded-lg bg-secondary px-2 py-0.5 text-[11px]">
+              <span className="shrink-0 rounded-lg bg-secondary px-2 py-0.5 text-xs text-foreground/80">
                 {formatReminderTime(reminder)}
               </span>
               <span className="min-w-0 flex-1 truncate text-foreground">{reminder.title}</span>
@@ -337,7 +199,7 @@ function RemindersWidget() {
           ))}
         </ul>
       )}
-    </CoreWidgetCard>
+    </>
   );
 }
 
@@ -350,11 +212,23 @@ function RemindersWidget() {
  * `WIDGET_IDS` without a component here is a COMPILE error, so the registry and the
  * renderable set cannot drift.
  */
+/**
+ * The action-centre widgets are LAZY: they pull the HR/correspondence clients into
+ * the chunk, so they are split off `CoreDashboardActionWidgets` and streamed in only
+ * when a mounted layout actually asks for one. `CoreDashboard` wraps every widget in
+ * `React.Suspense`, so a lazily-loading card paints the same skeleton a fetch does.
+ */
+const ActionCenterWidget = React.lazy(() =>
+  import('./CoreDashboardActionWidgets').then((mod) => ({ default: mod.ActionCenterWidget })),
+);
+
+const CommunicationsCenterWidget = React.lazy(() =>
+  import('./CoreCommunicationsCenter').then((mod) => ({ default: mod.CommunicationsCenterWidget })),
+);
+
 export const WIDGET_COMPONENTS: Record<WidgetId, CoreWidgetComponent> = {
-  identity: IdentityWidget,
-  access: AccessWidget,
-  notifications: NotificationsWidget,
-  reminders: RemindersWidget,
+  'action-center': ActionCenterWidget,
+  'communications-center': CommunicationsCenterWidget,
 };
 
 

@@ -278,6 +278,23 @@ describe('CoreJalaliDatePicker', () => {
       await waitFor(() => expect(monthMock).toHaveBeenCalledWith(1405, 6));
       expect(onSelect).toHaveBeenCalledWith('1405/06/09');
     });
+
+    it('does not strand the grid on the spinner when today is already the viewed month', async () => {
+      const user = userEvent.setup();
+      const { onSelect } = renderPicker({ initialMonth: { jy: 1405, jm: 6 }, value: null });
+
+      // Wait for the current month to render first.
+      expect(await screen.findAllByTestId('jalali-day')).not.toHaveLength(0);
+      const callsBefore = monthMock.mock.calls.length;
+
+      await user.click(screen.getByTestId('jalali-today-button'));
+
+      // Same-month «برو به امروز» must NOT re-arm the fetch (that used to leave
+      // isLoading stuck true forever) — the grid stays visible immediately.
+      expect(monthMock.mock.calls.length).toBe(callsBefore);
+      expect(screen.getAllByTestId('jalali-day')).not.toHaveLength(0);
+      expect(onSelect).toHaveBeenCalledWith('1405/06/09');
+    });
   });
 
   describe('keyboard', () => {

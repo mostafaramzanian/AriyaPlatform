@@ -31,6 +31,7 @@ import {
 } from './commerce-ui';
 import { CommerceConfirmDialog } from './CommerceConfirmDialog';
 import { CommerceMemberPicker } from './settings/CommerceMemberPicker';
+import { CommerceSupplierPicker } from './CommerceSupplierPicker';
 import {
   CommercePurchaseLinesEditor,
   emptyDraft,
@@ -89,12 +90,14 @@ interface MainValues {
   requesterId: string;
   supplierId: string;
   currency: string;
+  costCenter: string;
 }
 
 interface MainErrors {
   requesterId?: string;
   supplierId?: string;
   currency?: string;
+  costCenter?: string;
 }
 
 /** Presentation check for one decimal string: optional blank, positive/zero, ≤ 4 decimals. */
@@ -127,6 +130,9 @@ function validateDetails(values: MainValues): MainErrors {
   const currency = values.currency.trim();
   if (currency.length > 0 && !CURRENCY_PATTERN.test(currency)) {
     errors.currency = 'ارز باید یک کد سه‌حرفی باشد، مثل IRR.';
+  }
+  if (values.costCenter.trim().length > 128) {
+    errors.costCenter = 'مرکز هزینه حداکثر ۱۲۸ کاراکتر است.';
   }
   return errors;
 }
@@ -217,6 +223,7 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
     requesterId: sessionRequesterId,
     supplierId: '',
     currency: '',
+    costCenter: '',
   });
   /** The loaded DRAFT's requester NAME, so edit mode shows a person and not an id. */
   const [requesterName, setRequesterName] = React.useState<string | null>(null);
@@ -272,6 +279,7 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
           requesterId: document.requester.id,
           supplierId: document.supplierId ?? '',
           currency: document.currency ?? '',
+          costCenter: document.costCenter ?? '',
         });
         setRequesterName(
           document.requester.profile
@@ -358,6 +366,7 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
     const requesterId = values.requesterId.trim();
     const supplierId = values.supplierId.trim();
     const currency = values.currency.trim();
+    const costCenter = values.costCenter.trim();
     const lineInputs = buildLineInputs(lines);
 
     if (documentId === null) {
@@ -366,6 +375,7 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
         lines: lineInputs,
         ...(supplierId ? { supplierId } : {}),
         ...(currency ? { currency } : {}),
+        ...(costCenter ? { costCenter } : {}),
       };
       return createCommercePurchaseDocument(payload);
     }
@@ -376,6 +386,7 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
       requesterId,
       supplierId: supplierId ? supplierId : null,
       currency: currency ? currency : null,
+      costCenter: costCenter ? costCenter : null,
       lines: lineInputs,
     };
     return updateCommercePurchaseDocument(documentId, payload);
@@ -612,6 +623,14 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
               )}
             </div>
 
+            {/* SUPPLIER MASTER DATA: a typeahead over the ACTIVE directory rows.
+                Choosing one copies its id into the opaque field below — the field
+                stays editable for a seller not yet in the directory, so no legacy
+                value is lost and no migration is implied. */}
+            <CommerceSupplierPicker
+              selectedId={values.supplierId}
+              onSelect={(supplierId) => patchValues({ supplierId })}
+            />
             <div>
               <label
                 htmlFor="commerce-supplier-id"
@@ -662,6 +681,31 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
               {mainErrors.currency && (
                 <p id="commerce-currency-error" className="mt-1 text-xs text-destructive">
                   {mainErrors.currency}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="commerce-cost-center"
+                className="mb-1 block text-xs text-muted-foreground"
+              >
+                مرکز هزینه / دپارتمان (اختیاری)
+              </label>
+              <input
+                id="commerce-cost-center"
+                type="text"
+                maxLength={128}
+                value={values.costCenter}
+                disabled={busy}
+                aria-invalid={mainErrors.costCenter ? true : undefined}
+                aria-describedby={mainErrors.costCenter ? 'commerce-cost-center-error' : undefined}
+                onChange={(event) => patchValues({ costCenter: event.target.value })}
+                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-start text-sm text-foreground outline-none transition focus:border-ring disabled:opacity-60"
+              />
+              {mainErrors.costCenter && (
+                <p id="commerce-cost-center-error" className="mt-1 text-xs text-destructive">
+                  {mainErrors.costCenter}
                 </p>
               )}
             </div>

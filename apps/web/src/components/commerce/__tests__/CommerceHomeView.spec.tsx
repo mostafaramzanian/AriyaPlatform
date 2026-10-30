@@ -1,10 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CommerceHomeView } from '../CommerceHomeView';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { fetchCommercePurchaseDocuments, type CommercePurchaseQuery } from '@/lib/commerce-api';
+import {
+  fetchCommercePurchaseDocuments,
+  fetchCommercePurchaseSummary,
+  type CommercePurchaseQuery,
+} from '@/lib/commerce-api';
 import { purchaseDocument, purchasePage } from './commerce-fixtures';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
@@ -19,12 +23,16 @@ jest.mock('@/components/providers/AuthProvider', () => ({
 jest.mock('@/lib/commerce-api', () => ({
   ...jest.requireActual('@/lib/commerce-api'),
   fetchCommercePurchaseDocuments: jest.fn(),
+  fetchCommercePurchaseSummary: jest.fn(),
 }));
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
 const authMock = useAuth as jest.MockedFunction<typeof useAuth>;
 const fetchMock = fetchCommercePurchaseDocuments as jest.MockedFunction<
   typeof fetchCommercePurchaseDocuments
+>;
+const summaryMock = fetchCommercePurchaseSummary as jest.MockedFunction<
+  typeof fetchCommercePurchaseSummary
 >;
 
 /**
@@ -63,8 +71,17 @@ function authState(user: { userId?: string } | null = { userId: 'u-1' }) {
 
 /** The register read, answered per query — each branch carries its OWN server total. */
 function answerRegister() {
+  summaryMock.mockResolvedValue({
+    total: 30,
+    submitted: 4,
+    statusCounts: { DRAFT: 24, SUBMITTED: 4, APPROVED: 2 },
+    inCirculationTotal: '3420180000',
+    costCenters: ['دفتر مرکزی'],
+    monthTotal: '45000000',
+    previousMonthTotal: '40000000',
+    daily: [0, 1000, 0, 5000],
+  });
   fetchMock.mockImplementation(async (query: CommercePurchaseQuery = {}) => {
-    if (query.status === 'SUBMITTED') return purchasePage([], 4);
     if (query.status === 'DRAFT') return purchasePage([], 2);
     return purchasePage(
       [purchaseDocument(), purchaseDocument({ id: 'doc-2', documentNumber: 'PR-1405-0002' })],
@@ -110,22 +127,50 @@ describe('CommerceHomeView', () => {
     expect(screen.getByTestId('commerce-count-all')).toHaveTextContent(fa(30));
     expect(screen.getByTestId('commerce-count-submitted')).toHaveTextContent(fa(4));
     expect(screen.getByTestId('commerce-count-my-drafts')).toHaveTextContent(fa(2));
-    expect(screen.getAllByTestId(/^commerce-home-latest-PR-/)).toHaveLength(2);
+    expect(await screen.findAllByTestId(/^commerce-home-latest-PR-/)).toHaveLength(2);
+    // The spend KPI is the server's Jalali-month sum, rendered with the Rial unit.
+    expect(screen.getByTestId('commerce-count-month-spend')).toHaveTextContent(
+      `${Number('45000000').toLocaleString('fa-IR')} ریال`
+    );
+    // month 45M vs previous 40M → the honest +13% trend chip.
+    expect(screen.getByTestId('commerce-spend-trend')).toHaveTextContent('۱۳');
   });
 
-  it('reads the latest five rows and the two attention totals from the register', async () => {
+  it('reads the latest five rows through the register query and the drafts total by requester', async () => {
     render(<CommerceHomeView />);
 
     await screen.findByTestId('commerce-home');
 
+    expect(summaryMock).toHaveBeenCalledTimes(1);
     const queries = fetchMock.mock.calls.map(([query]) => query);
     expect(queries).toContainEqual({ page: 1, pageSize: 5 });
-    expect(queries).toContainEqual({ page: 1, pageSize: 1, status: 'SUBMITTED' });
     expect(queries).toContainEqual({
       page: 1,
       pageSize: 1,
       status: 'DRAFT',
       requesterId: 'u-1',
+    });
+  });
+
+  it('pages and searches the table against the register route, not the rows on screen', async () => {
+    render(<CommerceHomeView />);
+    await screen.findByTestId('commerce-home');
+
+    await userEvent.click(screen.getByRole('button', { name: 'صفحهٔ بعدی' }));
+    await screen.findByTestId('commerce-home-latest');
+
+    const queries = fetchMock.mock.calls.map(([query]) => query);
+    expect(queries).toContainEqual({ page: 2, pageSize: 5 });
+
+    fetchMock.mockClear();
+    await userEvent.type(screen.getByTestId('commerce-home-latest-search'), 'PR-1405');
+
+    // The input debounces before issuing the server-side documentNumber filter.
+    await waitFor(() => {
+      const searchQueries = fetchMock.mock.calls
+        .map(([query]) => query)
+        .filter((query): query is CommercePurchaseQuery => query?.search !== undefined);
+      expect(searchQueries.at(-1)).toMatchObject({ page: 1, pageSize: 5, search: 'PR-1405' });
     });
   });
 

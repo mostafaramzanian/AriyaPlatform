@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CoreAppearanceSettings } from '../CoreAppearanceSettings';
 import { PreferenceProvider } from '@/components/providers/PreferenceProvider';
@@ -65,6 +65,10 @@ const SERVER: UserPreferences = {
   textScale: 125,
   motion: 'REDUCED',
   sidebarCollapsed: true,
+  // Enabled so the «پیوندهای دلخواه» management block under test actually mutates —
+  // the feature is opt-in and `toggleFavorite` is a no-op while it is off.
+  navFavoritesEnabled: true,
+  navRecentEnabled: false,
   navFavorites: [],
   navRecent: [],
   dashboardLayout: [],
@@ -97,9 +101,18 @@ function renderCard() {
 async function ready() {
   const user = userEvent.setup();
   renderCard();
-  await waitFor(() => expect(screen.getByLabelText(LABELS.density)).toBeEnabled());
+  await waitFor(() => expect(radios(LABELS.density)[0]).toBeEnabled());
   return user;
 }
+
+/** The radiogroup carrying a control label (the redesigned option cards). */
+const group = (name: string) => screen.getByRole('radiogroup', { name });
+const radios = (name: string) => within(group(name)).getAllByRole('radio');
+const radio = (name: string, re: RegExp) => within(group(name)).getByRole('radio', { name: re });
+const pickRadio = (user: ReturnType<typeof userEvent.setup>, name: string, re: RegExp) =>
+  user.click(radio(name, re));
+const expectChecked = (name: string, re: RegExp) =>
+  expect(radio(name, re)).toHaveAttribute('aria-checked', 'true');
 
 const root = () => document.documentElement;
 
@@ -124,10 +137,10 @@ describe('CoreAppearanceSettings', () => {
 
       // Each control must agree with the row the document was painted from; showing a
       // default over a stored value reads as "my choice was lost".
-      expect(screen.getByLabelText(LABELS.theme)).toHaveValue('DARK');
-      expect(screen.getByLabelText(LABELS.density)).toHaveValue('COMPACT');
-      expect(screen.getByLabelText(LABELS.textScale)).toHaveValue('125');
-      expect(screen.getByLabelText(LABELS.motion)).toHaveValue('REDUCED');
+      expectChecked(LABELS.theme, /تیره/);
+      expectChecked(LABELS.density, /فشرده/);
+      expectChecked(LABELS.textScale, /بزرگ‌تر/);
+      expectChecked(LABELS.motion, /کاهش انیمیشن/);
     });
 
     it('offers SYSTEM for theme and motion but never as a painted theme', async () => {
@@ -135,16 +148,10 @@ describe('CoreAppearanceSettings', () => {
 
       // `SYSTEM` is only selectable here — the header toggle always writes an explicit
       // light/dark, which is what the 48C browser assertions depend on.
-      expect(
-        Array.from(screen.getByLabelText(LABELS.theme).querySelectorAll('option')).map(
-          (option) => option.value,
-        ),
-      ).toEqual(['SYSTEM', 'LIGHT', 'DARK']);
-      expect(
-        Array.from(screen.getByLabelText(LABELS.motion).querySelectorAll('option')).map(
-          (option) => option.value,
-        ),
-      ).toEqual(['SYSTEM', 'REDUCED', 'FULL']);
+      expect(radios(LABELS.theme)).toHaveLength(3);
+      expect(radio(LABELS.theme, /هماهنگ با سیستم/)).toBeInTheDocument();
+      expect(radios(LABELS.motion)).toHaveLength(3);
+      expect(radio(LABELS.motion, /انیمیشن کامل/)).toBeInTheDocument();
     });
 
     it('offers exactly the four enumerated text-scale steps', async () => {
@@ -152,11 +159,7 @@ describe('CoreAppearanceSettings', () => {
 
       // A fifth value has no stylesheet rule and is refused by the API CHECK, so the
       // option list IS the contract.
-      expect(
-        Array.from(screen.getByLabelText(LABELS.textScale).querySelectorAll('option')).map(
-          (option) => option.value,
-        ),
-      ).toEqual(['100', '110', '125', '140']);
+      expect(radios(LABELS.textScale)).toHaveLength(4);
     });
 
     it('disables the controls until the first read settles', async () => {
@@ -171,13 +174,17 @@ describe('CoreAppearanceSettings', () => {
 
       // Acting in this window would send a value the user never actually saw, because
       // the state still holds defaults while <html> is painted from the cache.
-      expect(screen.getByLabelText(LABELS.density)).toBeDisabled();
+      for (const option of radios(LABELS.density)) {
+        expect(option).toBeDisabled();
+      }
 
       await act(async () => {
         release(SERVER);
       });
 
-      expect(screen.getByLabelText(LABELS.density)).toBeEnabled();
+      for (const option of radios(LABELS.density)) {
+        expect(option).toBeEnabled();
+      }
     });
   });
 
@@ -185,7 +192,7 @@ describe('CoreAppearanceSettings', () => {
     it('sends only the field that changed', async () => {
       const user = await ready();
 
-      await user.selectOptions(screen.getByLabelText(LABELS.density), 'COMFORTABLE');
+      await pickRadio(user, LABELS.density, /استاندارد/);
 
       // One field per PATCH: an omitted field is left untouched server-side, so a
       // completed body would overwrite a concurrent edit from another tab.
@@ -196,7 +203,7 @@ describe('CoreAppearanceSettings', () => {
     it('sends textScale as a number, never the select string', async () => {
       const user = await ready();
 
-      await user.selectOptions(screen.getByLabelText(LABELS.textScale), '140');
+      await pickRadio(user, LABELS.textScale, /حداکثر/);
 
       // `<select>` values are strings; the API CHECK rejects `"140"`. This parse is the
       // whole reason the control does not hand `event.target.value` straight through.
@@ -210,17 +217,17 @@ describe('CoreAppearanceSettings', () => {
       // Never resolved: proves the attribute is optimistic, not a post-response effect.
       saveMock.mockReturnValue(new Promise<UserPreferences>(() => undefined));
 
-      await user.selectOptions(screen.getByLabelText(LABELS.textScale), '110');
+      await pickRadio(user, LABELS.textScale, /110/);
 
       // Waiting for the round-trip would leave the control visibly lagging the click.
       expect(root()).toHaveAttribute('data-text-scale', '110');
-      expect(screen.getByLabelText(LABELS.textScale)).toHaveValue('110');
+      expectChecked(LABELS.textScale, /110/);
     });
 
     it('sends the theme enum, not the lowercase document value', async () => {
       const user = await ready();
 
-      await user.selectOptions(screen.getByLabelText(LABELS.theme), 'SYSTEM');
+      await pickRadio(user, LABELS.theme, /هماهنگ با سیستم/);
 
       // The API takes `SYSTEM|LIGHT|DARK`; `data-theme` carries lowercase `light|dark`.
       // Sending the painted form would 400, and `system` is not a paintable value.
@@ -231,7 +238,7 @@ describe('CoreAppearanceSettings', () => {
     it('sends the motion enum for a forced FULL choice', async () => {
       const user = await ready();
 
-      await user.selectOptions(screen.getByLabelText(LABELS.motion), 'FULL');
+      await pickRadio(user, LABELS.motion, /انیمیشن کامل/);
 
       // FULL is an override of the OS switch, so it must be stored explicitly rather
       // than collapsed into "no preference".
@@ -244,7 +251,7 @@ describe('CoreAppearanceSettings', () => {
     /**
      * A PATCH the test settles by hand.
      *
-     * `userEvent.selectOptions` flushes microtasks, so an already-rejected mock rolls
+     * `userEvent.click` flushes microtasks, so an already-rejected mock rolls
      * back before control returns — the optimistic phase would be unobservable and the
      * assertion would silently test the post-rollback state instead.
      */
@@ -262,8 +269,8 @@ describe('CoreAppearanceSettings', () => {
       const user = await ready();
       const patch = gate();
 
-      await user.selectOptions(screen.getByLabelText(LABELS.density), 'COMFORTABLE');
-      expect(screen.getByLabelText(LABELS.density)).toHaveValue('COMFORTABLE');
+      await pickRadio(user, LABELS.density, /استاندارد/);
+      expectChecked(LABELS.density, /استاندارد/);
 
       await act(async () => {
         patch.fail(new Error('boom'));
@@ -271,7 +278,7 @@ describe('CoreAppearanceSettings', () => {
 
       // A select still showing the refused value lies until the next reload, so it must
       // return to the last server-confirmed state — and the failure must be stated.
-      expect(screen.getByLabelText(LABELS.density)).toHaveValue('COMPACT');
+      expectChecked(LABELS.density, /فشرده/);
       expect(root()).toHaveAttribute('data-density', 'compact');
       expect(screen.getByRole('alert')).toHaveTextContent(SAVE_ERROR);
     });
@@ -280,7 +287,7 @@ describe('CoreAppearanceSettings', () => {
       const user = await ready();
       const patch = gate();
 
-      await user.selectOptions(screen.getByLabelText(LABELS.textScale), '140');
+      await pickRadio(user, LABELS.textScale, /حداکثر/);
       expect(root()).toHaveAttribute('data-text-scale', '140');
 
       await act(async () => {
@@ -289,7 +296,7 @@ describe('CoreAppearanceSettings', () => {
 
       // Text scale reflows the whole page, so a value that was not saved must not
       // survive: the next reload would undo it anyway.
-      expect(screen.getByLabelText(LABELS.textScale)).toHaveValue('125');
+      expectChecked(LABELS.textScale, /125/);
       expect(root()).toHaveAttribute('data-text-scale', '125');
     });
 
@@ -298,11 +305,11 @@ describe('CoreAppearanceSettings', () => {
       // The server clamped the request — e.g. a policy the client does not model.
       saveMock.mockResolvedValue({ ...SERVER, density: 'COMPACT' });
 
-      await user.selectOptions(screen.getByLabelText(LABELS.density), 'COMFORTABLE');
+      await pickRadio(user, LABELS.density, /استاندارد/);
 
       // The response is authoritative, so the control must end up on what was STORED,
       // not on what was asked for.
-      await waitFor(() => expect(screen.getByLabelText(LABELS.density)).toHaveValue('COMPACT'));
+      await waitFor(() => expectChecked(LABELS.density, /فشرده/));
     });
   });
 
@@ -320,9 +327,9 @@ describe('CoreAppearanceSettings', () => {
       // This card is the only way to undo an appearance that makes the app unusable, so
       // a broken read must not hide the controls — and must not repaint the document.
       expect(root()).toHaveAttribute('data-text-scale', '140');
-      expect(screen.getByLabelText(LABELS.density)).toBeEnabled();
+      expect(radios(LABELS.density)[0]).toBeEnabled();
 
-      await user.selectOptions(screen.getByLabelText(LABELS.density), 'COMPACT');
+      await pickRadio(user, LABELS.density, /فشرده/);
       await waitFor(() => expect(saveMock).toHaveBeenCalledWith({ density: 'COMPACT' }));
     });
 
@@ -331,16 +338,16 @@ describe('CoreAppearanceSettings', () => {
       const user = userEvent.setup();
       renderCard();
 
-      await waitFor(() => expect(screen.getByLabelText(LABELS.density)).toBeEnabled());
+      await waitFor(() => expect(radios(LABELS.density)[0]).toBeEnabled());
 
       // Anonymous is a real state, not an error: `/me/preferences` has no caller to
       // attribute a row to, so the honest thing is a working control plus a notice.
       expect(fetchMock).not.toHaveBeenCalled();
       expect(screen.getByText(ANONYMOUS_NOTICE)).toBeInTheDocument();
 
-      await user.selectOptions(screen.getByLabelText(LABELS.density), 'COMPACT');
+      await pickRadio(user, LABELS.density, /فشرده/);
 
-      expect(screen.getByLabelText(LABELS.density)).toHaveValue('COMPACT');
+      expectChecked(LABELS.density, /فشرده/);
       expect(root()).toHaveAttribute('data-density', 'compact');
       expect(saveMock).not.toHaveBeenCalled();
     });
@@ -358,12 +365,14 @@ describe('CoreAppearanceSettings', () => {
     it('names every control and describes what it does', async () => {
       await ready();
 
-      // Four labelled controls under one group: without the label association the
-      // options are four unnamed lists of Persian words with no stated effect.
+      // Four labelled radiogroups under one fieldset: without the label association
+      // the cards are unnamed clusters of Persian words with no stated effect.
       for (const label of Object.values(LABELS)) {
-        const control = screen.getByLabelText(label);
-        expect(control.tagName).toBe('SELECT');
+        const control = screen.getByRole('radiogroup', { name: label });
         expect(control).toHaveAccessibleDescription();
+        for (const option of within(control).getAllByRole('radio')) {
+          expect(option).toHaveAttribute('aria-checked');
+        }
       }
     });
 

@@ -11,24 +11,30 @@ import {
   compensateCommercePayment,
   compensateCommerceReceiptLine,
   createCommercePurchaseDocument,
+  createCommerceQuotation,
   createCommerceReturn,
+  decideCommerceQuotation,
   emptyPurchaseLineDraft,
   fetchCommerceAssignments,
+  fetchCommerceQuotationAttachmentUrl,
   fetchCommerceCommercialApprovals,
   fetchCommerceCommercialGroups,
   fetchCommercePayments,
   fetchCommercePurchaseDocument,
   fetchCommercePurchaseDocuments,
+  fetchCommerceQuotations,
   fetchCommerceReceipts,
   fetchCommerceReturns,
   pendingApprovalsForUser,
   receiveBackCommerceReturn,
   refundCommerceReturn,
   rejectCommerceReturn,
+  reopenCommercePurchaseDocument,
   serializePurchaseLine,
   submitCommerceCommercialDecision,
   submitCommercePurchaseDocument,
   updateCommercePurchaseDocument,
+  uploadCommerceQuotationAttachment,
 } from '../commerce-api';
 import {
   addCommerceWorkflowStep,
@@ -67,7 +73,7 @@ import {
   validateCommerceCommercialConfiguration,
   validateCommerceWorkflowVersion,
 } from '../commerce-api';
-import { CoreApiError, coreDelete, coreGet, corePatch, corePost, corePut } from '../core-http';
+import { CoreApiError, coreDelete, coreGet, corePatch, corePost, corePostForm, corePut } from '../core-http';
 import {
   assignment,
   commercialApproval,
@@ -76,8 +82,10 @@ import {
   commercialGroup,
   paymentRecord,
   paymentsRead,
+  priceQuotation,
   purchaseDocument,
   purchasePage,
+  quotationsRead,
   receipt,
   receiptsRead,
   returnDocument,
@@ -97,6 +105,7 @@ jest.mock('../core-http', () => ({
   corePatch: jest.fn(),
   corePut: jest.fn(),
   coreDelete: jest.fn(),
+  corePostForm: jest.fn(),
 }));
 
 const getMock = coreGet as jest.MockedFunction<typeof coreGet>;
@@ -104,6 +113,7 @@ const postMock = corePost as jest.MockedFunction<typeof corePost>;
 const patchMock = corePatch as jest.MockedFunction<typeof corePatch>;
 const putMock = corePut as jest.MockedFunction<typeof corePut>;
 const deleteMock = coreDelete as jest.MockedFunction<typeof coreDelete>;
+const postFormMock = corePostForm as jest.MockedFunction<typeof corePostForm>;
 
 afterEach(() => {
   jest.clearAllMocks();
@@ -258,6 +268,39 @@ describe('commerce-api — UI-2 request shapes', () => {
     await submitCommercePurchaseDocument('doc-1');
 
     expect(postMock).toHaveBeenCalledWith('/commerce/purchase-documents/doc-1/submit');
+  });
+
+  it('reopens through POST …/reopen with NO body at all', async () => {
+    postMock.mockResolvedValue(purchaseDocument({ status: 'DRAFT' }));
+
+    await reopenCommercePurchaseDocument('doc-1');
+
+    expect(postMock).toHaveBeenCalledWith('/commerce/purchase-documents/doc-1/reopen');
+  });
+
+  it('uploads a scan as multipart with exactly one `file` field — never a tenant or key', async () => {
+    postFormMock.mockResolvedValue(priceQuotation({ hasAttachment: true }));
+    const file = new File(['png'], 'scan.png', { type: 'image/png' });
+
+    await uploadCommerceQuotationAttachment('q 1/../x', file);
+
+    expect(postFormMock).toHaveBeenCalledWith(
+      '/commerce/price-quotations/q%201%2F..%2Fx/attachment',
+      expect.any(FormData)
+    );
+    const form = postFormMock.mock.calls[0][1];
+    expect(form).toBeInstanceOf(FormData);
+    expect([...form.keys()]).toEqual(['file']);
+    expect(form.get('file')).toBe(file);
+  });
+
+  it('resolves a scan to its signed URL through the GET route', async () => {
+    getMock.mockResolvedValue({ url: 'https://signed.example/x?sig=1', fileName: 'scan.png' });
+
+    const answer = await fetchCommerceQuotationAttachmentUrl('quotation-1');
+
+    expect(getMock).toHaveBeenCalledWith('/commerce/price-quotations/quotation-1/attachment');
+    expect(answer).toEqual({ url: 'https://signed.example/x?sig=1', fileName: 'scan.png' });
   });
 
   it('serializes a line draft into the exact DTO fields (blank optionals omitted)', () => {
@@ -813,5 +856,69 @@ describe('commerce-api UI-4 — the pure condition, report and rule readers', ()
 
   it('pins the executable actor source list — one member, and the UI says so', () => {
     expect([...COMMERCE_WORKFLOW_EXECUTABLE_ACTOR_SOURCES]).toEqual(['CONFIGURED_USER']);
+  });
+});
+
+describe('GAP-6 — price quotations (the confirm/return loop over price evidence)', () => {
+  it('lists one document’s whole trail at the collection route', async () => {
+    getMock.mockResolvedValue(quotationsRead());
+
+    await fetchCommerceQuotations('doc-1');
+
+    expect(getMock).toHaveBeenCalledWith('/commerce/price-quotations?documentId=doc-1');
+  });
+
+  it('records a version with its itemised lines — the exact create body', async () => {
+    postMock.mockResolvedValue(priceQuotation());
+
+    await createCommerceQuotation({
+      purchaseDocumentId: 'doc-1',
+      supplierLabel: 'فروشنده',
+      lines: [{ description: 'سنسور', quantity: 2, unitPrice: 100000 }],
+    });
+
+    expect(postMock).toHaveBeenCalledWith('/commerce/price-quotations', {
+      purchaseDocumentId: 'doc-1',
+      supplierLabel: 'فروشنده',
+      lines: [{ description: 'سنسور', quantity: 2, unitPrice: 100000 }],
+    });
+  });
+
+  it('records the scan-only stated total — the mutually exclusive second mode', async () => {
+    postMock.mockResolvedValue(priceQuotation({ lines: [], totalAmount: '8000000.0000' }));
+
+    await createCommerceQuotation({ purchaseDocumentId: 'doc-1', totalAmount: 8_000_000 });
+
+    expect(postMock).toHaveBeenCalledWith('/commerce/price-quotations', {
+      purchaseDocumentId: 'doc-1',
+      totalAmount: 8_000_000,
+    });
+  });
+
+  it('decides the pending quotation at its own decision route', async () => {
+    postMock.mockResolvedValue(priceQuotation({ status: 'RETURNED' }));
+
+    await decideCommerceQuotation('quotation-1', { decision: 'RETURN', comment: 'مدل اشتباه است' });
+
+    expect(postMock).toHaveBeenCalledWith('/commerce/price-quotations/quotation-1/decision', {
+      decision: 'RETURN',
+      comment: 'مدل اشتباه است',
+    });
+  });
+
+  it('never sends a tenant or an actor on any quotation call', async () => {
+    getMock.mockResolvedValue(quotationsRead());
+    postMock.mockResolvedValue(priceQuotation());
+
+    await fetchCommerceQuotations('doc-1');
+    await createCommerceQuotation({ purchaseDocumentId: 'doc-1', totalAmount: 1 });
+    await decideCommerceQuotation('quotation-1', { decision: 'CONFIRM' });
+
+    const bodies = [getMock.mock.calls[0], ...postMock.mock.calls.map((call) => call[1])];
+    for (const body of bodies) {
+      const serialized = JSON.stringify(body ?? {});
+      expect(serialized).not.toContain('tenantId');
+      expect(serialized).not.toContain('userId');
+    }
   });
 });

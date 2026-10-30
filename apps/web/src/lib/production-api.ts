@@ -177,9 +177,30 @@ export interface ProductionBomTimelineQuery {
 export interface ProductionBomQuery {
   page?: number;
   pageSize?: number;
-  /** Matches the BOM TITLE only (the backend says so; nothing narrower is implied). */
+  /**
+   * Phase PRODUCTION-REGISTER-REDESIGN: matches the title AND the two opaque reference
+   * columns (`projectRef`, `productTreeRef`) — the backend widened the clause for the
+   * register's omni search.
+   */
   search?: string;
   status?: ProductionBomStatus;
+  /** Exact match on the opaque `projectRef` column (Phase PRODUCTION-REGISTER-REDESIGN). */
+  projectRef?: string;
+}
+
+/**
+ * Phase PRODUCTION-REGISTER-REDESIGN: the register summary — `GET /production/boms/summary`.
+ * `statusCounts` covers the closed lifecycle (zero-filled server-side); `activeItems` is
+ * the count of item rows under APPROVED headers; `inFlightChanges` counts change requests
+ * still inside the lifecycle; `projectRefs` is the DISTINCT list the dropdown offers.
+ */
+export interface ProductionBomSummary {
+  total: number;
+  statusCounts: Record<ProductionBomStatus, number>;
+  activeItems: number;
+  inFlightChanges: number;
+  projectRefs: string[];
+  productTreeRefs: string[];
 }
 
 /** The item list filter — `page` / `pageSize` / `search` (against the PART NAME). */
@@ -289,6 +310,7 @@ export function buildProductionBomQuery(input: ProductionBomQuery = {}): string 
     ['pageSize', cappedPageSize(input.pageSize)],
     ['search', text(input.search)],
     ['status', input.status],
+    ['projectRef', text(input.projectRef)],
   ]);
 }
 
@@ -297,6 +319,14 @@ export function fetchProductionBoms(
   query: ProductionBomQuery = {}
 ): Promise<ProductionBomPage> {
   return coreGet<ProductionBomPage>(`/production/boms${buildProductionBomQuery(query)}`);
+}
+
+/**
+ * The register summary — `GET /production/boms/summary`. `production.bom.read`, tenant-
+ * scoped server-side; no query parameters exist to widen the scope.
+ */
+export function fetchProductionBomSummary(): Promise<ProductionBomSummary> {
+  return coreGet<ProductionBomSummary>('/production/boms/summary');
 }
 
 /** One BOM header, or 404 when the id is not this tenant's. */
@@ -530,6 +560,20 @@ export interface ProductionBomChangePage {
   total: number;
 }
 
+/**
+ * Phase PRODUCTION-CHANGES-REDESIGN: the change register summary —
+ * `GET /production/bom-change-requests/summary`. `statusCounts` covers the closed
+ * lifecycle (zero-filled server-side); `approvedLast30Days` counts APPROVED rows whose
+ * `decidedAt` is inside a rolling 30-day window; `rework` counts REJECTED plus drafts
+ * stamped `NEEDS_CORRECTION`.
+ */
+export interface ProductionBomChangeSummary {
+  total: number;
+  statusCounts: Record<ProductionBomStatus, number>;
+  approvedLast30Days: number;
+  rework: number;
+}
+
 /** The register's server-side filters. `tenantId` is not one of them and never will be. */
 export interface ProductionBomChangeQuery {
   page?: number;
@@ -559,6 +603,14 @@ export function fetchProductionBomChangeRequests(
   return coreGet<ProductionBomChangePage>(
     `/production/bom-change-requests${buildProductionBomChangeQuery(query)}`
   );
+}
+
+/**
+ * The change register summary — `GET /production/bom-change-requests/summary`.
+ * `production.bom.read`, tenant-scoped server-side; no query parameters exist.
+ */
+export function fetchProductionBomChangeSummary(): Promise<ProductionBomChangeSummary> {
+  return coreGet<ProductionBomChangeSummary>('/production/bom-change-requests/summary');
 }
 
 /** One change request with ALL of its detail rows, or 404 — never a partial read. */

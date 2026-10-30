@@ -1,4 +1,4 @@
-import { HrLeaveView } from '@/components/hr/HrLeaveView';
+import { HrLeaveWorkspaceView } from '@/components/hr/HrRequestWorkspaceView';
 
 export const metadata = {
   title: 'مرخصی‌ها',
@@ -6,5 +6,5 @@ export const metadata = {
 };
 
 export default function AdminHrLeavePage() {
-  return <HrLeaveView />;
+  return <HrLeaveWorkspaceView />;
 }

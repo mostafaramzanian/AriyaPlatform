@@ -1,20 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CommerceTasksView } from '../CommerceTasksView';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
 import {
-  fetchCommerceCommercialApprovals,
-  fetchCommercePurchaseDocuments,
-  type CommercePurchaseQuery,
-} from '@/lib/commerce-api';
-import {
-  commercialApproval,
-  purchaseDocument,
-  purchaseLine,
-  purchasePage,
-} from './commerce-fixtures';
+  fetchCommercePendingDecisions,
+  type CommercePendingDecisionItem,
+} from '@/lib/commerce-pending-api';
+import { fetchCommercePurchaseDocuments } from '@/lib/commerce-api';
+import { purchaseDocument } from './commerce-fixtures';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
   useCorePermissions: jest.fn(),
@@ -25,30 +20,19 @@ jest.mock('@/components/providers/AuthProvider', () => ({
   useAuth: jest.fn(),
 }));
 
+jest.mock('@/lib/commerce-pending-api', () => ({
+  fetchCommercePendingDecisions: jest.fn(),
+}));
+
 jest.mock('@/lib/commerce-api', () => ({
   ...jest.requireActual('@/lib/commerce-api'),
   fetchCommercePurchaseDocuments: jest.fn(),
-  fetchCommerceCommercialApprovals: jest.fn(),
 }));
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
 const authMock = useAuth as jest.MockedFunction<typeof useAuth>;
-const registerMock = fetchCommercePurchaseDocuments as jest.MockedFunction<
-  typeof fetchCommercePurchaseDocuments
->;
-const approvalsMock = fetchCommerceCommercialApprovals as jest.MockedFunction<
-  typeof fetchCommerceCommercialApprovals
->;
-
-/**
- * PHASE UI-1: the task workspace (`/admin/commerce/tasks`), Option A.
- *
- * WHAT THESE SPECS ARE FOR. This screen's failure mode is a PLEASANT LIE — a polished inbox
- * that claims more than the backend can answer. So the claims pinned here are the honest
- * ones: the limitation note exists, «همه کارهای شما» exists NOWHERE, only rows whose stored
- * approver is this user are shown, the scan's 20-document bound is stated when it bites, and
- * the workflow tab is absent because no read could ever back it (UI-0 GAP-1).
- */
+const pendingMock = fetchCommercePendingDecisions as jest.MockedFunction<typeof fetchCommercePendingDecisions>;
+const registerMock = fetchCommercePurchaseDocuments as jest.MockedFunction<typeof fetchCommercePurchaseDocuments>;
 
 function grant(permissions: string[], isLoading = false) {
   permissionsMock.mockReturnValue({
@@ -74,247 +58,218 @@ function authState(user: { userId?: string } | null = { userId: 'u-1' }) {
   } as ReturnType<typeof useAuth>;
 }
 
-/** The two-line document the composition reads, with stable line ids. */
-function twoLineDocument() {
-  return purchaseDocument({
-    status: 'SUBMITTED',
-    editable: false,
-    lines: [
-      purchaseLine({ id: 'line-1', lineNumber: 1, lineType: 'STANDARD' }),
-      purchaseLine({ id: 'line-2', lineNumber: 2, lineType: 'SERVICE' }),
-    ],
-  });
+function pendingDecision(overrides: Partial<CommercePendingDecisionItem> = {}): CommercePendingDecisionItem {
+  return {
+    kind: 'COMMERCIAL_APPROVAL',
+    id: 'approval-1',
+    status: 'PENDING',
+    createdAt: '2026-02-03T08:00:00.000Z',
+    purchaseDocumentId: 'doc-1',
+    documentNumber: 'PR-1405-0001',
+    purchaseLineId: 'line-1',
+    workflowInstanceId: null,
+    stepKey: null,
+    stepName: null,
+    document: {
+      id: 'doc-1',
+      documentNumber: 'PR-1405-0001',
+      status: 'SUBMITTED',
+      requesterId: 'u-requester',
+      requester: {
+        id: 'u-requester',
+        firstName: 'سارا',
+        lastName: 'محمدی',
+        avatarUrl: null,
+        jobTitle: null,
+        department: null,
+      },
+      costCenter: 'دفتر مرکزی تهران',
+      totalAmount: '612000000',
+      currency: 'IRR',
+      createdAt: '2026-02-03T08:00:00.000Z',
+    },
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   grant(['commerce.read', 'commerce.approve']);
   authMock.mockReturnValue(authState());
-  registerMock.mockImplementation(async (query: CommercePurchaseQuery = {}) => {
-    if (query.status === 'SUBMITTED') return purchasePage([twoLineDocument()], 1);
-    if (query.status === 'DRAFT') return purchasePage([purchaseDocument()], 1);
-    return purchasePage([], 0);
+  pendingMock.mockResolvedValue({
+    items: [pendingDecision()],
+    page: 1,
+    pageSize: 20,
+    total: 1,
   });
-  approvalsMock.mockResolvedValue({
-    documentId: 'doc-1',
-    approvals: [
-      commercialApproval({ id: 'mine', purchaseLineId: 'line-1', approverUserId: 'u-1' }),
-      commercialApproval({ id: 'other', purchaseLineId: 'line-2', approverUserId: 'u-2' }),
-      commercialApproval({
-        id: 'decided',
-        purchaseLineId: 'line-1',
-        approverUserId: 'u-1',
-        status: 'APPROVED',
-      }),
-    ],
+  registerMock.mockResolvedValue({
+    items: [],
+    page: 1,
+    pageSize: 20,
+    total: 0,
   });
 });
 
-describe('CommerceTasksView — the approvals tab (Option A)', () => {
-  it('holds an accessible loading state while the composition is being built', () => {
-    registerMock.mockReturnValue(new Promise(() => undefined));
-    approvalsMock.mockReturnValue(new Promise(() => undefined));
-
+describe('CommerceTasksView — server-authoritative inbox', () => {
+  it('renders the page heading and quick stats', async () => {
     render(<CommerceTasksView />);
 
-    expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(screen.queryByTestId('commerce-tasks-approval-rows')).not.toBeInTheDocument();
-    // The honest framing is on screen from the first moment — the note is not "after load".
-    expect(screen.getByTestId('commerce-tasks-limitation-note')).toBeInTheDocument();
+    await screen.findByText('نیازمند اقدام من');
+    await screen.findByText('در انتظار تصمیم');
+    await screen.findByText('۱ مورد');
   });
 
-  it('refuses without a usable grant and issues NO request', async () => {
-    grant([]);
-
-    render(<CommerceTasksView />);
-
-    expect(await screen.findByText(/commerce\.(approve|manage)/)).toBeInTheDocument();
-    expect(registerMock).not.toHaveBeenCalled();
-    expect(approvalsMock).not.toHaveBeenCalled();
-  });
-
-  it('refuses an approve-only grant: the composition reads the register, which needs the read', async () => {
-    grant(['commerce.approve']);
-
-    render(<CommerceTasksView />);
-
-    expect(await screen.findByText(/commerce\.(approve|manage)/)).toBeInTheDocument();
-    expect(registerMock).not.toHaveBeenCalled();
-  });
-
-  it('scans one register page and shows ONLY the PENDING rows whose approver is this user', async () => {
-    render(<CommerceTasksView />);
-
-    expect(await screen.findByTestId('commerce-tasks-approval-rows')).toBeInTheDocument();
-
-    // One register read (the SUBMITTED page) and one approvals read for its document.
-    expect(registerMock).toHaveBeenCalledWith({
+  it('shows the SERVER total in the quick stat, not the page length', async () => {
+    pendingMock.mockResolvedValue({
+      items: [pendingDecision()],
       page: 1,
       pageSize: 20,
-      status: 'SUBMITTED',
+      total: 45,
     });
-    expect(approvalsMock).toHaveBeenCalledWith('doc-1');
-
-    // Exactly the one row that is PENDING and assigned to u-1 — not the other approver's
-    // row and not the already-decided one.
-    expect(screen.getByTestId('commerce-task-approval-mine')).toBeInTheDocument();
-    expect(screen.queryByTestId('commerce-task-approval-other')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('commerce-task-approval-decided')).not.toBeInTheDocument();
-
-    // The row states the document, the line it concerns, and both lifecycles verbatim.
-    expect(screen.getByText('PR-1405-0001')).toBeInTheDocument();
-    expect(screen.getByText('ردیف ۱ — استاندارد')).toBeInTheDocument();
-    expect(screen.getByText('در انتظار تصمیم')).toBeInTheDocument();
-    expect(screen.getByText('در حال بررسی')).toBeInTheDocument();
-  });
-
-  it('states the scan limitation and NEVER claims a complete inbox', async () => {
     render(<CommerceTasksView />);
 
-    await screen.findByTestId('commerce-tasks-approval-rows');
-
-    expect(screen.getByTestId('commerce-tasks-limitation-note')).toBeInTheDocument();
-    // The one sentence this phase must never print, because the backend cannot back it.
-    expect(screen.queryByText(/همه کارهای شما/)).not.toBeInTheDocument();
-    // And no fabricated SLA vocabulary either.
-    expect(screen.queryByText(/تأخیر|دیرکرد/)).not.toBeInTheDocument();
+    await screen.findByText('۴۵ مورد');
+    expect(screen.getByText('۱ از ۴۵')).toBeInTheDocument();
   });
 
-  it('states the 20-document bound when the server holds more SUBMITTED documents', async () => {
-    registerMock.mockImplementation(async (query: CommercePurchaseQuery = {}) => {
-      if (query.status === 'SUBMITTED') return purchasePage([twoLineDocument()], 25);
-      return purchasePage([], 0);
-    });
-
-    render(<CommerceTasksView />);
-
-    const capNote = await screen.findByTestId('commerce-tasks-cap-note');
-    expect(capNote).toHaveTextContent('۲۵');
-  });
-
-  it('renders the honest empty state when nothing waits on this user', async () => {
-    registerMock.mockImplementation(async (query: CommercePurchaseQuery = {}) =>
-      query.status === 'SUBMITTED' ? purchasePage([], 0) : purchasePage([], 0)
-    );
-
-    render(<CommerceTasksView />);
-
-    expect(
-      await screen.findByText('در حال حاضر موردی در انتظار تصمیم بازرگانی شما نیست.')
-    ).toBeInTheDocument();
-  });
-
-  it('surfaces a register failure through CoreError and does not read approvals', async () => {
-    registerMock.mockRejectedValueOnce(new Error('شبکه در دسترس نیست'));
-
-    render(<CommerceTasksView />);
-
-    expect(await screen.findByText('شبکه در دسترس نیست')).toBeInTheDocument();
-    expect(approvalsMock).not.toHaveBeenCalled();
-  });
-});
-
-describe('CommerceTasksView — the drafts tab and the tablist', () => {
-  it('opens the drafts tab for commerce.manage + read, scoped to the session user', async () => {
-    grant(['commerce.read', 'commerce.manage']);
-
-    render(<CommerceTasksView />);
-
-    // Only one tab exists for this grant, so it is selected without a click.
-    expect(screen.queryByRole('tab', { name: 'تصمیم‌های بازرگانی من' })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'پیش‌نویس‌های من' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
-
-    expect(await screen.findByTestId('commerce-tasks-draft-rows')).toBeInTheDocument();
-    expect(registerMock).toHaveBeenCalledWith({
+  it('shows the SERVER total in the approvals tab badge', async () => {
+    pendingMock.mockResolvedValue({
+      items: [pendingDecision()],
       page: 1,
       pageSize: 20,
-      status: 'DRAFT',
-      requesterId: 'u-1',
+      total: 45,
     });
-    expect(screen.getByText('PR-1405-0001')).toBeInTheDocument();
-    expect(screen.getByText('۱ ردیف')).toBeInTheDocument();
-  });
-
-  it('switches to drafts by keyboard: ArrowLeft advances in RTL and moves focus with it', async () => {
-    grant(['commerce.read', 'commerce.approve', 'commerce.manage']);
-
     render(<CommerceTasksView />);
 
-    const approvalsTab = await screen.findByRole('tab', { name: 'تصمیم‌های بازرگانی من' });
-    approvalsTab.focus();
-    fireEvent.keyDown(approvalsTab, { key: 'ArrowLeft' });
-
-    const draftsTab = screen.getByRole('tab', { name: 'پیش‌نویس‌های من' });
-    expect(draftsTab).toHaveAttribute('aria-selected', 'true');
-    expect(draftsTab).toHaveFocus();
-    expect(await screen.findByTestId('commerce-tasks-draft-rows')).toBeInTheDocument();
-
-    // ArrowRight goes back.
-    fireEvent.keyDown(draftsTab, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'تصمیم‌های بازرگانی من' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
-    // Returning to the approvals tab re-runs its scan; settle it before the test ends.
-    expect(await screen.findByTestId('commerce-tasks-approval-rows')).toBeInTheDocument();
+    const tab = await screen.findByRole('tab', { name: /تصمیم‌های بازرگانی من/ });
+    await waitFor(() => expect(tab).toHaveTextContent('۴۵'));
   });
 
-  it('switches to drafts by click and renders the honest empty state for it', async () => {
-    grant(['commerce.read', 'commerce.approve', 'commerce.manage']);
-    registerMock.mockImplementation(async (query: CommercePurchaseQuery = {}) => {
-      if (query.status === 'SUBMITTED') return purchasePage([], 0);
-      return purchasePage([], 0);
+  it('paginates from the server envelope and fetches the requested page', async () => {
+    pendingMock.mockResolvedValue({
+      items: [pendingDecision()],
+      page: 1,
+      pageSize: 20,
+      total: 45,
     });
-
     render(<CommerceTasksView />);
 
-    await screen.findByTestId('commerce-tasks-approvals-empty');
-    await userEvent.click(screen.getByRole('tab', { name: 'پیش‌نویس‌های من' }));
+    await screen.findByTestId('commerce-task-card-approval-1');
+    await userEvent.click(screen.getByRole('button', { name: 'صفحهٔ بعدی' }));
 
-    expect(await screen.findByText('پیش‌نویس فعالی برای شما وجود ندارد.')).toBeInTheDocument();
+    expect(pendingMock).toHaveBeenCalledWith({ page: 2, pageSize: 20 });
   });
-});
 
-/**
- * PHASE UI-3 — the task rows now carry ONE primary action into the real decision
- * surface (§16/§17), and the drafts rows open their document. The list is still the
- * bounded Option A composition: everything here asserts links and copy, never a claim of
- * global coverage.
- */
-describe('CommerceTasksView — the UI-3 action path', () => {
-  it('gives each actionable row a link into its document’s decision panel', async () => {
+  it('re-fetches the active inbox from the refresh control', async () => {
     render(<CommerceTasksView />);
 
-    const action = await screen.findByTestId('commerce-task-action-mine');
-    expect(action).toHaveAttribute('href', '/admin/commerce/purchases/doc-1?decision=mine');
+    await screen.findByTestId('commerce-task-card-approval-1');
+    expect(pendingMock).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByTestId('commerce-tasks-refresh'));
+
+    expect(pendingMock).toHaveBeenCalledTimes(2);
+    expect(pendingMock).toHaveBeenLastCalledWith({ page: 1, pageSize: 20 });
+  });
+
+  it('renders no fabricated furniture — no hard-coded metrics, codes or steppers', async () => {
+    const { container } = render(<CommerceTasksView />);
+
+    await screen.findByTestId('commerce-task-card-approval-1');
+    expect(screen.queryByText('۲.۴ ساعت')).toBeNull();
+    expect(screen.queryByText(/AR-PROC-88/)).toBeNull();
+    expect(screen.queryByText(/مهلت اقدام/)).toBeNull();
+    expect(container.querySelector('#toggle-view-state')).toBeNull();
+  });
+
+  it('links the empty state to the real register route', async () => {
+    pendingMock.mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 });
+    render(<CommerceTasksView />);
+
+    const cta = await screen.findByRole('link', { name: /مشاهدهٔ کلیه درخواست‌های خرید/ });
+    expect(cta).toHaveAttribute('href', '/admin/commerce/purchases');
+  });
+
+  it('fetches pending decisions from the real endpoint', async () => {
+    render(<CommerceTasksView />);
+
+    expect(pendingMock).toHaveBeenCalledWith({ page: 1, pageSize: 20 });
+    await screen.findByTestId('commerce-task-card-approval-1');
+  });
+
+  it('renders each pending decision as a row with document number', async () => {
+    render(<CommerceTasksView />);
+
+    const row = await screen.findByTestId('commerce-task-card-approval-1');
+    expect(row).toHaveTextContent('PR-1405-0001');
+    expect(row).toHaveTextContent('تأیید بازرگانی');
+    expect(row).toHaveTextContent('در انتظار بررسی بازرگانی');
+  });
+
+  it('renders the server-resolved document block — requester, cost center and total', async () => {
+    render(<CommerceTasksView />);
+
+    const row = await screen.findByTestId('commerce-task-card-approval-1');
+    expect(row).toHaveTextContent('سارا محمدی');
+    expect(row).toHaveTextContent('دفتر مرکزی تهران');
+    expect(row).toHaveTextContent(Number('612000000').toLocaleString('fa-IR'));
+    expect(row).toHaveTextContent('برآورد کل تأمین');
+  });
+
+  it('renders workflow step rows with step name', async () => {
+    pendingMock.mockResolvedValue({
+      items: [pendingDecision({ kind: 'WORKFLOW_STEP', stepKey: 'manager-review', stepName: 'بررسی مدیر' })],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    });
+    render(<CommerceTasksView />);
+
+    await waitFor(() => screen.getByText(/گام گردش کار — بررسی مدیر/));
+    await screen.findByText(/در انتظار بررسی مدیر/);
+  });
+
+  it('links each row to its document decision panel', async () => {
+    render(<CommerceTasksView />);
+
+    const action = await screen.findByTestId('commerce-task-action-approval-1');
+    expect(action).toHaveAttribute('href', '/admin/commerce/purchases/doc-1?decision=approval-1');
     expect(action).toHaveTextContent('مشاهده و تصمیم‌گیری');
-
-    // Exactly ONE action per actionable row — the other approver's row has none.
-    expect(screen.queryByTestId('commerce-task-action-other')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('commerce-task-action-decided')).not.toBeInTheDocument();
   });
 
-  it('states the decision path in the limitation note instead of promising a future step', async () => {
+  it('shows error state on fetch failure', async () => {
+    pendingMock.mockRejectedValue(new Error('شبکه قطع شد'));
     render(<CommerceTasksView />);
-    await screen.findByTestId('commerce-tasks-approval-rows');
 
-    const note = screen.getByTestId('commerce-tasks-limitation-note');
-    expect(note).toHaveTextContent('مشاهده و تصمیم‌گیری');
-    expect(note).toHaveTextContent('بخش بازرگانی');
-    // The bounded-scan honesty sentence stays.
-    expect(note).toHaveTextContent('درخواست‌های ارسال‌شدهٔ اخیر');
+    await waitFor(() => screen.getByText(/شبکه قطع شد/));
   });
 
-  it('opens a draft’s document from its number chip', async () => {
-    grant(['commerce.read', 'commerce.manage']);
-
+  it('shows empty state when no pending decisions', async () => {
+    pendingMock.mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 });
     render(<CommerceTasksView />);
 
-    const link = await screen.findByRole('link', { name: 'مشاهدهٔ سند PR-1405-0001' });
-    expect(link).toHaveAttribute('href', '/admin/commerce/purchases/doc-1');
+    await screen.findByText('در حال حاضر موردی در انتظار تصمیم بازرگانی شما نیست');
+  });
+
+  it('renders drafts tab when commerce.manage is held', async () => {
+    grant(['commerce.read', 'commerce.approve', 'commerce.manage']);
+    registerMock.mockResolvedValue({
+      items: [purchaseDocument({ documentNumber: 'PR-1405-0002', lines: [], updatedAt: '2026-02-04T08:00:00.000Z' })],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    });
+    render(<CommerceTasksView />);
+
+    await waitFor(() => screen.getByRole('tab', { name: /پیش‌نویس‌های من/ }));
+    await userEvent.click(screen.getByRole('tab', { name: /پیش‌نویس‌های من/ }));
+    await screen.findByText('PR-1405-0002');
+  });
+
+  it('forbids access without commerce.read', async () => {
+    grant([]);
+    render(<CommerceTasksView />);
+
+    await screen.findByText(/برای این بخش به مجوز/);
   });
 });
-

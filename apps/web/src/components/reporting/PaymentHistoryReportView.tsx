@@ -8,6 +8,7 @@ import { CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreSta
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useReloadToken } from '@/hooks/use-reload-token';
+import { CoreApiError } from '@/lib/core-http';
 import { toPersianDigits } from '@/lib/calendar-api';
 import {
   COMMERCE_PAYMENT_METHODS,
@@ -29,6 +30,7 @@ import { ReportingEmptyState } from './ReportingEmptyState';
 import { ReportExportButtons } from './ReportExportButtons';
 import { ReportSummaryChart } from './ReportSummaryChart';
 import { buildReportChartBuckets } from '@/lib/report-chart';
+import { JalaliDateInput } from '@/components/ui/jalali-date-input';
 
 /**
  * Phase REPORTING-COMMERCE-PAYMENT-HISTORY: the eighth Reporting workspace —
@@ -80,9 +82,10 @@ export function PaymentHistoryReportView() {
   const [data, setData] = React.useState<ReportingPaymentHistoryPage | null>(null);
   const [isLoading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [httpStatus, setHttpStatus] = React.useState<number | null>(null);
   // Re-arms loading/cleared in the retry handler (same commit as the token
   // bump), so the fetch effect below needs no in-effect setter resets.
-  const { token: reloadToken, reload } = useReloadToken(setLoading, setError);
+  const { token: reloadToken, reload } = useReloadToken(setLoading, (value: null) => { setError(value); setHttpStatus(value); });
 
   // THE query — one object the list fetch, the chart buckets and the exported file
   // all derive from, so table, bars and file can never disagree about the active scope.
@@ -108,8 +111,9 @@ export function PaymentHistoryReportView() {
         setData(result);
         setLoading(false);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active) return;
+        setHttpStatus(err instanceof CoreApiError ? err.status : null);
         setError('دریافت گزارش با خطا مواجه شد. لطفاً دوباره تلاش کنید.');
         setLoading(false);
       });
@@ -177,6 +181,15 @@ export function PaymentHistoryReportView() {
     );
   }
 
+  // A server-side 403 replaces the WHOLE surface (platform rule: no access → no partial UI).
+  if (error !== null && httpStatus === 403) {
+    return (
+      <div data-testid="payment-history-report-view">
+        <CoreForbidden message="سرور دسترسی به این گزارش را رد کرد." />
+      </div>
+    );
+  }
+
   return (
     <div data-testid="payment-history-report-view">
       <div className="mb-6 flex flex-col gap-3">
@@ -190,7 +203,7 @@ export function PaymentHistoryReportView() {
           </h3>
           <p className="mt-1 max-w-3xl text-sm leading-7 text-muted-foreground">
             رویدادهای پرداخت ثبت‌شده در برابر اسناد خرید و توزیع آن‌ها بر پایه روش پرداخت؛ برای
-            مشاهده و بررسی است و هیچ تغییری در داده‌های تدارکات ایجاد نمی‌کند.
+            مشاهده و بررسی است و هیچ تغییری در داده‌های بازرگانی ایجاد نمی‌کند.
           </p>
         </div>
       </div>
@@ -254,9 +267,8 @@ export function PaymentHistoryReportView() {
             <label htmlFor="payment-history-report-from" className="text-xs text-muted-foreground">
               از تاریخ پرداخت
             </label>
-            <input
+            <JalaliDateInput
               id="payment-history-report-from"
-              type="date"
               data-testid="payment-history-report-from-input"
               value={fromInput}
               disabled={busy}
@@ -269,9 +281,8 @@ export function PaymentHistoryReportView() {
             <label htmlFor="payment-history-report-to" className="text-xs text-muted-foreground">
               تا تاریخ پرداخت
             </label>
-            <input
+            <JalaliDateInput
               id="payment-history-report-to"
-              type="date"
               data-testid="payment-history-report-to-input"
               value={toInput}
               disabled={busy}

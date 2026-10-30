@@ -18,6 +18,7 @@ import {
 } from '@/lib/notifications-api';
 import { cn } from '@/lib/utils';
 import { CoreEmpty, CoreError, CoreForbidden, CoreLoading } from './CoreStates';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 
 /**
  * Phase 49E: full Notification Center page.
@@ -71,6 +72,17 @@ export function CoreNotificationsView() {
     setError(null);
   }
 
+  /**
+   * Live invalidation. `notification.created` is published to THIS user alone
+   * (`apps/api/src/notifications/notification.service.ts`), and the provider maps
+   * it to the `notifications` channel. Carrying the version in both read effects
+   * below re-reads the SAME page and the SAME filter through the same authorized
+   * endpoints — the unread count moves with the list, so a row that just arrived
+   * can never sit under a stale count. The frame is a HINT only and never carries
+   * the record, so it can never render a row the caller may not read.
+   */
+  const realtimeVersion = useRealtimeVersion('notifications');
+
   const refreshCount = React.useCallback(() => {
     // Promise form: the setters live only in settle callbacks, so calling this
     // from the mount/reload effect holds no synchronously reachable setState
@@ -89,7 +101,7 @@ export function CoreNotificationsView() {
 
   React.useEffect(() => {
     void refreshCount();
-  }, [refreshCount, reloadToken]);
+  }, [refreshCount, reloadToken, realtimeVersion]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -119,7 +131,7 @@ export function CoreNotificationsView() {
     return () => {
       cancelled = true;
     };
-  }, [currentCursor, filter, reloadToken]);
+  }, [currentCursor, filter, reloadToken, realtimeVersion]);
 
   const handleMarkRead = async (id: string) => {
     setIsMutating(true);

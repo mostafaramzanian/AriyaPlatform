@@ -85,6 +85,10 @@ function preferences(overrides: Partial<UserPreferences> = {}): UserPreferences 
     textScale: 100,
     motion: 'SYSTEM',
     sidebarCollapsed: false,
+    // The features are opt-in: this suite exercises them, so the fixture enables both
+    // — default-OFF behaviour is covered by its own test below.
+    navFavoritesEnabled: true,
+    navRecentEnabled: true,
     navFavorites: [],
     navRecent: [],
     dashboardLayout: [],
@@ -161,7 +165,11 @@ describe('CoreSidebar personalization', () => {
       // The static navigation is untouched — EXCEPT the platform settings group,
       // which Phase 49C-2 moved into the Settings Center and dropped from the rail.
       // Phase 50 adds the correspondence group (ungated personal workflow).
-      expect(groupIds()).toEqual(['overview', 'content', 'services', 'correspondence']);
+      // The module-order brief declares مکاتبات FIRST among the six business modules and
+      // وبلاگ LAST in the rail, so correspondence now precedes services and the CMS blog
+      // follows it. This caller holds no permission, so those six gated modules are
+      // absent and only the ungated groups remain — in catalogue order.
+      expect(groupIds()).toEqual(['overview', 'correspondence', 'services', 'content']);
     });
 
     it('pins favourites above the static navigation, in stored order', async () => {
@@ -187,7 +195,7 @@ describe('CoreSidebar personalization', () => {
 
     it('adds a favourite from the row star and persists just that field', async () => {
       // Phase 49C-3: the star test moved from the «تقویم» row (which left the static
-      // rail for its date-chip entry point) to the still-rail-visible «پیام‌ها» row —
+      // rail for its date-chip entry point) to the still-rail-visible «پیام‌ها و گفتگوها» row —
       // the row-star behaviour under test is unchanged.
       const user = await ready();
 
@@ -196,7 +204,7 @@ describe('CoreSidebar personalization', () => {
 
       expect(saveMock).toHaveBeenCalledWith({ navFavorites: ['/admin/messages'] });
       await waitFor(() => expect(groupIds()[0]).toBe('favorites'));
-      expect(rowLabels('favorites')).toEqual(['پیام‌ها']);
+      expect(rowLabels('favorites')).toEqual(['پیام‌ها و گفتگوها']);
     });
 
     it('removes a favourite from the pinned row star', async () => {
@@ -248,7 +256,7 @@ describe('CoreSidebar personalization', () => {
       const user = await ready();
 
       // Phase 49C-3: vehicle moved from the «تقویم» row (left the static rail) to the
-      // still-rail-visible «پیام‌ها» row; the structure under test is unchanged.
+      // still-rail-visible «پیام‌ها و گفتگوها» row; the structure under test is unchanged.
       const row = screen
         .getAllByTestId('core-nav-item')
         .find((node) => node.textContent?.includes('پیام‌ها'))!;
@@ -283,7 +291,7 @@ describe('CoreSidebar personalization', () => {
       await ready();
 
       await waitFor(() => expect(groupIds()).toContain('recent'));
-      expect(rowLabels('recent')).toEqual(['پیام‌ها', 'پشتیبانی']);
+      expect(rowLabels('recent')).toEqual(['پیام‌ها و گفتگوها', 'پشتیبانی']);
       // Favourites keep their own group, above.
       expect(groupIds().indexOf('favorites')).toBeLessThan(groupIds().indexOf('recent'));
     });
@@ -320,6 +328,42 @@ describe('CoreSidebar personalization', () => {
   });
 
   /*
+   * ui-redesign: both features are OPT-IN and OFF by default. A stored list is NOT a
+   * rendering licence — with the flag off the rail shows no group and no star, and the
+   * provider writes nothing, so a user who never opted in is never tracked.
+   */
+  describe('opt-in feature flags (default OFF)', () => {
+    it('renders neither group nor any star when both features are disabled', async () => {
+      fetchMock.mockResolvedValue(
+        preferences({
+          navFavoritesEnabled: false,
+          navRecentEnabled: false,
+          navFavorites: ['/admin/calendar', '/admin/notifications'],
+          navRecent: ['/admin/messages', '/admin/support'],
+        }),
+      );
+
+      await ready();
+
+      expect(groupIds()).not.toContain('favorites');
+      expect(groupIds()).not.toContain('recent');
+      expect(screen.queryAllByTestId('core-nav-favorite')).toHaveLength(0);
+    });
+
+    it('records nothing while recent visits are disabled', async () => {
+      fetchMock.mockResolvedValue(
+        preferences({ navRecentEnabled: false }),
+      );
+
+      await ready();
+
+      // The rail mounts and resolves without ever issuing the visit write.
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+  });
+
+  /*
    * Phase 49C-3: the personal destinations with dedicated access paths elsewhere
    * (header user menu / header bell / date chip) leave the STATIC rail, but the
    * favourites/recent resolver keeps seeing them — hiding is never deleting.
@@ -337,8 +381,10 @@ describe('CoreSidebar personalization', () => {
       expect(screen.queryByRole('link', { name: 'تقویم' })).toBeNull();
       expect(screen.queryByRole('link', { name: 'پشتیبانی' })).toBeNull();
       // …with no empty group and no collateral removal.
-      expect(groupIds()).toEqual(['overview', 'content', 'services', 'correspondence']);
-      expect(rowLabels('overview')).toEqual(['خانه', 'پیام‌ها', 'دفترچه سازمانی']);
+      // Correspondence precedes services: the module-order brief declares مکاتبات
+      // first among the six business modules — and وبلاگ closes the rail after خدمات.
+      expect(groupIds()).toEqual(['overview', 'correspondence', 'services', 'content']);
+      expect(rowLabels('overview')).toEqual(['خانه', 'اطلاعیه‌ها', 'پیام‌ها و گفتگوها', 'دفترچه سازمانی']);
       expect(rowLabels('content')).toEqual(['وبلاگ']);
       // The services group survives with its remaining entry — never an empty header.
       expect(rowLabels('services')).toEqual(['نظرسنجی‌ها']);
@@ -355,7 +401,7 @@ describe('CoreSidebar personalization', () => {
 
       await waitFor(() => expect(groupIds()).toContain('recent'));
       expect(rowLabels('favorites')).toEqual(['تقویم']);
-      expect(rowLabels('recent')).toEqual(['حساب من', 'اعلان‌ها', 'پیام‌ها']);
+      expect(rowLabels('recent')).toEqual(['حساب من', 'اعلان‌ها', 'پیام‌ها و گفتگوها']);
     });
 
     it('still resolves support in favourites and recents after leaving the rail', async () => {
@@ -370,7 +416,7 @@ describe('CoreSidebar personalization', () => {
       await waitFor(() => expect(groupIds()).toContain('recent'));
       expect(rowLabels('favorites')).toEqual(['تقویم']);
       // Support resolves as a recent row even though its static row is gone.
-      expect(rowLabels('recent')).toEqual(['پشتیبانی', 'پیام‌ها']);
+      expect(rowLabels('recent')).toEqual(['پشتیبانی', 'پیام‌ها و گفتگوها']);
     });
   });
 
@@ -388,8 +434,9 @@ describe('CoreSidebar personalization', () => {
       expect(screen.queryAllByTestId('core-nav-favorite')).toHaveLength(0);
       // Phase 49C-2: the platform settings group renders in the Settings Center, not
       // in the rail — the pre-49K fallback rail shows the primary groups, now including
-      // the Phase 50 correspondence group.
-      expect(groupIds()).toEqual(['overview', 'content', 'services', 'correspondence']);
+      // the Phase 50 correspondence group (declared first among the six modules by the
+      // module-order brief) and, last of all, the CMS blog.
+      expect(groupIds()).toEqual(['overview', 'correspondence', 'services', 'content']);
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });

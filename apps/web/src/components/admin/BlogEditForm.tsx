@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
+import { CoreForbidden } from '@/components/core/CoreStates';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { FeaturedImagePicker } from './FeaturedImagePicker';
 import {
   AdminBlogPost,
@@ -74,6 +76,9 @@ export function BlogEditForm({ id }: { id: string }) {
   const [metaTitle, setMetaTitle] = React.useState('');
   const [scheduledAt, setScheduledAt] = React.useState('');
   const [isLoading, setIsLoading] = React.useState(true);
+  // Shared-data invalidation: another editor's `cms.changed` frame re-reads
+  // this post through the authorized endpoint.
+  const sharedVersion = useRealtimeVersion('shared');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [loadError, setLoadError] = React.useState<CmsApiError | null>(null);
   const [saveError, setSaveError] = React.useState<CmsApiError | null>(null);
@@ -86,6 +91,12 @@ export function BlogEditForm({ id }: { id: string }) {
   // form is replaced by a short-lived restore panel.
   const [removed, setRemoved] = React.useState<'archived' | 'deleted' | null>(null);
 
+  // Declared BEFORE `applyPost` because that callback writes it: a function defined above a
+  // `const` binding it reads is a temporal-dead-zone access the compiler rightly refuses
+  // (`react-hooks/immutability`), even though the callback only ever runs after the binding is
+  // initialised.
+  const [externalUpdate, setExternalUpdate] = React.useState(false);
+
   const applyPost = React.useCallback((loaded: AdminBlogPost) => {
     setPost(loaded);
     setValues({
@@ -96,7 +107,33 @@ export function BlogEditForm({ id }: { id: string }) {
     });
     setFeaturedImageId(loaded.featuredImageId ?? null);
     setMetaTitle(loaded.seoMetadata?.metaTitle ?? '');
+    setExternalUpdate(false);
   }, []);
+
+  /**
+   * Dirty-guard: a `shared` bump refetches the post, but overwriting an
+   * in-progress edit silently is data loss. While the form differs from the
+   * last applied post we keep the local draft and surface an explicit notice
+   * instead of calling `applyPost`.
+   */
+  // The dirty guard is read by the LOAD handler below when a `shared` bump refetches the post,
+  // so it must see the draft as it stands at RESOLUTION time — hence a ref rather than a
+  // closure over `values`, which would be frozen at effect-creation time and would re-create
+  // the effect on every keystroke. Written AFTER COMMIT rather than during render: a
+  // render-time ref write is what `react-hooks/refs` forbids, and under concurrent rendering it
+  // can publish a value from a render that never commits.
+  const dirtyRef = React.useRef(false);
+  const dirty =
+    post !== null &&
+    (values.title !== (post.title ?? '') ||
+      values.slug !== (post.slug ?? '') ||
+      values.content !== (post.content ?? '') ||
+      values.excerpt !== (post.excerpt ?? '') ||
+      featuredImageId !== (post.featuredImageId ?? null) ||
+      metaTitle !== (post.seoMetadata?.metaTitle ?? ''));
+  React.useEffect(() => {
+    dirtyRef.current = dirty;
+  });
 
   // Loading/error re-arm for record changes lives here — synchronously during
   // render, guarded by the previous id — never in the effect body
@@ -114,7 +151,12 @@ export function BlogEditForm({ id }: { id: string }) {
 
     getAdminPost(id)
       .then((loaded) => {
-        if (!cancelled) applyPost(loaded);
+        if (cancelled) return;
+        if (dirtyRef.current) {
+          setExternalUpdate(true);
+          return;
+        }
+        applyPost(loaded);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -131,7 +173,7 @@ export function BlogEditForm({ id }: { id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [id, applyPost]);
+  }, [id, applyPost, sharedVersion]);
 
   function handleChange(
     event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>,
@@ -322,11 +364,15 @@ export function BlogEditForm({ id }: { id: string }) {
   }
 
   if (loadError) {
+    // A 403 replaces the WHOLE form surface (no access → no partial UI).
+    if (loadError.status === 403) {
+      return <CoreForbidden message={loadError.message} />;
+    }
     const message =
       loadError.status === 404 ? 'این مطلب یافت نشد یا حذف شده است.' : loadError.message;
     return (
       <div className="space-y-4">
-        <Alert type={loadError.status === 403 ? 'warning' : 'error'} message={message} />
+        <Alert type="error" message={message} />
         <Link href="/admin/blog" className="btn-secondary inline-flex">
           بازگشت به فهرست
         </Link>
@@ -393,6 +439,13 @@ export function BlogEditForm({ id }: { id: string }) {
       </div>
 
       {isSaved && <Alert type="success" message="تغییرات ذخیره شد." />}
+
+      {externalUpdate && (
+        <Alert
+          type="warning"
+          message="این مطلب در session دیگری به‌روزرسانی شده است؛ تغییرات ذخیره‌نشدهٔ شما حفظ شده‌اند. برای مشاهدهٔ نسخهٔ جدید، ابتدا ویرایش خود را ذخیره یا لغو کنید."
+        />
+      )}
 
       {actionNotice && <Alert type="success" message={actionNotice} />}
 

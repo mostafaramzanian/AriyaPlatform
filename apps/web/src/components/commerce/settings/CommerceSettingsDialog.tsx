@@ -2,6 +2,8 @@
 
 import * as React from 'react';
 
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
+
 /**
  * PHASE UI-4: the ONE modal shell the Commerce configuration surfaces use — a centered
  * `dialog` for short forms (create/rename) and a side `drawer` for the workflow step
@@ -12,8 +14,13 @@ import * as React from 'react';
  * the "full editor in a modal" the UI-4 brief forbids. What the two DO share is the
  * accessibility contract, and this component restates it exactly: `role="dialog"`
  * `aria-modal="true"` `aria-labelledby`, focus MOVES IN on open, is TRAPPED while open
- * (Tab/Shift+Tab cycle), and is RESTORED to the opener on close; Escape closes only when
- * no request is in flight and the caller's dirty guard allows it.
+ * (Tab/Shift+Tab cycle), and is RESTORED to the opener on close.
+ *
+ * BOTH DISMISSAL PATHS ARE LIVE AND GOVERNED BY ONE RULE (the platform rule, restated in
+ * `useDismissableOverlay`): Escape and a click on the empty backdrop close the surface —
+ * and neither does anything while a request is in flight. The Escape half is a
+ * `document` listener, so it works wherever focus happens to sit, and nested popups
+ * unwind one layer per press.
  *
  * THE CONSEQUENCE IS THE CALLER'S: `onCancel` is where a dirty form asks "discard?" —
  * this shell never decides whether closing is safe, it only guarantees that closing is
@@ -52,6 +59,13 @@ export function CommerceSettingsDialog({
   const openerRef = React.useRef<HTMLElement | null>(null);
   const titleId = React.useId();
 
+  // Escape and the empty backdrop, both gated by `pending` — see the header comment.
+  const { backdropProps } = useDismissableOverlay({
+    open,
+    disabled: pending,
+    onDismiss: onCancel,
+  });
+
   React.useEffect(() => {
     if (!open) return;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -74,11 +88,9 @@ export function CommerceSettingsDialog({
   }, [open]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      if (!pending) onCancel();
-      return;
-    }
+    // Escape is handled by `useDismissableOverlay` on `document` (so it works wherever
+    // focus sits, and so the topmost popup is the only one that closes); this handler
+    // owns the Tab ring alone.
     if (event.key !== 'Tab') return;
 
     const node = containerRef.current;
@@ -110,6 +122,7 @@ export function CommerceSettingsDialog({
           ? 'fixed inset-0 z-50 flex justify-start bg-background/70 backdrop-blur-sm'
           : 'fixed inset-0 z-50 grid place-items-center bg-background/70 p-4 backdrop-blur-sm'
       }
+      {...backdropProps}
       onKeyDown={handleKeyDown}
       data-testid={testId}
     >

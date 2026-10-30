@@ -157,7 +157,7 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-muted-foreground">
           <span>
             شماره:{' '}
-            <strong className="font-mono tabular-nums text-foreground">
+            <strong className="font-sans tabular-nums text-foreground">
               {content.letterNumber ?? '—'}
             </strong>
           </span>

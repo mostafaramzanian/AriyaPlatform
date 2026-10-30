@@ -7,6 +7,7 @@ import { CalendarDays } from 'lucide-react';
 import { CoreApiError } from '@/lib/core-http';
 import { useReloadToken } from '@/hooks/use-reload-token';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { CoreEmpty, CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
 import { CoreJalaliDatePicker } from '@/components/core/CoreJalaliDatePicker';
 import { Button } from '@/components/ui/button';
@@ -279,6 +280,16 @@ export function HrTrafficReportView() {
   // adjustments below (same commit as the bump), so the report effect needs
   // no in-effect setter reset. First mount is covered by `isLoading: true`.
   const { token: reloadToken, reload: reloadReport } = useReloadToken(setLoading, setError);
+  /*
+   * Live invalidation — Phase 7.0. The same `request.status_changed` frame
+   * `AttendanceService.fanout` publishes to the employee's CURRENT DIRECT MANAGER reaches
+   * this report, which is the manager's own read of the register. The version is therefore
+   * a dependency of the report effect below: a clock-in, a clock-out or an adjustment
+   * re-runs the read of the window already on screen — the frame is a hint, never a payload
+   * the grid could print. The employees read below is deliberately NOT keyed on it: the
+   * personnel directory is not what a punch changes.
+   */
+  const inboxVersion = useRealtimeVersion('inbox');
 
   const [employees, setEmployees] = React.useState<HrEmployee[]>([]);
   const [isEmployeeReadFailed, setEmployeeReadFailed] = React.useState(false);
@@ -482,6 +493,7 @@ export function HrTrafficReportView() {
     query.filters.to,
     query.page,
     reloadToken,
+    inboxVersion,
   ]);
 
   // The server's `total` divided by the page size THIS screen asked for — never a count of the

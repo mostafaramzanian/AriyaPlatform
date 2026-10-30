@@ -15,8 +15,13 @@
  */
 :root {
   --font-sans: 'Vazirmatn Variable', 'Vazirmatn', ui-sans-serif, system-ui, sans-serif;
+  /* Vazirmatn sits INSIDE the mono stack: the Latin fonts have no Persian
+     glyphs, so without it any Persian text inside a `font-mono` element
+     (counters, units, refs) silently falls back to Tahoma/system-ui and looks
+     like a different typeface. Per-glyph fallback keeps Latin codes and
+     Western digits mono while Persian renders in the platform face. */
   --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas,
-    'Liberation Mono', 'Courier New', monospace;
+    'Liberation Mono', 'Courier New', 'Vazirmatn Variable', 'Vazirmatn', monospace;
 }
 
 @config '../../tailwind.config.ts';
@@ -268,6 +273,36 @@ html[dir='rtl'] { direction: rtl; }
   color: oklch(var(--foreground));
 }
 
+/*
+ * Platform-wide select chevron. The native arrow sits flush at the edge and
+ * cannot be styled or animated, so every single-line `<select>` gets an inset
+ * chevron drawn 1rem in from the inline end (left in RTL) instead.
+ *
+ * THE OPEN STATE IS THE `data-open` ATTRIBUTE that `SelectChevronTracker`
+ * drives — NOT `:focus`, because a select keeps its focus after the popup
+ * closes and a focus-keyed chevron stayed flipped until the user clicked
+ * elsewhere. Background images cannot transition, so the flip itself is an
+ * image swap; the smoothness comes from the control's own border/shadow
+ * transition and the tracker closing the state the instant the popup
+ * dismisses (`change` / `focusout` / Escape / Enter), so the chevron never
+ * lags behind reality. Selects that render their own chevron opt out by
+ * carrying Tailwind's `appearance-none` class; multi-line lists keep their
+ * native look.
+ */
+select:not([multiple]):not([size]):not(.appearance-none) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-inline-end: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: left 1rem center;
+  background-size: 1rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E");
+}
+
 @layer components {
   .container-shell {
     @apply mx-auto w-full max-w-7xl px-6 sm:px-8 lg:px-10;
@@ -393,4 +428,436 @@ html[dir='rtl'] { direction: rtl; }
 * {
   scrollbar-color: oklch(var(--muted)) oklch(var(--background));
   scrollbar-width: thin;
+}
+
+/* ---------------------------------------------------------------------------
+ * INVENTORY MODULE PALETTE — `--im-*` tokens
+ * Every inventory component references var(--im-*) instead of literal colours, so
+ * the module follows the platform theme: light values on :root, the original dark
+ * WMS palette under .dark.
+ * ------------------------------------------------------------------------- */
+:root {
+  --im-s1: #FFFFFF;
+  --im-inda1: rgba(99,102,241,0.1);
+  --im-cyn2a1: rgba(2,132,199,0.1);
+  --im-grn: #059669;
+  --im-grnta6: rgba(5,150,105,0.6);
+  --im-pri2: #4F46E5;
+  --im-fg: #0F172A;
+  --im-mut: #64748B;
+  --im-wha04: rgba(15,23,42,0.04);
+  --im-faint: #94A3B8;
+  --im-cyn: #0284C7;
+  --im-s2h: #F1F5F9;
+  --im-wha07: rgba(15,23,42,0.07);
+  --im-amb: #D97706;
+  --im-err: #E11D48;
+  --im-s3c: #F1F5F9;
+  --im-sha45: rgba(15,23,42,0.135);
+  --im-elev2: #DEE5F0;
+  --im-erra35: rgba(244,63,94,0.35);
+  --im-wha2: rgba(15,23,42,0.14);
+  --im-err2: #BE123C;
+  --im-wha1: rgba(15,23,42,0.1);
+  --im-s1b: #FFFFFF;
+  --im-s3: #F1F5F9;
+  --im-grnt: #047857;
+  --im-s1c: #F8FAFC;
+  --im-s3d: #F1F5F9;
+  --im-prit: #4338CA;
+  --im-bg: #F2F5FB;
+  --im-s2: #FFFFFF;
+  --im-pri3: #4F46E5;
+  --im-s0: #EDF1F7;
+  --im-elev: #E9EEF6;
+  --im-fgd: #0F172A;
+  --im-fg3: #334155;
+  --im-mut2: #64748B;
+  --im-outl: #C9D2E0;
+  --im-pri: #6366F1;
+  --im-onpri: #FFFFFF;
+  --im-pri4: #4338CA;
+  --im-cynt: #0369A1;
+  --im-errt: #BE123C;
+  --im-prita6: rgba(99,102,241,0.6);
+  --im-pria35: rgba(99,102,241,0.35);
+  --im-pria55: rgba(99,102,241,0.55);
+  --im-prita4: rgba(99,102,241,0.4);
+  --im-grnta15: rgba(5,150,105,0.15);
+  --im-grnta25: rgba(5,150,105,0.25);
+  --im-errta12: rgba(225,29,72,0.12);
+  --im-s3b: #F1F5F9;
+  --im-inda2: rgba(99,102,241,0.2);
+  --im-s2c: #FFFFFF;
+  --im-wha12: rgba(15,23,42,0.12);
+  --im-scrim75: rgba(15,23,42,0.55);
+  --im-s3e: #F1F5F9;
+  --im-s4: #E2E8F0;
+  --im-pri5: #4338CA;
+  --im-wha05: rgba(15,23,42,0.05);
+  --im-inda28: rgba(99,102,241,0.28);
+  --im-sha6: rgba(15,23,42,0.18);
+  --im-sha7: rgba(15,23,42,0.2);
+  --im-cyn2a18: rgba(2,132,199,0.18);
+  --im-cynbg: #E0F2FE;
+  --im-grna18: rgba(16,185,129,0.18);
+  --im-grnbg: #D1FAE5;
+  --im-wha08: rgba(15,23,42,0.08);
+  --im-outl2: #94A3B8;
+  --im-grna25: rgba(16,185,129,0.25);
+  --im-grna12: rgba(16,185,129,0.12);
+  --im-amba25: rgba(245,158,11,0.25);
+  --im-amba12: rgba(245,158,11,0.12);
+  --im-erra25: rgba(244,63,94,0.25);
+  --im-erra12: rgba(244,63,94,0.12);
+  --im-cyn2a25: rgba(2,132,199,0.25);
+  --im-cyn2a12: rgba(2,132,199,0.12);
+  --im-wha06: rgba(15,23,42,0.06);
+  --im-amba18: rgba(245,158,11,0.18);
+  --im-erra18: rgba(244,63,94,0.18);
+  --im-inda35: rgba(99,102,241,0.35);
+  --im-erra15: rgba(244,63,94,0.15);
+  --im-fg2: #1E293B;
+  --im-pria1: rgba(99,102,241,0.1);
+  --im-pria2: rgba(99,102,241,0.2);
+  --im-wha02: rgba(15,23,42,0.02);
+  --im-cyna25: rgba(2,132,199,0.25);
+  --im-cyna3: rgba(2,132,199,0.3);
+  --im-cyna4: rgba(2,132,199,0.4);
+  --im-hov: #D8E0EC;
+  --im-s2b: #FFFFFF;
+  --im-ambt: #B45309;
+  --im-inda08: rgba(99,102,241,0.08);
+  --im-grnda3: rgba(5,150,105,0.3);
+  --im-cyna2: rgba(2,132,199,0.2);
+  --im-amba15: rgba(245,158,11,0.15);
+  --im-prita18: rgba(99,102,241,0.18);
+  --im-pria6: rgba(99,102,241,0.6);
+  --im-grnda2: rgba(5,150,105,0.2);
+  --im-dima5: rgba(148,163,184,0.5);
+  --im-grnd: #047857;
+  --im-ongrn: #064E3B;
+  --im-grnta1: rgba(5,150,105,0.1);
+  --im-eleva6: rgba(100,116,139,0.25);
+  --im-grnta12: rgba(5,150,105,0.12);
+  --im-cynta12: rgba(2,132,199,0.12);
+  --im-prita10: rgba(99,102,241,0.10);
+  --im-errda3: rgba(190,18,60,0.3);
+  --im-dima3: rgba(148,163,184,0.3);
+  --im-errda2: rgba(190,18,60,0.2);
+  --im-errbg: #FFE4E6;
+  --im-onerr: #881337;
+  --im-inda12: rgba(99,102,241,0.12);
+  --im-inda15: rgba(99,102,241,0.15);
+}
+/* Inventory module palette — dark (the original fixed palette) */
+.dark,
+:root[data-theme='dark'] {
+  --im-s1: #0C1220;
+  --im-inda1: rgba(99,102,241,0.1);
+  --im-cyn2a1: rgba(56,189,248,0.1);
+  --im-grn: #10B981;
+  --im-grnta6: rgba(78,222,163,0.6);
+  --im-pri2: #818CF8;
+  --im-fg: #E2E8F5;
+  --im-mut: #94A3B8;
+  --im-wha04: rgba(255,255,255,0.04);
+  --im-faint: #64748B;
+  --im-cyn: #38BDF8;
+  --im-s2h: #18223B;
+  --im-wha07: rgba(255,255,255,0.07);
+  --im-amb: #F59E0B;
+  --im-err: #F43F5E;
+  --im-s3c: #1A2440;
+  --im-sha45: rgba(0,0,0,0.45);
+  --im-elev2: #31353F;
+  --im-erra35: rgba(244,63,94,0.35);
+  --im-wha2: rgba(255,255,255,0.2);
+  --im-err2: #E11D48;
+  --im-wha1: rgba(255,255,255,0.1);
+  --im-s1b: #0D1424;
+  --im-s3: #181B25;
+  --im-grnt: #4EDEA3;
+  --im-s1c: #0F131C;
+  --im-s3d: #1C1F29;
+  --im-prit: #C0C1FF;
+  --im-bg: #090D16;
+  --im-s2: #121A2E;
+  --im-pri3: #6366F1;
+  --im-s0: #0A0E17;
+  --im-elev: #262A34;
+  --im-fgd: #DFE2EF;
+  --im-fg3: #C7C4D7;
+  --im-mut2: #908FA0;
+  --im-outl: #464554;
+  --im-pri: #8083FF;
+  --im-onpri: #0D0096;
+  --im-pri4: #494BD6;
+  --im-cynt: #7BD0FF;
+  --im-errt: #FFB4AB;
+  --im-prita6: rgba(192,193,255,0.6);
+  --im-pria35: rgba(128,131,255,0.35);
+  --im-pria55: rgba(128,131,255,0.55);
+  --im-prita4: rgba(192,193,255,0.4);
+  --im-grnta15: rgba(78,222,163,0.15);
+  --im-grnta25: rgba(78,222,163,0.25);
+  --im-errta12: rgba(255,180,171,0.12);
+  --im-s3b: #18223C;
+  --im-inda2: rgba(99,102,241,0.2);
+  --im-s2c: #161F36;
+  --im-wha12: rgba(255,255,255,0.12);
+  --im-scrim75: rgba(5,8,15,0.75);
+  --im-s3e: #1E2942;
+  --im-s4: #253352;
+  --im-pri5: #4F46E5;
+  --im-wha05: rgba(255,255,255,0.05);
+  --im-inda28: rgba(99,102,241,0.28);
+  --im-sha6: rgba(0,0,0,0.6);
+  --im-sha7: rgba(0,0,0,0.7);
+  --im-cyn2a18: rgba(56,189,248,0.18);
+  --im-cynbg: #052238;
+  --im-grna18: rgba(16,185,129,0.18);
+  --im-grnbg: #05271B;
+  --im-wha08: rgba(255,255,255,0.08);
+  --im-outl2: #475569;
+  --im-grna25: rgba(16,185,129,0.25);
+  --im-grna12: rgba(16,185,129,0.12);
+  --im-amba25: rgba(245,158,11,0.25);
+  --im-amba12: rgba(245,158,11,0.12);
+  --im-erra25: rgba(244,63,94,0.25);
+  --im-erra12: rgba(244,63,94,0.12);
+  --im-cyn2a25: rgba(56,189,248,0.25);
+  --im-cyn2a12: rgba(56,189,248,0.12);
+  --im-wha06: rgba(255,255,255,0.06);
+  --im-amba18: rgba(245,158,11,0.18);
+  --im-erra18: rgba(244,63,94,0.18);
+  --im-inda35: rgba(99,102,241,0.35);
+  --im-erra15: rgba(244,63,94,0.15);
+  --im-fg2: #CBD5E1;
+  --im-pria1: rgba(128,131,255,0.1);
+  --im-pria2: rgba(128,131,255,0.2);
+  --im-wha02: rgba(255,255,255,0.02);
+  --im-cyna25: rgba(0,166,224,0.25);
+  --im-cyna3: rgba(0,166,224,0.3);
+  --im-cyna4: rgba(0,166,224,0.4);
+  --im-hov: #353943;
+  --im-s2b: #131C33;
+  --im-ambt: #FBBF24;
+  --im-inda08: rgba(99,102,241,0.08);
+  --im-grnda3: rgba(0,136,93,0.3);
+  --im-cyna2: rgba(0,166,224,0.2);
+  --im-amba15: rgba(245,158,11,0.15);
+  --im-prita18: rgba(192,193,255,0.18);
+  --im-pria6: rgba(128,131,255,0.6);
+  --im-grnda2: rgba(0,136,93,0.2);
+  --im-dima5: rgba(10,14,23,0.5);
+  --im-grnd: #00885D;
+  --im-ongrn: #002113;
+  --im-grnta1: rgba(78,222,163,0.1);
+  --im-eleva6: rgba(38,42,52,0.6);
+  --im-grnta12: rgba(78,222,163,0.12);
+  --im-cynta12: rgba(123,208,255,0.12);
+  --im-prita10: rgba(192,193,255,0.10);
+  --im-errda3: rgba(147,0,10,0.3);
+  --im-dima3: rgba(10,14,23,0.3);
+  --im-errda2: rgba(147,0,10,0.2);
+  --im-errbg: #93000A;
+  --im-onerr: #FFDAD6;
+  --im-inda12: rgba(99,102,241,0.12);
+  --im-inda15: rgba(99,102,241,0.15);
+}
+
+
+/* ---------------------------------------------------------------------------
+ * INVENTORY TABLES — sticky trailing column
+ * Long unbreakable cell content (SKUs, English names) pushes the register past
+ * its card; the scroll container hides the scrollbar, so the last column —
+ * the actions cell — ended up clipped with no visible affordance. Pinning the
+ * trailing edge keeps the actions readable while the rest of the row scrolls.
+ * `--im-sticky-*` lets each table family declare the surface it sits on.
+ * ------------------------------------------------------------------------- */
+.im-sticky-end :is(th, td):last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 1;
+  background: var(--im-sticky-bg, var(--im-s2));
+}
+.im-sticky-end thead :is(th, td):last-child {
+  background: var(--im-sticky-head, var(--im-s0));
+}
+.im-sticky-end tbody tr:hover td:last-child {
+  background: var(--im-sticky-hover, var(--im-s2h));
+}
+.im-sticky-s3 {
+  --im-sticky-bg: var(--im-s3);
+  --im-sticky-head: var(--im-s3d);
+  --im-sticky-hover: var(--im-s3d);
+}
+
+
+/* ---------------------------------------------------------------------------
+ * GLOBAL ICON TOOLTIP (GlobalTooltip provider)
+ * Rendered via portal at body level; `left/top` are set inline by the provider.
+ * The bubble mirrors the popover surface so it reads as native chrome in both
+ * themes. `data-below` flips the little entrance slide direction.
+ * ------------------------------------------------------------------------- */
+.app-tooltip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 280px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid oklch(1 0 0 / 14%);
+  background:
+    linear-gradient(135deg, oklch(0.24 0.04 280 / 0.96), oklch(0.18 0.03 285 / 0.96))
+    oklch(var(--popover));
+  color: oklch(0.93 0.02 270);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.7;
+  font-family: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow:
+    0 10px 28px oklch(0.1 0.03 280 / 0.55),
+    0 0 0 1px oklch(0 0 0 / 0.4),
+    inset 0 1px 0 oklch(1 0 0 / 0.08);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: app-tooltip-in 0.16s cubic-bezier(0.21, 1.02, 0.55, 1.2);
+}
+.app-tooltip::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  translate: -50% 0;
+  width: 8px;
+  height: 8px;
+  rotate: 45deg;
+  background: oklch(0.24 0.04 280 / 0.96);
+  border: 1px solid oklch(1 0 0 / 14%);
+  border-inline-end: none;
+  border-block-end: none;
+}
+.app-tooltip:not([data-below])::before {
+  top: auto;
+  bottom: -4px;
+  rotate: 225deg;
+}
+.app-tooltip[data-below] {
+  animation-name: app-tooltip-in-below;
+}
+@keyframes app-tooltip-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.92); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes app-tooltip-in-below {
+  from { opacity: 0; transform: translateY(-5px) scale(0.92); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-tooltip { animation: none; }
+}
+
+
+/* ---------------------------------------------------------------------------
+ * GLOBAL POINTER CURSORS
+ * Anything the user can click should show the hand. Buttons and ARIA widgets
+ * already imply interactivity; this makes the affordance visible. Disabled
+ * controls fall back to not-allowed so the cursor still tells the truth.
+ * ------------------------------------------------------------------------- */
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+a[href],
+select:not(:disabled),
+summary,
+label[for],
+[role='checkbox']:not([aria-disabled='true']),
+[role='radio']:not([aria-disabled='true']),
+[role='switch']:not([aria-disabled='true']),
+[role='tab']:not([aria-disabled='true']),
+[role='menuitem']:not([aria-disabled='true']),
+[role='option']:not([aria-disabled='true']),
+[data-tip],
+[aria-label][role='listbox'] {
+  cursor: pointer;
+}
+button:disabled,
+[aria-disabled='true'],
+select:disabled {
+  cursor: not-allowed;
+}
+input[type='text']:not(:disabled),
+input[type='search']:not(:disabled),
+input[type='email']:not(:disabled),
+input[type='password']:not(:disabled),
+input[type='number']:not(:disabled),
+input[type='tel']:not(:disabled),
+input[type='url']:not(:disabled),
+input[type='date']:not(:disabled),
+input[type='time']:not(:disabled),
+textarea:not(:disabled) {
+  cursor: text;
+}
+
+
+/* ---------------------------------------------------------------------------
+ * GLOBAL CHEVRON ROTATION for custom dropdowns
+ * The native-select flip is driven by `data-open` (SelectChevronTracker). The
+ * OTHER half of the platform — disclosure buttons, pickers, comboboxes and
+ * `appearance-none` selects that draw their own chevron — reported its state
+ * through `aria-expanded` all along; only the icon never followed. One
+ * delegated rule now covers every trigger, past and future:
+ *   - any element with aria-expanded="true" rotates a descendant chevron;
+ *   - the chevron sitting next to an open tracked select rotates too.
+ * The transition lives on the icon itself, so closing always animates back —
+ * including the "closed but still flipped" state in the bug report.
+ * ------------------------------------------------------------------------- */
+:is([aria-expanded='true'], [data-state='open'], [data-open='true'], select[data-open])
+  :is(svg.lucide-chevron-down, svg.lucide-chevrons-up-down),
+:is(select[data-open] ~ svg.lucide-chevron-down, select[data-open] ~ svg.lucide-chevrons-up-down),
+:has(> select[data-open]) > svg.lucide-chevron-down {
+  transform: rotate(180deg);
+}
+svg.lucide-chevron-down,
+svg.lucide-chevrons-up-down {
+  transition: transform 0.18s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  svg.lucide-chevron-down,
+  svg.lucide-chevrons-up-down {
+    transition: none;
+  }
+}
+
+
+/* ---------------------------------------------------------------------------
+ * NOTIFICATION BELL SHAKE
+ * Periodic attention ring while unread notifications exceed the count the
+ * user last opened the panel on (CoreNotificationBell applies the class).
+ * The ring occupies the first ~0.9s of a 5s cycle so it reads as a gentle
+ * reminder, not a constant vibration. Reduced-motion users get a static icon.
+ * ------------------------------------------------------------------------- */
+@keyframes bell-shake {
+  0%, 18% { transform: rotate(0deg); }
+  2%  { transform: rotate(14deg); }
+  4%  { transform: rotate(-12deg); }
+  6%  { transform: rotate(9deg); }
+  8%  { transform: rotate(-7deg); }
+  10% { transform: rotate(4deg); }
+  12% { transform: rotate(-2deg); }
+  14% { transform: rotate(0deg); }
+}
+.animate-bell-shake {
+  transform-origin: top center;
+  animation: bell-shake 5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-bell-shake {
+    animation: none;
+  }
 }

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { CoreApiError } from '@/lib/core-http';
 import { toPersianDigits } from '@/lib/calendar-api';
 import {
@@ -81,6 +82,9 @@ export function ProductionBomDetailView({ bomId }: { bomId: string }) {
   const [dialogItem, setDialogItem] = React.useState<ProductionBomItem | null>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [reloadToken, setReloadToken] = React.useState(0);
+  // Live invalidation: a submit/decision lands as `request.status_changed` on the
+  // inbox channel; including it in the read effects refetches this BOM's truth.
+  const inboxVersion = useRealtimeVersion('inbox');
 
   // The two reads used to arm themselves in their effect bodies; the arms now
   // ride render-time adjustments and this handler, all in the same commit as
@@ -144,7 +148,7 @@ export function ProductionBomDetailView({ bomId }: { bomId: string }) {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, rbac.isLoading, canRead, bomId, reloadToken]);
+  }, [isAuthenticated, rbac.isLoading, canRead, bomId, reloadToken, inboxVersion]);
 
   React.useEffect(() => {
     if (!isAuthenticated || rbac.isLoading || !canRead || !bom) return;
@@ -166,7 +170,7 @@ export function ProductionBomDetailView({ bomId }: { bomId: string }) {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, rbac.isLoading, canRead, bom, bomId, itemPage, reloadToken]);
+  }, [isAuthenticated, rbac.isLoading, canRead, bom, bomId, itemPage, reloadToken, inboxVersion]);
 
   const runAction = async (fn: () => Promise<unknown>) => {
     setActing(true);

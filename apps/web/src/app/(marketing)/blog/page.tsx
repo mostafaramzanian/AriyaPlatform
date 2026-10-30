@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { PublicLayout } from '@/components/common/PublicLayout';
 import { HeroSection } from '@/components/sections/PageSections';
 import { listPublishedPosts } from '@/lib/blog-api';
+import { BlogLiveRefresh } from '@/components/marketing/BlogLiveRefresh';
 
 export const metadata: Metadata = {
   title: 'وبلاگ',
@@ -23,6 +24,7 @@ export default async function BlogListPage() {
 
   return (
     <PublicLayout>
+      <BlogLiveRefresh />
       <HeroSection
         title="وبلاگ آریا"
         description="آخرین مقالات، به‌روزرسانی‌های محصول و دیدگاه‌های تیم آریا."

@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Forward, Search, X, Send, History } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 import { directoryFullName, fetchDirectory, type DirectoryMember } from '@/lib/directory-api';
 import {
   REFERRAL_LEVEL_LABELS,
@@ -94,6 +95,14 @@ export function CorrReferralDialog({
     };
   }, [open, tab, query]);
 
+  /*
+   * THE PLATFORM DISMISSAL RULE (see `useDismissableOverlay`): Escape and a click on the
+   * empty area around the dialog both close it. Escape is bound on `document` so it works
+   * wherever focus sits, and only the topmost popup reacts — an Escape that belongs to a
+   * confirm raised above this dialog never closes this one too.
+   */
+  const { backdropProps } = useDismissableOverlay({ open, onDismiss: onClose });
+
   if (!open) return null;
 
   const submit = async () => {
@@ -127,12 +136,7 @@ export function CorrReferralDialog({
       aria-modal="true"
       aria-labelledby="corr-referral-title"
       className="fixed inset-0 z-50 grid place-items-center bg-background/70 p-4 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose();
-      }}
+      {...backdropProps}
     >
       <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
         <DialogHeader onClose={onClose} />

@@ -83,7 +83,7 @@ function emit(handler: string, ...args: unknown[]): void {
 }
 
 function member(id: string, firstName: string, lastName: string) {
-  return { id, firstName, lastName, avatarUrl: null, jobTitle: null };
+  return { id, firstName, lastName, avatarUrl: null, jobTitle: null, lastReadAt: null };
 }
 
 function conversation(overrides: Partial<Conversation> = {}): Conversation {
@@ -108,6 +108,8 @@ function message(overrides: Partial<Message> = {}): Message {
     senderId: OTHER,
     body: 'سلام، وضعیت گزارش چطور است؟',
     clientMessageId: null,
+    pinnedAt: null,
+    pinnedBy: null,
     createdAt: '2026-08-28T10:00:00.000Z',
     attachments: [],
     ...overrides,
@@ -198,7 +200,8 @@ describe('CoreMessagesView', () => {
 
     render(<CoreMessagesView />);
 
-    expect(await screen.findByText('99+')).toBeInTheDocument();
+    // The badge renders Persian digits like every counter on this page.
+    expect(await screen.findByText('۹۹+')).toBeInTheDocument();
   });
 
   it('renders markup-looking bodies literally rather than as HTML', async () => {

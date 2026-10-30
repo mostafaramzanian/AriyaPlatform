@@ -19,6 +19,16 @@ jest.mock('@/components/providers/AuthProvider', () => ({
 jest.mock('@/lib/commerce-api', () => ({
   ...jest.requireActual('@/lib/commerce-api'),
   fetchCommercePurchaseDocuments: jest.fn(),
+  fetchCommercePurchaseSummary: jest.fn().mockResolvedValue({
+    total: 48,
+    submitted: 14,
+    statusCounts: { DRAFT: 26, SUBMITTED: 14, APPROVED: 7, REJECTED: 1 },
+    inCirculationTotal: '3420180000',
+    costCenters: ['دفتر مرکزی تهران', 'انبار مرکزی'],
+    monthTotal: '45000000',
+    previousMonthTotal: '40000000',
+    daily: [],
+  }),
 }));
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
@@ -114,7 +124,7 @@ describe('CommercePurchaseListView', () => {
     expect(screen.getByRole('columnheader', { name: 'شمارهٔ سند' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'وضعیت' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'درخواست‌کننده' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'جمع کل' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'جمع کل (ریال)' })).toBeInTheDocument();
 
     // The mobile cards render the same facts, so the table's cells are asserted WITHIN it.
     const cells = within(table);
@@ -182,7 +192,8 @@ describe('CommercePurchaseListView', () => {
     render(<CommercePurchaseListView />);
     await screen.findByRole('table');
 
-    await user.selectOptions(screen.getByLabelText('وضعیت'), 'SUBMITTED');
+    await user.click(screen.getByLabelText('وضعیت سند'));
+    await user.click(await screen.findByRole('option', { name: 'در حال بررسی' }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith({ page: 1, pageSize: 20, status: 'SUBMITTED' })
@@ -212,7 +223,8 @@ describe('CommercePurchaseListView', () => {
 
     expect(await screen.findByText('هنوز درخواست خریدی ثبت نشده است.')).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('وضعیت'), 'APPROVED');
+    await user.click(screen.getByLabelText('وضعیت سند'));
+    await user.click(await screen.findByRole('option', { name: 'تأییدشده' }));
 
     expect(await screen.findByText('درخواستی با این فیلترها یافت نشد.')).toBeInTheDocument();
   });
@@ -224,6 +236,55 @@ describe('CommercePurchaseListView', () => {
 
     const table = await screen.findByRole('table');
     expect(within(table).getByText('—')).toBeInTheDocument();
+  });
+
+  it('applies the server-side cost-center (واحد سازمانی) filter', async () => {
+    answerWith(30);
+    const user = userEvent.setup();
+
+    render(<CommercePurchaseListView />);
+    await screen.findByRole('table');
+
+    await user.click(screen.getByLabelText('واحد سازمانی'));
+    await user.click(await screen.findByRole('option', { name: 'دفتر مرکزی تهران' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith({
+        page: 1,
+        pageSize: 20,
+        costCenter: 'دفتر مرکزی تهران',
+      })
+    );
+  });
+
+  it('renders the summary stat strip and lets a card apply its status filter', async () => {
+    const user = userEvent.setup();
+
+    render(<CommercePurchaseListView />);
+    await screen.findByRole('table');
+
+    // The strip reads the SERVER aggregate — the reference's own numbers.
+    expect(screen.getByText('پیش‌نویس بازرگانی')).toBeInTheDocument();
+    expect(screen.getByText('۲۶')).toBeInTheDocument();
+    expect(screen.getByText('در حال بررسی فنی/مالی')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /در حال بررسی فنی\/مالی/ }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith({ page: 1, pageSize: 20, status: 'SUBMITTED' })
+    );
+  });
+
+  it('tracks the real selection and exports exactly the selected rows', async () => {
+    answerWith(1);
+    const user = userEvent.setup();
+
+    render(<CommercePurchaseListView />);
+    await screen.findByRole('table');
+
+    await user.click(screen.getByRole('checkbox', { name: 'انتخاب سند PR-1405-0001' }));
+
+    expect(screen.getByText(/انتخاب‌شده: ۱ مورد/)).toBeInTheDocument();
   });
 
   it('keeps the filters in place across a failure and retries the same request', async () => {

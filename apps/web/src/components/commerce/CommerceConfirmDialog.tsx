@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 
 /**
  * PHASE UI-2: the ONE confirmation surface every consequential Commerce action uses
@@ -11,14 +12,17 @@ import { Button } from '@/components/ui/button';
  * WHY A SHARED COMPONENT AND NOT ONE DIALOG PER SECTION: UI-0 §19.5 fixes the dialog
  * contract — `role="dialog" aria-modal="true" aria-labelledby`, focus MOVES INTO the
  * dialog on open, is TRAPPED while open, and is RESTORED to the opener on close; Escape
- * closes a non-destructive dialog and the backdrop never discards typed input.  One
- * implementation is the only way those four rules cannot drift between sections. It is a
- * hand-rolled dialog (the `CorrReferralDialog` precedent) because the module has no
- * shared dialog primitive and inventing a new dependency for one surface is not allowed.
+ * and a click on the empty backdrop both dismiss, through the platform's one
+ * implementation of that rule (`useDismissableOverlay`).  One implementation is the only
+ * way those rules cannot drift between sections. It is a hand-rolled dialog (the
+ * `CorrReferralDialog` precedent) because the module has no shared dialog primitive and
+ * inventing a new dependency for one surface is not allowed.
  *
  * THE CONFIRM BUTTON IS THE CONSEQUENCE, AND IT IS GUARDED: while `pending` is true both
- * buttons disable, so a double-click cannot fire a second mutation, and Escape is
- * ignored (a state-changing request in flight must complete or fail on its own).
+ * buttons disable, so a double-click cannot fire a second mutation, and BOTH dismissal
+ * paths are ignored (a state-changing request in flight must complete or fail on its
+ * own). A confirm raised over another dialog is a LATER layer, so Escape unwinds it alone
+ * and leaves the surface beneath it open.
  */
 export function CommerceConfirmDialog({
   open,
@@ -49,6 +53,13 @@ export function CommerceConfirmDialog({
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const openerRef = React.useRef<HTMLElement | null>(null);
 
+  // Escape and the empty backdrop, both gated by `pending` — see the header comment.
+  const { backdropProps } = useDismissableOverlay({
+    open,
+    disabled: pending,
+    onDismiss: onCancel,
+  });
+
   React.useEffect(() => {
     if (!open) return;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -71,11 +82,8 @@ export function CommerceConfirmDialog({
   }, [open]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      if (!pending) onCancel();
-      return;
-    }
+    // Escape lives in `useDismissableOverlay` (document-level, LIFO); this handler owns
+    // the Tab trap alone.
     if (event.key !== 'Tab') return;
 
     // Trap: cycle within the dialog — focus never escapes to the page behind it.
@@ -104,6 +112,7 @@ export function CommerceConfirmDialog({
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-background/70 p-4 backdrop-blur-sm"
+      {...backdropProps}
       onKeyDown={handleKeyDown}
       data-testid={testId}
     >

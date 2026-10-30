@@ -44,6 +44,7 @@ import {
   FinancialCheckRequestStatusBadge,
   FinancialPageHeading,
 } from './financial-ui';
+import { JalaliDateInput } from '@/components/ui/jalali-date-input';
 
 /**
  * Phase CHECK-ISSUATION — the CONFIGURATION-DRIVEN Check Issuance wizard (brief §13–§15).
@@ -651,9 +652,8 @@ export function CheckRequestWizard({ requestId }: { requestId: string }) {
             </label>
             <label className="flex flex-col gap-1 text-sm">
               <span>تاریخ چک</span>
-              <input
+              <JalaliDateInput
                 data-testid="financial-check-allocation-date"
-                type="date"
                 value={allocation.checkDate}
                 onChange={(event) =>
                   setAllocation((prev) => ({ ...prev, checkDate: event.target.value }))

@@ -16,7 +16,7 @@ import {
   newClientMessageId,
   sendMessage,
   type Conversation,
-  type MessagingUser,
+  type ConversationMember,
 } from '../messaging-api';
 import { coreGet, corePost } from '../core-http';
 
@@ -37,13 +37,14 @@ jest.mock('../core-http', () => ({
 const coreGetMock = coreGet as jest.MockedFunction<typeof coreGet>;
 const corePostMock = corePost as jest.MockedFunction<typeof corePost>;
 
-function member(overrides: Partial<MessagingUser> = {}): MessagingUser {
+function member(overrides: Partial<ConversationMember> = {}): ConversationMember {
   return {
     id: 'u1',
     firstName: 'بهار',
     lastName: 'نوری',
     avatarUrl: null,
     jobTitle: null,
+    lastReadAt: null,
     ...overrides,
   };
 }

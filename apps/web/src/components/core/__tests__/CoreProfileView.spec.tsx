@@ -104,11 +104,11 @@ describe('CoreProfileView', () => {
 
     render(<CoreProfileView />);
 
-    expect(await screen.findByText('admin@localhost')).toBeInTheDocument();
+    expect(await screen.findAllByText('admin@localhost')).not.toHaveLength(0);
     expect(fetchMyProfileMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Super Admin')).toBeInTheDocument();
-    expect(screen.getByText('کارمند')).toBeInTheDocument();
-    expect(screen.getByText('مدیر ارشد')).toBeInTheDocument();
+    expect(screen.getAllByText('Super Admin')).not.toHaveLength(0);
+    expect(screen.getAllByText('کارمند')).not.toHaveLength(0);
+    expect(screen.getAllByText('مدیر ارشد')).not.toHaveLength(0);
     // No mutation affordances in a read-only profile.
     expect(screen.queryByRole('button', { name: /ذخیره/ })).not.toBeInTheDocument();
   });
@@ -118,7 +118,7 @@ describe('CoreProfileView', () => {
 
     render(<CoreProfileView />);
 
-    expect(await screen.findByText('x@y.z')).toBeInTheDocument();
+    expect(await screen.findAllByText('x@y.z')).not.toHaveLength(0);
     expect(screen.queryByText('نام')).not.toBeInTheDocument();
     expect(screen.queryByText('وضعیت حساب')).not.toBeInTheDocument();
   });
@@ -132,7 +132,7 @@ describe('CoreProfileView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('خطای سرور');
 
     await userEvent.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
-    await waitFor(() => expect(screen.getByText('admin@localhost')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('admin@localhost')).not.toHaveLength(0));
   });
 
   it('renders a forbidden state on 403', async () => {
@@ -186,7 +186,7 @@ describe('CoreProfileView account tabs', () => {
     const profileTab = within(tablist).getByRole('tab', { name: 'مشخصات حساب' });
     expect(profileTab).toHaveAttribute('aria-controls', 'account-panel-profile');
     expect(screen.getByRole('tabpanel', { name: /اطلاعات حساب|مشخصات/ })).toBeInTheDocument();
-    expect(screen.getByText('admin@localhost')).toBeInTheDocument();
+    expect(screen.getAllByText('admin@localhost')).not.toHaveLength(0);
   });
 
   it('activates the sessions panel on click and updates the URL', async () => {

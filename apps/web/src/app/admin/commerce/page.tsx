@@ -1,7 +1,7 @@
 import { CommerceHomeView } from '@/components/commerce/CommerceHomeView';
 
 export const metadata = {
-  title: 'خانهٔ تدارکات',
+  title: 'خانهٔ بازرگانی',
   robots: { index: false, follow: false },
 };
 

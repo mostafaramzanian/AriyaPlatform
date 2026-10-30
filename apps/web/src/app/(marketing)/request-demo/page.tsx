@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { PublicLayout } from '@/components/common/PublicLayout';
 import { HeroSection } from '@/components/sections/PageSections';
+import { BookDemoForm } from '@/components/forms/BookDemoForm';
 
 export const metadata: Metadata = {
   title: 'درخواست دموی سازمانی',
@@ -31,39 +32,24 @@ export default function RequestDemoPage() {
               </ul>
             </div>
 
-            <form className="card-panel p-8 md:p-10">
-              <div className="grid gap-5 md:grid-cols-2">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">نام و نام خانوادگی</label>
-                  <input className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm outline-none ring-0 focus:border-primary" placeholder="نام و نام خانوادگی" />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">ایمیل کاری</label>
-                  <input className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm outline-none ring-0 focus:border-primary" placeholder="ایمیل کاری" />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">شرکت</label>
-                  <input className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm outline-none ring-0 focus:border-primary" placeholder="نام شرکت" />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">نقش</label>
-                  <input className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm outline-none ring-0 focus:border-primary" placeholder="CTO / CIO / مدیر تحول دیجیتال" />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">صنعت</label>
-                  <input className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm outline-none ring-0 focus:border-primary" placeholder="تولید / لجستیک / انرژی" />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">مورد استفاده اولویت‌دار</label>
-                  <input className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm outline-none ring-0 focus:border-primary" placeholder="اتوماسیون گردش‌کار / یکپارچه‌سازی داده" />
-                </div>
+            {/*
+              PHASE 8.1: this slot used to hold static markup — a `<form>` whose inputs had no `name`
+              attributes and which had no action and no handler, so a visitor's answers were discarded
+              by the browser and the page gave no sign of it. It now renders the project's existing
+              `BookDemoForm`, which validates against `bookDemoFormSchema` and posts to
+              `/api/book-demo`, whose handler forwards to the platform's public lead intake
+              (`POST /api/v1/public/leads` → `core_db."Lead"`).
+            */}
+            <div className="card-panel p-8 md:p-10">
+              <div className="eyebrow mb-5">فرم درخواست</div>
+              <h2 className="text-2xl font-semibold text-foreground">اطلاعات سازمان شما</h2>
+              <p className="mt-4 text-sm leading-8 text-muted-foreground">
+                هر موردی که وارد می‌کنید در پلتفرم ثبت می‌شود تا گفتگو با زمینهٔ کافی آغاز شود. اگر موردی را نمی‌دانید، خالی بگذارید.
+              </p>
+              <div className="mt-6">
+                <BookDemoForm />
               </div>
-              <div className="mt-5">
-                <label className="mb-2 block text-sm font-medium text-foreground">اطلاعات بیشتر</label>
-                <textarea rows={4} className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm outline-none ring-0 focus:border-primary" placeholder="دربارهٔ چالشی که ارزیابی می‌کنید و نتایجی که می‌خواهید بهبود یابند بنویسید." />
-              </div>
-              <button type="submit" className="btn-primary mt-6 w-full">ثبت درخواست</button>
-            </form>
+            </div>
           </div>
         </div>
       </section>

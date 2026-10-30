@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Image from 'next/image';
 import { DropdownPanel } from '@/components/ui/dropdown-panel';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 import { useRef } from 'react';
 import {
   Save,
@@ -106,6 +107,10 @@ function ScheduledAtField({
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const surfaceRef = React.useRef<HTMLDivElement>(null);
 
+  // Escape closes the schedule popover (the platform rule); a click outside already does,
+  // through the listener below.
+  useDismissableOverlay({ open, onDismiss: () => setOpen(false) });
+
   React.useEffect(() => {
     getCalendarToday().then(setToday).catch(() => setToday(null));
   }, []);
@@ -155,13 +160,14 @@ function ScheduledAtField({
       <button
         ref={triggerRef}
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className="flex w-full h-11 items-center justify-between rounded-xl border border-border bg-secondary/60 px-3 text-sm outline-none transition focus:bg-secondary focus:ring-2 focus:ring-primary/20"
       >
-        <span className={cn('font-mono', !date && 'text-muted-foreground')}>
+        <span className={cn('font-sans', !date && 'text-muted-foreground')}>
           {toPersianDigits(displayDate)}
         </span>
-        <ChevronDown className={cn('size-4 text-muted-foreground transition-transform duration-200', open && 'rotate-180')} />
+        <ChevronDown className={cn('size-4 text-muted-foreground transition-transform duration-200', open ? 'rotate-180' : 'rotate-0')} />
       </button>
 
       <DropdownPanel
@@ -190,7 +196,7 @@ function ScheduledAtField({
                   value={toPersianDigits(time)}
                   onChange={(e) => handleTimeChange(e.target.value)}
                   placeholder="۱۴:۳۰"
-                  className="flex-1 h-9 rounded-lg border-0 bg-transparent px-2 text-left font-mono text-sm outline-none"
+                  className="flex-1 h-9 rounded-lg border-0 bg-transparent px-2 text-left font-sans text-sm outline-none"
                   dir="ltr"
                 />
                 {time && (
@@ -272,21 +278,27 @@ export function ComposerBody({
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="size-11 rounded-xl gradient-primary grid place-items-center shadow-glow">
-              <Sparkles className="size-5 text-primary-foreground" />
+              <PenLine className="size-5 text-primary-foreground" />
             </div>
             <div>
               <h1 className="text-xl lg:text-2xl font-bold tracking-tight">ایجاد نامه جدید</h1>
-              <p className="text-xs text-muted-foreground mt-0.5">نگارش، پیش‌نمایش و ارسال نامه‌ی رسمی سازمانی</p>
+              <p className="text-xs text-muted-foreground mt-0.5">نگارش، پیش‌نمایش و ارسال نامه‌ی رسمی سازمانی بر بستر اتوماسیون</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowPreview((v) => !v)}
-            className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-3 py-1.5 text-[11px] text-muted-foreground hover:bg-secondary transition"
-          >
-            {showPreview ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-            {showPreview ? 'مخفی کردن پیش‌نمایش' : 'نمایش پیش‌نمایش'}
-          </button>
+          <div className="flex items-center gap-2.5">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-medium text-emerald-400">
+              <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+              آماده نگارش
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowPreview((v) => !v)}
+              className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-1.5 text-[11px] text-muted-foreground hover:bg-secondary transition"
+            >
+              {showPreview ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+              {showPreview ? 'مخفی کردن پیش‌نمایش' : 'نمایش پیش‌نمایش'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -321,7 +333,7 @@ export function ComposerBody({
                       value={s.letterNumber}
                       onChange={(e) => s.setLetterNumber(e.target.value)}
                       placeholder="AR-1405-00001"
-                      className="w-full h-11 rounded-xl border border-border bg-secondary/60 px-3 text-sm font-mono tracking-wide outline-none transition focus:bg-secondary focus:ring-2 focus:ring-primary/20"
+                      className="w-full h-11 rounded-xl border border-border bg-secondary/60 px-3 text-sm font-sans tracking-wide outline-none transition focus:bg-secondary focus:ring-2 focus:ring-primary/20"
                     />
                   </div>
                   <p className="text-[10px] text-muted-foreground mt-1">
@@ -469,7 +481,7 @@ export function ComposerBody({
                         </div>
                       </div>
                       <div className="text-left text-[11px] text-slate-600 leading-tight">
-                        <div>شماره: <span className="font-mono font-semibold text-slate-800">{s.letterNumber.trim() || letter?.letterNumber || 'پیش‌نمایش'}</span></div>
+                        <div>شماره: <span className="font-sans font-semibold text-slate-800">{s.letterNumber.trim() || letter?.letterNumber || 'پیش‌نمایش'}</span></div>
                         <div>تاریخ: <span className="font-semibold text-slate-800">{s.scheduledAtDate ? formatJalaliLabel(parseDateKey(s.scheduledAtDate) ?? { jy: 1405, jm: 6, jd: 1 }) : formatCorrDate(new Date().toISOString())}</span></div>
                         <div>ساعت: <span className="font-semibold text-slate-800">{s.scheduledAtDate && s.scheduledAtTime ? toPersianDigits(s.scheduledAtTime) : nowFa()}</span></div>
                       </div>
@@ -620,6 +632,9 @@ function CategorySelect({ value, onChange }: { value: string; onChange: (value: 
   const [open, setOpen] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
 
+  // Escape closes the dropdown (the platform rule); outside clicks already do.
+  useDismissableOverlay({ open, onDismiss: () => setOpen(false) });
+
   React.useEffect(() => {
     function handleClick(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) setOpen(false);
@@ -709,6 +724,9 @@ function CustomSelect<M extends { cls: string; dot: string }>({
   const active = React.useMemo(() => options.find((o) => o.key === value) ?? options[0], [options, value]);
   const containerRef = React.useRef<HTMLDivElement>(null);
 
+  // Escape closes the dropdown (the platform rule); outside clicks already do.
+  useDismissableOverlay({ open, onDismiss: () => setOpen(false) });
+
   React.useEffect(() => {
     function handleClick(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -781,6 +799,13 @@ function SignatureCard({
   const isDrawingRef = useRef(false);
   const [drawing, setDrawing] = React.useState(false);
   const [hasStroke, setHasStroke] = React.useState(false);
+
+  // The platform dismissal rule: Escape and a click on the empty area around the canvas
+  // both close the drawing surface (there is no request in flight to gate it).
+  const { backdropProps } = useDismissableOverlay({
+    open: drawing,
+    onDismiss: () => setDrawing(false),
+  });
 
   const getCtx = () => {
     const c = canvasRef.current;
@@ -931,7 +956,7 @@ function SignatureCard({
         <div
           ref={modalRef}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={(e) => { if (e.target === modalRef.current) setDrawing(false); }}
+          {...backdropProps}
         >
           <div className="w-full max-w-2xl rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">

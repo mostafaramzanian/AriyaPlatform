@@ -6,12 +6,13 @@ import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { CoreApiError } from '@/lib/core-http';
 import {
   createHrUnit,
+  fetchHrOrganizationSummary,
   fetchHrOrganizationTree,
   fetchHrUnits,
   setHrUnitStatus,
   updateHrUnit,
 } from '@/lib/hr-api';
-import { node, page, tree, unit } from './hr-fixtures';
+import { node, page, summary, tree, unit } from './hr-fixtures';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
   useCorePermissions: jest.fn(),
@@ -20,6 +21,7 @@ jest.mock('@/components/core/useCorePermissions', () => ({
 jest.mock('@/lib/hr-api', () => ({
   ...jest.requireActual('@/lib/hr-api'),
   fetchHrOrganizationTree: jest.fn(),
+  fetchHrOrganizationSummary: jest.fn(),
   fetchHrUnits: jest.fn(),
   createHrUnit: jest.fn(),
   updateHrUnit: jest.fn(),
@@ -28,6 +30,9 @@ jest.mock('@/lib/hr-api', () => ({
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
 const treeMock = fetchHrOrganizationTree as jest.MockedFunction<typeof fetchHrOrganizationTree>;
+const summaryMock = fetchHrOrganizationSummary as jest.MockedFunction<
+  typeof fetchHrOrganizationSummary
+>;
 const unitsMock = fetchHrUnits as jest.MockedFunction<typeof fetchHrUnits>;
 const createMock = createHrUnit as jest.MockedFunction<typeof createHrUnit>;
 const updateMock = updateHrUnit as jest.MockedFunction<typeof updateHrUnit>;
@@ -78,6 +83,7 @@ const FORBIDDEN = 'برای مشاهده چارت سازمانی به مجوز h
 
 function settle(units = [unit()], chart = CHART) {
   treeMock.mockResolvedValue(chart);
+  summaryMock.mockResolvedValue(summary());
   unitsMock.mockResolvedValue(page(units, units.length));
 }
 
@@ -197,8 +203,9 @@ describe('HrOrganizationView', () => {
   it('answers a server 403 with the forbidden message and renders NO organization data', async () => {
     grant([READ]);
     // The grant is present on the client but the SERVER refuses: the backend stays
-    // authoritative. The screen keeps its shell — which is what makes the refusal legible —
-    // but every unit read must come back empty rather than partially populated.
+    // authoritative. Under the platform rule "no access → no partial UI" the refusal
+    // replaces the WHOLE surface — no heading, tree card, unit card, filters or rows
+    // may remain around the denial state.
     treeMock.mockRejectedValue(new CoreApiError('شما به این بخش دسترسی ندارید.', 403));
     unitsMock.mockRejectedValue(new CoreApiError('شما به این بخش دسترسی ندارید.', 403));
 
@@ -207,11 +214,11 @@ describe('HrOrganizationView', () => {
     const notice = (await screen.findAllByRole('alert'))[0];
     expect(notice).toHaveTextContent('شما به این بخش دسترسی ندارید.');
 
-    // NO DATA LEAKED: no chart node, no table, no rows, and a zero total.
+    // NO CHROME AND NO DATA: no tree, no unit card, no filters, no totals.
     expect(screen.queryByTestId('hr-org-tree')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hr-unit-table')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hr-org-node-U-100')).not.toBeInTheDocument();
-    expect(await screen.findByTestId('hr-unit-total')).toHaveTextContent('۰');
+    expect(screen.queryByTestId('hr-unit-total')).not.toBeInTheDocument();
 
     // A permission answer is not retryable, so no retry control is offered for it, and the
     // refusal must never be dressed up as a generic 500-style failure.
@@ -257,5 +264,227 @@ describe('HrOrganizationView', () => {
     // `UpdateOrganizationUnitDto` has no `code` field: sending one would be rejected outright
     // by the whitelist pipe, so the code must never appear in the payload.
     expect(updateMock.mock.calls[0][1]).not.toHaveProperty('code');
+  });
+
+  it('renders the profile columns — supervisor, headcount, location — from the unit row', async () => {
+    grant([READ]);
+    settle([
+      unit({
+        id: 'unit-1',
+        code: 'HQ-01',
+        name: 'دفتر مرکزی',
+        managerName: 'دکتر کیانی',
+        headcount: 12,
+        location: 'برج نگین، طبقه ۸',
+      }),
+    ]);
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-unit-table');
+
+    expect(screen.getByText('دکتر کیانی')).toBeInTheDocument();
+    expect(screen.getByText(`${(12).toLocaleString('fa-IR')} نفر`)).toBeInTheDocument();
+    expect(screen.getByText('برج نگین، طبقه ۸')).toBeInTheDocument();
+    // The Stitch column headers are what the table announces.
+    expect(screen.getByText('سرپرست دپارتمان')).toBeInTheDocument();
+    expect(screen.getByText('تعداد شاغلین')).toBeInTheDocument();
+    expect(screen.getByText('موقعیت فیزیکی')).toBeInTheDocument();
+  });
+
+  it('switches the chart canvas to the card grid and back', async () => {
+    grant([READ]);
+    settle();
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-org-tree');
+
+    await userEvent.click(screen.getByTestId('hr-org-view-cards'));
+    expect(screen.queryByTestId('hr-org-tree')).not.toBeInTheDocument();
+    const cards = await screen.findByTestId('hr-org-cards');
+    // Every chart unit appears once in the grid, flat.
+    expect(within(cards).getByTestId('hr-org-node-U-100')).toBeInTheDocument();
+    expect(within(cards).getByTestId('hr-org-node-U-200')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('hr-org-view-tree'));
+    expect(await screen.findByTestId('hr-org-tree')).toBeInTheDocument();
+  });
+
+  it('sends the create profile fields only when filled', async () => {
+    grant([READ, MANAGE]);
+    settle();
+    createMock.mockResolvedValue(unit({ id: 'unit-9', code: 'OPS-1', name: 'عملیات' }));
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-unit-table');
+
+    await userEvent.click(screen.getByTestId('hr-unit-create-open'));
+    await userEvent.type(byId<HTMLInputElement>('hr-unit-code'), 'OPS-1');
+    await userEvent.type(byId<HTMLInputElement>('hr-unit-name'), 'عملیات');
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-unit-kind'), 'OPERATIONAL');
+    await userEvent.type(byId<HTMLInputElement>('hr-unit-manager'), 'مهندس احمدی');
+    await userEvent.type(byId<HTMLInputElement>('hr-unit-budget'), '1400000000');
+    await userEvent.click(screen.getByTestId('hr-unit-create-submit'));
+
+    await waitFor(() =>
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: 'OPS-1',
+          name: 'عملیات',
+          kind: 'OPERATIONAL',
+          managerName: 'مهندس احمدی',
+          monthlyBudget: '1400000000',
+        }),
+      ),
+    );
+    // Untouched optional fields are absent — the API's absent-means-unset rule.
+    expect(createMock.mock.calls[0][0]).not.toHaveProperty('location');
+  });
+
+  it('clears a profile label with an explicit null on update', async () => {
+    grant([READ, MANAGE]);
+    settle([
+      unit({
+        id: 'unit-4',
+        code: 'U-200',
+        name: 'مالی',
+        managerName: 'دکتر کیانی',
+      }),
+    ]);
+    updateMock.mockResolvedValue(unit({ id: 'unit-4', code: 'U-200', name: 'مالی' }));
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-unit-table');
+
+    await userEvent.click(screen.getByTestId('hr-unit-select-row-U-200'));
+    await userEvent.click(await screen.findByTestId('hr-unit-edit-open'));
+    await userEvent.clear(byId<HTMLInputElement>('hr-unit-manager'));
+    await userEvent.click(screen.getByTestId('hr-unit-edit-submit'));
+
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledWith(
+        'unit-4',
+        expect.objectContaining({ name: 'مالی', managerName: null }),
+      ),
+    );
+  });
+
+  it('collapses and re-expands a branch through its دپارتمان تابعه badge', async () => {
+    grant([READ]);
+    settle();
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-org-tree');
+    expect(screen.getByTestId('hr-org-node-U-110')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('hr-org-collapse-U-100'));
+    expect(screen.queryByTestId('hr-org-node-U-110')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hr-org-node-U-120')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('hr-org-collapse-U-100'));
+    expect(screen.getByTestId('hr-org-node-U-110')).toBeInTheDocument();
+  });
+
+  it('folds every branch with جمع‌کردن همه and restores them with گسترش همه', async () => {
+    grant([READ]);
+    settle();
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-org-tree');
+
+    await userEvent.click(screen.getByTestId('hr-org-collapse-all'));
+    expect(screen.queryByTestId('hr-org-node-U-110')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('hr-org-expand-all'));
+    expect(screen.getByTestId('hr-org-node-U-110')).toBeInTheDocument();
+  });
+
+  it('limits the rendered depth with the سطح نمایش pills', async () => {
+    grant([READ]);
+    settle(
+      [unit()],
+      tree([
+        node({
+          id: 'unit-1',
+          code: 'U-100',
+          name: 'فناوری اطلاعات',
+          children: [
+            node({
+              id: 'unit-2',
+              code: 'U-110',
+              name: 'توسعه نرم‌افزار',
+              parentId: 'unit-1',
+              children: [
+                node({ id: 'unit-3', code: 'U-111', name: 'فرانت‌اند', parentId: 'unit-2' }),
+              ],
+            }),
+          ],
+        }),
+      ]),
+    );
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-org-tree');
+    expect(screen.getByTestId('hr-org-node-U-111')).toHaveAttribute('data-depth', '2');
+
+    await userEvent.click(screen.getByTestId('hr-org-depth-2'));
+    expect(screen.queryByTestId('hr-org-node-U-111')).not.toBeInTheDocument();
+    expect(screen.getByTestId('hr-org-node-U-110')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('hr-org-depth-3'));
+    expect(screen.getByTestId('hr-org-node-U-111')).toBeInTheDocument();
+  });
+
+  it('zooms the canvas with +/− and reports the percent', async () => {
+    grant([READ]);
+    settle();
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-org-tree');
+    expect(screen.getByTestId('hr-org-zoom-level')).toHaveTextContent('۱۰۰٪');
+
+    await userEvent.click(screen.getByTestId('hr-org-zoom-in'));
+    expect(screen.getByTestId('hr-org-zoom-level')).toHaveTextContent('۱۱۰٪');
+    await userEvent.click(screen.getByTestId('hr-org-zoom-out'));
+    await userEvent.click(screen.getByTestId('hr-org-zoom-out'));
+    expect(screen.getByTestId('hr-org-zoom-level')).toHaveTextContent('۹۰٪');
+  });
+
+  it('highlights chart-search matches and dims the rest without removing nodes', async () => {
+    grant([READ]);
+    settle();
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-org-tree');
+
+    await userEvent.type(screen.getByTestId('hr-org-chart-search'), 'زیرساخت');
+    // The match is still rendered and ringed; the non-matching sibling is dimmed, not pruned.
+    expect(screen.getByTestId('hr-org-select-U-120')).not.toHaveClass('opacity-40');
+    expect(screen.getByTestId('hr-org-select-U-200')).toHaveClass('opacity-40');
+    expect(screen.getByTestId('hr-org-node-U-200')).toBeInTheDocument();
+  });
+
+  it('links the chart header and hero to the full-size studio route', async () => {
+    grant([READ]);
+    settle();
+
+    render(<HrOrganizationView />);
+    await screen.findByTestId('hr-org-tree');
+
+    expect(screen.getByTestId('hr-org-open-studio')).toHaveAttribute(
+      'href',
+      '/admin/hr/organization/chart',
+    );
+    expect(screen.getByTestId('hr-org-open-studio-hero')).toHaveAttribute(
+      'href',
+      '/admin/hr/organization/chart',
+    );
+    expect(screen.getByTestId('hr-org-minimap')).toBeInTheDocument();
+
+    // With a unit selected, the studio opens focused on that unit.
+    await userEvent.click(screen.getByTestId('hr-org-select-U-100'));
+    expect(screen.getByTestId('hr-org-open-studio')).toHaveAttribute(
+      'href',
+      '/admin/hr/organization/chart?unit=U-100',
+    );
   });
 });

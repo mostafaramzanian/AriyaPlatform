@@ -26,6 +26,8 @@ import {
   commerceReceivingStatusTone,
   commerceReturnStateLabel,
   commerceReturnStateTone,
+  commerceSupplierStatusLabel,
+  commerceSupplierStatusTone,
   type CommerceTone,
 } from '@/lib/commerce-labels';
 
@@ -85,6 +87,15 @@ export function CommerceDocumentStatusBadge({ status }: { status: CommerceDocume
   return (
     <CommerceBadge tone={commerceDocumentStatusTone(status)} testId={`commerce-document-status-${status}`}>
       {commerceDocumentStatusLabel(status)}
+    </CommerceBadge>
+  );
+}
+
+/** A supplier's retirement state — ACTIVE reads as ok, INACTIVE as muted. */
+export function CommerceSupplierStatusBadge({ status }: { status: string }) {
+  return (
+    <CommerceBadge tone={commerceSupplierStatusTone(status)} testId={`commerce-supplier-status-${status}`}>
+      {commerceSupplierStatusLabel(status)}
     </CommerceBadge>
   );
 }
@@ -323,6 +334,9 @@ export function CommercePagination({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const hasPrevious = page > 1;
   const hasNext = page < totalPages;
+
+  // A one-page pager is furniture — render nothing until a second page exists.
+  if (totalPages <= 1) return null;
 
   return (
     <nav

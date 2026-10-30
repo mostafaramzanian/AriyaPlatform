@@ -9,42 +9,65 @@ import { Textarea } from '@/components/ui/textarea';
 import { bookDemoFormSchema, type BookDemoFormData } from '@/lib/validation';
 import { Alert } from '@/components/ui/alert';
 
+const EMPTY_FORM: Partial<BookDemoFormData> = { companySize: '11-50', timeline: 'exploring' };
+
+/**
+ * PHASE 8.1 — what this form says when something goes wrong.
+ *
+ * Before this phase the form could not fail: `/api/book-demo` answered `{ success: true }` after
+ * logging the payload, so a request that reached nobody still produced "درخواست دموی سازمانی ارسال
+ * شد!". The handler now reports what happened, and these two messages are the honest replacements —
+ * one for input the server refused, one for a server that could not be reached. Neither claims the
+ * request was received, and neither promises a response time the business has not published.
+ */
+const VALIDATION_MESSAGE = 'اطلاعات فرم کامل یا معتبر نیست. لطفاً موارد لازم را بررسی کنید.';
+const NETWORK_MESSAGE = 'ارسال درخواست انجام نشد. لطفاً چند لحظه بعد دوباره تلاش کنید.';
+const FALLBACK_SUCCESS = 'درخواست شما ثبت شد. تیم آریا برای هماهنگی گام بعدی با شما تماس می‌گیرد.';
+
 export function BookDemoForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
-  const [formData, setFormData] = useState<Partial<BookDemoFormData>>({
-    companySize: '11-50',
-    timeline: 'exploring',
-  });
+  const [successMessage, setSuccessMessage] = useState('');
+  const [formData, setFormData] = useState<Partial<BookDemoFormData>>(EMPTY_FORM);
+  /**
+   * HONEYPOT. Kept OUTSIDE `formData` on purpose: it is not part of the form's contract, so it must
+   * not be validated by the schema and must not appear in `BookDemoFormData`. A human never sees or
+   * fills it; the API stores nothing when it arrives non-empty.
+   */
+  const [honeypot, setHoneypot] = useState('');
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setLoading(true);
     setError('');
 
-    try {
-      const validated = bookDemoFormSchema.parse(formData);
+    const parsed = bookDemoFormSchema.safeParse(formData);
 
+    if (!parsed.success) {
+      setError(VALIDATION_MESSAGE);
+      return;
+    }
+
+    setLoading(true);
+
+    try {
       const response = await fetch('/api/book-demo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(validated),
+        body: JSON.stringify({ ...parsed.data, companyWebsite: honeypot }),
       });
+
+      const payload = (await response.json().catch(() => null)) as { message?: string } | null;
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Failed to book demo');
+        setError(payload?.message || NETWORK_MESSAGE);
+        return;
       }
 
-      setSuccess(true);
-      setFormData({
-        companySize: '11-50',
-        timeline: 'exploring',
-      });
-      setTimeout(() => setSuccess(false), 5000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error booking demo');
+      setSuccessMessage(payload?.message || FALLBACK_SUCCESS);
+      setFormData(EMPTY_FORM);
+      setHoneypot('');
+    } catch {
+      setError(NETWORK_MESSAGE);
     } finally {
       setLoading(false);
     }
@@ -57,9 +80,16 @@ export function BookDemoForm() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   }
 
-  if (success) {
+  if (successMessage) {
     return (
-      <Alert type="success" message="درخواست دموی سازمانی ارسال شد! تیم ما در طی 24 ساعت برای تأیید زمان دموی شما تماس خواهد گرفت." />
+      <div className="space-y-4">
+        <Alert type="success" message={successMessage} />
+        {/* `Button` in this project takes no `variant` prop (see components/ui/button.tsx), so the
+            "submit another" action is the same button with an explicit handler. */}
+        <Button type="button" onClick={() => setSuccessMessage('')}>
+          ثبت درخواست دیگر
+        </Button>
+      </div>
     );
   }
 
@@ -121,6 +151,13 @@ export function BookDemoForm() {
           value={formData.jobTitle || ''}
           onChange={handleChange}
         />
+        <Input
+          label="صنعت"
+          name="industry"
+          placeholder="تولید / لجستیک / انرژی"
+          value={formData.industry || ''}
+          onChange={handleChange}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
@@ -162,6 +199,25 @@ export function BookDemoForm() {
         rows={4}
       />
 
+      {/*
+        HONEYPOT. Off-screen, out of the tab order and hidden from assistive technology, so it is
+        unreachable by a person using a keyboard or a screen reader and invisible to a mouse user.
+        Automated submitters fill every field they find; the API then stores nothing and still
+        answers "accepted", which tells a bot nothing about why it failed.
+      */}
+      <div aria-hidden="true" className="absolute h-px w-px overflow-hidden opacity-0">
+        <label htmlFor="demo-company-website">وب‌سایت شرکت</label>
+        <input
+          id="demo-company-website"
+          name="companyWebsite"
+          type="text"
+          tabIndex={-1}
+          autoComplete="off"
+          value={honeypot}
+          onChange={(e) => setHoneypot(e.target.value)}
+        />
+      </div>
+
       {error && <Alert type="error" message={error} />}
 
       <Button
@@ -169,11 +225,16 @@ export function BookDemoForm() {
         disabled={loading}
         className="w-full sm:w-auto"
       >
-        {loading ? 'در حال رزرو...' : 'رزرو دموی سازمانی'}
+        {loading ? 'در حال ارسال...' : 'ثبت درخواست دمو'}
       </Button>
 
+      {/*
+        No response-time promise. The form previously stated "در طی 24 ساعت", which is a service
+        commitment the business had not published anywhere; until one is agreed, the honest sentence
+        describes what happens (we contact you to arrange the demo) and not how fast.
+      */}
       <p className="text-sm text-muted-foreground">
-        ما در طی 24 ساعت برای تأیید زمان دموی شما تماس خواهیم گرفت.
+        پس از ثبت درخواست، تیم آریا برای هماهنگی زمان دمو با شما تماس می‌گیرد.
       </p>
     </form>
   );

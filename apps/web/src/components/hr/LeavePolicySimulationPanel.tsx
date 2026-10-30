@@ -15,6 +15,7 @@ import {
   type HrSimulatedLimitGrounds,
   type HrSimulationExplanation,
 } from '@/lib/hr-leave-policy-api';
+import { JalaliDateInput } from '@/components/ui/jalali-date-input';
 
 /**
  * Phase 54-I (§13, §14, §27, §32): the SIMULATION PANEL.
@@ -217,10 +218,9 @@ export function LeavePolicySimulationPanel({
           <label className="text-xs text-muted-foreground" htmlFor="hr-sim-from">
             شروع بازه درخواست (اختیاری)
           </label>
-          <input
+          <JalaliDateInput
             id="hr-sim-from"
             data-testid="hr-sim-from"
-            type="date"
             className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
             value={form.requestedFrom}
             onChange={(event) => set('requestedFrom', event.target.value)}
@@ -231,10 +231,9 @@ export function LeavePolicySimulationPanel({
           <label className="text-xs text-muted-foreground" htmlFor="hr-sim-to">
             پایان بازه درخواست (اختیاری)
           </label>
-          <input
+          <JalaliDateInput
             id="hr-sim-to"
             data-testid="hr-sim-to"
-            type="date"
             className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
             value={form.requestedTo}
             onChange={(event) => set('requestedTo', event.target.value)}

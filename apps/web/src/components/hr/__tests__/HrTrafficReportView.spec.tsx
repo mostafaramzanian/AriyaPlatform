@@ -238,9 +238,10 @@ describe('HrTrafficReportView', () => {
 
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-traffic-date-mode'), 'range');
 
-    // The control's own value is the wire value, so no timezone can shift a bound by a day.
-    expect(byId<HTMLInputElement>('hr-traffic-from')).toHaveAttribute('type', 'date');
-    expect(byId<HTMLInputElement>('hr-traffic-to')).toHaveAttribute('type', 'date');
+    // The Jalali picker's emitted value IS the wire value (`YYYY-MM-DD`), so no
+    // timezone can shift a bound by a day.
+    expect(byId<HTMLInputElement>('hr-traffic-from')).toHaveAttribute('role', 'combobox');
+    expect(byId<HTMLInputElement>('hr-traffic-to')).toHaveAttribute('role', 'combobox');
   });
 
   // -- What a row says, and what it must NOT say ----------------------------------------------

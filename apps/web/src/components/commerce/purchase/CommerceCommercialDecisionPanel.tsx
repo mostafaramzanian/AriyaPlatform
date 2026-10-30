@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 import {
   COMMERCE_APPROVAL_DECISIONS,
   submitCommerceCommercialDecision,
@@ -121,12 +122,15 @@ export function CommerceCommercialDecisionPanel({
     }
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Escape' && !pending) {
-      event.stopPropagation();
-      onClose();
-    }
-  };
+  /*
+   * THE PLATFORM DISMISSAL RULE, panel edition: Escape closes the panel (bound on
+   * `document`, so it works wherever focus sits) — but ONLY while the panel is the topmost
+   * popup. The consequence confirmation it raises is a LATER layer, so an Escape pressed
+   * there dismisses the confirmation and leaves the panel, the chosen decision and the
+   * typed comment exactly where they were. `pending` gates it: a decision request that is
+   * already in flight is never abandoned by a keypress.
+   */
+  useDismissableOverlay({ open: true, disabled: pending, onDismiss: onClose });
 
   // The live record moved (decided elsewhere, or our own success just landed).
   if (effective.status !== 'PENDING') {
@@ -136,7 +140,6 @@ export function CommerceCommercialDecisionPanel({
         tabIndex={-1}
         data-testid="commerce-decision-panel"
         aria-labelledby="commerce-decision-title"
-        onKeyDown={handleKeyDown}
         className="rounded-2xl border border-primary/30 bg-primary/5 p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -174,7 +177,6 @@ export function CommerceCommercialDecisionPanel({
       tabIndex={-1}
       data-testid="commerce-decision-panel"
       aria-labelledby="commerce-decision-title"
-      onKeyDown={handleKeyDown}
       className="rounded-2xl border border-primary/30 bg-primary/5 p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">

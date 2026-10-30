@@ -18,6 +18,7 @@ import {
   fetchHrOrganizationSummary,
   fetchHrOrganizationTree,
   fetchHrPositions,
+  fetchNextHrEmployeeCode,
   hrAttendanceDayLabel,
   hrAttendanceSourceLabel,
   hrAttendanceSourceTone,
@@ -46,20 +47,23 @@ import {
   setHrUnitStatus,
   terminateHrEmployee,
   updateHrEmployee,
+  uploadHrLeaveAttachment,
 } from '../hr-api';
 import * as hrApi from '../hr-api';
-import { coreGet, corePatch, corePost } from '../core-http';
+import { coreGet, corePatch, corePost, corePostForm } from '../core-http';
 
 jest.mock('../core-http', () => ({
   ...jest.requireActual('../core-http'),
   coreGet: jest.fn(),
   corePost: jest.fn(),
   corePatch: jest.fn(),
+  corePostForm: jest.fn(),
 }));
 
 const getMock = coreGet as jest.MockedFunction<typeof coreGet>;
 const postMock = corePost as jest.MockedFunction<typeof corePost>;
 const patchMock = corePatch as jest.MockedFunction<typeof corePatch>;
+const postFormMock = corePostForm as jest.MockedFunction<typeof corePostForm>;
 
 afterEach(() => {
   jest.clearAllMocks();
@@ -199,6 +203,16 @@ describe('HR write endpoints', () => {
     expect(postMock).toHaveBeenLastCalledWith('/hr/employees/emp-1/rehire', rehire);
   });
 
+  it('reads the next auto-generated code from the literal route, never a parameterised one', async () => {
+    getMock.mockResolvedValue({ employeeCode: 'EMP-1405-1008' });
+
+    const suggestion = await fetchNextHrEmployeeCode();
+
+    // A literal segment: if it were `/hr/employees/:id` the UUID pipe would swallow it.
+    expect(getMock).toHaveBeenLastCalledWith('/hr/employees/next-code');
+    expect(suggestion).toEqual({ employeeCode: 'EMP-1405-1008' });
+  });
+
   it('exposes no way to type TERMINATED as an ordinary status edit', async () => {
     patchMock.mockResolvedValue({} as never);
 
@@ -293,22 +307,30 @@ describe('HR attendance contract', () => {
     expect(getMock).toHaveBeenLastCalledWith('/hr/attendance');
   });
 
-  it('exposes no punch write and no self-service read', () => {
-    // The routes exist; this client deliberately has no function for them, because no Aria
-    // screen offers a punch yet and `/hr/attendance/me` does not exist server-side (the
-    // controller states its absence as design). A helper for either would be a request that
-    // 403s or 404s, so the absence is pinned.
+  it('exposes no punch write, and pins the attendance reads it does expose', () => {
+    // `POST /hr/attendance/clock-in`, `POST /hr/attendance/adjustments` and
+    // `POST /hr/attendance/:id/clock-out` all EXIST server-side, but this client deliberately
+    // has no helper for any of them: no Aria screen offers a punch, so a helper would be a
+    // request no screen makes. That absence is what is pinned here.
+    //
+    // WHAT IS EXPOSED, and why this list is longer than it was: the register read, the
+    // SELF-service read and the visibility-policy surface all arrived by later phases and are
+    // real routes — `GET /hr/attendance/me` (`attendance.controller.ts`), and
+    // `GET`/`PUT /hr/attendance-visibility-policies` (`attendance-visibility.controller.ts`).
+    // The list is exhaustive over the runtime surface, so a further addition has to be a
+    // deliberate edit to this list rather than a quiet export no phase declared.
     const exported = Object.keys(hrApi);
     expect(exported.filter((name) => /clockIn|clockOut|adjust/i.test(name))).toEqual([]);
     expect(exported.filter((name) => /Attendance/i.test(name))).toEqual([
-      // The read, its query builder, the source vocabulary and the three presenters — and
-      // nothing else.
       'HR_ATTENDANCE_SOURCES',
       'buildAttendanceQuery',
       'fetchHrAttendance',
+      'fetchHrAttendanceVisibilityPolicies',
+      'fetchMyHrAttendance',
       'hrAttendanceDayLabel',
       'hrAttendanceSourceLabel',
       'hrAttendanceSourceTone',
+      'upsertHrAttendanceVisibilityPolicy',
     ]);
   });
 
@@ -417,17 +439,22 @@ describe('HR leave contract', () => {
     expect(getMock).toHaveBeenLastCalledWith('/hr/leave-types?status=ACTIVE');
   });
 
-  it('exposes no approval WRITE, no balance and no delete on the leave client', () => {
+  it('exposes no approval WRITE and no delete on the leave client', () => {
     // Every one of these is absent because it names an ACT, not a state: the decision
-    // surface is `hr-leave-approval-api.ts` (approve/reject of a live flow), no day count
-    // exists (which days of a range are WORKING days is a question for the shift calendar,
-    // §13), and no delete exists on either register surface — a request is withdrawn and a
-    // type is retired. A helper for any of them would let a screen promise something this
-    // client cannot perform.
+    // surface is `hr-leave-approval-api.ts` (approve/reject of a live flow), and no delete
+    // exists on either register surface — a request is withdrawn and a type is retired. A
+    // helper for any of them would let a screen promise something this client cannot perform.
+    //
+    // A DAY COUNT DOES EXIST NOW, and `balance` has left this filter for that reason:
+    // `fetchMyHrLeaveBalance` reads `GET /hr/leave-requests/me/balance`, where the SERVER
+    // evaluates the tenant's published policy (§16 — a limit is `typed policy data that is
+    // EVALUATED, never a stored counter`) instead of this client doing arithmetic over rows.
+    // The approval-queue READ (`fetchMyLeaveApprovals`) is the other arrival, and it is a
+    // read of a live flow rather than the approve/reject write this test forbids.
     const exported = Object.keys(hrApi);
-    expect(exported.filter((name) => /approve|reject|balance|duration|entitlement/i.test(name))).toEqual(
-      []
-    );
+    expect(
+      exported.filter((name) => /approve|reject|duration|entitlement/i.test(name))
+    ).toEqual([]);
     expect(exported.filter((name) => /deleteHrLeave|removeHrLeave/i.test(name))).toEqual([]);
 
     // What IS exported as a VALUE, named exhaustively — so a later addition has to be a
@@ -460,6 +487,38 @@ describe('HR leave contract', () => {
       'hrLeaveRequestStatusTone',
       'setHrLeaveTypeStatus',
     ]);
+  });
+
+  it('uploads the evidence file through core-http, not a hand-rolled fetch', async () => {
+    // The ONE multipart call on this client, and the contract is that it uses the SHARED
+    // session mechanism like every other mutation on the file. The regression this guards is
+    // the one that was actually there: a bare `fetch` reading `NEXT_PUBLIC_API_URL`, reading the
+    // token out of `localStorage` itself, bypassing the shared 401/403 mapping — and the only
+    // place in the whole client that touched `process.env`. Two HR suites detect that class of
+    // bypass by scanning production sources for environment reads; this test detects it by
+    // construction, at the call.
+    postFormMock.mockResolvedValue({
+      id: 'att-1',
+      fileName: 'evidence.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 12,
+    });
+
+    const file = new File(['evidence'], 'evidence.pdf', { type: 'application/pdf' });
+    const saved = await uploadHrLeaveAttachment('req-1', file);
+
+    expect(postFormMock).toHaveBeenCalledTimes(1);
+    const [path, body] = postFormMock.mock.calls[0];
+    expect(path).toBe('/hr/leave-requests/req-1/attachment');
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('file')).toBe(file);
+    // The bytes are the server's to hold: only the identifying row comes back, unwrapped.
+    expect(saved).toEqual({
+      id: 'att-1',
+      fileName: 'evidence.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 12,
+    });
   });
 
   it('words each state as a Persian label, with colour as the second channel only', () => {

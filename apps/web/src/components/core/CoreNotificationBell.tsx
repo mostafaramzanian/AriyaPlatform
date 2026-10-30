@@ -19,6 +19,7 @@ import {
 } from '@/lib/notifications-api';
 import { cn } from '@/lib/utils';
 import { CoreEmpty, CoreError, CoreLoading } from './CoreStates';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 
 /**
  * Phase 49E: header notification bell + unread badge + panel.
@@ -46,6 +47,12 @@ const POLL_INTERVAL_MS = 60_000;
 export function CoreNotificationBell() {
   const [open, setOpen] = React.useState(false);
   const [unreadCount, setUnreadCount] = React.useState(0);
+  /**
+   * The count the user last SAW by opening the panel. The bell shakes while
+   * `unreadCount > seenCount` — a NEW notification re-arms the shake, opening
+   * the panel silences it until the next one arrives.
+   */
+  const [seenCount, setSeenCount] = React.useState(0);
 
   const [items, setItems] = React.useState<NotificationItem[]>([]);
   const [isLoading, setIsLoading] = React.useState(false);
@@ -79,6 +86,8 @@ export function CoreNotificationBell() {
       });
   }, []);
 
+  const realtimeVersion = useRealtimeVersion('notifications');
+
   React.useEffect(() => {
     void refreshCount();
 
@@ -86,10 +95,18 @@ export function CoreNotificationBell() {
       void refreshCount();
     }, POLL_INTERVAL_MS);
     return () => clearInterval(handle);
-  }, [refreshCount]);
+  }, [refreshCount, realtimeVersion]);
 
   // The list is fetched only while the panel is open. Arming happens in the
   // open handler below (same commit), so this effect only settles.
+  //
+  // Phase 7.16.3: `realtimeVersion` is a dependency too, so a
+  // `notification.created` frame re-reads the list of an ALREADY-OPEN panel and
+  // swaps the rows in place. The frame-driven re-run deliberately does NOT
+  // re-arm `isLoading`: that would flash a spinner over rows the user is
+  // reading, and re-arming from an effect body is what
+  // `react-hooks/set-state-in-effect` forbids. The settle callback below swaps
+  // the rows when the authorized read lands.
   React.useEffect(() => {
     if (!open) return;
 
@@ -117,7 +134,7 @@ export function CoreNotificationBell() {
     return () => {
       cancelled = true;
     };
-  }, [open, reloadToken]);
+  }, [open, reloadToken, realtimeVersion]);
 
   // Outside click / Escape close, matching the user menu behaviour.
   React.useEffect(() => {
@@ -183,6 +200,7 @@ export function CoreNotificationBell() {
           if (!open) {
             setIsLoading(true);
             setError(null);
+            setSeenCount(unreadCount);
           }
           setOpen((value) => !value);
         }}
@@ -192,7 +210,10 @@ export function CoreNotificationBell() {
         data-testid="notification-bell"
         className="relative flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Bell className="h-5 w-5" aria-hidden="true" />
+        <Bell
+          className={cn('h-5 w-5', unreadCount > seenCount && !open && 'animate-bell-shake')}
+          aria-hidden="true"
+        />
         {badge && (
           <span
             data-testid="notification-badge"

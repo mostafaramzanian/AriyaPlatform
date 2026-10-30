@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -360,6 +360,35 @@ describe('HrAttendanceView', () => {
     expect(screen.queryByTestId('hr-attendance-range-filter')).not.toBeInTheDocument();
   });
 
+  /**
+   * THE PLATFORM POPUP RULE (docs/PLATFORM-POPUP-DISMISSAL.md) on the day popover, which
+   * previously had NEITHER dismissal path. Escape is bound on `document`; the empty area is
+   * any click OUTSIDE the filter — and a click inside it (on the calendar) never closes it.
+   */
+  it('closes the day popover on Escape and on a click outside it — never on a click inside', async () => {
+    render(<HrAttendanceView />);
+    await screen.findByTestId('hr-attendance-table');
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-attendance-date-mode'), 'day');
+
+    const trigger = screen.getByTestId('hr-attendance-day-open');
+    const open = async () => {
+      await userEvent.click(trigger);
+      await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
+    };
+
+    await open();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+
+    await open();
+    fireEvent.mouseDown(screen.getByTestId('hr-attendance-table'));
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+
+    await open();
+    fireEvent.mouseDown(screen.getByTestId('hr-attendance-day-filter'));
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('sends a Gregorian range as from/to without converting it to a timestamp', async () => {
     render(<HrAttendanceView />);
     await screen.findByTestId('hr-attendance-table');
@@ -369,10 +398,10 @@ describe('HrAttendanceView', () => {
     const from = byId<HTMLInputElement>('hr-attendance-from');
     const to = byId<HTMLInputElement>('hr-attendance-to');
 
-    // `type="date"` is the `YYYY-MM-DD` control: the value the operator picks is the wire
-    // value, so nothing here can shift a day through a timezone.
-    expect(from).toHaveAttribute('type', 'date');
-    expect(to).toHaveAttribute('type', 'date');
+    // The Jalali picker still emits `YYYY-MM-DD` on the wire — an ISO day typed
+    // or pasted passes through unchanged, so nothing can shift a day by timezone.
+    expect(from).toHaveAttribute('role', 'combobox');
+    expect(to).toHaveAttribute('role', 'combobox');
 
     await userEvent.type(from, '2026-09-01');
     await userEvent.type(to, '2026-09-30');

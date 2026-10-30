@@ -122,7 +122,9 @@ describe('CommerceSettingsView', () => {
     render(<CommerceSettingsView />);
 
     const view = await screen.findByTestId('commerce-settings-view');
-    expect(within(view).getByRole('heading', { name: 'تدارکات و فرآیند خرید' })).toBeInTheDocument();
+    expect(
+      within(view).getByRole('heading', { name: 'بازرگانی و فرآیند خرید' })
+    ).toBeInTheDocument();
     expect(within(view).getByTestId('commerce-settings-nav-overview')).toHaveAttribute(
       'aria-current',
       'true'

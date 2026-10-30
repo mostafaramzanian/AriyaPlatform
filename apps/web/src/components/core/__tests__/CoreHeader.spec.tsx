@@ -19,7 +19,7 @@ describe('CoreHeader user menu', () => {
 
   function renderHeader() {
     return render(
-      <CoreHeader title="خانه" email="admin@test.local" onLogout={onLogout} onOpenMobileNav={jest.fn()} />,
+      <CoreHeader email="admin@test.local" onLogout={onLogout} onOpenMobileNav={jest.fn()} />,
     );
   }
 

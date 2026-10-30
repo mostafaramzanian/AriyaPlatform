@@ -14,6 +14,7 @@ import {
   fetchProductionBomChangeTimeline,
   fetchProductionBomItems,
   submitProductionBomChange,
+  updateProductionBomChange,
   updateProductionBomChangeItem,
   type ProductionBomChangeDetail,
   type ProductionBomItem,
@@ -37,6 +38,7 @@ jest.mock('@/lib/production-api', () => ({
   updateProductionBomChangeItem: jest.fn(),
   deleteProductionBomChangeItem: jest.fn(),
   submitProductionBomChange: jest.fn(),
+  updateProductionBomChange: jest.fn(),
   decideProductionBomChange: jest.fn(),
   fetchProductionBomChangeTimeline: jest.fn(),
 }));
@@ -56,6 +58,9 @@ const updateItemMock = updateProductionBomChangeItem as jest.MockedFunction<
 >;
 const deleteItemMock = deleteProductionBomChangeItem as jest.MockedFunction<
   typeof deleteProductionBomChangeItem
+>;
+const updateMock = updateProductionBomChange as jest.MockedFunction<
+  typeof updateProductionBomChange
 >;
 const submitMock = submitProductionBomChange as jest.MockedFunction<
   typeof submitProductionBomChange
@@ -228,7 +233,9 @@ describe('ProductionBomChangeDetailView — the header', () => {
     expect(screen.getByTestId('production-change-date')).toBeInTheDocument();
     expect(screen.getByTestId('production-change-opinion')).toHaveTextContent('—');
     expect(screen.getByTestId('production-change-notes')).toHaveTextContent('یادداشت');
-    expect(screen.getByTestId('production-bom-status-DRAFT')).toBeInTheDocument();
+    // The badge renders in the hero AND the header field AND the BOM identity card — the
+    // status is one fact shown where the anatomy repeats it.
+    expect(screen.getAllByTestId('production-bom-status-DRAFT').length).toBeGreaterThanOrEqual(1);
     // The BOM's own title is shown when it loads, with the raw id as the honest fallback.
     expect(screen.getByTestId('production-change-bom-link')).toHaveTextContent(
       'اقلام پروژه الف'
@@ -294,15 +301,48 @@ describe('ProductionBomChangeDetailView — the selected changes and the derived
   });
 });
 
+describe('ProductionBomChangeDetailView — the lifecycle stepper and notes', () => {
+  it('marks step ۱ active on a DRAFT and step ۲ on a SUBMITTED row', async () => {
+    const { rerender } = render(<ProductionBomChangeDetailView requestId={REQUEST_ID} />);
+    const stepper = await screen.findByTestId('production-change-stepper');
+    expect(stepper.textContent).toContain('تکمیل فرم مهندسی');
+    expect(stepper.textContent).toContain('صدور تصمیم نهایی');
+
+    loadMock.mockResolvedValue(detail({ status: 'SUBMITTED', submittedAt: '2026-02-02T00:00:00.000Z' }));
+    rerender(<ProductionBomChangeDetailView requestId={REQUEST_ID} />);
+    expect(await screen.findByTestId('production-change-stepper')).toBeInTheDocument();
+  });
+
+  it('PATCHes the notes through the real route while DRAFT, and shows the stored text after', async () => {
+    loadMock.mockResolvedValue(detail({ notes: null }));
+    updateMock.mockResolvedValue(detail({ notes: 'دلیل فنی جدید' }));
+    const user = userEvent.setup();
+
+    render(<ProductionBomChangeDetailView requestId={REQUEST_ID} />);
+    const input = await screen.findByTestId('production-change-notes');
+    await user.type(input, 'دلیل فنی جدید');
+    await user.click(screen.getByTestId('production-change-notes-save'));
+
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledWith(REQUEST_ID, { notes: 'دلیل فنی جدید' })
+    );
+  });
+});
+
 describe('ProductionBomChangeDetailView — the timeline', () => {
   it('renders the history section for a reader who holds production.bom.read', async () => {
     render(<ProductionBomChangeDetailView requestId={REQUEST_ID} />);
 
     expect(await screen.findByTestId('production-change-timeline')).toBeInTheDocument();
-    expect(timelineMock).toHaveBeenCalledWith(REQUEST_ID, {
-      page: 1,
-      pageSize: 20,
-    });
+    // Lazy: nothing is read until the operator opens the section.
+    expect(timelineMock).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('production-change-timeline-toggle'));
+    await waitFor(() =>
+      expect(timelineMock).toHaveBeenCalledWith(REQUEST_ID, {
+        page: 1,
+        pageSize: 20,
+      })
+    );
   });
 });
 

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { PublicLayout } from '@/components/common/PublicLayout';
 import { getPostBySlug } from '@/lib/blog-api';
 import { SimpleMarkdown } from '@/lib/simple-markdown';
+import { BlogLiveRefresh } from '@/components/marketing/BlogLiveRefresh';
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -38,6 +39,7 @@ export default async function BlogPostPage({ params }: Props) {
 
   return (
     <PublicLayout>
+      <BlogLiveRefresh />
       <article className="section-shell">
         <div className="container-shell">
           <div className="mx-auto max-w-3xl">

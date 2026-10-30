@@ -270,4 +270,22 @@ describe('CoreNotificationBell', () => {
       expect(call).toHaveLength(0);
     }
   });
+
+  it('shakes while unread exceed the seen count and stops once the panel opens', async () => {
+    countMock.mockResolvedValue({ count: 2 });
+    listMock.mockResolvedValue({ items: [], hasMore: false });
+
+    render(<CoreNotificationBell />);
+
+    const bell = screen.getByTestId('notification-bell');
+    await waitFor(() =>
+      expect(bell.querySelector('svg')).toHaveClass('animate-bell-shake'),
+    );
+
+    // Opening the panel records the seen count — the shake stops immediately.
+    await userEvent.click(bell);
+    await waitFor(() =>
+      expect(bell.querySelector('svg')).not.toHaveClass('animate-bell-shake'),
+    );
+  });
 });

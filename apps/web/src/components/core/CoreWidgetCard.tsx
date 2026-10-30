@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import type { LucideIcon } from 'lucide-react';
+import { ArrowLeft, type LucideIcon } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { cn } from '@/lib/utils';
 
@@ -29,6 +29,10 @@ export interface CoreWidgetCardProps {
   id: string;
   title: string;
   icon: LucideIcon;
+  /** Optional one-line descriptor under the title (Stitch card anatomy). */
+  subtitle?: string;
+  /** Optional status chip at the header's end side — real data only, never decorative. */
+  badge?: React.ReactNode;
   /** Optional footer link. Omitted for widgets whose body is already links. */
   action?: CoreWidgetAction;
   /** Spans both columns at `md:` and up. Set from `WIDGET_SPAN`, not per-widget. */
@@ -42,6 +46,8 @@ export function CoreWidgetCard({
   id,
   title,
   icon: Icon,
+  subtitle,
+  badge,
   action,
   wide = false,
   children,
@@ -54,18 +60,24 @@ export function CoreWidgetCard({
       aria-labelledby={headingId}
       data-testid="core-widget"
       data-widget-id={id}
-      className={cn('core-card p-core-card', wide && 'md:col-span-2', className)}
+      className={cn('core-card p-core-card', wide && 'md:col-span-2 lg:col-span-2', className)}
     >
       <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
-          className="gradient-primary grid h-10 w-10 shrink-0 place-items-center rounded-xl"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10"
         >
-          <Icon className="h-5 w-5 text-primary-foreground" />
+          <Icon className="h-5 w-5 text-primary" />
         </span>
-        <h3 id={headingId} className="min-w-0 truncate text-sm font-semibold text-foreground">
-          {title}
-        </h3>
+        <div className="min-w-0 flex-1">
+          <h3 id={headingId} className="truncate text-sm font-semibold text-foreground">
+            {title}
+          </h3>
+          {subtitle && (
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p>
+          )}
+        </div>
+        {badge}
       </div>
 
       <div className="mt-5">{children}</div>
@@ -74,9 +86,12 @@ export function CoreWidgetCard({
         <Link
           href={action.href}
           data-testid="core-widget-action"
-          className="mt-5 inline-flex items-center text-sm font-medium text-primary transition hover:text-primary-glow hover:underline"
+          className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-primary transition hover:text-primary-glow hover:underline"
         >
           {action.label}
+          {/* RTL: the "forward" direction is the left edge, so ArrowLeft is the
+              direction-correct affordance — no transform needed. */}
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         </Link>
       )}
     </section>
@@ -135,7 +150,7 @@ export class CoreWidgetBoundary extends React.Component<BoundaryProps, BoundaryS
       <section
         data-testid="core-widget-error"
         data-widget-id={this.props.widgetId}
-        className={cn('core-card p-core-card', this.props.wide && 'md:col-span-2')}
+        className={cn('core-card p-core-card', this.props.wide && 'md:col-span-2 lg:col-span-2')}
       >
         <h3 className="text-sm font-semibold text-foreground">{this.props.title}</h3>
         <Alert

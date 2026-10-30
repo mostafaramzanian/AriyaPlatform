@@ -21,7 +21,7 @@ import {
  * architecture, never a Commerce sidebar item.
  *
  * THE MENTAL MODEL THIS PANEL PRESENTS (the brief's own sequence):
- *   تنظیمات → تدارکات و فرآیند خرید → فرآیند → نسخه → مرحله → جزئیات
+ *   تنظیمات → بازرگانی و فرآیند خرید → فرآیند → نسخه → مرحله → جزئیات
  * The backend's entities (WorkflowDefinition, WorkflowDefinitionVersion, WorkflowStep,
  * CommercialConfigurationVersion) are NEVER the primary vocabulary: the sections speak
  * «فرآیندهای خرید» and «تنظیمات بازرگانی», and the technical identifiers appear only as
@@ -132,13 +132,15 @@ function CommerceSettingsViewInner() {
   }
 
   if (!canRead) {
-    return <CoreForbidden message="برای مشاهدهٔ تنظیمات تدارکات به مجوز commerce.read نیاز دارید." />;
+    return (
+      <CoreForbidden message="برای مشاهدهٔ تنظیمات بازرگانی و فرآیند خرید به مجوز commerce.read نیاز دارید." />
+    );
   }
 
   return (
     <div className="space-y-core-gap" data-testid="commerce-settings-view">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold text-foreground">تدارکات و فرآیند خرید</h2>
+        <h2 className="text-lg font-semibold text-foreground">بازرگانی و فرآیند خرید</h2>
         <p className="text-xs text-muted-foreground">
           پیکربندی فرآیند خرید، مراحل بررسی و تنظیمات بازرگانی
         </p>
@@ -151,7 +153,7 @@ function CommerceSettingsViewInner() {
         on one screen.
       */}
       <nav
-        aria-label="بخش‌های تنظیمات تدارکات"
+        aria-label="بخش‌های تنظیمات بازرگانی و فرآیند خرید"
         className="core-card flex items-center gap-1 overflow-x-auto p-2"
         data-testid="commerce-settings-subnav"
       >

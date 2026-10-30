@@ -8,6 +8,7 @@ import { CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreSta
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useReloadToken } from '@/hooks/use-reload-token';
+import { CoreApiError } from '@/lib/core-http';
 import { toPersianDigits } from '@/lib/calendar-api';
 import {
   COMMERCE_RECEIVING_STATUSES,
@@ -30,6 +31,7 @@ import { ReportingEmptyState } from './ReportingEmptyState';
 import { ReportExportButtons } from './ReportExportButtons';
 import { ReportSummaryChart } from './ReportSummaryChart';
 import { buildReportChartBuckets } from '@/lib/report-chart';
+import { JalaliDateInput } from '@/components/ui/jalali-date-input';
 
 /**
  * Phase REPORTING-COMMERCE-RECEIVING-STATUS: the tenth Reporting workspace —
@@ -90,9 +92,10 @@ export function ReceivingReportView() {
   const [data, setData] = React.useState<ReportingReceivingPage | null>(null);
   const [isLoading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [httpStatus, setHttpStatus] = React.useState<number | null>(null);
   // Re-arms loading/cleared in the retry handler (same commit as the token
   // bump), so the fetch effect below needs no in-effect setter resets.
-  const { token: reloadToken, reload } = useReloadToken(setLoading, setError);
+  const { token: reloadToken, reload } = useReloadToken(setLoading, (value: null) => { setError(value); setHttpStatus(value); });
 
   // THE query — one object the list fetch, the chart buckets and the exported
   // file all derive from, so table, bars and file can never disagree.
@@ -118,8 +121,9 @@ export function ReceivingReportView() {
         setData(result);
         setLoading(false);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active) return;
+        setHttpStatus(err instanceof CoreApiError ? err.status : null);
         setError('دریافت گزارش با خطا مواجه شد. لطفاً دوباره تلاش کنید.');
         setLoading(false);
       });
@@ -187,6 +191,15 @@ export function ReceivingReportView() {
     );
   }
 
+  // A server-side 403 replaces the WHOLE surface (platform rule: no access → no partial UI).
+  if (error !== null && httpStatus === 403) {
+    return (
+      <div data-testid="receiving-report-view">
+        <CoreForbidden message="سرور دسترسی به این گزارش را رد کرد." />
+      </div>
+    );
+  }
+
   return (
     <div data-testid="receiving-report-view">
       <div className="mb-6 flex flex-col gap-3">
@@ -250,9 +263,8 @@ export function ReceivingReportView() {
             <label htmlFor="receiving-report-from" className="text-xs text-muted-foreground">
               از تاریخ دریافت
             </label>
-            <input
+            <JalaliDateInput
               id="receiving-report-from"
-              type="date"
               data-testid="receiving-report-from-input"
               value={fromInput}
               disabled={busy}
@@ -265,9 +277,8 @@ export function ReceivingReportView() {
             <label htmlFor="receiving-report-to" className="text-xs text-muted-foreground">
               تا تاریخ دریافت
             </label>
-            <input
+            <JalaliDateInput
               id="receiving-report-to"
-              type="date"
               data-testid="receiving-report-to-input"
               value={toInput}
               disabled={busy}

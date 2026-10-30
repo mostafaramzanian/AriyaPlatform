@@ -7,11 +7,13 @@ import { CalendarDays } from 'lucide-react';
 import { CoreApiError } from '@/lib/core-http';
 import { useReloadToken } from '@/hooks/use-reload-token';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { CoreEmpty, CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
 import { CoreJalaliDatePicker } from '@/components/core/CoreJalaliDatePicker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DropdownPanel } from '@/components/ui/dropdown-panel';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 import { Select, type SelectOption } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { getCalendarToday, parseDateKey, type CalendarDay } from '@/lib/calendar-api';
@@ -42,11 +44,11 @@ import { HrBadge, HrCard, HrNotice, HrPageHeading } from './hr-ui';
  * statuses, late marks and leave. This screen is not that, and the difference is not a
  * shortcut — it is the backend's own boundary, restated here rather than worked around:
  *
- *   * THERE IS NO `GET /hr/attendance/me`. The controller states its absence as design:
- *     "my own attendance" needs an authoritative employee→login link, and HR stores
- *     `userId` as an OPTIONAL, non-unique identifier which this phase deliberately does
- *     not treat as a licence to expose a personal surface. A personal screen built
- *     without that link could only be built out of an assumption about who the reader is.
+ *   * THE PERSONAL VIEW IS A SEPARATE SURFACE. `GET /hr/attendance/me` now exists,
+ *     gated on `hr.attendance.read.self` and scoped server-side to the caller's linked
+ *     employee records — `/admin/hr/my-attendance` renders it. This screen remains the
+ *     TENANT register: it does not mix "mine" into the register's query, and the two
+ *     pages never share a permission.
  *   * THERE IS NO STATUS FIELD. `Attendance` stores one row per employee per work day —
  *     the punch window, and nothing derived. "present | late | absent | leave" is
  *     COMPUTED from the punch, the shift and the calendar (§13), and this phase owns only
@@ -243,6 +245,16 @@ export function HrAttendanceView() {
   // below, so the register effect needs no in-effect setter resets. First
   // mount is covered by the initial `isLoading: true`.
   const { token: reloadToken, reload: reloadList } = useReloadToken(setLoading, setError);
+  /*
+   * Live invalidation — Phase 7.0. `AttendanceService.fanout` publishes ONE
+   * `request.status_changed` frame to the employee's CURRENT DIRECT MANAGER when a day is
+   * recorded, closed or adjusted, and `RealtimeProvider` maps that event onto the `inbox`
+   * channel. This register is that manager's surface for those punches, so the version is a
+   * dependency of the read effect below: the frame re-runs the AUTHORIZED read of the SAME
+   * window instead of waiting for a manual reload. The actor's own response never arrives as
+   * a frame (the service filters them out), so a self-inflicted refresh is unreachable here.
+   */
+  const inboxVersion = useRealtimeVersion('inbox');
   const reload = () => {
     reloadList();
     setStatus(null);
@@ -283,6 +295,27 @@ export function HrAttendanceView() {
   const [isEmployeeReadFailed, setEmployeeReadFailed] = React.useState(false);
   const [today, setToday] = React.useState<CalendarDay | null>(null);
   const [isDayPickerOpen, setDayPickerOpen] = React.useState(false);
+  const dayFilterRef = React.useRef<HTMLDivElement | null>(null);
+
+  /*
+   * THE PLATFORM DISMISSAL RULE for the day popover: Escape closes it — bound on `document`
+   * by `useDismissableOverlay`, so it works wherever focus sits and only the topmost popup
+   * reacts — and so does a click on any empty area OUTSIDE it. A click inside the calendar
+   * (or on the filter's own controls) never closes it, which is the same pair of paths
+   * `CoreDateChip` gives its popover.
+   */
+  useDismissableOverlay({ open: isDayPickerOpen, onDismiss: () => setDayPickerOpen(false) });
+
+  React.useEffect(() => {
+    if (!isDayPickerOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (dayFilterRef.current?.contains(target)) return;
+      setDayPickerOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [isDayPickerOpen]);
 
   const applyFilter = <K extends keyof Filters>(key: K, value: Filters[K]) => {
     // Arm only when this call actually moves an effect input: a no-op select
@@ -413,6 +446,7 @@ export function HrAttendanceView() {
     query.dateMode,
     query.page,
     reloadToken,
+    inboxVersion,
   ]);
 
   const mode = query.dateMode;
@@ -522,6 +556,12 @@ export function HrAttendanceView() {
     );
   }
 
+  // A server-side 403 replaces the WHOLE surface — no filters or results card
+  // around the denial (platform rule: no access → no partial UI).
+  if (error && status === 403) {
+    return <CoreForbidden message={error} />;
+  }
+
   return (
     <div data-testid="hr-attendance">
       <HrPageHeading
@@ -587,7 +627,7 @@ export function HrAttendanceView() {
             day that simply was not in the page. */}
 
         {mode === 'day' && (
-          <div className="relative mt-4" data-testid="hr-attendance-day-filter">
+          <div className="relative mt-4" data-testid="hr-attendance-day-filter" ref={dayFilterRef}>
             <div className="mb-2 text-sm font-medium text-foreground" id="hr-attendance-day-label">
               روز شمسی
             </div>
@@ -660,7 +700,7 @@ export function HrAttendanceView() {
               id="hr-attendance-from"
               name="from"
               type="date"
-              label="از تاریخ (میلادی)"
+              label="از تاریخ (شمسی)"
               value={query.filters.from}
               onChange={(event) => applyFilter('from', event.target.value)}
             />
@@ -668,7 +708,7 @@ export function HrAttendanceView() {
               id="hr-attendance-to"
               name="to"
               type="date"
-              label="تا تاریخ (میلادی)"
+              label="تا تاریخ (شمسی)"
               value={query.filters.to}
               onChange={(event) => applyFilter('to', event.target.value)}
             />
@@ -687,10 +727,7 @@ export function HrAttendanceView() {
       )}
 
       <HrCard testId="hr-attendance-results">
-        {error && status === 403 ? (
-          // A 403 is a missing grant, so a retry button could never succeed.
-          <CoreForbidden />
-        ) : error ? (
+        {error ? (
           <CoreError message={error} onRetry={reload} />
         ) : isLoading ? (
           <CoreLoading lines={6} />
@@ -728,6 +765,8 @@ export function HrAttendanceView() {
               screen, which would report «۲۰» for a tenant-wide register. */}
           {total.toLocaleString('fa-IR')} پانچ
         </p>
+        {/* Pager controls render only when a second page exists. */}
+        {pageCount > 1 && (
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -764,6 +803,7 @@ export function HrAttendanceView() {
             بعدی
           </Button>
         </div>
+        )}
       </div>
     </div>
   );

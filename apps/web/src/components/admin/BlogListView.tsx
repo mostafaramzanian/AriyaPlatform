@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Alert } from '@/components/ui/alert';
+import { CoreForbidden } from '@/components/core/CoreStates';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { useReloadToken } from '@/hooks/use-reload-token';
 import {
   AdminBlogListItem,
@@ -76,6 +78,9 @@ export function BlogListView() {
   // the fetch effect needs no in-effect setter resets. First mount is covered
   // by the initial `isLoading: true`.
   const { token: reloadToken, reload } = useReloadToken(setIsLoading, setError);
+  // Shared-data invalidation: a `cms.changed` frame bumps this channel; the
+  // list re-runs its authorized read.
+  const sharedVersion = useRealtimeVersion('shared');
   const [pending, setPending] = React.useState<{ id: string; action: RowAction } | null>(null);
   const [actionError, setActionError] = React.useState<CmsApiError | null>(null);
   const [actionNotice, setActionNotice] = React.useState<string | null>(null);
@@ -116,7 +121,7 @@ export function BlogListView() {
     return () => {
       cancelled = true;
     };
-  }, [view, currentCursor, reloadToken]);
+  }, [view, currentCursor, reloadToken, sharedVersion]);
 
   function handleStatusChange(next: string) {
     setView(next as ListView);
@@ -193,6 +198,11 @@ export function BlogListView() {
     setError(null);
   }
 
+  // A server-side 403 on the list read replaces the WHOLE surface (no access → no partial UI).
+  if (error !== null && error.status === 403) {
+    return <CoreForbidden message={error.message} />;
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -221,9 +231,7 @@ export function BlogListView() {
         />
       </div>
 
-      {error && (
-        <Alert type={error.status === 403 ? 'warning' : 'error'} message={error.message} />
-      )}
+      {error && <Alert type="error" message={error.message} />}
 
       {actionNotice && <Alert type="success" message={actionNotice} />}
 

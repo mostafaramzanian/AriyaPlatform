@@ -35,7 +35,10 @@ const nextConfig = {
     ];
   },
   redirects: async () => {
-    return [];
+    return [
+      { source: '/admin/hr/attendance', destination: '/admin/reporting/hr/personnel-traffic', permanent: true },
+      { source: '/admin/hr/traffic-report', destination: '/admin/reporting/hr/personnel-traffic', permanent: true },
+    ];
   },
   rewrites: async () => {
     return {

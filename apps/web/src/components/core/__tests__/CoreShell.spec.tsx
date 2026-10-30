@@ -113,11 +113,12 @@ describe('CoreShell', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it('derives the page title from the active route', async () => {
+  it('does not repeat the route title in the header — each view owns its own h1', async () => {
     useAuthMock.mockReturnValue(authenticated());
     renderShell();
 
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('وبلاگ');
+    await screen.findByTestId('core-sidebar');
+    expect(screen.queryByRole('heading', { name: 'وبلاگ' })).not.toBeInTheDocument();
   });
 
   it('marks the active route with aria-current', async () => {

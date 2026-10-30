@@ -44,6 +44,8 @@ const FULL: UserPreferences = {
   textScale: 125,
   motion: 'REDUCED',
   sidebarCollapsed: true,
+  navFavoritesEnabled: true,
+  navRecentEnabled: true,
   navFavorites: ['/admin/blog'],
   navRecent: ['/admin', '/admin/blog'],
   dashboardLayout: [

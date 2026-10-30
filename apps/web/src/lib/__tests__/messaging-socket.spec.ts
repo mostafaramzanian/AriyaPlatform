@@ -582,12 +582,22 @@ describe('offline recovery', () => {
     ]);
   });
 
-  it('does not recover for a conversation with no anchor yet', async () => {
+  it('recovers the newest page when the conversation has no anchor yet', async () => {
+    // PHASE 7.25: this case used to assert "no read, no merge" — and that is exactly how the
+    // first message of a conversation stayed invisible after a reconnect. An empty thread at
+    // subscribe time leaves the anchor `null`; a message written while the socket was down
+    // then had nothing to be measured against. The client cannot prove what it holds, so it
+    // reads the newest page and merges it (insert-only, keyed by id).
     const onRecovered = jest.fn();
     const client = new MessagingSocket({ onRecovered });
     await client.connect();
     latest().open();
     client.subscribe('c1');
+
+    listMessagesMock.mockResolvedValueOnce({
+      items: [message({ id: 'm2' }), message({ id: 'm1' })],
+      hasMore: false,
+    });
 
     latest().close(1006);
     jest.advanceTimersByTime(1000);
@@ -595,8 +605,20 @@ describe('offline recovery', () => {
     latest().open();
     await flush();
 
-    expect(listMessagesMock).not.toHaveBeenCalled();
-    expect(onRecovered).not.toHaveBeenCalled();
+    expect(listMessagesMock).toHaveBeenCalledWith('c1', { limit: 100 });
+    expect(onRecovered).toHaveBeenCalledWith('c1', [
+      expect.objectContaining({ id: 'm1' }),
+      expect.objectContaining({ id: 'm2' }),
+    ]);
+
+    // And the anchor is now seeded, so the NEXT reconnect asks only for the gap.
+    latest().close(1006);
+    jest.advanceTimersByTime(2000);
+    await flush();
+    latest().open();
+    await flush();
+
+    expect(listMessagesMock).toHaveBeenLastCalledWith('c1', { after: 'm2', limit: 100 });
   });
 
   it('stays silent when the gap is empty', async () => {

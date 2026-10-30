@@ -119,13 +119,17 @@ export function CoreJalaliDatePicker({
     const today = parseDateKey(todayKey);
     if (!today) return;
 
-    // Re-arm the month fetch in the same handler commit (the removed in-effect
-    // setters used to arm one render later).
-    setIsLoading(true);
-    setError(null);
-    setView({ jy: today.jy, jm: today.jm });
     setFocusedDay(today.jd);
     onSelect(todayKey);
+
+    // Only re-fetch when the view is actually another month: setting isLoading
+    // without a view change would strand the picker on the spinner, because the
+    // month effect's deps (jy/jm) would be unchanged and never re-run.
+    if (view.jy !== today.jy || view.jm !== today.jm) {
+      setIsLoading(true);
+      setError(null);
+      setView({ jy: today.jy, jm: today.jm });
+    }
   };
 
   /** Month navigation re-arms in the same handler commit. */
@@ -200,7 +204,7 @@ function PickerHeader({
         onClick={() => onChange(previousMonth(view.jy, view.jm))}
         aria-label="ماه قبل"
         data-testid="jalali-prev-month"
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid h-8 w-8 shrink-0 -translate-x-1 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
       </button>
@@ -238,7 +242,7 @@ function PickerHeader({
         onClick={() => onChange(nextMonth(view.jy, view.jm))}
         aria-label="ماه بعد"
         data-testid="jalali-next-month"
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid h-8 w-8 shrink-0 -translate-x-1 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
       </button>

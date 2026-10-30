@@ -74,6 +74,51 @@ export async function uploadAvatar(file: File): Promise<CoreProfile> {
   return (body?.data ?? body) as CoreProfile;
 }
 
+export interface CreateUserAccountInput {
+  email: string;
+  password?: string;
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+}
+
+export interface CreatedUserAccount {
+  user: CoreProfile;
+  temporaryPassword?: string;
+}
+
+/** Admin-provisioned account — `admin.users.create`; HR onboarding uses it. */
+export async function createUserAccount(input: CreateUserAccountInput): Promise<CreatedUserAccount> {
+  const response = await authenticatedFetch(`${API_ENDPOINT}/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(body?.message || 'Failed to create user');
+  }
+
+  return (body?.data ?? body) as CreatedUserAccount;
+}
+
+export async function uploadUserAvatar(userId: string, file: File): Promise<CoreProfile> {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await authenticatedFetch(`${API_ENDPOINT}/users/${encodeURIComponent(userId)}/avatar`, {
+    method: 'POST',
+    body: form,
+  });
+
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(body?.message || 'Failed to upload avatar');
+  }
+
+  return (body?.data ?? body) as CoreProfile;
+}
+
 export async function removeAvatar(): Promise<CoreProfile> {
   const response = await authenticatedFetch(`${API_ENDPOINT}/users/me/avatar`, {
     method: 'DELETE',

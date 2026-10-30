@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { CoreHeader } from './CoreHeader';
 import { CoreSidebar } from './CoreSidebar';
 import { CoreLoading } from './CoreStates';
-import { isRecordableVisit, pageTitleFor } from './core-nav';
+import { isRecordableVisit } from './core-nav';
 
 import { useCorePermissions } from './useCorePermissions';
 
@@ -44,8 +44,6 @@ import { useCorePermissions } from './useCorePermissions';
 
 export interface CoreShellProps {
   children: React.ReactNode;
-  /** Overrides the route-derived page title. */
-  title?: string;
 }
 
 /**
@@ -65,7 +63,7 @@ function focusableIn(container: HTMLElement): HTMLElement[] {
   );
 }
 
-export function CoreShell({ children, title }: CoreShellProps) {
+export function CoreShell({ children }: CoreShellProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
@@ -265,8 +263,6 @@ export function CoreShell({ children, title }: CoreShellProps) {
     );
   }
 
-  const resolvedTitle = title ?? pageTitleFor(pathname ?? '');
-
   return (
     <div className="flex min-h-screen bg-background text-foreground">
       {/* Desktop / tablet-wide: persistent, full-height sidebar rail. */}
@@ -341,7 +337,6 @@ export function CoreShell({ children, title }: CoreShellProps) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <CoreHeader
-          title={resolvedTitle}
           email={user?.email}
           onLogout={handleLogout}
           onOpenMobileNav={openMobileNav}

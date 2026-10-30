@@ -3,45 +3,79 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Search,
-  Filter,
-  RotateCcw,
-  FileText,
-  Eye,
-  Paperclip,
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
   Calendar,
-  FolderOpen,
-  Shield,
-  Clock,
+  CheckSquare,
+  ChevronDown,
+  Download,
+  FileText,
+  Filter,
+  Loader2,
+  Paperclip,
+  RotateCcw,
+  Search,
+  Square,
+  User,
+  Users,
+  X,
+  Zap,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { DropdownPanel } from '@/components/ui/dropdown-panel';
+import { CoreJalaliDatePicker } from '@/components/core/CoreJalaliDatePicker';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
+import { isoFromJalali } from '@/lib/jalali';
+import {
+  getCalendarToday,
+  parseDateKey,
+  toPersianDigits,
+  type CalendarDay,
+} from '@/lib/calendar-api';
+import {
+  fetchDirectory,
+  directoryFullName,
+  type DirectoryMember,
+} from '@/lib/directory-api';
 import {
   CLASSIFICATION_LABELS,
   LETTER_CATEGORIES,
   STATUS_LABELS,
   URGENCY_LABELS,
   corrUserName,
+  fetchSearchStats,
   formatCorrDate,
   searchLetters,
-  type CorrLetter,
+  type CorrSearchItem,
   type CorrSearchQuery,
+  type CorrSearchStats,
   type LetterClassification,
+  type LetterStatus,
   type LetterUrgency,
 } from '@/lib/correspondence-api';
+import { ClassificationBadge, LetterStatusBadge, UrgencyBadge } from './CorrBadges';
 
+const RECENT_KEY = 'corr-search-recent';
+const PRESETS_KEY = 'corr-search-presets';
 
-/**
- * Phase 50S: Advanced search page styled like the Lovable reference.
- *
- * - Real /correspondence/search backend.
- * - Two-column layout: results on the left, filter panel on the right.
- * - Loads on mount and shows a polished result table.
- */
+interface SearchForm {
+  q: string;
+  letterNumber: string;
+  subject: string;
+  category: string;
+  status: '' | LetterStatus;
+  urgency: '' | LetterUrgency;
+  classification: '' | LetterClassification;
+  fromKey: string | null;
+  toKey: string | null;
+  party: DirectoryMember | null;
+  onlyAttachments: boolean;
+  onlySigned: boolean;
+  order: 'relevant' | 'newest' | 'oldest';
+}
 
-const PAGE_LIMIT = 25;
-
-type SearchRow = CorrLetter & { attachmentCount: number };
-
-const EMPTY_FORM = {
+const EMPTY_FORM: SearchForm = {
   q: '',
   letterNumber: '',
   subject: '',
@@ -49,332 +83,714 @@ const EMPTY_FORM = {
   status: '',
   urgency: '',
   classification: '',
-  dateFrom: '',
-  dateTo: '',
-  hasAttachments: 'any' as 'any' | 'yes' | 'no',
-  confidential: 'any' as 'any' | 'yes' | 'no',
+  fromKey: null,
+  toKey: null,
+  party: null,
+  onlyAttachments: false,
+  onlySigned: false,
+  order: 'relevant',
 };
 
+function readRecent(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    return JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+}
+
+function pushRecent(term: string) {
+  const next = [term, ...readRecent().filter((item) => item !== term)].slice(0, 5);
+  window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  return next;
+}
+
+function readPresets(): { name: string; form: Partial<SearchForm> }[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    return JSON.parse(window.localStorage.getItem(PRESETS_KEY) ?? '[]') as {
+      name: string;
+      form: Partial<SearchForm>;
+    }[];
+  } catch {
+    return [];
+  }
+}
+
+/** Highlights `term` occurrences inside `text` — the design's «…highlight…» marks. */
+function highlight(text: string, term: string): React.ReactNode {
+  const needle = term.trim();
+  if (!needle) return text;
+  const index = text.toLowerCase().indexOf(needle.toLowerCase());
+  if (index === -1) return text;
+  return (
+    <>
+      {text.slice(0, index)}
+      <mark className="rounded bg-indigo-500/30 px-0.5 text-inherit">{text.slice(index, index + needle.length)}</mark>
+      {text.slice(index + needle.length)}
+    </>
+  );
+}
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${toPersianDigits((bytes / 1024 / 1024).toFixed(1))} MB`;
+  if (bytes >= 1024) return `${toPersianDigits(Math.round(bytes / 1024))} KB`;
+  return `${toPersianDigits(bytes)} B`;
+}
+
+function fileKind(mime: string): string {
+  if (mime.includes('pdf')) return 'PDF';
+  if (mime.includes('zip')) return 'ZIP';
+  if (mime.includes('sheet') || mime.includes('excel')) return 'XLSX';
+  if (mime.includes('word')) return 'DOCX';
+  if (mime.startsWith('image/')) return 'IMG';
+  return mime.split('/')[1]?.toUpperCase().slice(0, 5) ?? 'FILE';
+}
+
+/**
+ * «جستجوی پیشرفته مکاتبات اداری» — Stitch corporate redesign. Every filter is a
+ * REAL `GET /correspondence/search` param (party → senderId OR recipientId on
+ * the server); the banner counts come from `GET /correspondence/search/stats`
+ * with the SAME visibility predicate as the results. Recent terms and saved
+ * filter presets persist in localStorage — they are the user's own data, not
+ * fabricated fixtures.
+ */
 export function CorrSearchView() {
   const router = useRouter();
-  const [form, setForm] = React.useState(EMPTY_FORM);
-  const [rows, setRows] = React.useState<SearchRow[]>([]);
-  // Skeleton-first: the mount search below is already in flight from the
-  // initial `useState`, and every form change re-arms loading/cleared in its
-  // own handler (same commit) — never in the effect body
-  // (`react-hooks/set-state-in-effect`): the effect only settles.
+  const [form, setForm] = React.useState<SearchForm>(EMPTY_FORM);
+  const [applied, setApplied] = React.useState<SearchForm>(EMPTY_FORM);
+  const [items, setItems] = React.useState<CorrSearchItem[]>([]);
+  const [hasMore, setHasMore] = React.useState(false);
+  const [tookMs, setTookMs] = React.useState<number | null>(null);
+  const [stats, setStats] = React.useState<CorrSearchStats | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [cursorStack, setCursorStack] = React.useState<(string | undefined)[]>([undefined]);
+  const [pageSize, setPageSize] = React.useState(25);
+  const [recent, setRecent] = React.useState<string[]>(readRecent);
+  const [presets, setPresets] = React.useState(readPresets);
+  const [presetName, setPresetName] = React.useState('');
 
-  const buildQuery = React.useCallback((): CorrSearchQuery => {
-    const query: CorrSearchQuery = { limit: PAGE_LIMIT, scope: 'visible' };
-    if (form.q.trim()) query.q = form.q.trim();
-    if (form.letterNumber.trim()) query.letterNumber = form.letterNumber.trim();
-    if (form.subject.trim()) query.subject = form.subject.trim();
-    if (form.category) query.category = form.category;
-    if (form.status) query.status = form.status;
-    if (form.urgency) query.urgency = form.urgency as LetterUrgency;
-    if (form.classification) query.classification = form.classification as LetterClassification;
-    if (form.dateFrom) query.dateFrom = new Date(form.dateFrom).toISOString();
-    if (form.dateTo) query.dateTo = new Date(form.dateTo).toISOString();
-    if (form.hasAttachments !== 'any') query.hasAttachments = form.hasAttachments;
-    if (form.confidential !== 'any') query.confidential = form.confidential;
-    return query;
-  }, [form]);
+  const [openPicker, setOpenPicker] = React.useState<'from' | 'to' | null>(null);
+  const [today, setToday] = React.useState<CalendarDay | null>(null);
+  const [todayError, setTodayError] = React.useState<string | null>(null);
+  const [partyQuery, setPartyQuery] = React.useState('');
+  const [partyOptions, setPartyOptions] = React.useState<DirectoryMember[]>([]);
+  const [partyOpen, setPartyOpen] = React.useState(false);
 
-  const run = React.useCallback(async () => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const result = await searchLetters(buildQuery());
-      setRows(result.items);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'جستجو ناموفق بود.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [buildQuery]);
-
-  // Form-driven (and first-mount) search: settles only — the loading/cleared
-  // arming that used to sit here synchronously moved into the handlers that
-  // change the query (`setField`/`reset`) and into the initial `useState`.
   React.useEffect(() => {
-    searchLetters(buildQuery())
-      .then((result) => setRows(result.items))
+    let active = true;
+    fetchSearchStats()
+      .then((result) => {
+        if (active) setStats(result);
+      })
+      .catch(() => {
+        /* banner stats must never block the search itself */
+      });
+    getCalendarToday()
+      .then((day) => {
+        if (active) setToday(day);
+      })
+      .catch(() => {
+        if (active) setTodayError('تقویم در دسترس نیست');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!partyOpen) return;
+    const handle = window.setTimeout(() => {
+      fetchDirectory({ q: partyQuery, limit: 8 })
+        .then((result) => setPartyOptions(result.items))
+        .catch(() => setPartyOptions([]));
+    }, 300);
+    return () => window.clearTimeout(handle);
+  }, [partyQuery, partyOpen]);
+
+  React.useEffect(() => {
+    if (!openPicker && !partyOpen) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('[data-corr-date-picker]')) setOpenPicker(null);
+      if (!target.closest('[data-corr-party-picker]')) setPartyOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [openPicker, partyOpen]);
+
+  useDismissableOverlay({
+    open: openPicker !== null || partyOpen,
+    onDismiss: () => {
+      setOpenPicker(null);
+      setPartyOpen(false);
+    },
+  });
+
+  const query = React.useMemo<CorrSearchQuery>(() => {
+    const q: CorrSearchQuery = { limit: pageSize, scope: 'visible', order: applied.order };
+    if (applied.q.trim()) q.q = applied.q.trim();
+    if (applied.letterNumber.trim()) q.letterNumber = applied.letterNumber.trim();
+    if (applied.subject.trim()) q.subject = applied.subject.trim();
+    if (applied.category) q.category = applied.category;
+    if (applied.status) q.status = applied.status;
+    if (applied.urgency) q.urgency = applied.urgency;
+    if (applied.classification) q.classification = applied.classification;
+    if (applied.party) q.partyId = applied.party.id;
+    if (applied.onlyAttachments) q.hasAttachments = 'yes';
+    if (applied.onlySigned) q.signed = 'yes';
+    const cursor = cursorStack[cursorStack.length - 1];
+    if (cursor) q.cursor = cursor;
+    return q;
+  }, [applied, pageSize, cursorStack]);
+
+  // The DATE range joins the query separately so opening the picker does not
+  // trigger a fetch — only «اعمال فیلترها» does.
+  const fullQuery = React.useMemo<CorrSearchQuery>(() => {
+    const q = { ...query };
+    const fromIso = (() => {
+      const parsed = applied.fromKey ? parseDateKey(applied.fromKey) : null;
+      return parsed ? isoFromJalali(parsed.jy, parsed.jm, parsed.jd) : null;
+    })();
+    const toIso = (() => {
+      const parsed = applied.toKey ? parseDateKey(applied.toKey) : null;
+      return parsed ? isoFromJalali(parsed.jy, parsed.jm, parsed.jd) : null;
+    })();
+    if (fromIso) q.dateFrom = `${fromIso}T00:00:00.000Z`;
+    if (toIso) q.dateTo = `${toIso}T23:59:59.999Z`;
+    return q;
+  }, [query, applied.fromKey, applied.toKey]);
+
+  React.useEffect(() => {
+    let active = true;
+    searchLetters(fullQuery)
+      .then((result) => {
+        if (!active) return;
+        setItems(result.items);
+        setHasMore(result.hasMore);
+        setTookMs(result.tookMs ?? null);
+      })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'جستجو ناموفق بود.');
+        if (active) setError(err instanceof Error ? err.message : 'جستجو ناموفق بود.');
       })
       .finally(() => {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       });
-  }, [buildQuery]);
+    return () => {
+      active = false;
+    };
+  }, [fullQuery]);
 
-  const setField = <K extends keyof typeof EMPTY_FORM>(key: K, value: (typeof EMPTY_FORM)[K]) => {
+  const activeFilterCount =
+    (applied.letterNumber ? 1 : 0) +
+    (applied.subject ? 1 : 0) +
+    (applied.category ? 1 : 0) +
+    (applied.status ? 1 : 0) +
+    (applied.urgency ? 1 : 0) +
+    (applied.classification ? 1 : 0) +
+    (applied.fromKey || applied.toKey ? 1 : 0) +
+    (applied.party ? 1 : 0) +
+    (applied.onlyAttachments ? 1 : 0) +
+    (applied.onlySigned ? 1 : 0);
+
+  const apply = () => {
     setError(null);
     setIsLoading(true);
-    setForm((current) => ({ ...current, [key]: value }));
+    if (form.q.trim()) setRecent(pushRecent(form.q.trim()));
+    setApplied({ ...form });
+    setCursorStack([undefined]);
   };
 
   const reset = () => {
     setError(null);
     setIsLoading(true);
     setForm(EMPTY_FORM);
-    void run();
+    setApplied(EMPTY_FORM);
+    setPartyQuery('');
+    setCursorStack([undefined]);
   };
 
-  const activeFilters =
-    (form.q ? 1 : 0) +
-    (form.letterNumber ? 1 : 0) +
-    (form.subject ? 1 : 0) +
-    (form.category ? 1 : 0) +
-    (form.status ? 1 : 0) +
-    (form.urgency ? 1 : 0) +
-    (form.classification ? 1 : 0) +
-    (form.dateFrom ? 1 : 0) +
-    (form.dateTo ? 1 : 0) +
-    (form.hasAttachments !== 'any' ? 1 : 0) +
-    (form.confidential !== 'any' ? 1 : 0);
+  const savePreset = () => {
+    const name = presetName.trim();
+    if (!name) return;
+    const { party, ...rest } = form;
+    const next = [
+      { name, form: { ...rest, partyId: party?.id ?? undefined } as Partial<SearchForm> },
+      ...presets.filter((preset) => preset.name !== name),
+    ].slice(0, 10);
+    window.localStorage.setItem(PRESETS_KEY, JSON.stringify(next));
+    setPresets(next);
+    setPresetName('');
+  };
+
+  const loadPreset = (name: string) => {
+    const preset = presets.find((item) => item.name === name);
+    if (!preset) return;
+    setForm((current) => ({ ...EMPTY_FORM, ...current, ...preset.form, party: null }));
+  };
+
+  const handleExport = () => {
+    const header = 'شماره,موضوع,فرستنده,دسته‌بندی,فوریت,طبقه‌بندی,وضعیت,تاریخ,پیوست‌ها';
+    const lines = items.map((row) =>
+      [
+        row.letterNumber ?? '',
+        `"${row.subject.replace(/"/g, '""')}"`,
+        corrUserName(row.sender),
+        row.category ?? '',
+        row.urgency,
+        row.classification,
+        row.status,
+        formatCorrDate(row.sentAt ?? row.createdAt),
+        String(row.attachmentCount),
+      ].join(','),
+    );
+    const blob = new Blob([`﻿${header}\n${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `corr-search-${Date.now()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const goNext = () => {
+    const last = items[items.length - 1];
+    if (last) setCursorStack((prev) => [...prev, last.id]);
+  };
+  const goPrev = () => {
+    if (cursorStack.length > 1) setCursorStack((prev) => prev.slice(0, -1));
+  };
+
+  const page = cursorStack.length;
+
+  const pickerInitialMonth = (value: string | null) => {
+    const parsed = value ? parseDateKey(value) : null;
+    if (parsed) return { jy: parsed.jy, jm: parsed.jm };
+    if (today) return { jy: today.jy, jm: today.jm };
+    return { jy: 1405, jm: 1 };
+  };
+
+  const renderDateField = (which: 'from' | 'to') => {
+    const value = which === 'from' ? form.fromKey : form.toKey;
+    const open = openPicker === which;
+    return (
+      <div className="relative" data-corr-date-picker>
+        <div className="mb-1.5 text-[11px] text-muted-foreground">
+          {which === 'from' ? 'از تاریخ:' : 'تا تاریخ:'}
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpenPicker(open ? null : which)}
+          aria-expanded={open}
+          aria-label={which === 'from' ? 'از تاریخ' : 'تا تاریخ'}
+          className={cn(
+            'inline-flex h-9 w-full items-center gap-2 rounded-lg border bg-background px-3 text-xs outline-none transition',
+            open ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:border-primary/40',
+          )}
+        >
+          <Calendar className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span
+            className={cn(
+              'flex-1 truncate text-right tabular-nums',
+              value ? 'text-foreground' : 'text-muted-foreground/70',
+            )}
+          >
+            {value ? toPersianDigits(value) : '—/——/——'}
+          </span>
+        </button>
+        <DropdownPanel
+          open={open}
+          className={cn(
+            'absolute z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-popover p-3 shadow-elevated',
+            which === 'from' ? 'right-0' : 'left-0',
+          )}
+        >
+          {today ? (
+            <CoreJalaliDatePicker
+              value={value}
+              onSelect={(date) => {
+                setForm((current) => ({ ...current, [which === 'from' ? 'fromKey' : 'toKey']: date }));
+                setOpenPicker(null);
+              }}
+              initialMonth={pickerInitialMonth(value)}
+              todayKey={today.date}
+              className="w-full"
+            />
+          ) : (
+            <div className="py-6 text-center text-xs text-muted-foreground">
+              {todayError || 'در حال بارگذاری تقویم…'}
+            </div>
+          )}
+        </DropdownPanel>
+      </div>
+    );
+  };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6" dir="rtl">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="size-11 rounded-xl gradient-primary grid place-items-center shadow-glow">
-            <Search className="size-5 text-primary-foreground" aria-hidden="true" />
+    <div dir="rtl" className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 font-sans">
+      {/* ---------- Banner ---------- */}
+      <header className="rounded-2xl border border-border bg-card p-5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 grid size-11 shrink-0 place-items-center rounded-xl gradient-primary text-white shadow-glow">
+              <Search className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-xl font-bold text-foreground">جستجوی پیشرفته مکاتبات اداری</h1>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
+                  <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  دبیرخانه فعال
+                </span>
+              </div>
+              <p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">
+                جستجو در متن اسناد، فیلترهای ترکیبی، شماره نامه رسمی، ضمایم، و گردش نامه‌های بایگانی
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl lg:text-2xl font-bold tracking-tight text-foreground">جستجوی پیشرفته مکاتبات</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              جستجو در نامه‌های قابل مشاهده شما با فیلترهای آنی — نتایج از سرور بارگذاری می‌شوند.
-            </p>
+          <div className="grid grid-cols-3 gap-3 sm:gap-4">
+            <BannerStat label="کل مکاتبات در دسترس" value={stats ? `${toPersianDigits(stats.total)} نامه` : '—'} />
+            <BannerStat label="مکاتبات ماه جاری" value={stats ? `${toPersianDigits(stats.thisMonth)} فقره` : '—'} />
+            <BannerStat
+              label="میانگین سرعت نمایش"
+              value={tookMs !== null ? `${toPersianDigits((tookMs / 1000).toFixed(2))} ثانیه` : '—'}
+            />
           </div>
         </div>
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Results */}
-        <section className="lg:col-span-8 space-y-4">
-          <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <h2 className="text-base font-semibold text-foreground">نتایج جستجو</h2>
-              <span className="text-xs text-muted-foreground bg-secondary rounded-full px-2.5 py-0.5">
-                {rows.length} مورد
-              </span>
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
+        {/* ---------- Results (left) ---------- */}
+        <section className="space-y-4 xl:col-span-8">
+          <div className="rounded-2xl border border-border bg-card p-4">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={form.q}
+                  onChange={(event) => setForm((current) => ({ ...current, q: event.target.value }))}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') apply();
+                  }}
+                  placeholder="سامانه جامع قراردادهای نرم‌افزاری و تسویه‌حساب…"
+                  aria-label="عبارت جستجو"
+                  className="h-11 w-full rounded-xl border border-border bg-background pr-9 pl-3 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary/50"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={apply}
+                className="gradient-primary inline-flex h-11 items-center gap-2 rounded-xl px-4 text-xs font-semibold text-white"
+              >
+                جستجو
+              </button>
             </div>
-            <div className="relative flex-1 sm:max-w-sm">
-              <Search className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-              <input
-                type="search"
-                placeholder="جستجو در موضوع، فرستنده، گیرنده…"
-                value={form.q}
-                onChange={(event) => setField('q', event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void run();
-                }}
-                className="w-full h-10 rounded-xl bg-secondary/60 border border-border pr-10 pl-4 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition"
-              />
+            {recent.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-muted-foreground">جستجوهای پرتکرار:</span>
+                {recent.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onClick={() => {
+                      setForm((current) => ({ ...current, q: term }));
+                      setApplied((current) => ({ ...current, q: term }));
+                      setCursorStack([undefined]);
+                    }}
+                    className="rounded-full border border-border bg-secondary/40 px-3 py-1 text-[11px] text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-foreground">نتایج جستجو</h2>
+              {!isLoading && (
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
+                  {toPersianDigits(items.length)} مورد یافت شد
+                </span>
+              )}
+              {tookMs !== null && (
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  | زمان پردازش: {toPersianDigits((tookMs / 1000).toFixed(2))} ثانیه
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                مرتب‌سازی:
+                <select
+                  value={applied.order}
+                  onChange={(event) => {
+                    setForm((c) => ({ ...c, order: event.target.value as SearchForm['order'] }));
+                    setApplied((c) => ({ ...c, order: event.target.value as SearchForm['order'] }));
+                    setCursorStack([undefined]);
+                  }}
+                  className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none"
+                  aria-label="مرتب‌سازی نتایج"
+                >
+                  <option value="relevant">بیشترین تطابق (مرتبط‌ترین)</option>
+                  <option value="newest">جدیدترین</option>
+                  <option value="oldest">قدیمی‌ترین</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                onClick={handleExport}
+                disabled={items.length === 0}
+                aria-label="خروجی نتایج"
+                className="grid size-8 place-items-center rounded-lg border border-border text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:opacity-40"
+              >
+                <Download className="size-4" aria-hidden="true" />
+              </button>
             </div>
           </div>
 
-          {isLoading && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="py-8 text-center text-xs text-muted-foreground"
-            >
-              در حال بارگذاری نتایج…
-            </div>
-          )}
-
-          {!isLoading && error && (
-            <div
-              role="alert"
-              className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive"
-            >
+          {error && (
+            <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
               {error}
-              <button type="button" className="mr-2 underline" onClick={() => run()}>
+              <button type="button" className="mr-2 underline" onClick={apply}>
                 تلاش دوباره
               </button>
             </div>
           )}
 
-          {!isLoading && !error && rows.length === 0 && (
-            <div className="rounded-2xl border border-border bg-card p-8 text-center text-muted-foreground">
-              <span className="grid size-14 place-items-center rounded-2xl bg-secondary/60 mx-auto mb-3">
-                <Search className="size-6" aria-hidden="true" />
-              </span>
-              <p className="text-sm">نتیجه‌ای یافت نشد.</p>
-              <p className="text-[11px] mt-1">فیلترها را تغییر دهید یا همه را پاک کنید.</p>
+          {isLoading && (
+            <div className="grid place-items-center rounded-2xl border border-border bg-card p-14">
+              <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="در حال بارگذاری" />
             </div>
           )}
 
-          {!isLoading && !error && rows.length > 0 && (
-            <div className="rounded-2xl border border-border bg-card shadow-card overflow-hidden">
-              <div className="relative overflow-x-auto">
-                <table className="w-full min-w-[720px] text-right text-sm">
-                  <thead>
-                    <tr className="text-right text-[11px] uppercase tracking-wider text-muted-foreground bg-secondary/40">
-                      <th scope="col" className="px-5 py-3 font-medium w-[120px]">شماره</th>
-                      <th scope="col" className="px-5 py-3 font-medium">موضوع</th>
-                      <th scope="col" className="px-5 py-3 font-medium w-[140px]">فرستنده</th>
-                      <th scope="col" className="px-5 py-3 font-medium w-[140px]">گیرنده</th>
-                      <th scope="col" className="px-5 py-3 font-medium w-[100px]">وضعیت</th>
-                      <th scope="col" className="px-5 py-3 font-medium w-[120px]">تاریخ</th>
-                      <th scope="col" className="px-5 py-3 font-medium text-center w-[80px]">اقدام</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr
-                        key={row.id}
-                        className="border-t border-border hover:bg-secondary/40 transition group cursor-pointer"
+          {!isLoading && !error && items.length === 0 && (
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card p-14 text-center">
+              <span className="grid size-12 place-items-center rounded-2xl bg-secondary/60 text-muted-foreground">
+                <Search className="size-6" aria-hidden="true" />
+              </span>
+              <p className="text-sm font-semibold text-foreground">نتیجه‌ای یافت نشد</p>
+              <p className="text-xs text-muted-foreground">
+                فیلترها را تغییر دهید یا با «پاک کردن» همه را بازنشانی کنید.
+              </p>
+            </div>
+          )}
+
+          {!isLoading &&
+            !error &&
+            items.map((row) => {
+              const toFirst = (row.recipients ?? []).find((r) => r.kind === 'TO') ?? row.recipients?.[0];
+              return (
+                <article
+                  key={row.id}
+                  className="rounded-2xl border border-border bg-card p-4 transition hover:border-primary/30"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-md border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 font-sans text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                      {row.letterNumber ?? '—'}
+                    </span>
+                    <UrgencyBadge urgency={row.urgency} />
+                    {row.classification !== 'NORMAL' && (
+                      <ClassificationBadge classification={row.classification} />
+                    )}
+                    {row.category && (
+                      <span className="rounded-full border border-border bg-secondary/50 px-2 py-0.5 text-[10px] text-muted-foreground">
+                        {row.category}
+                      </span>
+                    )}
+                    <LetterStatusBadge status={row.status} />
+                    <span className="mr-auto inline-flex items-center gap-1 text-[10.5px] text-muted-foreground tabular-nums">
+                      <Calendar className="size-3" aria-hidden="true" />
+                      {formatCorrDate(row.sentAt ?? row.createdAt)}
+                    </span>
+                  </div>
+                  <h3 className="mt-3 text-sm font-bold leading-6 text-foreground">
+                    {highlight(row.subject, applied.q)}
+                  </h3>
+                  {row.excerpt && (
+                    <p className="mt-1.5 text-[11.5px] leading-6 text-muted-foreground">
+                      {highlight(row.excerpt, applied.q)}
+                    </p>
+                  )}
+                  <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-border/60 pt-3 text-[11px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <User className="size-3.5" aria-hidden="true" />
+                      فرستنده: <span className="text-foreground">{corrUserName(row.sender)}</span>
+                    </span>
+                    {toFirst && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="size-3.5" aria-hidden="true" />
+                        گیرنده: <span className="text-foreground">{corrUserName(toFirst.user)}</span>
+                      </span>
+                    )}
+                    <div className="mr-auto flex flex-wrap items-center gap-2">
+                      {row.firstAttachment && (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-2 py-1 text-[10px] tabular-nums">
+                          <Paperclip className="size-3 text-rose-400" aria-hidden="true" />
+                          پیوست ({fileKind(row.firstAttachment.mimeType)}, {formatSize(row.firstAttachment.size)})
+                        </span>
+                      )}
+                      <button
+                        type="button"
                         onClick={() => router.push(`/admin/correspondence/${row.id}`)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary/10 px-3 py-1.5 text-[11px] font-semibold text-primary transition hover:bg-primary/20"
                       >
-                        <td className="px-5 py-4">
-                          <span className="inline-flex items-center font-mono text-[12px] font-semibold text-indigo-300 bg-indigo-500/10 border border-indigo-400/25 rounded-md px-2.5 py-1">
-                            {row.letterNumber ?? '—'}
-                          </span>
-                        </td>
-                        <td className="max-w-[18rem] px-5 py-4">
-                          <div className="font-medium truncate text-foreground">{row.subject}</div>
-                          {row.attachmentCount > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground mt-1">
-                              <Paperclip className="size-3" aria-hidden="true" />
-                              {row.attachmentCount} پیوست
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4 text-muted-foreground truncate">
-                          {corrUserName(row.sender)}
-                        </td>
-                        <td className="px-5 py-4 text-muted-foreground truncate">
-                          {(row.recipients ?? []).length > 0
-                            ? (row.recipients ?? [])
-                                .slice(0, 1)
-                                .map((r) => corrUserName(r.user))
-                                .join('') + ((row.recipients ?? []).length > 1 ? ' …' : '')
-                            : '—'}
-                        </td>
-                        <td className="px-5 py-4">
-                          {row.status === 'SENT' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-400/25 px-2 py-0.5 text-[11px] font-medium">
-                              ارسال شده
-                            </span>
-                          ) : row.status === 'DRAFT' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-400/25 px-2 py-0.5 text-[11px] font-medium">
-                              پیش‌نویس
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 text-sky-300 border border-sky-400/25 px-2 py-0.5 text-[11px] font-medium">
-                              {STATUS_LABELS[row.status as keyof typeof STATUS_LABELS] ?? row.status}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4 tabular-nums text-muted-foreground">
-                          {formatCorrDate(row.sentAt ?? row.createdAt)}
-                        </td>
-                        <td className="px-5 py-4 text-center">
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              router.push(`/admin/correspondence/${row.id}`);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-primary/10 text-primary border border-primary/20 px-2.5 py-1.5 text-[11px] font-medium hover:bg-primary/20 transition"
-                          >
-                            <Eye className="size-3.5" aria-hidden="true" />
-                            مشاهده
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        مشاهده نامه و گردش
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+
+          {!isLoading && !error && items.length > 0 && (
+            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                نمایش صفحه {toPersianDigits(page)} | تعداد در صفحه:
+                <select
+                  value={pageSize}
+                  onChange={(event) => {
+                    setPageSize(Number(event.target.value));
+                    setCursorStack([undefined]);
+                  }}
+                  className="mx-1 h-7 rounded-lg border border-border bg-background px-1.5 text-xs text-foreground outline-none"
+                  aria-label="تعداد در هر صفحه"
+                >
+                  {[10, 25, 50].map((size) => (
+                    <option key={size} value={size}>
+                      {toPersianDigits(size)} مورد
+                    </option>
+                  ))}
+                </select>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  disabled={page <= 1}
+                  aria-label="صفحه قبلی"
+                  className="grid size-8 place-items-center rounded-lg border border-border text-muted-foreground transition hover:bg-secondary disabled:opacity-40"
+                >
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </button>
+                <span className="grid size-8 place-items-center rounded-lg bg-primary text-[11px] font-bold text-primary-foreground tabular-nums">
+                  {toPersianDigits(page)}
+                </span>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  disabled={!hasMore}
+                  aria-label="صفحه بعدی"
+                  className="grid size-8 place-items-center rounded-lg border border-border text-muted-foreground transition hover:bg-secondary disabled:opacity-40"
+                >
+                  <ArrowLeft className="size-4" aria-hidden="true" />
+                </button>
               </div>
             </div>
           )}
         </section>
 
-        {/* Filters */}
-        <aside className="lg:col-span-4 space-y-4">
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-card lg:sticky lg:top-4">
-            <div className="flex items-center justify-between mb-4">
+        {/* ---------- Filters (right) ---------- */}
+        <aside className="xl:col-span-4">
+          <div className="rounded-2xl border border-border bg-card lg:sticky lg:top-4">
+            <div className="flex items-center justify-between border-b border-border/60 p-4">
               <div className="flex items-center gap-2">
                 <Filter className="size-4 text-primary" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-foreground">فیلترهای پیشرفته</h3>
+                <h3 className="text-sm font-bold text-foreground">فیلترهای تخصصی</h3>
               </div>
-              {activeFilters > 0 && (
-                <span className="text-[11px] font-medium rounded-full bg-primary/10 text-primary px-2 py-0.5">
-                  {activeFilters} فیلتر
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {activeFilterCount > 0 && (
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary tabular-nums">
+                    {toPersianDigits(activeFilterCount)} فیلتر فعال
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={reset}
+                  className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition hover:text-foreground"
+                >
+                  <RotateCcw className="size-3.5" aria-hidden="true" />
+                  پاک کردن
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-5">
-              {/* Main info */}
-              <div>
-                <h4 className="text-[11px] font-semibold text-muted-foreground mb-3 flex items-center gap-1.5">
-                  <FileText className="size-3" aria-hidden="true" />
-                  اطللاعات پایه
+            <div className="space-y-5 p-4">
+              {/* ۱. اطلاعات پایه نامه */}
+              <section>
+                <h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                  <FileText className="size-3.5" aria-hidden="true" />
+                  ۱. اطلاعات پایه نامه
                 </h4>
                 <div className="space-y-3">
-                  <Field label="شماره نامه">
+                  <Field label="شماره ثبت دبیرخانه / کد رهگیری">
                     <input
                       type="text"
+                      dir="ltr"
+                      aria-label="شماره ثبت دبیرخانه / کد رهگیری"
                       value={form.letterNumber}
-                      onChange={(event) => setField('letterNumber', event.target.value)}
-                      placeholder="AR-…"
-                      className="h-10 w-full rounded-xl border border-border bg-secondary/60 px-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 font-mono"
+                      onChange={(e) => setForm((c) => ({ ...c, letterNumber: e.target.value }))}
+                      placeholder="AR-1404-"
+                      className="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none transition focus:border-primary/50"
                     />
+                    <span className="mt-1 block text-left text-[9.5px] text-muted-foreground/70">الزام پیشوند</span>
                   </Field>
-                  <Field label="موضوع">
+                  <Field label="موضوع یا خلاصه نامه">
                     <input
                       type="text"
+                      aria-label="موضوع یا خلاصه نامه"
                       value={form.subject}
-                      onChange={(event) => setField('subject', event.target.value)}
-                      placeholder="عنوان نامه…"
-                      className="h-10 w-full rounded-xl border border-border bg-secondary/60 px-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      onChange={(e) => setForm((c) => ({ ...c, subject: e.target.value }))}
+                      placeholder="قرارداد توسعه نرم‌افزار مالی"
+                      className="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none transition focus:border-primary/50"
                     />
                   </Field>
-                  <Field label="دسته">
+                  <Field label="دسته‌بندی و حوزه موضوعی">
                     <Select
+                      aria-label="دسته‌بندی و حوزه موضوعی"
                       value={form.category}
-                      onChange={(event) => setField('category', event.target.value)}
+                      onChange={(e) => setForm((c) => ({ ...c, category: e.target.value }))}
                       options={[
-                        { label: 'همه', value: '' },
+                        { label: 'همهٔ دسته‌ها', value: '' },
                         ...LETTER_CATEGORIES.map((c) => ({ label: c, value: c })),
                       ]}
                     />
                   </Field>
                 </div>
-              </div>
+              </section>
 
-              <div className="h-px bg-border" />
+              <div className="h-px bg-border/60" />
 
-              {/* Letter attributes */}
-              <div>
-                <h4 className="text-[11px] font-semibold text-muted-foreground mb-3 flex items-center gap-1.5">
-                  <Clock className="size-3" aria-hidden="true" />
-                  مشخصات نامه
+              {/* ۲. مشخصات، فوریت و سطح محرمانگی */}
+              <section>
+                <h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                  <Zap className="size-3.5" aria-hidden="true" />
+                  ۲. مشخصات، فوریت و سطح محرمانگی
                 </h4>
-                <div className="space-y-3">
-                  <Field label="وضعیت">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="وضعیت نامه">
                     <Select
+                      aria-label="وضعیت نامه"
                       value={form.status}
-                      onChange={(event) => setField('status', event.target.value)}
+                      onChange={(e) => setForm((c) => ({ ...c, status: e.target.value as SearchForm['status'] }))}
                       options={[
-                        { label: 'همه', value: '' },
-                        ...(Object.keys(STATUS_LABELS) as Array<keyof typeof STATUS_LABELS>).map((key) => ({
-                          label: STATUS_LABELS[key],
-                          value: key,
-                        })),
+                        { label: 'اقدام شده (خاتمه)', value: 'SENT' },
+                        { label: 'همهٔ وضعیت‌ها', value: '' },
+                        ...(Object.keys(STATUS_LABELS) as LetterStatus[])
+                          .filter((key) => key !== 'SENT')
+                          .map((key) => ({ label: STATUS_LABELS[key], value: key })),
                       ]}
                     />
                   </Field>
                   <Field label="فوریت">
                     <Select
+                      aria-label="فوریت"
                       value={form.urgency}
-                      onChange={(event) => setField('urgency', event.target.value as LetterUrgency)}
+                      onChange={(e) => setForm((c) => ({ ...c, urgency: e.target.value as SearchForm['urgency'] }))}
                       options={[
                         { label: 'همه', value: '' },
                         ...(Object.keys(URGENCY_LABELS) as LetterUrgency[]).map((key) => ({
@@ -384,10 +800,15 @@ export function CorrSearchView() {
                       ]}
                     />
                   </Field>
-                  <Field label="طبقه‌بندی">
+                </div>
+                <div className="mt-3">
+                  <Field label="طبقه‌بندی محرمانگی">
                     <Select
+                      aria-label="طبقه‌بندی محرمانگی"
                       value={form.classification}
-                      onChange={(event) => setField('classification', event.target.value as LetterClassification)}
+                      onChange={(e) =>
+                        setForm((c) => ({ ...c, classification: e.target.value as SearchForm['classification'] }))
+                      }
                       options={[
                         { label: 'همه', value: '' },
                         ...(Object.keys(CLASSIFICATION_LABELS) as LetterClassification[]).map((key) => ({
@@ -398,93 +819,144 @@ export function CorrSearchView() {
                     />
                   </Field>
                 </div>
-              </div>
+              </section>
 
-              <div className="h-px bg-border" />
+              <div className="h-px bg-border/60" />
 
-              {/* Date range */}
-              <div>
-                <h4 className="text-[11px] font-semibold text-muted-foreground mb-3 flex items-center gap-1.5">
-                  <Calendar className="size-3" aria-hidden="true" />
-                  بازه زمانی
+              {/* ۳. بازه زمانی ثبت و صدور */}
+              <section>
+                <h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                  <Calendar className="size-3.5" aria-hidden="true" />
+                  ۳. بازه زمانی ثبت و صدور
                 </h4>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="از تاریخ">
-                    <input
-                      type="date"
-                      value={form.dateFrom}
-                      onChange={(event) => setField('dateFrom', event.target.value)}
-                      className="h-10 w-full rounded-xl border border-border bg-secondary/60 px-2 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    />
-                  </Field>
-                  <Field label="تا تاریخ">
-                    <input
-                      type="date"
-                      value={form.dateTo}
-                      onChange={(event) => setField('dateTo', event.target.value)}
-                      className="h-10 w-full rounded-xl border border-border bg-secondary/60 px-2 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    />
-                  </Field>
+                  {renderDateField('to')}
+                  {renderDateField('from')}
                 </div>
-              </div>
+              </section>
 
-              <div className="h-px bg-border" />
+              <div className="h-px bg-border/60" />
 
-              {/* Extra */}
-              <div>
-                <h4 className="text-[11px] font-semibold text-muted-foreground mb-3 flex items-center gap-1.5">
-                  <Shield className="size-3" aria-hidden="true" />
-                  سایر
+              {/* ۴. طرفین مکاتبه و فایل پیوست */}
+              <section>
+                <h4 className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                  <Users className="size-3.5" aria-hidden="true" />
+                  ۴. طرفین مکاتبه و فایل پیوست
                 </h4>
-                <div className="space-y-3">
-                  <Field label="پیوست">
-                    <Select
-                      value={form.hasAttachments}
-                      onChange={(event) =>
-                        setField('hasAttachments', event.target.value as typeof form.hasAttachments)
-                      }
-                      options={[
-                        { label: 'همه', value: 'any' },
-                        { label: 'دارد', value: 'yes' },
-                        { label: 'ندارد', value: 'no' },
-                      ]}
-                    />
-                  </Field>
-                  <Field label="محرمانه/سری">
-                    <Select
-                      value={form.confidential}
-                      onChange={(event) =>
-                        setField('confidential', event.target.value as typeof form.confidential)
-                      }
-                      options={[
-                        { label: 'همه', value: 'any' },
-                        { label: 'محرمانه/سری', value: 'yes' },
-                        { label: 'عادی', value: 'no' },
-                      ]}
-                    />
-                  </Field>
+                <Field label="فرستنده / گیرنده سازمانی">
+                  <div className="relative" data-corr-party-picker>
+                    {form.party ? (
+                      <div className="flex h-10 items-center justify-between rounded-xl border border-primary/40 bg-primary/5 px-3">
+                        <span className="text-xs font-medium text-foreground">
+                          {directoryFullName(form.party) ?? form.party.email}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="پاک کردن طرف مکاتبه"
+                          onClick={() => setForm((c) => ({ ...c, party: null }))}
+                        >
+                          <X className="size-3.5 text-muted-foreground hover:text-foreground" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <input
+                          type="text"
+                          value={partyQuery}
+                          onFocus={() => setPartyOpen(true)}
+                          onChange={(e) => {
+                            setPartyQuery(e.target.value);
+                            setPartyOpen(true);
+                          }}
+                          placeholder="نام شخص، اداره کل، یا شرکت طرف قرارداد…"
+                          className="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none transition focus:border-primary/50"
+                        />
+                        <DropdownPanel
+                          open={partyOpen && partyOptions.length > 0}
+                          className="absolute z-50 mt-1 w-full overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-elevated"
+                        >
+                          {partyOptions.map((member) => (
+                            <button
+                              key={member.id}
+                              type="button"
+                              onClick={() => {
+                                setForm((c) => ({ ...c, party: member }));
+                                setPartyOpen(false);
+                                setPartyQuery('');
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-2 text-right text-xs text-foreground transition hover:bg-secondary"
+                            >
+                              <span className="truncate">{directoryFullName(member) ?? member.email}</span>
+                              {member.department && (
+                                <span className="mr-auto text-[10px] text-muted-foreground">
+                                  {member.department}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </DropdownPanel>
+                      </>
+                    )}
+                  </div>
+                </Field>
+                <div className="mt-3 space-y-2">
+                  <CheckRow
+                    label="فقط نامه‌های دارای فایل پیوست (PDF / ZIP)"
+                    checked={form.onlyAttachments}
+                    onChange={(v) => setForm((c) => ({ ...c, onlyAttachments: v }))}
+                  />
+                  <CheckRow
+                    label="دارای امضای دیجیتال شده"
+                    checked={form.onlySigned}
+                    onChange={(v) => setForm((c) => ({ ...c, onlySigned: v }))}
+                  />
                 </div>
-              </div>
+              </section>
+            </div>
 
-              <div className="flex gap-2 pt-2">
+            <div className="space-y-2.5 border-t border-border/60 p-4">
+              <button
+                type="button"
+                onClick={apply}
+                className="gradient-primary flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold text-white shadow-glow transition hover:opacity-90"
+              >
+                <Search className="size-4" aria-hidden="true" />
+                اعمال فیلترها و جستجوی جامع
+                <kbd className="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-medium">Enter ↵</kbd>
+              </button>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder="نام الگوی فیلتر…"
+                  aria-label="نام الگوی فیلتر"
+                  className="h-9 flex-1 rounded-lg border border-border bg-background px-3 text-[11px] text-foreground outline-none focus:border-primary/50"
+                />
                 <button
                   type="button"
-                  onClick={() => run()}
-                  disabled={isLoading}
-                  className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl gradient-primary px-4 text-sm font-bold text-primary-foreground shadow-glow hover:opacity-95 transition disabled:opacity-60"
+                  onClick={savePreset}
+                  disabled={!presetName.trim()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-[11px] text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:opacity-40"
                 >
-                  <Search className="size-3.5" aria-hidden="true" />
-                  جستجو
-                </button>
-                <button
-                  type="button"
-                  onClick={reset}
-                  className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-border px-4 text-sm font-medium text-foreground transition hover:bg-secondary"
-                >
-                  <RotateCcw className="size-3.5" aria-hidden="true" />
-                  پاک کردن
+                  <Bookmark className="size-3.5" aria-hidden="true" />
+                  ذخیرهٔ این الگو
                 </button>
               </div>
+              {presets.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {presets.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => loadPreset(preset.name)}
+                      className="rounded-full border border-border bg-secondary/40 px-2.5 py-1 text-[10px] text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </aside>
@@ -493,12 +965,21 @@ export function CorrSearchView() {
   );
 }
 
+function BannerStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-border/70 bg-secondary/30 px-3 py-2.5">
+      <div className="text-[10px] text-muted-foreground">{label}:</div>
+      <div className="mt-0.5 text-sm font-bold text-emerald-500 tabular-nums">{value}</div>
+    </div>
+  );
+}
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block space-y-1.5 text-[11px] font-medium text-muted-foreground">
-      <span className="block">{label}</span>
+    <div>
+      <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">{label}</div>
       {children}
-    </label>
+    </div>
   );
 }
 
@@ -506,25 +987,55 @@ function Select({
   value,
   onChange,
   options,
+  ...rest
 }: {
   value: string;
-  onChange: React.ChangeEventHandler<HTMLSelectElement>;
+  onChange: (event: React.ChangeEvent<HTMLSelectElement>) => void;
   options: { label: string; value: string }[];
+  'aria-label'?: string;
 }) {
   return (
     <div className="relative">
       <select
         value={value}
         onChange={onChange}
-        className="h-10 w-full appearance-none rounded-xl border border-border bg-secondary/60 pl-9 pr-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+        {...rest}
+        className="h-10 w-full appearance-none rounded-xl border border-border bg-background px-3 pl-8 text-xs text-foreground outline-none transition focus:border-primary/50"
       >
         {options.map((option) => (
-          <option key={option.value} value={option.value}>
+          <option key={`${option.value}-${option.label}`} value={option.value}>
             {option.label}
           </option>
         ))}
       </select>
-      <FolderOpen className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" aria-hidden="true" />
+      <ChevronDown className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
     </div>
+  );
+}
+
+function CheckRow({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center gap-2.5 text-right text-[11.5px] text-foreground/90 transition hover:text-foreground"
+    >
+      {checked ? (
+        <CheckSquare className="size-4 shrink-0 text-indigo-400" aria-hidden="true" />
+      ) : (
+        <Square className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      )}
+      {label}
+    </button>
   );
 }

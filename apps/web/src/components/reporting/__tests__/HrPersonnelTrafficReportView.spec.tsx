@@ -113,6 +113,7 @@ function page(items = [row()], total = items.length): ReportingPersonnelTrafficP
     summary: {
       total,
       bySource: { DEVICE: items.length, MANUAL: 0 },
+      openCount: items.filter((row) => row.clockOut === null).length,
     },
   };
 }
@@ -139,7 +140,7 @@ describe('HrPersonnelTrafficReportView — «گزارش تردد پرسنل»', 
     expect(await screen.findByTestId('hr-personnel-traffic-report-view')).toBeInTheDocument();
     expect(screen.getByText('گزارش تردد پرسنل')).toBeInTheDocument();
     expect(container.querySelector('h1')).toBeNull();
-    expect(screen.getByText('گزارش‌گیری')).toBeInTheDocument();
+    expect(screen.getByText('برخط با ثبت‌های حضور و غیاب')).toBeInTheDocument();
   });
 
   it('seeds the default window from the server’s own today — and asks with it', async () => {

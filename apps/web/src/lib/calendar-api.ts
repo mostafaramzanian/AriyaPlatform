@@ -1,4 +1,5 @@
 import { coreDelete, coreGet, corePatch, corePost } from './core-http';
+import { toLatinDigits, toPersianDigits } from './digits';
 
 /**
  * Phase 49I: Calendar / Reminders client.
@@ -186,23 +187,15 @@ export async function deleteReminder(id: string): Promise<{ id: string; deleted:
 /* Presentation helpers. Display-only: nothing below is ever sent to the API. */
 /* ------------------------------------------------------------------------- */
 
-const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-
 /**
- * Latin → Persian digits, for display.
- *
- * The API contract is Latin-only, so this is applied at render time and never to a
- * value on its way out. Keeping the two directions separate is what prevents a Persian
- * numeral ever reaching a query string.
+ * PHASE PASSWORD-RESET-CODE: the digit helpers MOVED to `./digits` and are re-exported here, so
+ * every existing import site keeps working unchanged. The move removed the import cycle
+ * `auth-api → calendar-api → core-http → auth-api`, which the password-reset client would
+ * otherwise have closed the moment it needed `toLatinDigits` — and it is now one leaf module
+ * (no imports at all) that owns the Latin/Persian rule, instead of the calendar client owning it
+ * for everyone.
  */
-export function toPersianDigits(value: string | number): string {
-  return String(value).replace(/\d/g, (digit) => PERSIAN_DIGITS[Number(digit)]);
-}
-
-/** Persian → Latin digits, for normalising anything typed by a user. */
-export function toLatinDigits(value: string): string {
-  return value.replace(/[۰-۹]/g, (digit) => String(PERSIAN_DIGITS.indexOf(digit)));
-}
+export { toPersianDigits, toLatinDigits };
 
 /** Splits a `YYYY/MM/DD` key. Returns null for anything malformed. */
 export function parseDateKey(date: string): { jy: number; jm: number; jd: number } | null {

@@ -1,4 +1,4 @@
-import { HrMissionView } from '@/components/hr/HrMissionView';
+import { HrMissionWorkspaceView } from '@/components/hr/HrRequestWorkspaceView';
 
 export const metadata = {
   title: 'ماموریت‌ها',
@@ -6,5 +6,5 @@ export const metadata = {
 };
 
 export default function AdminHrMissionsPage() {
-  return <HrMissionView />;
+  return <HrMissionWorkspaceView />;
 }

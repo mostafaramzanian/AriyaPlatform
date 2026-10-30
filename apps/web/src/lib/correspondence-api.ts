@@ -65,6 +65,12 @@ export interface CorrLetter {
   sender: CorrUser;
   signatureId?: string | null;
   recipients?: CorrRecipient[];
+  /** Sent-list projection only: plain-text body excerpt. */
+  excerpt?: string | null;
+  /** Sent-list projection only: recipient read rollup. */
+  recipientStats?: { total: number; read: number };
+  /** Sent-list projection only: attachment count. */
+  attachmentCount?: number;
   canSeeBcc?: boolean;
   viewerEdge?: 'SENDER' | 'RECIPIENT' | 'REFERRAL_TARGET' | 'MANAGER' | null;
   viewerState?: string | null;
@@ -115,7 +121,35 @@ export interface CorrArchiveEntry {
   folderId: string | null;
   archivedAt: string;
   removedAt: string | null;
-  letter: CorrLetter;
+  letter: CorrLetter & {
+    signed: boolean;
+    attachmentCount: number;
+    firstAttachment: { fileName: string; mimeType: string; size: number } | null;
+  };
+}
+
+/** The archive toolbar query — every field rides the real list endpoint. */
+export interface CorrArchiveQuery {
+  folderId?: string;
+  q?: string;
+  urgency?: LetterUrgency;
+  category?: string;
+  order?: 'archivedAt_desc' | 'archivedAt_asc' | 'subject_asc';
+  limit?: number;
+  cursor?: string;
+}
+
+/** The archive page's KPI strip — caller-scoped, never tenant-wide. */
+export interface CorrArchiveSummary {
+  total: number;
+  last7Days: number;
+  signedLast7Days: number;
+  monthDeltaPct: number | null;
+  storageBytes: number;
+  storageQuotaBytes: number;
+  folderCount: number;
+  confidentialFolderCount: number;
+  topCategories: string[];
 }
 
 export interface CorrAttachment {
@@ -340,15 +374,82 @@ export async function changeLetterStatus(
 }
 
 export async function listDrafts(
-  query: { cursor?: string; limit?: number; status?: string } = {},
+  query: {
+    cursor?: string;
+    limit?: number;
+    status?: string;
+    q?: string;
+    urgency?: string;
+    classification?: string;
+    from?: string;
+    to?: string;
+    hasAttachment?: boolean;
+    recent?: boolean;
+    order?: 'createdAt_desc' | 'createdAt_asc' | 'updatedAt_desc';
+  } = {},
 ): Promise<CorrList<CorrLetter>> {
-  return coreGet<CorrList<CorrLetter>>(`/correspondence/drafts${buildQuery(query)}`);
+  return coreGet<CorrList<CorrLetter>>(
+    `/correspondence/drafts${buildQuery({
+      ...query,
+      hasAttachment: query.hasAttachment === undefined ? undefined : String(query.hasAttachment),
+      recent: query.recent === true ? 'true' : undefined,
+    })}`,
+  );
+}
+
+export interface CorrDraftsSummary {
+  total: number;
+  urgent: number;
+  readyToSend: number;
+  lastEditedAt: string | null;
+}
+
+/** The drafts KPI strip — personal, sender-scoped counts only. */
+export async function fetchDraftsSummary(): Promise<CorrDraftsSummary> {
+  return coreGet<CorrDraftsSummary>('/correspondence/drafts/summary');
 }
 
 export async function listSent(
-  query: { cursor?: string; limit?: number } = {},
+  query: {
+    cursor?: string;
+    limit?: number;
+    q?: string;
+    urgency?: string;
+    classification?: string;
+    from?: string;
+    to?: string;
+    hasAttachment?: boolean;
+    unviewed?: boolean;
+    urgent?: boolean;
+    confidential?: boolean;
+    order?: 'sentAt_desc' | 'sentAt_asc';
+  } = {},
 ): Promise<CorrList<CorrLetter>> {
-  return coreGet<CorrList<CorrLetter>>(`/correspondence/sent${buildQuery(query)}`);
+  return coreGet<CorrList<CorrLetter>>(
+    `/correspondence/sent${buildQuery({
+      ...query,
+      hasAttachment: query.hasAttachment === undefined ? undefined : String(query.hasAttachment),
+      unviewed: query.unviewed === true ? 'true' : undefined,
+      urgent: query.urgent === true ? 'true' : undefined,
+      confidential: query.confidential === true ? 'true' : undefined,
+    })}`,
+  );
+}
+
+export interface CorrSentSummary {
+  total: number;
+  viewed: number;
+  readRate: number | null;
+  acted: number;
+  inProgress: number;
+  attachmentOrConfidential: number;
+  signed: number;
+  monthDeltaPct: number | null;
+}
+
+/** The sent-letters KPI strip — personal, sender-scoped counts only. */
+export async function fetchSentSummary(): Promise<CorrSentSummary> {
+  return coreGet<CorrSentSummary>('/correspondence/sent/summary');
 }
 
 /** "حذف از لیست" — soft, per-sender; the letter itself is never destroyed. */
@@ -361,16 +462,41 @@ export async function removeSentFromList(id: string): Promise<{ removed: true; i
 
 // -- Inbox / cartable --------------------------------------------------------
 
+/** Server-side cartable filters — applied inside CorrespondenceService on MY rows. */
+export interface CartableQuery {
+  cursor?: string;
+  limit?: number;
+  /** Matches letter subject or letterNumber (server-side contains). */
+  q?: string;
+  urgency?: LetterUrgency;
+  classification?: LetterClassification;
+  /** RECIPIENT tab: UNREAD|READ. REFERRAL tab: PENDING|VIEWED. */
+  state?: 'UNREAD' | 'READ' | 'PENDING' | 'VIEWED';
+}
+
 export async function listInbox(
-  query: { cursor?: string; limit?: number } = {},
+  query: CartableQuery = {},
 ): Promise<CorrList<InboxItem>> {
-  return coreGet<CorrList<InboxItem>>(`/correspondence/inbox${buildQuery(query)}`);
+  return coreGet<CorrList<InboxItem>>(`/correspondence/inbox${buildQuery({ ...query })}`);
 }
 
 export async function listReferralInbox(
-  query: { cursor?: string; limit?: number } = {},
+  query: CartableQuery = {},
 ): Promise<CorrList<InboxItem>> {
-  return coreGet<CorrList<InboxItem>>(`/correspondence/inbox/referrals${buildQuery(query)}`);
+  return coreGet<CorrList<InboxItem>>(`/correspondence/inbox/referrals${buildQuery({ ...query })}`);
+}
+
+/** Actor-scoped cartable aggregates (GET /correspondence/cartable/summary). */
+export interface CartableSummary {
+  inboxTotal: number;
+  unread: number;
+  referralsTotal: number;
+  draftsTotal: number;
+  sentTotal: number;
+}
+
+export async function fetchCartableSummary(): Promise<CartableSummary> {
+  return coreGet<CartableSummary>('/correspondence/cartable/summary');
 }
 
 export async function fetchInboxUnreadCount(): Promise<{ count: number }> {
@@ -468,11 +594,15 @@ export async function deleteArchiveFolder(id: string): Promise<{ deleted: true; 
 
 export async function listArchive(
   folderId: string | null,
-  query: { cursor?: string; limit?: number } = {},
+  query: CorrArchiveQuery = {},
 ): Promise<CorrList<CorrArchiveEntry>> {
   const params: Record<string, string | number | undefined> = { ...query };
   if (folderId) params.folderId = folderId;
   return coreGet<CorrList<CorrArchiveEntry>>(`/correspondence/archive${buildQuery(params)}`);
+}
+
+export async function fetchArchiveSummary(): Promise<CorrArchiveSummary> {
+  return coreGet<CorrArchiveSummary>('/correspondence/archive/summary');
 }
 
 export async function archiveLetter(
@@ -496,6 +626,8 @@ export interface CorrSearchQuery {
   subject?: string;
   senderId?: string;
   recipientId?: string;
+  /** «فرستنده / گیرنده سازمانی» — matches EITHER side (server OR). */
+  partyId?: string;
   status?: string;
   urgency?: LetterUrgency;
   classification?: LetterClassification;
@@ -504,17 +636,42 @@ export interface CorrSearchQuery {
   dateTo?: string;
   hasAttachments?: 'any' | 'yes' | 'no';
   confidential?: 'any' | 'yes' | 'no';
+  /** «دارای امضای دیجیتال» — letters carrying a signature. */
+  signed?: 'any' | 'yes' | 'no';
+  /** Result ordering — newest (default), oldest or relevance. */
+  order?: 'relevant' | 'newest' | 'oldest';
   scope?: 'visible' | 'all';
   limit?: number;
   cursor?: string;
 }
 
-export async function searchLetters(
-  query: CorrSearchQuery,
-): Promise<CorrList<CorrLetter & { attachmentCount: number }>> {
-  return coreGet<CorrList<CorrLetter & { attachmentCount: number }>>(
+export interface CorrSearchItem extends CorrLetter {
+  attachmentCount: number;
+  excerpt: string;
+  signed: boolean;
+  firstAttachment: { fileName: string; mimeType: string; size: number } | null;
+}
+
+export interface CorrSearchResult extends CorrList<CorrSearchItem> {
+  /** Server-measured query time in ms. */
+  tookMs?: number;
+}
+
+export async function searchLetters(query: CorrSearchQuery): Promise<CorrSearchResult> {
+  return coreGet<CorrSearchResult>(
     `/correspondence/search${buildQuery(query as Record<string, string | undefined>)}`,
   );
+}
+
+export interface CorrSearchStats {
+  /** Letters the caller can currently SEE — same visibility predicate as search. */
+  total: number;
+  thisMonth: number;
+}
+
+/** The search-page banner stats — visibility-scoped, never tenant-wide. */
+export async function fetchSearchStats(): Promise<CorrSearchStats> {
+  return coreGet<CorrSearchStats>('/correspondence/search/stats');
 }
 
 // -- Attachments (multipart through the single auth mechanism) ---------------
@@ -625,6 +782,14 @@ export interface CorrSignature {
 
 export async function uploadSignature(file: File): Promise<CorrSignature> {
   return multipartPost('/correspondence/signatures', file) as Promise<CorrSignature>;
+}
+
+export async function fetchMySignature(): Promise<CorrSignature | null> {
+  return coreGet<CorrSignature | null>('/correspondence/signatures/me');
+}
+
+export async function uploadUserSignature(userId: string, file: File): Promise<CorrSignature> {
+  return multipartPost(`/correspondence/signatures/user/${encodeURIComponent(userId)}`, file) as Promise<CorrSignature>;
 }
 
 export async function downloadSignature(signatureId: string): Promise<{ url: string; fileName: string; mimeType: string }> {

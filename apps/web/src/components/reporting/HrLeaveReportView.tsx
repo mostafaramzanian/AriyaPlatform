@@ -281,7 +281,7 @@ export function HrLeaveReportView() {
               id="hr-leave-report-from"
               name="from"
               type="date"
-              label="از تاریخ (میلادی)"
+              label="از تاریخ (شمسی)"
               value={filters.from}
               onChange={(event) => applyFilter('from', event.target.value)}
             />
@@ -289,7 +289,7 @@ export function HrLeaveReportView() {
               id="hr-leave-report-to"
               name="to"
               type="date"
-              label="تا تاریخ (میلادی)"
+              label="تا تاریخ (شمسی)"
               value={filters.to}
               onChange={(event) => applyFilter('to', event.target.value)}
             />

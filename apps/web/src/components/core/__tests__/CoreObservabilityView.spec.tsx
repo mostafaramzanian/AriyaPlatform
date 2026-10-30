@@ -443,13 +443,16 @@ describe('CoreObservabilityView — paging without a total', () => {
      * much as the page. So the controls are driven by `hasMore` and `offset` alone, and the label is
      * a row RANGE rather than "page X of Y".
      */
-    it('disables "next" when the server reports no further rows', async () => {
+    it('renders NO controls at all when there is only one page of rows', async () => {
+        // Platform rule: a pager with a single page is furniture — with offset 0 and
+        // no further rows, neither control exists (not merely disabled).
         grant(['admin.observability.read']);
 
         render(<CoreObservabilityView/>);
 
-        expect(await screen.findByRole('button', {name: 'بعدی'})).toBeDisabled();
-        expect(screen.getByRole('button', {name: 'قبلی'})).toBeDisabled();
+        await screen.findByText('درخواست ناموفق بود');
+        expect(screen.queryByRole('button', {name: 'بعدی'})).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'قبلی'})).not.toBeInTheDocument();
     });
 
     it('advances `offset` by the page size and re-queries', async () => {

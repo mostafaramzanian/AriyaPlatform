@@ -5,6 +5,9 @@ import './globals.css';
 import '@fontsource-variable/vazirmatn';
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { PreferenceProvider } from '@/components/providers/PreferenceProvider';
+import { RealtimeProvider } from '@/components/providers/RealtimeProvider';
+import { SelectChevronTracker } from '@/components/providers/SelectChevronTracker';
+import { GlobalTooltip } from '@/components/providers/GlobalTooltip';
 import { ThemeProvider, ThemeScript } from '@/components/providers/ThemeProvider';
 
 export const viewport: Viewport = {
@@ -107,7 +110,11 @@ export default function RootLayout({
                 * persist at all) and `useTheme` (to push the server's theme onto the
                 * document), so it must sit inside both.
                 */}
-              <PreferenceProvider>{children}</PreferenceProvider>
+              <RealtimeProvider>
+                <PreferenceProvider>{children}</PreferenceProvider>
+              </RealtimeProvider>
+              <SelectChevronTracker />
+              <GlobalTooltip />
             </AuthProvider>
           </ThemeProvider>
         </div>

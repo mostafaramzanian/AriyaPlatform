@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CoreGlobalSearch } from '../CoreGlobalSearch';
@@ -357,5 +357,38 @@ describe('CoreGlobalSearch', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('global-search-panel')).not.toBeInTheDocument(),
     );
+  });
+
+  it('opens the panel and focuses the field on Ctrl+Q from anywhere', async () => {
+    render(<CoreGlobalSearch />);
+
+    expect(screen.queryByTestId('global-search-panel')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'q', code: 'KeyQ', ctrlKey: true });
+
+    await screen.findByTestId('global-search-panel', undefined, { timeout: 5000 });
+    await waitFor(() =>
+      expect(screen.getByTestId('global-search-input')).toHaveFocus(),
+    );
+  });
+
+  it('still fires on a Persian layout, where the key reports ض instead of q', async () => {
+    render(<CoreGlobalSearch />);
+
+    // Same physical key, different layout: the shortcut must not depend on `key`.
+    fireEvent.keyDown(document, { key: 'ض', code: 'KeyQ', ctrlKey: true });
+
+    await screen.findByTestId('global-search-panel', undefined, { timeout: 5000 });
+  });
+
+  it('ignores Ctrl+Q with extra modifiers and other keys entirely', async () => {
+    render(<CoreGlobalSearch />);
+
+    fireEvent.keyDown(document, { key: 'q', code: 'KeyQ', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(document, { key: 'w', code: 'KeyW', ctrlKey: true });
+    fireEvent.keyDown(document, { key: 'q', code: 'KeyQ' });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId('global-search-panel')).not.toBeInTheDocument();
   });
 });

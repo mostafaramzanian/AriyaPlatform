@@ -10,17 +10,12 @@ import { CoreEmpty, CoreError, CoreForbidden, CoreLoading } from '@/components/c
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, type SelectOption } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import {
   HR_DEFAULT_PAGE_SIZE,
   HR_LEAVE_REQUEST_STATUSES,
   HR_MAX_LEAVE_REASON_LENGTH,
-  HR_MAX_LEAVE_TYPE_CODE_LENGTH,
-  HR_MAX_LEAVE_TYPE_NAME_LENGTH,
   HR_MAX_PAGE_SIZE,
   cancelHrLeaveRequest,
-  createHrLeaveRequest,
-  createHrLeaveType,
   fetchHrEmployees,
   fetchHrLeaveRequests,
   fetchHrLeaveTypes,
@@ -29,12 +24,10 @@ import {
   hrLeavePeriodLabel,
   hrLeaveRequestStatusLabel,
   hrLeaveRequestStatusTone,
-  setHrLeaveTypeStatus,
   type HrEmployee,
   type HrLeaveRequest,
   type HrLeaveRequestStatus,
   type HrLeaveType,
-  type HrRecordStatus,
 } from '@/lib/hr-api';
 import { HrBadge, HrCard, HrNotice, HrPageHeading, HrRecordStatusBadge } from './hr-ui';
 import { LeaveApprovalPanel } from './LeaveApprovalPanel';
@@ -64,17 +57,19 @@ import { LeaveApprovalPanel } from './LeaveApprovalPanel';
  *    authoritative employee→login link, which HR stores as an OPTIONAL, non-unique identifier
  *    and deliberately does not treat as a licence to expose a personal surface.
  *
- * THE CATALOGUE IS PART OF THE SCREEN, NOT A ROUTE OF ITS OWN. Which leave kinds an
- * organization grants is that organization's own policy, and NOTHING IS SEEDED anywhere. So
- * `/hr/leave-types` is both the register's filter vocabulary AND the thing an administrator
- * must create before anything at all can be requested. It therefore lives on this page
- * (create, retire, restore) instead of behind its own nav row: with an empty catalogue the
- * honest rendering is "nothing can be requested yet", and that sentence belongs beside the
- * form it constrains.
+ * THE CATALOGUE IS READ HERE, BUT IT IS ADMINISTERED IN THE SETTINGS CENTER. Which leave kinds
+ * an organization grants is that organization's own policy and NOTHING IS SEEDED anywhere, so
+ * this register reads `/hr/leave-types` for the two things it cannot do without: the filter's
+ * vocabulary and the SET of kinds a new request may name. The CREATE and the ACTIVE/INACTIVE
+ * lifecycle are CONFIGURATION, and they moved to «تنظیمات» → «منابع انسانی» → «انواع مرخصی»
+ * (`HrLeaveTypesPanel`), where every other configuration surface of this module already lives.
+ * The read stays, on the same grant, because a request form cannot honestly say "nothing can be
+ * requested yet" without knowing what has been named.
  *
  * PERMISSIONS, EXACTLY AS THE CONTROLLERS DECLARE THEM: `hr.leave.read` gates every read on
- * this page. `hr.leave.manage` gates every write — submit a request, withdraw one, add a
- * catalogue entry, retire or restore one — and nothing writable appears without it.
+ * this page. `hr.leave.manage` gates every write it still has — submit a request, withdraw one
+ * — and nothing writable appears without it. The catalogue's own writes answer to that same
+ * grant, and they are checked in the settings section that now owns them, not here.
  * `hr.employees.read` is a DIFFERENT read and is needed only for the personnel directory: the
  * optional employee filter and the row links, and the person picker of the request form.
  * Without it the register still renders IN FULL — its own read carries the employee code —
@@ -90,7 +85,7 @@ import { LeaveApprovalPanel } from './LeaveApprovalPanel';
 /** The register's read. */
 const LEAVE_READ = 'hr.leave.read';
 
-/** The write grant: submitting, withdrawing, and naming the tenant's own leave kinds. */
+/** The write grant of what is left on this screen: submitting a request, withdrawing one. */
 const LEAVE_MANAGE = 'hr.leave.manage';
 
 /** Needed only for the employee filter, the row links and the form's person picker. */
@@ -104,7 +99,6 @@ const EMPLOYEES_READ = 'hr.employees.read';
 const LEAVE_APPROVE = 'hr.leave.approve';
 
 /** `YYYY-MM-DD`: the shape both `type="date"` controls produce and the API accepts. */
-const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 interface Filters {
   employeeId: string;
@@ -131,29 +125,6 @@ interface Query {
 
 const EMPTY_QUERY: Query = { filters: EMPTY_FILTERS, page: 1 };
 
-/** The submit form: what the API needs, and nothing it would refuse. */
-interface RequestForm {
-  employeeId: string;
-  leaveTypeId: string;
-  startDate: string;
-  endDate: string;
-  reason: string;
-}
-
-const EMPTY_REQUEST_FORM: RequestForm = {
-  employeeId: '',
-  leaveTypeId: '',
-  startDate: '',
-  endDate: '',
-  reason: '',
-};
-
-interface TypeForm {
-  code: string;
-  name: string;
-}
-
-const EMPTY_TYPE_FORM: TypeForm = { code: '', name: '' };
 
 interface Notice {
   tone: 'ok' | 'error';
@@ -165,14 +136,6 @@ function orUndefined(value: string): string | undefined {
 }
 
 /**
- * True when a control's value is the `YYYY-MM-DD` day the API declares.
- *
- * This states the WIRE SHAPE, not a leave policy: it is what keeps a half-typed date from being
- * sent as if it were a day. `LeaveService` decides whether a request may exist at all.
- */
-function isIsoDay(value: string): boolean {
-  return ISO_DAY_PATTERN.test(value);
-}
 
 /** The API's own message when it gave one, and this screen's Persian sentence otherwise. */
 function describe(err: unknown, fallback: string): string {
@@ -440,27 +403,38 @@ export function HrLeaveView() {
     setStatus(null);
   }
 
-  // The catalogue's own retry path: clearing the failure flag in the same
-  // commit as the token bump — what the removed in-effect setter did on every
-  // refetch (submit/toggle handlers below route through it too).
-  const reloadCatalogue = () => {
-    setTypeReadFailed(false);
-    setCatalogueToken((value) => value + 1);
-  };
-
   const [types, setTypes] = React.useState<HrLeaveType[]>([]);
-  const [isTypeReadFailed, setTypeReadFailed] = React.useState(false);
-  const [catalogueToken, setCatalogueToken] = React.useState(0);
 
   const [employees, setEmployees] = React.useState<HrEmployee[]>([]);
   const [isEmployeeReadFailed, setEmployeeReadFailed] = React.useState(false);
 
-  const [form, setForm] = React.useState<RequestForm>(EMPTY_REQUEST_FORM);
-  const [isSubmitting, setSubmitting] = React.useState(false);
-  const [typeForm, setTypeForm] = React.useState<TypeForm>(EMPTY_TYPE_FORM);
-  const [isTypeSubmitting, setTypeSubmitting] = React.useState(false);
-  const [busyTypeId, setBusyTypeId] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<Notice | null>(null);
+
+  // The tenant's catalogue is READ-ONLY on this screen: the register consumes it as the filter's
+  // vocabulary and as the set of kinds a request may name. Naming a kind, retiring one and
+  // returning one to use are configuration and live in «تنظیمات» → «منابع انسانی» → «انواع
+  // مرخصی»; this read is on `hr.leave.read`, the grant both endpoints answer to, and it happens
+  // even when the register is empty — with no types at all, "nothing can be requested yet" is the
+  // fact this screen has to state.
+  React.useEffect(() => {
+    if (isPermissionsLoading || !canRead) return;
+
+    let active = true;
+
+    fetchHrLeaveTypes({ pageSize: HR_MAX_PAGE_SIZE })
+      .then((page) => {
+        if (active) setTypes(page.items);
+      })
+      .catch(() => {
+        // A failed vocabulary read degrades to "no kinds known": the register still renders its
+        // own rows, and no request form is offered that could only be refused.
+        if (active) setTypes([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isPermissionsLoading, canRead]);
 
   /** A filter change is a NEW query, never a new page of the old one. */
   const applyFilter = <K extends keyof Filters>(key: K, value: Filters[K]) => {
@@ -475,29 +449,6 @@ export function HrLeaveView() {
     }
     setQuery((prev) => ({ ...prev, filters: { ...prev.filters, [key]: value }, page: 1 }));
   };
-
-  // The tenant's own catalogue. It is read with the REGISTER's grant, because both endpoints
-  // answer to `hr.leave.read` — and it is read even when the register is empty, since with no
-  // types at all "nothing can be requested yet" is the fact the screen has to state.
-  React.useEffect(() => {
-    if (isPermissionsLoading || !canRead) return;
-
-    let active = true;
-
-    fetchHrLeaveTypes({ pageSize: HR_MAX_PAGE_SIZE })
-      .then((page) => {
-        if (active) setTypes(page.items);
-      })
-      .catch(() => {
-        if (!active) return;
-        setTypes([]);
-        setTypeReadFailed(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [isPermissionsLoading, canRead, catalogueToken]);
 
   // The personnel directory, for the OPTIONAL filter, the row links and the form's person
   // picker. NO request without the read it needs: a picker that 403s is worse than one that
@@ -589,7 +540,6 @@ export function HrLeaveView() {
   const pageCount = Math.max(1, Math.ceil(total / HR_DEFAULT_PAGE_SIZE));
 
   /** The kinds a NEW request may name. A retired type is history, not an option. */
-  const activeTypes = types.filter((type) => type.status === 'ACTIVE');
 
   const statusOptions: SelectOption[] = [
     { value: '', label: 'همه وضعیت‌ها' },
@@ -608,10 +558,6 @@ export function HrLeaveView() {
     ...types.map((type) => ({ value: type.id, label: `${type.name} (${type.code})` })),
   ];
 
-  const typeFormOptions: SelectOption[] = [
-    { value: '', label: 'انتخاب نوع مرخصی' },
-    ...activeTypes.map((type) => ({ value: type.id, label: `${type.name} (${type.code})` })),
-  ];
 
   /**
    * The employee options, from the REAL personnel read.
@@ -633,57 +579,6 @@ export function HrLeaveView() {
     })),
   ];
 
-  /**
-   * The submit control's own precondition — the WIRE SHAPE of the five values, and nothing about
-   * the leave they describe.
-   *
-   * This is deliberately NOT a policy check. Whether a range is acceptable, whether the person is
-   * entitled to the days and whether the type may be requested at all are the SERVER's answers
-   * (`LeaveRequest_period_check` and `LeaveService` state them), and this screen repeats none of
-   * them: it only refuses to SEND a value that is not one — an empty picker, or a half-typed date
-   * the browser has not finished producing. A refused range comes back as the API's own message
-   * and is shown verbatim, which is the point: the operator reads the rule that actually applies.
-   */
-  const canSubmitRequest =
-    form.employeeId.length > 0 &&
-    form.leaveTypeId.length > 0 &&
-    isIsoDay(form.startDate) &&
-    isIsoDay(form.endDate) &&
-    form.reason.trim().length > 0;
-
-  const canSubmitType = typeForm.code.trim().length > 0 && typeForm.name.trim().length > 0;
-
-  /** Submits a request — `POST /hr/leave-requests`. `status` is not sent: it is a domain constant. */
-  const submitRequest = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!canSubmitRequest || isSubmitting) return;
-
-    setSubmitting(true);
-    setNotice(null);
-
-    try {
-      const created = await createHrLeaveRequest({
-        employeeId: form.employeeId,
-        leaveTypeId: form.leaveTypeId,
-        startDate: form.startDate,
-        endDate: form.endDate,
-        reason: form.reason.trim(),
-      });
-
-      // The form clears ONLY now, on the server's own confirmation — the way the withdrawal form
-      // stays open on a rejection.
-      setForm(EMPTY_REQUEST_FORM);
-      setNotice({
-        tone: 'ok',
-        message: `درخواست مرخصی برای ${created.employee.employeeCode} ثبت شد.`,
-      });
-      reload();
-    } catch (err: unknown) {
-      setNotice({ tone: 'error', message: describe(err, 'ثبت درخواست مرخصی با خطا مواجه شد.') });
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   /**
    * Withdraws a pending request. The row's `onWithdraw` is awaited by the row's own form, so a
@@ -709,75 +604,22 @@ export function HrLeaveView() {
     }
   };
 
-  /** Adds a kind of leave to the tenant's own catalogue — `POST /hr/leave-types`. */
-  const submitType = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!canSubmitType || isTypeSubmitting) return;
-
-    setTypeSubmitting(true);
-    setNotice(null);
-
-    try {
-      const created = await createHrLeaveType({
-        code: typeForm.code.trim(),
-        name: typeForm.name.trim(),
-      });
-
-      setTypeForm(EMPTY_TYPE_FORM);
-      setNotice({ tone: 'ok', message: `نوع مرخصی «${created.name}» ثبت شد.` });
-      // The catalogue is re-read, and so is the register: a row recorded under a type the screen
-      // has not seen yet still renders its own copy of the name, and the filter vocabulary grows.
-      reloadCatalogue();
-    } catch (err: unknown) {
-      setNotice({ tone: 'error', message: describe(err, 'ثبت نوع مرخصی با خطا مواجه شد.') });
-    } finally {
-      setTypeSubmitting(false);
-    }
-  };
-
-  /**
-   * Retires a catalogue entry or returns it to use — the ONLY lifecycle act, because a type that
-   * has ever been requested cannot be deleted from under its own history (`ON DELETE RESTRICT`).
-   */
-  const toggleType = async (type: HrLeaveType) => {
-    // The next state is chosen from the state the SERVER sent, so the button can never ask for a
-    // transition that means nothing.
-    const next: HrRecordStatus = type.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-
-    setBusyTypeId(type.id);
-    setNotice(null);
-
-    try {
-      const updated = await setHrLeaveTypeStatus(type.id, next);
-      setNotice({
-        tone: 'ok',
-        message:
-          updated.status === 'ACTIVE'
-            ? `نوع مرخصی «${updated.name}» دوباره در دسترس است.`
-            : `نوع مرخصی «${updated.name}» بازنشسته شد.`,
-      });
-      reloadCatalogue();
-    } catch (err: unknown) {
-      setNotice({
-        tone: 'error',
-        message: describe(err, 'تغییر وضعیت نوع مرخصی با خطا مواجه شد.'),
-      });
-    } finally {
-      setBusyTypeId(null);
-    }
-  };
-
   if (isPermissionsLoading) return <CoreLoading lines={5} />;
 
   if (!canRead) {
     return <CoreForbidden message="برای مشاهده مرخصی‌ها به مجوز hr.leave.read نیاز دارید." />;
   }
 
+  // A server-side 403 replaces the WHOLE surface (platform rule: no access → no partial UI).
+  if (error && status === 403) {
+    return <CoreForbidden message={error} />;
+  }
+
   return (
     <div data-testid="hr-leave">
       <HrPageHeading
         title="مرخصی‌ها"
-        description="دفتر درخواست‌های مرخصی، و نام‌گذاری انواع مرخصی این سازمان"
+        description="دفتر درخواست‌های مرخصی؛ انواع مرخصی در تنظیمات، منابع انسانی تعریف شده است"
       />
 
       {/* The screen states its own boundary before it states any row. Every absence here is the
@@ -792,8 +634,8 @@ export function HrLeaveView() {
       {notice && <HrNotice tone={notice.tone} message={notice.message} />}
 
       {/* ── The register ─────────────────────────────────────────────────────────────────────
-          The RECORD comes first, because that is what the page is FOR; the two cards that write
-          follow it. NOTHING HERE FILTERS CLIENT-SIDE: every control becomes a query parameter and
+          The RECORD comes first, because that is what the page is FOR; the one card that writes
+          follows it. NOTHING HERE FILTERS CLIENT-SIDE: every control becomes a query parameter and
           the rows below are always what the server returned for it — a client-side filter over one
           page of a tenant-wide register would say "no leave" about a request that was simply not
           in the page. */}
@@ -839,7 +681,7 @@ export function HrLeaveView() {
             id="hr-leave-from"
             name="from"
             type="date"
-            label="از تاریخ (میلادی)"
+            label="از تاریخ (شمسی)"
             value={query.filters.from}
             onChange={(event) => applyFilter('from', event.target.value)}
           />
@@ -847,7 +689,7 @@ export function HrLeaveView() {
             id="hr-leave-to"
             name="to"
             type="date"
-            label="تا تاریخ (میلادی)"
+            label="تا تاریخ (شمسی)"
             value={query.filters.to}
             onChange={(event) => applyFilter('to', event.target.value)}
           />
@@ -883,10 +725,7 @@ export function HrLeaveView() {
       )}
 
       <HrCard testId="hr-leave-results">
-        {error && status === 403 ? (
-          // A 403 is a missing grant, so a retry button could never succeed.
-          <CoreForbidden />
-        ) : error ? (
+        {error ? (
           <CoreError message={error} onRetry={reload} />
         ) : isLoading ? (
           <CoreLoading lines={6} />
@@ -938,6 +777,9 @@ export function HrLeaveView() {
               which would report «۲۰» for a tenant-wide register. */}
           {total.toLocaleString('fa-IR')} درخواست
         </p>
+        {/* A one-page pager is furniture — the controls appear only when a
+            second page actually exists. */}
+        {pageCount > 1 && (
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -974,204 +816,19 @@ export function HrLeaveView() {
             بعدی
           </Button>
         </div>
+        )}
       </div>
 
-      {/* THE TWO CARDS THAT WRITE come after the record, because the record is what the page is
-          FOR. Both are gated on `hr.leave.manage` — a holder of the read alone gets the register,
-          the filters and the catalogue's names, and no control that would 403. */}
-      {canManage && (
-        <HrCard title="ثبت درخواست مرخصی" testId="hr-leave-request">
-          {/* The catalogue is a PRECONDITION, not a convenience: nothing can be requested before
-              this tenant has named at least one kind of leave, and an empty select would read as a
-              broken control rather than as the policy that has not been stated yet. */}
-          {activeTypes.length === 0 ? (
-            <CoreEmpty message="هنوز نوع مرخصی فعالی ثبت نشده است؛ تا زمانی که یک نوع مرخصی ثبت نشود، درخواستی قابل ثبت نیست." />
-          ) : !canReadEmployees ? (
-            // The person picker comes from the personnel directory. Without that read there is no
-            // honest way to choose WHO a request is for, so no request is attempted at all.
-            <p className="text-sm text-muted-foreground" data-testid="hr-leave-request-blocked">
-              برای ثبت درخواست، مجوز hr.employees.read نیز لازم است: کارمند از فهرست کارکنان انتخاب
-              می‌شود.
-            </p>
-          ) : (
-            <form className="grid gap-4" onSubmit={submitRequest}>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Select
-                  id="hr-leave-form-employee"
-                  name="employeeId"
-                  label="کارمند"
-                  required
-                  value={form.employeeId}
-                  options={directoryOptions('انتخاب کارمند')}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, employeeId: event.target.value }))
-                  }
-                />
-                <Select
-                  id="hr-leave-form-type"
-                  name="leaveTypeId"
-                  label="نوع مرخصی"
-                  required
-                  value={form.leaveTypeId}
-                  options={typeFormOptions}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, leaveTypeId: event.target.value }))
-                  }
-                />
-                {/* BOTH ends are INCLUSIVE whole days, in the API's own wire format. `min` is the
-                    browser's own affordance on top of the server's rule; it decides nothing. */}
-                <Input
-                  id="hr-leave-form-start"
-                  name="startDate"
-                  type="date"
-                  label="از تاریخ (میلادی)"
-                  required
-                  value={form.startDate}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, startDate: event.target.value }))
-                  }
-                />
-                <Input
-                  id="hr-leave-form-end"
-                  name="endDate"
-                  type="date"
-                  label="تا تاریخ (میلادی)"
-                  required
-                  min={form.startDate || undefined}
-                  value={form.endDate}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, endDate: event.target.value }))
-                  }
-                />
-              </div>
-              <Textarea
-                id="hr-leave-form-reason"
-                name="reason"
-                label="دلیل"
-                required
-                maxLength={HR_MAX_LEAVE_REASON_LENGTH}
-                value={form.reason}
-                onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))}
-              />
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  type="submit"
-                  data-testid="hr-leave-request-submit"
-                  disabled={!canSubmitRequest || isSubmitting}
-                >
-                  ثبت درخواست
-                </Button>
-                {/* The reason is required by the API and is not a column: a withdrawal travels to
-                    the audit trail WITH its stated reason, which is where an act's reason belongs. */}
-                <span className="text-xs text-muted-foreground">
-                  وضعیت درخواست را سرور تعیین می‌کند؛ دلیل لغو، در صورت لغو، در ردّ حسابرسی ثبت
-                  می‌شود.
-                </span>
-              </div>
-            </form>
-          )}
-        </HrCard>
-      )}
-      {/* ── The tenant's OWN catalogue ───────────────────────────────────────────────────────
-          Not a route of its own, on purpose. Nothing is seeded anywhere: which leave kinds an
-          organization grants is that organization's own policy, so this card is BOTH the
-          register's filter vocabulary AND the thing an administrator must create before anything
-          can be requested at all. With an empty catalogue the honest rendering is "nothing can be
-          requested yet" — stated in the form above, and here as an empty list rather than as a
-          default taxonomy worn by every tenant that never replaced it. */}
-
-      <HrCard title="انواع مرخصی" testId="hr-leave-catalogue">
-        <p className="mb-4 text-xs text-muted-foreground">
-          هر سازمان انواع مرخصی خود را خودش نام‌گذاری می‌کند؛ هیچ نوعی از پیش ثبت نشده است.
-        </p>
-
-        {isTypeReadFailed ? (
-          <CoreError
-            message="دریافت انواع مرخصی با خطا مواجه شد."
-            onRetry={reloadCatalogue}
-          />
-        ) : types.length === 0 ? (
-          <CoreEmpty message="هنوز نوع مرخصی ثبت نشده است." />
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-            <table className="w-full min-w-[40rem] text-right" data-testid="hr-leave-type-table">
-              <thead className="bg-muted/50 text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">کد</th>
-                  <th className="px-4 py-3 font-medium">نام</th>
-                  <th className="px-4 py-3 font-medium">وضعیت</th>
-                  <th className="px-4 py-3 font-medium">اقدام</th>
-                </tr>
-              </thead>
-              <tbody>
-                {types.map((type) => (
-                  <tr
-                    key={type.id}
-                    className="border-t border-border"
-                    data-testid={`hr-leave-type-row-${type.id}`}
-                  >
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                      {type.code}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-foreground">{type.name}</td>
-                    <td className="px-4 py-3">
-                      <HrRecordStatusBadge status={type.status} />
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      {canManage ? (
-                        <Button
-                          type="button"
-                          data-testid={`hr-leave-type-toggle-${type.id}`}
-                          disabled={busyTypeId === type.id}
-                          onClick={() => toggleType(type)}
-                          className="bg-muted text-foreground hover:bg-muted/80 disabled:opacity-40"
-                        >
-                          {type.status === 'ACTIVE' ? 'بازنشستگی' : 'بازگرداندن به استفاده'}
-                        </Button>
-                      ) : (
-                        // An em dash, not a disabled button: no grant is waiting to unlock it.
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {canManage && (
-          <form className="mt-4 grid gap-4 sm:grid-cols-2" onSubmit={submitType}>
-            <Input
-              id="hr-leave-type-code"
-              name="code"
-              label="کد نوع مرخصی"
-              required
-              maxLength={HR_MAX_LEAVE_TYPE_CODE_LENGTH}
-              value={typeForm.code}
-              onChange={(event) => setTypeForm((prev) => ({ ...prev, code: event.target.value }))}
-            />
-            <Input
-              id="hr-leave-type-name"
-              name="name"
-              label="نام نوع مرخصی"
-              required
-              maxLength={HR_MAX_LEAVE_TYPE_NAME_LENGTH}
-              value={typeForm.name}
-              onChange={(event) => setTypeForm((prev) => ({ ...prev, name: event.target.value }))}
-            />
-            <div className="sm:col-span-2">
-              <Button
-                type="submit"
-                data-testid="hr-leave-type-submit"
-                disabled={!canSubmitType || isTypeSubmitting}
-              >
-                افزودن نوع مرخصی
-              </Button>
-            </div>
-          </form>
-        )}
-      </HrCard>
+      {/* The request form is gone from the register: asking for leave is a PERSONAL act, and
+          it lives in the «مرخصی‌های من» tab where the caller's own linked employee is the
+          subject — an operator's register does not create requests on other people's behalf.
+          Withdrawal of a pending row stays, for the same reason `hr.leave.manage` does. */}
+      {/* ── The tenant's catalogue is NOT on this page ────────────────────────────────────────
+          It is CONFIGURATION, and it lives in «تنظیمات» → «منابع انسانی» → «انواع مرخصی»
+          (`HrLeaveTypesPanel`), beside the module's other rule sets. This register keeps only the
+          READ of it, for the two things it cannot do without: the filter's vocabulary and the set
+          of kinds a request may name — which is also what lets the state above say "no active kind
+          is recorded yet" instead of offering an empty select as if it were a control. */}
     </div>
   );
 }

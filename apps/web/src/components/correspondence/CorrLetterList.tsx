@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { DropdownPanel } from '@/components/ui/dropdown-panel';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 
 import {
   Plus,
@@ -106,6 +107,14 @@ export function CorrLetterList(props: CorrLetterListProps) {
   const [todayError, setTodayError] = React.useState<string | null>(null);
   const [menuFor, setMenuFor] = React.useState<string | null>(null);
   const [confirmFor, setConfirmFor] = React.useState<CorrLetter | null>(null);
+
+  /*
+   * THE PLATFORM DISMISSAL RULE for the two anchored surfaces this list owns: Escape closes
+   * the open date picker and the open row menu (a click outside each already does, in the
+   * effects below). Escape is bound on `document`, so only the topmost popup reacts.
+   */
+  useDismissableOverlay({ open: openPicker !== null, onDismiss: () => setOpenPicker(null) });
+  useDismissableOverlay({ open: menuFor !== null, onDismiss: () => setMenuFor(null) });
 
   React.useEffect(() => {
     if (!showFilters) return;
@@ -538,7 +547,7 @@ function CorrLetterRow({
     <tr className="border-t border-border hover:bg-secondary/40 transition group cursor-pointer">
       {showId && (
         <td className="px-5 py-4 text-right">
-          <span className="inline-flex items-center font-mono text-[12px] font-semibold text-indigo-300 bg-indigo-500/10 border border-indigo-400/25 rounded-md px-2.5 py-1">
+          <span className="inline-flex items-center font-sans text-[12px] font-semibold text-indigo-300 bg-indigo-500/10 border border-indigo-400/25 rounded-md px-2.5 py-1">
             {letter.letterNumber ?? '—'}
           </span>
         </td>
@@ -685,18 +694,18 @@ function CorrDeleteDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  // The platform dismissal rule, shared with every other popup: Escape and a click on the
+  // empty area around the card. Mounted only while the confirmation is asked for, so the
+  // layer is registered for the whole of its lifetime.
+  const { backdropProps } = useDismissableOverlay({ open: true, onDismiss: onCancel });
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="corr-delete-title"
       className="fixed inset-0 z-50 grid place-items-center bg-background/70 p-4 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onCancel();
-      }}
+      {...backdropProps}
     >
       <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl" dir="rtl">
         <h2 id="corr-delete-title" className="text-sm font-bold text-foreground text-right">

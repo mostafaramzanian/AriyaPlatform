@@ -3,6 +3,8 @@
 import * as React from 'react';
 
 import { CoreApiError } from '@/lib/core-http';
+import { CoreSelect } from '@/components/core/CoreSelect';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 import {
   createProductionBomItem,
   updateProductionBomItem,
@@ -39,6 +41,11 @@ import {
  * 0, so the inputs are `type="number" step="1" min="0"` and the wire carries a number. A
  * blank required field is refused here; a fraction or a negative would be a 400 from the
  * server's own `BOM_ITEM_COEFFICIENT_INVALID`, which this dialog renders by code.
+ *
+ * BOTH DISMISSAL PATHS: Escape and a click on the empty backdrop around the form close the
+ * dialog (the platform rule, `useDismissableOverlay`), and neither does anything while the
+ * save is in flight. The parent mounts this component only while it is open, so the layer
+ * is registered for the whole of its lifetime.
  */
 export interface ProductionBomItemDialogProps {
   bomId: string;
@@ -119,6 +126,14 @@ export function ProductionBomItemDialog({
   const [isSaving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  // Mounted only while open, so the layer is always registered — and never unwound by a
+  // dismissal while the create/update request is still in flight.
+  const { backdropProps } = useDismissableOverlay({
+    open: true,
+    disabled: isSaving,
+    onDismiss: onClose,
+  });
+
   const set = <K extends keyof DraftState>(key: K, value: DraftState[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
 
@@ -177,6 +192,7 @@ export function ProductionBomItemDialog({
       aria-modal="true"
       aria-label={isEdit ? 'ویرایش قلم' : 'افزودن قلم'}
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
+      {...backdropProps}
     >
       <form
         onSubmit={submit}
@@ -240,22 +256,22 @@ export function ProductionBomItemDialog({
           </div>
 
           <div className="flex flex-col gap-1">
-            <label htmlFor="item-part-type" className="text-xs text-muted-foreground">
+            <label id="item-part-type-label" htmlFor="item-part-type" className="text-xs text-muted-foreground">
               نوع قطعه در پروژه *
             </label>
-            <select
+            <CoreSelect
               id="item-part-type"
-              name="partType"
+              ariaLabelledBy="item-part-type-label"
+
+                name="partType"
               value={draft.partType}
-              onChange={(event) => set('partType', event.target.value as ProductionPartType)}
-              className={inputClass}
-            >
-              {PRODUCTION_PART_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {productionPartTypeLabel(type)}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => set('partType', next as ProductionPartType)}
+              options={PRODUCTION_PART_TYPES.map((type) => ({
+                value: type,
+                label: productionPartTypeLabel(type),
+              }))}
+              triggerClassName={`flex w-full items-center justify-between gap-2 ${inputClass}`}
+            />
           </div>
 
           <div className="flex flex-col gap-1">
@@ -363,25 +379,25 @@ export function ProductionBomItemDialog({
           </div>
 
           <div className="flex flex-col gap-1">
-            <label htmlFor="item-control-plan" className="text-xs text-muted-foreground">
+            <label id="item-control-plan-label" htmlFor="item-control-plan" className="text-xs text-muted-foreground">
               طرح کنترل دارد؟
             </label>
-            <select
+            <CoreSelect
               id="item-control-plan"
-              name="controlPlan"
+              ariaLabelledBy="item-control-plan-label"
+
+                name="controlPlan"
               value={draft.controlPlan}
-              onChange={(event) =>
-                set('controlPlan', event.target.value as '' | ProductionControlPlan)
-              }
-              className={inputClass}
-            >
-              <option value="">—</option>
-              {PRODUCTION_CONTROL_PLANS.map((plan) => (
-                <option key={plan} value={plan}>
-                  {productionControlPlanLabel(plan)}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => set('controlPlan', next as '' | ProductionControlPlan)}
+              options={[
+                { value: '', label: '—' },
+                ...PRODUCTION_CONTROL_PLANS.map((plan) => ({
+                  value: plan,
+                  label: productionControlPlanLabel(plan),
+                })),
+              ]}
+              triggerClassName={`flex w-full items-center justify-between gap-2 ${inputClass}`}
+            />
           </div>
         </div>
 

@@ -107,8 +107,8 @@ describe('HrMissionReportView - report identity and server filters', () => {
 
     await user.selectOptions(screen.getByLabelText('وضعیت'), 'IN_APPROVAL');
     await user.selectOptions(screen.getByLabelText('حالت مدت'), 'HOURLY');
-    await user.type(screen.getByLabelText('از تاریخ (میلادی)'), '2026-09-18');
-    await user.type(screen.getByLabelText('تا تاریخ (میلادی)'), '2026-09-19');
+    await user.type(screen.getByLabelText('از تاریخ (شمسی)'), '2026-09-18');
+    await user.type(screen.getByLabelText('تا تاریخ (شمسی)'), '2026-09-19');
 
     // One initial read + one per filter change (status, duration, from, to).
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));

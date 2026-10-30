@@ -1,10 +1,23 @@
 "use client";
 
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 
+/**
+ * The decision-log modal.
+ *
+ * THE PLATFORM DISMISSAL RULE APPLIES HERE TOO (see `useDismissableOverlay`): Escape and a
+ * click on the empty area around the card both close it. It has no request in flight, so
+ * nothing gates the two paths. `role="dialog"`/`aria-modal` are NOT set on purpose: this
+ * surface does not move or trap focus, and claiming modality in the a11y tree while focus
+ * is still outside it would describe the page worse than it is — the honest fix for that
+ * is focus management, not an attribute.
+ */
 export default function AuditModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { backdropProps } = useDismissableOverlay({ open, onDismiss: onClose });
+
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/40">
+    <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/40" {...backdropProps}>
       <div className="w-full max-w-2xl rounded-2xl bg-surface p-6 shadow-lg">
         <div className="flex items-start justify-between">
           <h3 className="text-lg font-semibold">نمونهٔ لاگ تصمیم</h3>

@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Printer, X, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
 import {
   CLASSIFICATION_LABELS,
   URGENCY_LABELS,
@@ -38,18 +39,22 @@ export interface PrintLetterViewProps {
 export function PrintLetterView(props: PrintLetterViewProps) {
   const { open, onClose } = props;
 
+  /*
+   * THE PLATFORM DISMISSAL RULE (see `useDismissableOverlay`): Escape and a click on the
+   * EMPTY area around the A4 sheet both close the preview. The Escape half is bound on
+   * `document`, so it works wherever focus sits — the print preview keeps no focus of its
+   * own — and only the topmost popup reacts. The body scroll lock below stays here: it is
+   * this surface's own presentation concern, not part of the dismissal rule.
+   */
+  const { backdropProps } = useDismissableOverlay({ open, onDismiss: onClose });
+
   React.useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => {
-      document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -58,7 +63,7 @@ export function PrintLetterView(props: PrintLetterViewProps) {
   const ccRows = props.recipients.filter((row) => row.kind === 'CC');
 
   return (
-    <div dir="rtl" className="corr-print-overlay fixed inset-0 z-[100] overflow-auto bg-neutral-200/95">
+    <div dir="rtl" className="corr-print-overlay fixed inset-0 z-[100] overflow-auto bg-neutral-200/95" {...backdropProps}>
       <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-neutral-300 bg-white/95 px-6 py-3 shadow-sm">
         <button
           type="button"
@@ -82,7 +87,9 @@ export function PrintLetterView(props: PrintLetterViewProps) {
         </div>
       </div>
 
-      <div className="flex justify-center px-4 py-8">
+      {/* The grey surround of the sheet: the same backdrop rule, so clicking the empty
+          area beside the A4 page closes the preview. Clicks on the sheet itself do not. */}
+      <div className="flex justify-center px-4 py-8" {...backdropProps}>
         <PrintSheet
           letter={props.letter}
           bodyHtml={props.bodyHtml}
@@ -147,7 +154,7 @@ function PrintSheet({
         {organizationName && <p className="text-sm font-bold text-neutral-900">{organizationName}</p>}
         <div className="mt-2 flex items-center justify-center gap-3 text-[10.5px] text-neutral-600">
           <span>
-            شماره: <strong className="font-mono tabular-nums">{letter.letterNumber ?? '—'}</strong>
+            شماره: <strong className="font-sans tabular-nums">{letter.letterNumber ?? '—'}</strong>
           </span>
           <span aria-hidden="true">|</span>
           <span>تاریخ: {formatCorrDate(letter.letterDate ?? letter.sentAt ?? letter.createdAt)}</span>

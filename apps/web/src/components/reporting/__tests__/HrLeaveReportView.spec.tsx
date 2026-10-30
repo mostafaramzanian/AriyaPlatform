@@ -114,8 +114,8 @@ describe('HrLeaveReportView - report identity and server filters', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     await user.selectOptions(screen.getByLabelText('وضعیت'), 'PENDING');
-    await user.type(screen.getByLabelText('از تاریخ (میلادی)'), '2026-09-18');
-    await user.type(screen.getByLabelText('تا تاریخ (میلادی)'), '2026-09-19');
+    await user.type(screen.getByLabelText('از تاریخ (شمسی)'), '2026-09-18');
+    await user.type(screen.getByLabelText('تا تاریخ (شمسی)'), '2026-09-19');
     await user.selectOptions(
       screen.getByLabelText('نوع مرخصی'),
       '33333333-3333-4333-8333-333333333333'

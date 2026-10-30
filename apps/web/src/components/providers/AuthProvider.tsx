@@ -11,6 +11,7 @@ import {
   LoginRequest,
   parseJwt,
   refreshAccessToken,
+  SESSION_EXPIRED_EVENT,
 } from '@/lib/auth-api';
 
 interface AuthState {
@@ -86,6 +87,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, [hydrateSession]);
+
+  /*
+   * Forced sign-out: `auth-api` fires `SESSION_EXPIRED_EVENT` when the session is
+   * conclusively dead — a refresh the server refused (the 9h lifetime) or a 401 on a
+   * live request. Flipping `isAuthenticated` is all that is needed: `CoreShell`
+   * already redirects to `/login` when it becomes false. Only a settled network
+   * failure emits nothing (offline ≠ logged out).
+   */
+  React.useEffect(() => {
+    const onSessionExpired = () => {
+      setState({
+        user: null,
+        isAuthenticated: false,
+        isLoading: false,
+        error: null,
+      });
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  }, []);
 
   const login = React.useCallback(async (credentials: LoginRequest) => {
     setState((prev) => ({ ...prev, isLoading: true, error: null }));

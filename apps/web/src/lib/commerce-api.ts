@@ -1,4 +1,4 @@
-import { coreDelete, coreGet, corePatch, corePost, corePut, CoreApiError } from './core-http';
+import { coreDelete, coreGet, corePatch, corePost, corePostForm, corePut, CoreApiError } from './core-http';
 
 /**
  * PHASE UI-1 → UI-2: the Commerce (procurement) client for apps/web.
@@ -41,9 +41,9 @@ import { coreDelete, coreGet, corePatch, corePost, corePut, CoreApiError } from 
  *    `ValidationPipe` runs with `forbidNonWhitelisted`, so a request carrying one is
  *    refused rather than silently scoped. No code path in this client can ask for
  *    another tenant's documents.
- *  * NO workflow-execution route. C1/GAP-1 established that no HTTP
- *    workflow-instance endpoint exists; a client method for it would be a fake
- *    endpoint by another name.
+ *  * NO fabricated workflow state. The workflow-execution routes DO exist
+ *    (C2/GAP-1: `workflow-execution.controller.ts`); the client methods below
+ *    mirror them verbatim, and the UI renders only what they return.
  *  * NO PATCH/PUT/DELETE on payments, receipts or returns: those slices are
  *    append-only by contract, and compensation is its own POST.
  *
@@ -138,6 +138,8 @@ export interface CommercePurchaseDocument {
   requester: CommerceRequesterRef;
   supplierId: string | null;
   currency: string | null;
+  /** The cost center / department label, or `null` when none was stated. */
+  costCenter: string | null;
   subtotalAmount: string | null;
   taxAmount: string | null;
   totalAmount: string | null;
@@ -186,6 +188,8 @@ export interface CommercePurchaseQuery {
   search?: string;
   status?: CommerceDocumentStatus;
   requesterId?: string;
+  /** Exact-match on the stored cost-center value — the «واحد سازمانی» register filter. */
+  costCenter?: string;
 }
 
 /** Trims a filter, and drops one that is blank rather than sending it empty. */
@@ -217,6 +221,7 @@ export function buildPurchaseDocumentQuery(input: CommercePurchaseQuery = {}): s
     ['search', text(input.search)],
     ['status', input.status],
     ['requesterId', text(input.requesterId)],
+    ['costCenter', text(input.costCenter)],
   ]);
 }
 
@@ -227,6 +232,31 @@ export function fetchCommercePurchaseDocuments(
   return coreGet<CommercePurchasePage>(
     `/commerce/purchase-documents${buildPurchaseDocumentQuery(query)}`
   );
+}
+
+/**
+ * The home surface's aggregate read (`GET /commerce/purchase-documents/summary`).
+ * `monthTotal`/`previousMonthTotal` are the exact `Decimal` STRING sums over the
+ * current and previous JALALI months (CANCELLED excluded, NULL totals contribute
+ * nothing); `daily` is a fixed 30-point spend series ending today, for the
+ * KPI card's sparkline.
+ */
+export interface CommercePurchaseSummary {
+  total: number;
+  submitted: number;
+  /** Per-lifecycle-status document counts — the register's stat cards. */
+  statusCounts: Partial<Record<CommerceDocumentStatus, number>>;
+  /** Sum of every non-CANCELLED document's stored total, exact Decimal string. */
+  inCirculationTotal: string;
+  /** The tenant's distinct stored cost-center values — the unit filter's options. */
+  costCenters: string[];
+  monthTotal: string;
+  previousMonthTotal: string;
+  daily: number[];
+}
+
+export function fetchCommercePurchaseSummary(): Promise<CommercePurchaseSummary> {
+  return coreGet<CommercePurchaseSummary>('/commerce/purchase-documents/summary');
 }
 
 /** A document's commercial approvals — their OWN lifecycle, not the workflow's. */
@@ -353,6 +383,7 @@ export interface CommerceCreatePurchaseInput {
   requesterId: string;
   supplierId?: string;
   currency?: string;
+  costCenter?: string;
   lines: CommercePurchaseLineInput[];
 }
 
@@ -365,6 +396,7 @@ export interface CommerceUpdatePurchaseInput {
   requesterId?: string;
   supplierId?: string | null;
   currency?: string | null;
+  costCenter?: string | null;
   lines?: CommercePurchaseLineInput[];
 }
 
@@ -405,6 +437,22 @@ export function submitCommercePurchaseDocument(id: string): Promise<CommercePurc
 }
 
 /**
+ * `POST …/reopen` — REJECTED → DRAFT, the ONE reactivation edge (200, `commerce.manage`).
+ *
+ * NO BODY: the act is the route. The rejection itself is never erased — it stays on the
+ * settled workflow instance and in the audit trail — and the reopened document lands back
+ * in DRAFT, the one editable state. A retry after success is a 409 the UI surfaces: the
+ * second reopen finds a DRAFT, not a REJECTED document.
+ */
+export function reopenCommercePurchaseDocument(
+  id: string
+): Promise<CommercePurchaseDocument> {
+  return corePost<CommercePurchaseDocument>(
+    `/commerce/purchase-documents/${encodeURIComponent(id)}/reopen`
+  );
+}
+
+/**
  * PHASE C4-R (GAP-3): COMPLETE the purchase — `POST …/close` (200), the document's own
  * status moving to `CLOSED` and ONLY when the tenant's published Purchase Completion
  * Policy permits it.
@@ -424,6 +472,170 @@ export function closeCommercePurchaseDocument(
 ): Promise<CommercePurchaseDocument> {
   return corePost<CommercePurchaseDocument>(
     `/commerce/purchase-documents/${encodeURIComponent(id)}/close`
+  );
+}
+
+// =============================================================================
+// PHASE W3 — STATUS HISTORY + AUDIT TIMELINE (real persisted events only)
+// =============================================================================
+
+/**
+ * One `PurchaseStatusEvent` row as the `GET …/status-events` route projects it —
+ * the append-only transition history, oldest first. `fromStatus` is NULL only
+ * on the creation event (entry into DRAFT); `occurredAt` is the same instant
+ * `statusChangedAt` recorded. This is NOT the audit timeline.
+ */
+export interface CommercePurchaseStatusEvent {
+  id: string;
+  fromStatus: string | null;
+  toStatus: string;
+  source: string;
+  actorUserId: string | null;
+  occurredAt: string;
+}
+
+export interface CommercePurchaseStatusEventsRead {
+  items: CommercePurchaseStatusEvent[];
+}
+
+export function fetchCommercePurchaseStatusEvents(
+  id: string
+): Promise<CommercePurchaseStatusEventsRead> {
+  return coreGet<CommercePurchaseStatusEventsRead>(
+    `/commerce/purchase-documents/${encodeURIComponent(id)}/status-events`
+  );
+}
+
+/**
+ * One audit-timeline entry as `GET …/timeline` projects it — the platform's
+ * SEVEN-FIELD whitelist (action, actorId, success, reason, changedFields,
+ * createdAt, id), never raw payloads. `createdAt` is the stored WRITE instant.
+ */
+export interface CommercePurchaseTimelineItem {
+  id: string;
+  action: string;
+  actorId: string | null;
+  success: boolean;
+  reason: string | null;
+  changedFields: string[];
+  createdAt: string;
+}
+
+export interface CommercePurchaseTimelinePage {
+  items: CommercePurchaseTimelineItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+/** `commerce.read`-gated, paginated — page/pageSize only, per the route DTO. */
+export function fetchCommercePurchaseTimeline(
+  id: string,
+  query?: { page?: number; pageSize?: number }
+): Promise<CommercePurchaseTimelinePage> {
+  const params = new URLSearchParams();
+  if (query?.page !== undefined) params.set('page', String(query.page));
+  if (query?.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+  const suffix = params.size > 0 ? `?${params.toString()}` : '';
+  return coreGet<CommercePurchaseTimelinePage>(
+    `/commerce/purchase-documents/${encodeURIComponent(id)}/timeline${suffix}`
+  );
+}
+
+// =============================================================================
+// PHASE W3.2 — AGGREGATED TRACEABILITY HISTORY (`GET …/history`)
+// =============================================================================
+
+/**
+ * One unified history item as `GET …/history` projects it. `source` marks the
+ * truth layer the item came from — `status` (append-only lifecycle events),
+ * `audit` (platform actor/action evidence), `posting` (inventory-integration
+ * diagnostics) — and the three are never blended into one fiction: a posting
+ * diagnostic is not an audit event and a status transition is not both.
+ */
+export interface CommercePurchaseHistoryItem {
+  id: string;
+  occurredAt: string;
+  source: 'status' | 'audit' | 'posting';
+  /** Stable, searchable code: `status.<to>`, the audit action, `posting.<kind>.<status>`. */
+  action: string;
+  actorUserId: string | null;
+  /**
+   * The actor's CURRENT directory profile (batched, tenant-safe) — `null`
+   * when the id resolves to nobody. This is identity as it reads today, not
+   * a snapshot of the name at event time.
+   */
+  actorProfile?: {
+    firstName: string | null;
+    lastName: string | null;
+    avatarUrl: string | null;
+    jobTitle: string | null;
+    department: string | null;
+  } | null;
+  outcome: 'succeeded' | 'failed' | 'pending';
+  fromStatus?: string | null;
+  toStatus?: string;
+  resource?: string;
+  resourceId?: string;
+  changedFields?: string[];
+  reason?: string | null;
+  postingStatus?: string;
+  attempts?: number;
+  lastError?: string | null;
+  movementId?: string | null;
+  /** Attempt-granularity items: the posting this attempt belongs to + its ordinal. */
+  postingId?: string;
+  attemptNo?: number;
+}
+
+export interface CommercePurchaseHistoryPage {
+  items: CommercePurchaseHistoryItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  /** Per-source honesty state — a degraded source is named, never hidden. */
+  coverage: {
+    statusEvents: { complete: true; earliest: string | null };
+    audit:
+      | {
+          status: 'ok';
+          truncatedFamilies: string[];
+          eventsRead: number;
+          bounds: { maxCorrelatedIds: number; maxPagesPerResource: number };
+        }
+      | { status: 'unavailable'; code: string };
+    postings: { status: 'ok' };
+  };
+}
+
+export interface CommercePurchaseHistoryQuery {
+  sources?: string;
+  outcome?: 'succeeded' | 'failed' | 'pending';
+  action?: string;
+  actorId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/** `commerce.read`-gated; every query parameter is a server-side filter. */
+export function fetchCommercePurchaseHistory(
+  id: string,
+  query?: CommercePurchaseHistoryQuery
+): Promise<CommercePurchaseHistoryPage> {
+  const params = new URLSearchParams();
+  if (query?.sources) params.set('sources', query.sources);
+  if (query?.outcome) params.set('outcome', query.outcome);
+  if (query?.action) params.set('action', query.action);
+  if (query?.actorId) params.set('actorId', query.actorId);
+  if (query?.from) params.set('from', query.from);
+  if (query?.to) params.set('to', query.to);
+  if (query?.page !== undefined) params.set('page', String(query.page));
+  if (query?.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+  const suffix = params.size > 0 ? `?${params.toString()}` : '';
+  return coreGet<CommercePurchaseHistoryPage>(
+    `/commerce/purchase-documents/${encodeURIComponent(id)}/history${suffix}`
   );
 }
 
@@ -533,6 +745,175 @@ export function compensateCommercePayment(
     `/commerce/purchase-documents/${encodeURIComponent(documentId)}/payments/${encodeURIComponent(
       paymentId
     )}/compensate`,
+    input
+  );
+}
+
+// =============================================================================
+// PAYMENT PLAN (دستور پرداخت / رژیم پرداخت): the payment-INSTRUCTION surface —
+// separate from the append-only payment history above. A plan orders money;
+// the history records it. Money arrives here as exact wire STRINGS.
+// =============================================================================
+
+export const COMMERCE_PAYMENT_PLAN_STATUSES = [
+  'DRAFT',
+  'SUBMITTED',
+  'APPROVED',
+  'SUPERSEDED',
+  'CANCELLED',
+] as const;
+export type CommercePaymentPlanStatus = (typeof COMMERCE_PAYMENT_PLAN_STATUSES)[number];
+
+export const COMMERCE_PAYMENT_INSTALLMENT_STATUSES = ['PENDING', 'APPROVED', 'CANCELLED'] as const;
+export type CommercePaymentInstallmentStatus =
+  (typeof COMMERCE_PAYMENT_INSTALLMENT_STATUSES)[number];
+
+/** One stage as the wire states it. `executedPaymentId` non-null IS the executed fact. */
+export interface CommercePaymentInstallment {
+  seq: number;
+  amount: string;
+  dueDate: string | null;
+  method: CommercePaymentMethod;
+  status: CommercePaymentInstallmentStatus;
+  note: string | null;
+  approvedByUserId: string | null;
+  approvedAt: string | null;
+  executedPaymentId: string | null;
+  executedAt: string | null;
+  createdAt: string;
+}
+
+/** One plan as the wire states it — with the server's honest planned/executed totals. */
+export interface CommercePaymentPlan {
+  id: string;
+  status: CommercePaymentPlanStatus;
+  committedAmount: string;
+  currency: string | null;
+  note: string | null;
+  supersedesPlanId: string | null;
+  requestedByUserId: string | null;
+  submittedAt: string | null;
+  approvedByUserId: string | null;
+  approvedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  createdAt: string;
+  totalPlanned: string;
+  totalExecuted: string;
+  installments: CommercePaymentInstallment[];
+}
+
+export interface CommercePaymentPlansRead {
+  document: { totalAmount: string | null; currency: string | null };
+  paidAmount: string;
+  /** `null` when the document has no committed total yet — rendered honestly, not as 0. */
+  remainingPayable: string | null;
+  plans: CommercePaymentPlan[];
+}
+
+/** One stage of a NEW plan — `seq` is server-assigned by list order. */
+export interface CommerceInstallmentInput {
+  amount: number;
+  dueDate?: string;
+  method: CommercePaymentMethod;
+  note?: string;
+}
+
+export interface CommercePaymentPlanInput {
+  note?: string;
+  installments: CommerceInstallmentInput[];
+}
+
+/** The evidence an execution appends to the payment event — never the amount. */
+export interface CommerceExecuteInstallmentInput {
+  paymentDate?: string;
+  payerRef?: string;
+  payeeRef?: string;
+  invoiceRef?: string;
+  externalReference?: string;
+}
+
+export function fetchCommercePaymentPlans(documentId: string): Promise<CommercePaymentPlansRead> {
+  return coreGet<CommercePaymentPlansRead>(
+    `/commerce/purchase-documents/${encodeURIComponent(documentId)}/payment-plans`
+  );
+}
+
+const planPath = (documentId: string, planId: string): string =>
+  `/commerce/purchase-documents/${encodeURIComponent(documentId)}/payment-plans/${encodeURIComponent(
+    planId
+  )}`;
+
+export function createCommercePaymentPlan(
+  documentId: string,
+  input: CommercePaymentPlanInput
+): Promise<CommercePaymentPlan> {
+  return corePost<CommercePaymentPlan>(
+    `/commerce/purchase-documents/${encodeURIComponent(documentId)}/payment-plans`,
+    input
+  );
+}
+
+export function submitCommercePaymentPlan(
+  documentId: string,
+  planId: string
+): Promise<CommercePaymentPlan> {
+  return corePost<CommercePaymentPlan>(`${planPath(documentId, planId)}/submit`, {});
+}
+
+export function approveCommercePaymentPlan(
+  documentId: string,
+  planId: string
+): Promise<CommercePaymentPlan> {
+  return corePost<CommercePaymentPlan>(`${planPath(documentId, planId)}/approve`, {});
+}
+
+export function cancelCommercePaymentPlan(
+  documentId: string,
+  planId: string,
+  input: { reason?: string } = {}
+): Promise<CommercePaymentPlan> {
+  return corePost<CommercePaymentPlan>(`${planPath(documentId, planId)}/cancel`, input);
+}
+
+export function supersedeCommercePaymentPlan(
+  documentId: string,
+  planId: string,
+  input: CommercePaymentPlanInput
+): Promise<CommercePaymentPlan> {
+  return corePost<CommercePaymentPlan>(`${planPath(documentId, planId)}/supersede`, input);
+}
+
+export function approveCommercePaymentInstallment(
+  documentId: string,
+  planId: string,
+  seq: number
+): Promise<CommercePaymentPlan> {
+  return corePost<CommercePaymentPlan>(
+    `${planPath(documentId, planId)}/installments/${seq}/approve`,
+    {}
+  );
+}
+
+export function cancelCommercePaymentInstallment(
+  documentId: string,
+  planId: string,
+  seq: number
+): Promise<CommercePaymentPlan> {
+  return corePost<CommercePaymentPlan>(
+    `${planPath(documentId, planId)}/installments/${seq}/cancel`,
+    {}
+  );
+}
+
+export function executeCommercePaymentInstallment(
+  documentId: string,
+  planId: string,
+  seq: number,
+  input: CommerceExecuteInstallmentInput
+): Promise<CommercePaymentPlan> {
+  return corePost<CommercePaymentPlan>(
+    `${planPath(documentId, planId)}/installments/${seq}/execute`,
     input
   );
 }
@@ -912,6 +1293,138 @@ export function submitCommerceCommercialDecision(
   return corePost<CommerceApproval>(
     `/commerce/commercial-approvals/${encodeURIComponent(approvalId)}/decision`,
     input
+  );
+}
+
+// =============================================================================
+// PHASE UI-6 — WORKFLOW EXECUTION (C2/GAP-1 routes, `commerce.approve` decisions)
+// =============================================================================
+
+/**
+ * The run's lifecycle, verbatim from `workflow-run-status.ts`
+ * (`WORKFLOW_INSTANCE_STATUSES`), in the schema's order — and the step's
+ * (`WORKFLOW_STEP_INSTANCE_STATUSES`). Closed sets: a status filter or badge
+ * built from anything else could name a state the column cannot hold.
+ */
+export const COMMERCE_WORKFLOW_INSTANCE_STATUSES = [
+  'RUNNING',
+  'APPROVED',
+  'REJECTED',
+  'CANCELLED',
+  'EXPIRED',
+] as const;
+export type CommerceWorkflowInstanceStatus = (typeof COMMERCE_WORKFLOW_INSTANCE_STATUSES)[number];
+
+export const COMMERCE_WORKFLOW_STEP_STATUSES = [
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+  'SKIPPED',
+  'DELEGATED',
+] as const;
+export type CommerceWorkflowStepStatus = (typeof COMMERCE_WORKFLOW_STEP_STATUSES)[number];
+
+/** `WORKFLOW_STEP_DECISIONS` — the ONLY decision a step may record. */
+export const COMMERCE_WORKFLOW_STEP_DECISIONS = ['APPROVED', 'REJECTED'] as const;
+export type CommerceWorkflowStepDecision = (typeof COMMERCE_WORKFLOW_STEP_DECISIONS)[number];
+
+/**
+ * One step of a run, as `WorkflowExecutionService.serializeInstanceListRow`
+ * projects it (the DETAIL read adds `scopeType`/`scopeId`/`decisionComment`/
+ * `decidedAt` and the condition columns — declared optional here so one type
+ * serves both reads).
+ */
+export interface CommerceWorkflowStepInstance {
+  id: string;
+  workflowStepId: string;
+  status: CommerceWorkflowStepStatus;
+  /** The stored approver — the server's answer to "who owes this decision". */
+  resolvedApproverId: string | null;
+  decision: CommerceWorkflowStepDecision | null;
+  decisionComment?: string | null;
+  decidedAt: string | null;
+  scopeType?: 'DOCUMENT' | 'LINE';
+  scopeId?: string;
+  stepKey: string;
+  stepName: string;
+  ordering: number;
+}
+
+/** One workflow run, as both §11 reads serialize it (`tenantId` never travels). */
+export interface CommerceWorkflowInstance {
+  id: string;
+  subjectType: 'PURCHASE_DOCUMENT' | 'PURCHASE_LINE' | string;
+  subjectId: string;
+  status: CommerceWorkflowInstanceStatus;
+  workflowDefinitionVersionId: string;
+  createdAt: string;
+  updatedAt: string;
+  version: {
+    versionLabel: string;
+    parallelJoinPolicy: 'ALL' | 'ANY' | string;
+    definition: { code: string; name: string };
+  };
+  steps: CommerceWorkflowStepInstance[];
+}
+
+export interface CommerceWorkflowInstancePage {
+  items: CommerceWorkflowInstance[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+/**
+ * `GET /commerce/workflow-instances` — one page of the tenant's runs
+ * (`commerce.read`). `subjectId` pairs with `subjectType = PURCHASE_DOCUMENT`
+ * server-side, so it is always a DOCUMENT id — line-scoped runs keep their own
+ * line subject and are answered through the pending-decisions inbox instead.
+ */
+export function fetchCommerceWorkflowInstances(
+  options: {
+    subjectId?: string;
+    status?: CommerceWorkflowInstanceStatus;
+    page?: number;
+    pageSize?: number;
+  } = {}
+): Promise<CommerceWorkflowInstancePage> {
+  const params = query([
+    ['subjectId', options.subjectId],
+    ['status', options.status],
+    ['page', options.page],
+    ['pageSize', cappedPageSize(options.pageSize)],
+  ]);
+  return coreGet<CommerceWorkflowInstancePage>(`/commerce/workflow-instances${params}`);
+}
+
+/** `GET /commerce/workflow-instances/:id` — one run, its pinned version, every step. */
+export function fetchCommerceWorkflowInstance(
+  instanceId: string
+): Promise<CommerceWorkflowInstance> {
+  return coreGet<CommerceWorkflowInstance>(
+    `/commerce/workflow-instances/${encodeURIComponent(instanceId)}`
+  );
+}
+
+/**
+ * `POST /commerce/workflow-instances/:id/steps/:stepInstanceId/decision` — 200
+ * with `{ instanceId, status }`, the run's server-authoritative status.
+ *
+ * The body is `WorkflowStepDecisionDto` verbatim: `decision` plus an optional
+ * `comment` bounded by the column (500). NO actor field — the server compares
+ * the session user with the step's stored `resolvedApproverId` and refuses
+ * state races as 409 (`WORKFLOW_STEP_NOT_ACTIONABLE` / `…_NOT_RUNNING`).
+ */
+export const COMMERCE_WORKFLOW_STEP_COMMENT_MAX = 500;
+export function decideCommerceWorkflowStep(input: {
+  instanceId: string;
+  stepInstanceId: string;
+  decision: CommerceWorkflowStepDecision;
+  comment?: string;
+}): Promise<{ instanceId: string; status: CommerceWorkflowInstanceStatus }> {
+  return corePost<{ instanceId: string; status: CommerceWorkflowInstanceStatus }>(
+    `/commerce/workflow-instances/${encodeURIComponent(input.instanceId)}/steps/${encodeURIComponent(input.stepInstanceId)}/decision`,
+    { decision: input.decision, ...(input.comment ? { comment: input.comment } : {}) }
   );
 }
 
@@ -1929,5 +2442,237 @@ export function archiveCommerceCompletionPolicy(
 ): Promise<CommerceCompletionPolicyRecord> {
   return corePost<CommerceCompletionPolicyRecord>(
     `/commerce/completion-policies/${encodeURIComponent(policyId)}/archive`
+  );
+}
+
+// =============================================================================
+// PHASE GAP-6 — PRICE QUOTATIONS: the confirm/return loop over price evidence
+// =============================================================================
+
+/**
+ * The confirmation vocabulary, verbatim from `quotation.ts` — its OWN lifecycle,
+ * not the document's and not the workflow's: a quotation is price evidence a
+ * requester/group confirms (or returns with a reason) before the purchase
+ * proceeds, and a correction is a NEW version, never an edit of a decided row.
+ */
+export const COMMERCE_QUOTATION_STATUSES = ['PENDING', 'CONFIRMED', 'RETURNED'] as const;
+export type CommerceQuotationStatus = (typeof COMMERCE_QUOTATION_STATUSES)[number];
+
+/** The two wire decisions — `QUOTATION_DECISIONS`, verbatim. */
+export const COMMERCE_QUOTATION_DECISIONS = ['CONFIRM', 'RETURN'] as const;
+export type CommerceQuotationDecision = (typeof COMMERCE_QUOTATION_DECISIONS)[number];
+
+/** One quoted line — money is the exact `Decimal(18,4)` STRING, never a number. */
+export interface CommerceQuotationLine {
+  id: string;
+  lineNumber: number;
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  lineTotal: string;
+}
+
+/** One quotation version — `QuotationService.view`. */
+export interface CommercePriceQuotation {
+  id: string;
+  purchaseDocumentId: string;
+  version: number;
+  supplierLabel: string | null;
+  quoteReference: string | null;
+  quoteDate: string | null;
+  currency: string | null;
+  totalAmount: string | null;
+  /**
+   * PHASE GAP-6 follow-up 3.3: the attachment is projected as FACTS, never the raw
+   * reference — `attachmentRef` may be a server-internal storage key and never
+   * reaches the wire. `hasAttachment` = a scan exists; `attachmentDownloadable` =
+   * THIS deployment stored it (vs a client-stated external reference) and the
+   * download route can resolve it to a short-lived signed URL.
+   */
+  hasAttachment: boolean;
+  attachmentDownloadable: boolean;
+  notes: string | null;
+  status: CommerceQuotationStatus;
+  createdByUserId: string;
+  decidedByUserId: string | null;
+  decidedAt: string | null;
+  decisionComment: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lines: CommerceQuotationLine[];
+}
+
+/** The cash/non-cash projection beside the trail — the confirmed quote's total
+ *  compared against the deployment's cash ceiling (inclusive at the ceiling). */
+export interface CommercePurchasePaymentRouting {
+  basis: 'confirmedQuotationTotal';
+  cashMaxAmount: string;
+  classification: 'CASH' | 'NON_CASH' | null;
+  sourceQuotationId: string | null;
+}
+
+/** The list read: the document facts, the whole trail and the routing projection. */
+export interface CommerceQuotationsRead {
+  document: { id: string; status: CommerceDocumentStatus };
+  items: CommercePriceQuotation[];
+  paymentRouting: CommercePurchasePaymentRouting;
+}
+
+/** `CreateQuotationLineDto` — quantity/unitPrice as wire numbers; totals are derived. */
+export interface CommerceCreateQuotationLineInput {
+  description: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+/**
+ * `CreatePriceQuotationDto` — the two entry modes are mutually exclusive:
+ * itemised `lines` (the server derives every total) OR a stated `totalAmount`
+ * for the scan-only entry, never both.
+ */
+export interface CommerceCreateQuotationInput {
+  purchaseDocumentId: string;
+  supplierLabel?: string;
+  quoteReference?: string;
+  quoteDate?: string;
+  currency?: string;
+  totalAmount?: number;
+  attachmentRef?: string;
+  notes?: string;
+  lines?: CommerceCreateQuotationLineInput[];
+}
+
+/** `QuotationDecisionDto` — the comment is required by the server for RETURN. */
+export interface CommerceQuotationDecisionInput {
+  decision: CommerceQuotationDecision;
+  comment?: string;
+}
+
+
+/**
+ * One document's whole quotation trail (`commerce.read`). The server answers
+ * `document.status` beside the items so the section can render the
+ * confirm/return affordances from persisted state, never from a local guess.
+ */
+export function fetchCommerceQuotations(documentId: string): Promise<CommerceQuotationsRead> {
+  const params = query([['documentId', documentId]]);
+  return coreGet<CommerceQuotationsRead>(`/commerce/price-quotations${params}`);
+}
+
+/**
+ * Record ONE quotation version (201, `commerce.commercial.manage`). `version`
+ * is minted server-side; a racing duplicate version or a still-pending quote is
+ * a named 409 the caller surfaces rather than swallowing.
+ */
+export function createCommerceQuotation(
+  input: CommerceCreateQuotationInput
+): Promise<CommercePriceQuotation> {
+  return corePost<CommercePriceQuotation>(`/commerce/price-quotations`, input);
+}
+
+/** CONFIRM or RETURN the pending quotation (200, `commerce.commercial.manage`). */
+export function decideCommerceQuotation(
+  quotationId: string,
+  input: CommerceQuotationDecisionInput
+): Promise<CommercePriceQuotation> {
+  return corePost<CommercePriceQuotation>(
+    `/commerce/price-quotations/${encodeURIComponent(quotationId)}/decision`,
+    input
+  );
+}
+
+/**
+ * PHASE GAP-6 follow-up 3.3: upload the SCANNED invoice to ONE quotation version
+ * (200, `commerce.commercial.manage`, multipart). Exactly ONE form field named
+ * `file` — no tenant, no actor, no storage key: the server resolves all three.
+ * 10 MiB and the MIME allowlist are enforced server-side (Multer + the service's
+ * own re-check); their refusal arrives as a named code this client surfaces.
+ */
+export function uploadCommerceQuotationAttachment(
+  quotationId: string,
+  file: File
+): Promise<CommercePriceQuotation> {
+  const form = new FormData();
+  form.append('file', file);
+  return corePostForm<CommercePriceQuotation>(
+    `/commerce/price-quotations/${encodeURIComponent(quotationId)}/attachment`,
+    form
+  );
+}
+
+/**
+ * PHASE GAP-6 follow-up 3.3: resolve the uploaded scan to a SHORT-LIVED SIGNED
+ * URL (200, `commerce.read`). The storage key never reaches this client — the
+ * answer is `{ url, fileName }` and the URL is the platform's own expiring form;
+ * opening it is the browser fetching a credential-bearing link that stops working.
+ */
+export function fetchCommerceQuotationAttachmentUrl(
+  quotationId: string
+): Promise<{ url: string; fileName: string }> {
+  return coreGet<{ url: string; fileName: string }>(
+    `/commerce/price-quotations/${encodeURIComponent(quotationId)}/attachment`
+  );
+}
+
+
+// =============================================================================
+// PHASE W2-C — INVENTORY INTEGRATION: the Commerce→Inventory posting queue
+// (inventory-posting.controller.ts) — read + the one repair act.
+// =============================================================================
+
+/** The posting row's lifecycle, verbatim from `InventoryPostingStatus`. */
+export const COMMERCE_POSTING_STATUSES = ['PENDING', 'POSTED', 'FAILED'] as const;
+export type CommercePostingStatus = (typeof COMMERCE_POSTING_STATUSES)[number];
+
+/** The posting kinds the Commerce side plans, verbatim from `POSTING_KIND`. */
+export type CommercePostingKind = 'RECEIPT' | 'RECEIPT_COMPENSATION' | 'RETURN_DISPATCH';
+
+/**
+ * One durable posting row (`GET /commerce/inventory-postings` — `commerce.read`).
+ * `sourceLineId` is the receipt/compensation/return line the posting stands for;
+ * `purchaseLineId` joins it to the document's own lines. `quantity` is the exact
+ * `Decimal(18,4)` string, like every money/quantity field in this client.
+ */
+export interface CommerceInventoryPosting {
+  id: string;
+  kind: CommercePostingKind;
+  sourceLineId: string;
+  purchaseLineId: string;
+  itemRef: string;
+  itemId: string | null;
+  warehouseId: string;
+  locationId: string;
+  quantity: string;
+  unit: string;
+  status: CommercePostingStatus;
+  movementId: string | null;
+  attempts: number;
+  lastError: string | null;
+  lastAttemptAt: string | null;
+}
+
+export interface CommerceInventoryPostingsRead {
+  postings: CommerceInventoryPosting[];
+}
+
+/** The tenant's posting queue, optionally narrowed by status (`commerce.read`). */
+export function fetchCommerceInventoryPostings(
+  status?: CommercePostingStatus
+): Promise<CommerceInventoryPostingsRead> {
+  return coreGet<CommerceInventoryPostingsRead>(
+    `/commerce/inventory-postings${status ? `?status=${status}` : ''}`
+  );
+}
+
+/**
+ * Re-attempt ONE posting (200, `commerce.manage`) — idempotent by construction:
+ * a POSTED row answers itself and never produces a second ledger movement.
+ */
+export function retryCommerceInventoryPosting(
+  postingId: string
+): Promise<CommerceInventoryPosting> {
+  return corePost<CommerceInventoryPosting>(
+    `/commerce/inventory-postings/${encodeURIComponent(postingId)}/retry`,
+    {}
   );
 }

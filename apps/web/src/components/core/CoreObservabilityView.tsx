@@ -802,7 +802,9 @@ export function CoreObservabilityView() {
                             {tab === 'retention' && <RetentionTable rows={rows as RetentionRunRow[]}/>}
                         </div>
 
-                        {tab !== 'retention' && (
+                        {/* Cursor pager — no total exists, so «one page» means being on the
+                            first offset with nothing after it; the controls hide until then. */}
+                        {tab !== 'retention' && (offset > 0 || hasMore) && (
                             <div className="flex flex-wrap items-center gap-3">
                                 <Button
                                     type="button"

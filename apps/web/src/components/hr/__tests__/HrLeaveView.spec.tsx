@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -11,11 +11,9 @@ import {
   HR_MAX_PAGE_SIZE,
   cancelHrLeaveRequest,
   createHrLeaveRequest,
-  createHrLeaveType,
   fetchHrEmployees,
   fetchHrLeaveRequests,
   fetchHrLeaveTypes,
-  setHrLeaveTypeStatus,
 } from '@/lib/hr-api';
 import { employee, leaveRequest, leaveType, page } from './hr-fixtures';
 import { approveLeaveRequest, fetchLeaveApproval } from '@/lib/hr-leave-approval-api';
@@ -29,9 +27,9 @@ import { approveLeaveRequest, fetchLeaveApproval } from '@/lib/hr-leave-approval
  *
  *   * that it reads through the REAL client, with the page size it declares, and issues NO
  *     request the grants do not cover — the register read needs `hr.leave.read`, the filters,
- *     the row links and the person picker additionally need `hr.employees.read`, and the two
- *     write surfaces need `hr.leave.manage`. A request that would 403 is asserted ABSENT,
- *     not merely unused;
+ *     the row links and the person picker additionally need `hr.employees.read`, and the write
+ *     controls need `hr.leave.manage`. A request that would 403 is asserted ABSENT, not merely
+ *     unused;
  *   * that every cell is backend truth: the employee CODE the register carries, the type's own
  *     name and state, the two `YYYY-MM-DD` days printed verbatim beside their Jalali
  *     rendering, and a withdrawal shown as the INSTANT it is with the raw ISO kept in the DOM;
@@ -60,8 +58,6 @@ jest.mock('@/lib/hr-api', () => ({
   fetchHrEmployees: jest.fn(),
   createHrLeaveRequest: jest.fn(),
   cancelHrLeaveRequest: jest.fn(),
-  createHrLeaveType: jest.fn(),
-  setHrLeaveTypeStatus: jest.fn(),
 }));
 
 // Phase 54-J: the approval READ is stubbed so the register spec can drive the panel's toggle without
@@ -79,8 +75,6 @@ const catalogueMock = fetchHrLeaveTypes as jest.MockedFunction<typeof fetchHrLea
 const employeesMock = fetchHrEmployees as jest.MockedFunction<typeof fetchHrEmployees>;
 const createRequestMock = createHrLeaveRequest as jest.MockedFunction<typeof createHrLeaveRequest>;
 const withdrawMock = cancelHrLeaveRequest as jest.MockedFunction<typeof cancelHrLeaveRequest>;
-const createTypeMock = createHrLeaveType as jest.MockedFunction<typeof createHrLeaveType>;
-const toggleTypeMock = setHrLeaveTypeStatus as jest.MockedFunction<typeof setHrLeaveTypeStatus>;
 const approvalMock = fetchLeaveApproval as jest.MockedFunction<typeof fetchLeaveApproval>;
 
 /** The three grants the two leave controllers and the employee controller enforce. */
@@ -124,10 +118,6 @@ describe('HrLeaveView', () => {
     withdrawMock.mockResolvedValue(
       leaveRequest({ status: 'CANCELLED', cancelledAt: '2026-09-12T06:00:00.000Z' })
     );
-    createTypeMock.mockResolvedValue(
-      leaveType({ id: 'lt-2', code: 'SICK', name: 'مرخصی استعلاجی' })
-    );
-    toggleTypeMock.mockResolvedValue(leaveType({ status: 'INACTIVE' }));
   });
 
   afterEach(() => {
@@ -254,22 +244,23 @@ describe('HrLeaveView', () => {
     expect(withdrawMock).not.toHaveBeenCalled();
   });
 
-  // -- The two write surfaces, and the grant they answer to -------------------------------------
+  // -- The write surface, and the grant it answers to -------------------------------------------
 
-  it('offers every write control only with hr.leave.manage, and never as a disabled tease', async () => {
+  it('offers the write control only with hr.leave.manage, and never as a disabled tease', async () => {
     grant([READ, EMPLOYEES_READ]);
     render(<HrLeaveView />);
     await screen.findByTestId('hr-leave-table');
 
     // The register renders IN FULL for a holder of the read alone — the read is what the page is
-    // for — and no control appears that would answer 403.
+    // for — and no control appears that would answer 403. Nor is there a second write surface left
+    // to hide: the catalogue's own controls live in the Settings Center now, so this page holds
+    // nothing for the manage grant to unlock beyond this card.
     expect(screen.getByTestId('hr-leave-row-lr-1')).toBeInTheDocument();
     expect(screen.queryByTestId('hr-leave-withdraw-lr-1')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hr-leave-request')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('hr-leave-type-toggle-lt-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hr-leave-catalogue')).not.toBeInTheDocument();
     expect(withdrawMock).not.toHaveBeenCalled();
     expect(createRequestMock).not.toHaveBeenCalled();
-    expect(toggleTypeMock).not.toHaveBeenCalled();
   });
 
   it('withdraws a standing request with the operator’s own stated reason', async () => {
@@ -298,110 +289,40 @@ describe('HrLeaveView', () => {
   });
 
   // -- Recording a request ----------------------------------------------------------------------
+  // The submit card is gone from the register: asking for leave is a PERSONAL act, mounted in the
+  // «مرخصی‌های من» tab where the caller's own linked employee is the subject — an operator's
+  // register does not create requests on other people's behalf.
 
-  it('refuses to offer the request form without hr.employees.read, and says why', async () => {
-    grant([READ, MANAGE]);
-    render(<HrLeaveView />);
-    await screen.findByTestId('hr-leave-request');
-
-    // No person picker means no honest way to say WHO the leave is for, so there is no form at
-    // all — stated in the card rather than left as an unusable empty select.
-    expect(screen.getByTestId('hr-leave-request-blocked')).toHaveTextContent('hr.employees.read');
-    expect(document.getElementById('hr-leave-form-employee')).toBeNull();
-    expect(screen.queryByTestId('hr-leave-request-submit')).not.toBeInTheDocument();
-    expect(createRequestMock).not.toHaveBeenCalled();
-  });
-
-  it('states that nothing can be requested while the catalogue is empty, and seeds nothing', async () => {
-    catalogueMock.mockResolvedValue(page([], 0));
-    render(<HrLeaveView />);
-    await screen.findByTestId('hr-leave-request');
-
-    // An empty catalogue is a POLICY that has not been stated yet, not a broken control: the
-    // screen says so, offers no form, and carries no default taxonomy to hide the gap.
-    expect(
-      await screen.findByText(
-        'هنوز نوع مرخصی فعالی ثبت نشده است؛ تا زمانی که یک نوع مرخصی ثبت نشود، درخواستی قابل ثبت نیست.'
-      )
-    ).toBeInTheDocument();
-    expect(screen.queryByTestId('hr-leave-request-submit')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('hr-leave-form-type')).not.toBeInTheDocument();
-    expect(createRequestMock).not.toHaveBeenCalled();
-  });
-
-  it('submits the API’s own wire shape, and only once every one of its five values exists', async () => {
-    const user = userEvent.setup();
+  it('offers no submit form — not to an administrator either', async () => {
+    grant([READ, MANAGE, EMPLOYEES_READ]);
     render(<HrLeaveView />);
     await screen.findByTestId('hr-leave-table');
 
-    const submit = screen.getByTestId('hr-leave-request-submit');
-    expect(submit).toBeDisabled();
-
-    await user.selectOptions(byId('hr-leave-form-employee'), 'emp-1');
-    await user.selectOptions(byId('hr-leave-form-type'), 'lt-1');
-    fireEvent.change(byId('hr-leave-form-start'), { target: { value: '2026-09-20' } });
-    fireEvent.change(byId('hr-leave-form-end'), { target: { value: '2026-09-22' } });
-    expect(submit).toBeDisabled(); // the reason is still missing
-
-    await user.type(byId('hr-leave-form-reason'), 'سفر خانوادگی');
-    expect(submit).toBeEnabled();
-    await user.click(submit);
-
-    await waitFor(() =>
-      expect(createRequestMock).toHaveBeenCalledWith({
-        employeeId: 'emp-1',
-        leaveTypeId: 'lt-1',
-        startDate: '2026-09-20',
-        endDate: '2026-09-22',
-        reason: 'سفر خانوادگی',
-      })
-    );
-    // NO `status` travels: the initial state is a DOMAIN constant on the server, so the only body
-    // this form can produce is a PENDING one.
-    expect(createRequestMock.mock.calls[0][0]).not.toHaveProperty('status');
-    expect(await screen.findByText('درخواست مرخصی برای E-1042 ثبت شد.')).toBeInTheDocument();
+    expect(screen.queryByTestId('hr-leave-request')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hr-leave-request-submit')).not.toBeInTheDocument();
+    expect(createRequestMock).not.toHaveBeenCalled();
   });
 
-  // -- The tenant's own catalogue ---------------------------------------------------------------
+  // -- The tenant's catalogue: READ here, ADMINISTERED in the Settings Center --------------------
 
-  it('adds a kind of leave to the tenant’s own catalogue, and only when both fields are stated', async () => {
-    const user = userEvent.setup();
+  it('keeps the catalogue READ — as the filter vocabulary — and no catalogue control at all', async () => {
     render(<HrLeaveView />);
-    await screen.findByTestId('hr-leave-type-table');
+    await screen.findByTestId('hr-leave-table');
 
-    const submit = screen.getByTestId('hr-leave-type-submit');
-    expect(submit).toBeDisabled();
+    // Naming a kind of leave, retiring one and returning one to use are CONFIGURATION, and they
+    // moved to «تنظیمات» → «منابع انسانی» → «انواع مرخصی» (`HrLeaveTypesPanel`). What must NOT move
+    // with them is this page's own READ of the catalogue: without it the type filter below would
+    // be empty vocabulary, and the request card could not state that no kind has been named yet.
+    expect(catalogueMock).toHaveBeenCalledWith({ pageSize: HR_MAX_PAGE_SIZE });
+    expect(screen.queryByTestId('hr-leave-catalogue')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hr-leave-type-table')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hr-leave-type-submit')).not.toBeInTheDocument();
 
-    await user.type(byId('hr-leave-type-code'), 'SICK');
-    expect(submit).toBeDisabled(); // the name is still missing
-    await user.type(byId('hr-leave-type-name'), 'مرخصی استعلاجی');
-    expect(submit).toBeEnabled();
-    await user.click(submit);
-
-    await waitFor(() =>
-      expect(createTypeMock).toHaveBeenCalledWith({ code: 'SICK', name: 'مرخصی استعلاجی' })
-    );
-    // The catalogue is re-read, so the entry the screen now names is the SERVER's row.
-    await waitFor(() => expect(catalogueMock).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('نوع مرخصی «مرخصی استعلاجی» ثبت شد.')).toBeInTheDocument();
-  });
-
-  it('retires a kind rather than deleting it, choosing the next state from the server’s own', async () => {
-    const user = userEvent.setup();
-    render(<HrLeaveView />);
-    await screen.findByTestId('hr-leave-type-table');
-
-    // The button asks for the state OPPOSITE to the one the server sent — a type that has ever
-    // been requested cannot be deleted from under its own history (`ON DELETE RESTRICT`).
-    expect(screen.getByTestId('hr-leave-type-toggle-lt-1')).toHaveTextContent('بازنشستگی');
-    await user.click(screen.getByTestId('hr-leave-type-toggle-lt-1'));
-
-    await waitFor(() => expect(toggleTypeMock).toHaveBeenCalledWith('lt-1', 'INACTIVE'));
-    // The `code` is an identity node, exactly as it is on `OrganizationUnit`: never sent as an
-    // edit, so a report that cites it keeps citing the same entry.
-    expect(toggleTypeMock.mock.calls[0]).toHaveLength(2);
-    expect(toggleTypeMock).toHaveBeenLastCalledWith('lt-1', 'INACTIVE');
-    expect(await screen.findByText('نوع مرخصی «مرخصی استحقاقی» بازنشسته شد.')).toBeInTheDocument();
+    // The vocabulary is on screen where it is USED: as an option of this page's own filter, whose
+    // values are the catalogue's own ids — 'lt-1' with the code as the label's own suffix.
+    const typeFilter = byId<HTMLSelectElement>('hr-leave-type');
+    await waitFor(() => expect(typeFilter).toHaveTextContent('مرخصی استحقاقی'));
+    expect(Array.from(typeFilter.options).map((option) => option.value)).toEqual(['', 'lt-1']);
   });
 
   // -- Filters and pages are the server's query, never a client-side slice -----------------------
@@ -500,9 +421,11 @@ describe('HrLeaveView', () => {
     expect(screen.queryByTestId('hr-leave-table')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hr-leave-row-lr-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('hr-leave-total')).toHaveTextContent('۰ درخواست');
-    // The catalogue is read with the register's OWN grant and is what the filtering vocabulary
-    // comes from, so it is still there to name what a future request could be recorded under.
-    expect(await screen.findByTestId('hr-leave-type-table')).toBeInTheDocument();
+    // The catalogue is read with the register's OWN grant and is the filtering vocabulary, so it is
+    // still read on an empty register — but it is no longer RENDERED here: its card and its wire form
+    // live in the Settings Center, and this page only consumes the names.
+    expect(catalogueMock).toHaveBeenCalledWith({ pageSize: HR_MAX_PAGE_SIZE });
+    expect(screen.queryByTestId('hr-leave-catalogue')).not.toBeInTheDocument();
   });
 
   it('renders no balance, no duration and no decision — in the columns or in the source', async () => {

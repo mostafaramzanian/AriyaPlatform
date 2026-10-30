@@ -228,71 +228,145 @@ export function KpiListView() {
   const gateSettled = isAuthenticated && !rbac.isLoading && canRead;
   const busy = isLoading || (gateSettled && data === null && error === null);
 
-  return (
-    <div data-testid="kpi-list-view">
-      <div className="mb-6 flex flex-col gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-foreground sm:text-2xl">
-            شاخص‌های کلیدی عملکرد
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            پنج شاخص مصوب سازمان، برای یک ماه شمسی، به‌صورت فقط‌خواندنی
-          </p>
-        </div>
-        <p className="max-w-3xl text-sm leading-7 text-muted-foreground">
-          هر عدد در این صفحه از تعریف مصوب شاخص محاسبه می‌شود. برچسب کنار هر شاخص وضعیت کیفیت داده
-          است، نه ارزیابی عملکرد؛ هدف و آستانه برای این شاخص‌ها تعریف نشده است.
-        </p>
-      </div>
+  // Honest coverage figures — computed from the SAME page the grid renders, so the
+  // telemetry strip can never state a coverage the cards contradict.
+  const availableCount = data?.items.filter((k) => k.availability === 'AVAILABLE').length ?? 0;
+  const coveragePct =
+    data && data.items.length > 0 ? Math.round((availableCount / data.items.length) * 100) : 0;
+  const seasonal = served ? Math.floor((served.jm - 1) / 3) + 1 : null;
 
-      <section className="core-card mb-4 p-4 sm:p-5" data-testid="kpi-period-picker">
+  return (
+    <div data-testid="kpi-list-view" className="space-y-4">
+      {/* Stitch hero banner — title, governance chips, plain-language explanation. */}
+      <section className="core-card border-primary/20 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-black text-foreground" data-testid="kpi-page-title">
+              شاخص‌های کلیدی عملکرد (KPIs)
+            </h2>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
+                دوره ماه شمسی
+              </span>
+              <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+                فقط‌خواندنی (Read-Only)
+              </span>
+            </div>
+          </div>
+          {data && data.visible < data.total ? (
+            <p className="text-xs text-muted-foreground" data-testid="kpi-visibility">
+              {toPersianDigits(data.visible)} از {toPersianDigits(data.total)} شاخص برای شما نمایش داده می‌شود.
+            </p>
+          ) : null}
+        </div>
+        <p className="mt-4 max-w-3xl text-sm leading-7 text-muted-foreground">
+          پنج شاخص مصوب سازمان، برای یک ماه شمسی، به‌صورت فقط خواندنی. هر عدد در این صفحه از
+          تعریف مصوب شاخص محاسبه می‌شود. برچسب کنار هر شاخص وضعیت کیفیت داده است؛ نه ارزیابی
+          عملکرد! هدف و آستانه برای این شاخص‌ها تعریف نشده است.
+        </p>
+      </section>
+
+      {/* Stitch telemetry strip — period navigator + real coverage status. */}
+      <section className="core-card p-4 sm:p-5" data-testid="kpi-period-picker">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="ماه قبل"
-              data-testid="kpi-prev-month"
-              disabled={busy || !served}
-              onClick={() => served && setPeriod(previousMonth(served.jy, served.jm))}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-
-            <span className="text-sm font-medium text-foreground" data-testid="kpi-period-label">
-              {served ? `${served.monthName} ${toPersianDigits(served.jy)}` : '—'}
-            </span>
-
+            <span className="text-xs text-muted-foreground">دوره محاسباتی:</span>
             <button
               type="button"
               aria-label="ماه بعد"
               data-testid="kpi-next-month"
               disabled={busy || !served}
               onClick={() => served && setPeriod(nextMonth(served.jy, served.jm))}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span
+              className="min-w-[7rem] text-center text-sm font-bold text-foreground"
+              data-testid="kpi-period-label"
+            >
+              {served ? `${served.monthName} ${toPersianDigits(served.jy)}` : '—'}
+            </span>
+            <button
+              type="button"
+              aria-label="ماه قبل"
+              data-testid="kpi-prev-month"
+              disabled={busy || !served}
+              onClick={() => served && setPeriod(previousMonth(served.jy, served.jm))}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              data-testid="kpi-current-month"
+              disabled={busy || period === null}
+              onClick={() => setPeriod(null)}
+              className="rounded-xl border border-border px-3 py-1.5 text-xs text-foreground transition hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+            >
+              ماه جاری
+            </button>
           </div>
-
-          <button
-            type="button"
-            data-testid="kpi-current-month"
-            disabled={busy || period === null}
-            onClick={() => setPeriod(null)}
-            className="rounded-xl border border-border px-4 py-2 text-sm text-foreground transition hover:bg-muted disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            ماه جاری
-          </button>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-full border border-border bg-muted px-3 py-1 text-muted-foreground" data-testid="kpi-season">
+              {seasonal ? `فصل ${toPersianDigits(seasonal)}` : '—'}
+            </span>
+            <span className="rounded-full border border-border bg-muted px-3 py-1 text-muted-foreground">
+              سال مالی {served ? toPersianDigits(served.jy) : '—'}
+            </span>
+            <span
+              className={`rounded-full border px-3 py-1 font-medium ${
+                data && coveragePct >= 80
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+              }`}
+              data-testid="kpi-coverage-status"
+            >
+              وضعیت تلمتری: {data ? (coveragePct >= 80 ? 'پوشش کامل داده‌ها' : 'پوشش جزئی داده‌ها') : '—'}
+            </span>
+          </div>
         </div>
-
-        {data && data.visible < data.total ? (
-          <p className="mt-3 text-xs text-muted-foreground" data-testid="kpi-visibility">
-            {toPersianDigits(data.visible)} از {toPersianDigits(data.total)} شاخص برای شما نمایش
-            داده می‌شود.
-          </p>
-        ) : null}
       </section>
+
+      {/* Stitch summary row — three honest rollups of the served page. */}
+      {data ? (
+        <div className="grid gap-3 sm:grid-cols-3" data-testid="kpi-summary-row">
+          <article className="core-card p-4">
+            <p className="text-[11px] text-muted-foreground">مجموع شاخص کلیدی</p>
+            <p className="mt-2 text-2xl font-black tabular-nums text-primary">
+              {toPersianDigits(data.total)}
+            </p>
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              {toPersianDigits(data.visible)} شاخص برای شما قابل نمایش
+            </p>
+          </article>
+          <article className="core-card p-4">
+            <p className="text-[11px] text-muted-foreground">پوشش ثبت در پایگاه‌داده</p>
+            <p className="mt-2 text-2xl font-black tabular-nums text-emerald-500">
+              {toPersianDigits(coveragePct)}٪ پوشش داده
+            </p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-1.5 rounded-full bg-emerald-500/80 transition-all"
+                style={{ width: `${coveragePct}%` }}
+                aria-hidden="true"
+              />
+            </div>
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              {toPersianDigits(availableCount)} از {toPersianDigits(data.items.length)} شاخص این ماه عدد دارد
+            </p>
+          </article>
+          <article className="core-card p-4">
+            <p className="text-[11px] text-muted-foreground">وضعیت پایش خودکار دوره</p>
+            <p className="mt-2 text-xl font-black tabular-nums text-foreground">
+              {served ? `${served.monthName} ${toPersianDigits(served.jy)}` : '—'}
+            </p>
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              {served?.completed === false ? 'دوره جاری — بعد از پایان ماه به‌روزرسانی می‌شود' : 'دوره بسته‌شده و نهایی'}
+            </p>
+          </article>
+        </div>
+      ) : null}
 
       {error ? (
         <CoreError message={error} onRetry={reload} />

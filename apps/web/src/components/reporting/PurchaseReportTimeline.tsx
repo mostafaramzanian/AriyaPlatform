@@ -87,7 +87,7 @@ export function PurchaseReportTimeline({ documentId }: { documentId: string }) {
     <section className="core-card p-4 sm:p-6" data-testid="purchase-report-timeline">
       <h3 className="text-base font-semibold text-foreground">گردش درخواست</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        رویدادهای ثبت‌شده برای این سند — از همان تاریخچه‌ای که خود تدارکات می‌خواند.
+        رویدادهای ثبت‌شده برای این سند — از همان تاریخچه‌ای که خود بازرگانی می‌خواند.
       </p>
 
       {loading && items.length === 0 ? (

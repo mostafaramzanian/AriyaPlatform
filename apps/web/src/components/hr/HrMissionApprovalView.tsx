@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { useCorePermissions } from '@/components/core/useCorePermissions';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { useReloadToken } from '@/hooks/use-reload-token';
 import { CoreEmpty, CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
 import { Button } from '@/components/ui/button';
@@ -149,6 +150,15 @@ export function HrMissionApprovalView() {
   // token bump), so the queue effect needs no in-effect setter resets. First
   // mount is covered by the initial `isLoading: true`.
   const { token: reloadToken, reload: refresh } = useReloadToken(setLoading, setError);
+  /*
+   * Live invalidation — Phase 7.0. `MissionService.submit` publishes `request.created` to the
+   * routed approvers and `MissionApprovalService` publishes `request.status_changed` to the
+   * requester plus every still-open approver — both mapped onto `inbox`. This queue is that
+   * audience's surface, so the version is a dependency of the queue effect below: a mission
+   * that arrives for this approver (or a step that moves on to them) re-runs the authorized
+   * read of the queue rather than waiting for a reload.
+   */
+  const inboxVersion = useRealtimeVersion('inbox');
 
   // The queue. Read only once the grant is known to be held, so a 403 is never requested.
   React.useEffect(() => {
@@ -173,7 +183,7 @@ export function HrMissionApprovalView() {
     return () => {
       active = false;
     };
-  }, [isPermissionsLoading, canApprove, reloadToken]);
+  }, [isPermissionsLoading, canApprove, reloadToken, inboxVersion]);
 
   if (isPermissionsLoading) return <CoreLoading lines={5} />;
 

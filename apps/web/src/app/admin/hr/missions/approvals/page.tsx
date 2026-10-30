@@ -1,10 +1,5 @@
-import { HrMissionApprovalView } from '@/components/hr/HrMissionApprovalView';
-
-export const metadata = {
-  title: 'تأیید ماموریت‌ها',
-  robots: { index: false, follow: false },
-};
+import { permanentRedirect } from 'next/navigation';
 
 export default function AdminHrMissionApprovalsPage() {
-  return <HrMissionApprovalView />;
+  permanentRedirect('/admin/hr/missions?tab=approvals');
 }

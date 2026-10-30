@@ -58,6 +58,10 @@ const navigation: NavItem[] = [
     ],
   },
   { label: 'منابع', href: '/resources' },
+  // PHASE 8.3: the ROI calculator. It sits in the main navigation because the page is a
+  // decision-maker's instrument rather than a buried tool — and because PHASE 8.1's honesty rule
+  // applies to it too: it links to a page that states assumptions, never a page that states a price.
+  { label: 'محاسبهگر بازگشت سرمایه', href: '/roi' },
   { label: 'وبلاگ', href: '/blog' },
   { label: 'درباره', href: '/about' },
 ];

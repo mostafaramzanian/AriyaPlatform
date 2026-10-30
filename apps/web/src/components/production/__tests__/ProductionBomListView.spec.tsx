@@ -4,7 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { ProductionBomListView } from '../ProductionBomListView';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { fetchProductionBoms, type ProductionBomPage } from '@/lib/production-api';
+import {
+  fetchProductionBomSummary,
+  fetchProductionBoms,
+  type ProductionBomPage,
+  type ProductionBomSummary,
+} from '@/lib/production-api';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
   useCorePermissions: jest.fn(),
@@ -18,11 +23,15 @@ jest.mock('@/components/providers/AuthProvider', () => ({
 jest.mock('@/lib/production-api', () => ({
   ...jest.requireActual('@/lib/production-api'),
   fetchProductionBoms: jest.fn(),
+  fetchProductionBomSummary: jest.fn(),
 }));
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
 const authMock = useAuth as jest.MockedFunction<typeof useAuth>;
 const fetchMock = fetchProductionBoms as jest.MockedFunction<typeof fetchProductionBoms>;
+const summaryMock = fetchProductionBomSummary as jest.MockedFunction<
+  typeof fetchProductionBomSummary
+>;
 
 /**
  * PHASE PRODUCTION-BOM: the BOM register (`/admin/production`).
@@ -82,11 +91,24 @@ function page(items = [bom()], total = items.length): ProductionBomPage {
   return { items, total, page: 1, pageSize: 20 };
 }
 
+function summary(overrides: Partial<ProductionBomSummary> = {}): ProductionBomSummary {
+  return {
+    total: 7,
+    statusCounts: { DRAFT: 2, SUBMITTED: 1, APPROVED: 3, REJECTED: 1 },
+    activeItems: 12,
+    inFlightChanges: 3,
+    productTreeRefs: ['tree-10'],
+    projectRefs: ['42', '77'],
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   grant(['production.bom.read', 'production.bom.manage']);
   authMock.mockReturnValue(authState());
   fetchMock.mockResolvedValue(page());
+  summaryMock.mockResolvedValue(summary());
 });
 
 describe('ProductionBomListView', () => {
@@ -102,8 +124,8 @@ describe('ProductionBomListView', () => {
   it('lists rows with the status badge and a link to the detail', async () => {
     render(<ProductionBomListView />);
 
-    expect(await screen.findByText('اقلام پروژه الف')).toBeInTheDocument();
-    expect(screen.getByTestId('production-bom-status-DRAFT')).toBeInTheDocument();
+    expect((await screen.findAllByText('اقلام پروژه الف'))[0]).toBeInTheDocument();
+    expect(screen.getAllByTestId('production-bom-status-DRAFT').length).toBeGreaterThan(0);
     const link = screen.getByTestId(`production-bom-link-${bom().id}`);
     expect(link).toHaveAttribute('href', `/admin/production/${bom().id}`);
   });
@@ -112,14 +134,14 @@ describe('ProductionBomListView', () => {
     grant(['production.bom.read']);
 
     render(<ProductionBomListView />);
-    await screen.findByText('اقلام پروژه الف');
+    await screen.findAllByText('اقلام پروژه الف');
 
     expect(screen.queryByTestId('production-bom-create-cta')).toBeNull();
   });
 
   it('shows the create CTA when the manage grant is present', async () => {
     render(<ProductionBomListView />);
-    await screen.findByText('اقلام پروژه الف');
+    await screen.findAllByText('اقلام پروژه الف');
 
     expect(screen.getByTestId('production-bom-create-cta')).toHaveAttribute(
       'href',
@@ -129,9 +151,9 @@ describe('ProductionBomListView', () => {
 
   it('sends the applied search and the status filter as server-side filters', async () => {
     render(<ProductionBomListView />);
-    await screen.findByText('اقلام پروژه الف');
+    await screen.findAllByText('اقلام پروژه الف');
 
-    await userEvent.type(screen.getByLabelText('جستجو بر اساس عنوان'), 'سازه');
+    await userEvent.type(screen.getByLabelText(/جست‌وجو بر اساس عنوان/), 'سازه');
     await userEvent.click(screen.getByTestId('production-search-submit'));
 
     await waitFor(() =>
@@ -147,5 +169,48 @@ describe('ProductionBomListView', () => {
     render(<ProductionBomListView />);
 
     expect(await screen.findByTestId('production-bom-list-empty')).toBeInTheDocument();
+  });
+
+  it('renders the KPI strip from the server summary — never a computed figure', async () => {
+    render(<ProductionBomListView />);
+    await screen.findAllByText('اقلام پروژه الف');
+
+    await waitFor(() => expect(summaryMock).toHaveBeenCalled());
+    expect(await screen.findByTestId('production-kpi-items')).toHaveTextContent('۱۲');
+    expect(screen.getByTestId('production-kpi-pending')).toHaveTextContent('۱');
+    expect(screen.getByTestId('production-kpi-changes')).toHaveTextContent('۳');
+    expect(screen.getByTestId('production-kpi-total')).toHaveTextContent('۷');
+  });
+
+  it('offers ONLY the project refs the summary states and sends the exact filter', async () => {
+    render(<ProductionBomListView />);
+    await screen.findAllByText('اقلام پروژه الف');
+    await waitFor(() => expect(summaryMock).toHaveBeenCalled());
+
+    // The labelled trigger opens a listbox of exactly the summary's refs (plus «همه»).
+    await userEvent.click(await screen.findByLabelText(/درخت محصول/));
+    expect(await screen.findByRole('option', { name: 'همه پروژه‌ها' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '42' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '77' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('option', { name: '77' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ projectRef: '77', page: 1 })
+      )
+    );
+    expect(await screen.findByTestId('production-active-filters')).toHaveTextContent('77');
+  });
+
+  it('degrades the KPI strip to «—» when the summary fails, without blanking the list', async () => {
+    summaryMock.mockRejectedValue(new Error('down'));
+
+    render(<ProductionBomListView />);
+
+    expect((await screen.findAllByText('اقلام پروژه الف'))[0]).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('production-kpi-items')).toHaveTextContent('—')
+    );
   });
 });

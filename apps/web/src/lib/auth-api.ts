@@ -1,4 +1,5 @@
 import { API_ENDPOINT } from './constants';
+import { toLatinDigits } from './digits';
 
 export interface LoginRequest {
   email: string;
@@ -70,6 +71,20 @@ export function clearAuthTokens(): void {
   clearRefreshToken();
 }
 
+/**
+ * Fired on `window` when the session is conclusively dead — the refresh token is
+ * absent, rejected or expired (9h session lifetime server-side) — or a request the
+ * app just made came back 401. `AuthProvider` listens and flips `isAuthenticated`,
+ * which is what makes `CoreShell` redirect to `/login`. Without it, clearing
+ * localStorage left the user staring at a shell full of dead requests.
+ */
+export const SESSION_EXPIRED_EVENT = 'aria:session-expired';
+
+function emitSessionExpired(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+}
+
 export function parseJwt(token: string): UserSession | null {
   try {
     const base64 = token.split('.')[1];
@@ -117,7 +132,22 @@ export async function loginUser(credentials: LoginRequest): Promise<LoginRespons
   return data;
 }
 
+/**
+ * Concurrent callers MUST share one refresh: the server rotates refresh tokens
+ * atomically (revoke-on-use), so two parallel refreshes make the second's token
+ * look "already used" → 401 → wipe-out. Deduplicating the in-flight promise means
+ * every caller of a page that fired N requests gets the SAME rotated pair.
+ */
+let refreshInFlight: Promise<string | null> | null = null;
+
 export async function refreshAccessToken(): Promise<string | null> {
+  refreshInFlight ??= doRefreshAccessToken().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
+async function doRefreshAccessToken(): Promise<string | null> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) {
     clearAuthTokens();
@@ -135,6 +165,8 @@ export async function refreshAccessToken(): Promise<string | null> {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       clearAuthTokens();
+      // The server refused the refresh — the 9h session is over, sign the user out.
+      emitSessionExpired();
       return null;
     }
 
@@ -142,6 +174,7 @@ export async function refreshAccessToken(): Promise<string | null> {
     const nextAccessToken = data?.accessToken;
     if (!nextAccessToken) {
       clearAuthTokens();
+      emitSessionExpired();
       return null;
     }
 
@@ -151,7 +184,9 @@ export async function refreshAccessToken(): Promise<string | null> {
     }
     return nextAccessToken;
   } catch {
-    clearAuthTokens();
+    // A NETWORK failure is not a session failure — the server never saw the
+    // request, so the refresh token is still valid. Keep the tokens: clearing
+    // them here would log the user out over a momentary blip.
     return null;
   }
 }
@@ -177,6 +212,89 @@ export async function logoutUser(): Promise<void> {
   }
 }
 
+/**
+ * PHASE PASSWORD-RESET-CODE: the two ANONYMOUS calls of the reset flow.
+ *
+ * WHY THEY LIVE IN THIS FILE. This module is the web app's one seam for `/auth/*`, and the
+ * flow is exactly two of those routes: ask for a code, then spend it. A separate module would
+ * duplicate the endpoint constant, the error shape and the "no session" posture that the calls
+ * below share with login/register.
+ *
+ * WHAT THEY DELIBERATELY DO NOT DO: they never store a token, never touch the session and never
+ * decide what the user reads. The reset flow produces no session — the user signs in afterwards
+ * with the new password — which is why they are plain POSTs and not part of `AuthProvider`.
+ */
+
+/** The refusal shape both calls share: the server's status plus its own message. */
+export class PasswordResetError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'PasswordResetError';
+    this.status = status;
+  }
+}
+
+/**
+ * Ask for a six-digit code by email.
+ *
+ * THE SERVER ANSWERS 200 TO EVERY WELL-FORMED ADDRESS — registered or not — so there is nothing
+ * for this function to branch on: no "account not found" case exists to surface, by design. The
+ * only refusal it can report is a 429, which is about the CALLER (too many requests from this
+ * address) rather than about the mailbox.
+ */
+export async function requestPasswordResetCode(email: string): Promise<void> {
+  await postAnonymous('/auth/forgot-password', { email: email.trim() });
+}
+
+/**
+ * Complete the reset with the emailed code.
+ *
+ * THE CODE IS NORMALIZED TO LATIN DIGITS BEFORE THE REQUEST. Every screen in this platform
+ * renders Persian numerals, so a user reading «۱۲۳۴۵۶» may well type exactly that — while the
+ * wire contract (and the server's own `@Matches(/^\d{6}$/)`) is Latin. Normalizing here means
+ * the form's validation and the request agree about what the user typed, and a code copied out
+ * of the email as Latin digits passes through untouched.
+ */
+export async function resetPasswordWithCode(input: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<void> {
+  await postAnonymous('/auth/reset-password', {
+    email: input.email.trim(),
+    code: toLatinDigits(input.code).replace(/\D/g, ''),
+    newPassword: input.newPassword,
+  });
+}
+
+/**
+ * One POST for the anonymous reset calls, with the platform's usual body unwrapping.
+ *
+ * Kept private: it exists so the two calls above cannot drift in how they read a refusal, not as
+ * a general-purpose client. It attaches no Authorization header on purpose — these routes are
+ * `@Public()` and a stale token in localStorage must not change how they behave.
+ */
+async function postAnonymous(path: string, body: Record<string, unknown>): Promise<void> {
+  const response = await fetch(`${API_ENDPOINT}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(body),
+  });
+
+  if (response.ok) return;
+
+  const payload = await response.json().catch(() => ({}));
+  const raw = payload?.message ?? payload?.data?.message ?? payload?.error;
+  const message = Array.isArray(raw) ? raw.join(' ') : raw;
+  throw new PasswordResetError(
+    typeof message === 'string' && message.length > 0 ? message : 'درخواست انجام نشد.',
+    response.status,
+  );
+}
+
 export async function fetchCurrentUser(): Promise<UserSession | null> {
   let token = getAccessToken();
   if (!token || isTokenExpired(token)) {
@@ -193,6 +311,7 @@ export async function fetchCurrentUser(): Promise<UserSession | null> {
 
   if (response.status === 401) {
     clearAuthTokens();
+    emitSessionExpired();
     return null;
   }
 
@@ -223,14 +342,31 @@ export async function authenticatedFetch(
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(input, {
+  let response = await fetch(input, {
     ...init,
     headers,
     credentials: 'same-origin',
   });
 
   if (response.status === 401) {
+    // The access token the server just refused may be STALE rather than the
+    // session being dead — e.g. another tab rotated the pair a heartbeat ago.
+    // One deduplicated refresh + retry distinguishes "stale token" from a truly
+    // expired session; only a 401 on the RETRY kills the session.
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      headers.set('Authorization', `Bearer ${refreshed}`);
+      response = await fetch(input, {
+        ...init,
+        headers,
+        credentials: 'same-origin',
+      });
+    }
+  }
+
+  if (response.status === 401) {
     clearAuthTokens();
+    emitSessionExpired();
   }
 
   return response;

@@ -57,11 +57,16 @@ const SERVER: UserPreferences = {
   textScale: 125,
   motion: 'REDUCED',
   sidebarCollapsed: true,
+  navFavoritesEnabled: true,
+  navRecentEnabled: true,
   navFavorites: ['/admin/blog'],
   navRecent: ['/admin'],
   dashboardLayout: [
+    { id: 'action-center', visible: true },
+    { id: 'communications-center', visible: false },
+    // Retired ids a layout saved before this release still carries — dropped on read.
     { id: 'identity', visible: true },
-    { id: 'access', visible: false },
+    { id: 'notifications', visible: true },
   ],
   customized: true,
   updatedAt: '2026-09-03T10:00:00.000Z',
@@ -105,7 +110,7 @@ function Probe() {
       <button type="button" onClick={() => toggleFavorite('/admin/blog')}>
         favorite
       </button>
-      <button type="button" onClick={() => moveWidget('access', -1)}>
+      <button type="button" onClick={() => moveWidget('communications-center', -1)}>
         move
       </button>
       <button type="button" onClick={resetWidgetLayout}>
@@ -436,12 +441,13 @@ describe('PreferenceProvider', () => {
     it('resolves a partial stored layout to the full registry', async () => {
       await ready();
 
-      // The server stored two entries; the other two widgets are appended as visible,
-      // so a layout saved before this release still renders everything. (Since 49C-4
-      // the registry itself has four ids; layouts that still mention the retired
-      // quick-actions/modules ids are DROPPED by the same resolve.)
+      // The server stored the two live entries, plus two retired ids the read drops. The
+      // resolved set is EXACTLY the registry, in registry order — and the registry is two
+      // widgets (`core-widgets.ts`). `reminders` is no longer one of them: it is a TAB
+      // inside `communications-center`, so a stored layout naming it is an unknown id like
+      // `identity` and `notifications`, dropped by the same rule rather than appended.
       expect(screen.getByTestId('layout')).toHaveTextContent(
-        'identity:true|access:false|notifications:true|reminders:true',
+        'action-center:true|communications-center:false',
       );
     });
 
@@ -453,10 +459,8 @@ describe('PreferenceProvider', () => {
       await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
       const patch = saveMock.mock.calls[0][0];
       expect(patch.dashboardLayout?.map((entry) => entry.id)).toEqual([
-        'access',
-        'identity',
-        'notifications',
-        'reminders',
+        'communications-center',
+        'action-center',
       ]);
     });
 

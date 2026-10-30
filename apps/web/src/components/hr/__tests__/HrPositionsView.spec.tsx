@@ -7,6 +7,7 @@ import { CoreApiError } from '@/lib/core-http';
 import {
   createHrPosition,
   fetchHrPositions,
+  fetchHrPositionSummary,
   fetchHrUnits,
   setHrPositionStatus,
   updateHrPosition,
@@ -20,6 +21,7 @@ jest.mock('@/components/core/useCorePermissions', () => ({
 jest.mock('@/lib/hr-api', () => ({
   ...jest.requireActual('@/lib/hr-api'),
   fetchHrPositions: jest.fn(),
+  fetchHrPositionSummary: jest.fn(),
   fetchHrUnits: jest.fn(),
   createHrPosition: jest.fn(),
   updateHrPosition: jest.fn(),
@@ -28,6 +30,9 @@ jest.mock('@/lib/hr-api', () => ({
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
 const listMock = fetchHrPositions as jest.MockedFunction<typeof fetchHrPositions>;
+const summaryMock = fetchHrPositionSummary as jest.MockedFunction<
+  typeof fetchHrPositionSummary
+>;
 const unitsMock = fetchHrUnits as jest.MockedFunction<typeof fetchHrUnits>;
 const createMock = createHrPosition as jest.MockedFunction<typeof createHrPosition>;
 const updateMock = updateHrPosition as jest.MockedFunction<typeof updateHrPosition>;
@@ -61,6 +66,16 @@ describe('HrPositionsView', () => {
     grant([READ, MANAGE, ORG_READ]);
     listMock.mockResolvedValue(page([position()], 1));
     unitsMock.mockResolvedValue(page([unit()]));
+    summaryMock.mockResolvedValue({
+      total: 4,
+      active: 3,
+      occupied: 2,
+      vacant: 1,
+      occupancyRate: 66.7,
+      vacancyRate: 33.3,
+      createdThisQuarter: 1,
+      bands: { EXECUTIVE: 1, SPECIALIST: 2 },
+    });
   });
 
   afterEach(() => {
@@ -100,7 +115,61 @@ describe('HrPositionsView', () => {
     expect(screen.getByText('POS-9')).toBeInTheDocument();
     expect(screen.getByText('تحلیلگر داده')).toBeInTheDocument();
     expect(screen.getByText('فناوری اطلاعات')).toBeInTheDocument();
-    expect(screen.getByTestId('hr-record-status-ACTIVE')).toHaveTextContent('فعال');
+    // The fixture has no holder: the lifecycle badge is the derived vacancy state.
+    expect(screen.getByTestId('hr-position-lifecycle-pos-9')).toHaveTextContent('بلاتصدی');
+  });
+
+  it('renders an occupied slot with its holder and capacity word', async () => {
+    listMock.mockResolvedValue(
+      page(
+        [
+          position({
+            holders: [
+              {
+                employeeId: 'emp-1',
+                employeeCode: 'EMP-1',
+                firstName: 'سارا',
+                lastName: 'احمدی',
+              },
+            ],
+          }),
+        ],
+        1,
+      ),
+    );
+
+    render(<HrPositionsView />);
+
+    const row = await screen.findByTestId('hr-position-row-pos-1');
+    expect(row).toHaveTextContent('سارا احمدی');
+    expect(row).toHaveTextContent('۱ از ۱ نفر (تکمیل)');
+    expect(screen.getByTestId('hr-position-lifecycle-pos-1')).toHaveTextContent('فعال');
+  });
+
+  it('renders the KPI strip from the summary read and the breadcrumb/header', async () => {
+    render(<HrPositionsView />);
+
+    await screen.findByTestId('hr-position-table');
+    expect(screen.getByText('تشکیلات و ساختار')).toBeInTheDocument();
+    expect(screen.getByText('سمت‌ها و جایگاه‌های سازمانی')).toBeInTheDocument();
+    expect(await screen.findByTestId('hr-position-active-chip')).toHaveTextContent(
+      '۳ جایگاه فعال',
+    );
+    expect(screen.getByTestId('hr-position-kpi-total')).toHaveTextContent('۴');
+    expect(screen.getByTestId('hr-position-kpi-occupied')).toHaveTextContent('۲');
+    expect(screen.getByTestId('hr-position-kpi-vacant')).toHaveTextContent('۱');
+    expect(screen.getByTestId('hr-position-kpi-bands')).toHaveTextContent('۲ رده کلان');
+    expect(summaryMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('survives a summary failure — the cards dim, the catalogue still loads', async () => {
+    summaryMock.mockRejectedValue(new CoreApiError('شما به این بخش دسترسی ندارید.', 403));
+
+    render(<HrPositionsView />);
+
+    // The optional aggregate's 403 must not veto the whole screen.
+    expect(await screen.findByTestId('hr-position-table')).toBeInTheDocument();
+    expect(screen.getByTestId('hr-position-active-chip')).toHaveTextContent('—');
   });
 
   it('drives the server search after the debounce rather than per keystroke', async () => {
@@ -129,6 +198,56 @@ describe('HrPositionsView', () => {
 
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'INACTIVE' })),
+    );
+  });
+
+  it('maps «بلاتصدی» to the server vacancy filter, not a local guess', async () => {
+    render(<HrPositionsView />);
+    await screen.findByTestId('hr-position-table');
+
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-status-filter'), 'VACANT');
+
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ vacancy: 'VACANT' })),
+    );
+    // And it never masquerades as the record-status parameter.
+    expect(listMock.mock.calls.at(-1)?.[0]?.status).toBeUndefined();
+  });
+
+  it('sends the unit and seniority filters as real query parameters', async () => {
+    render(<HrPositionsView />);
+    await screen.findByTestId('hr-position-table');
+
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-unit-filter'), 'unit-1');
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ organizationUnitId: 'unit-1' }),
+      ),
+    );
+
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-band-filter'), 'EXECUTIVE');
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ seniorityBand: 'EXECUTIVE' }),
+      ),
+    );
+  });
+
+  it('«بازنشانی فیلترها» clears every filter and re-reads unfiltered', async () => {
+    render(<HrPositionsView />);
+    await screen.findByTestId('hr-position-table');
+
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-band-filter'), 'STAFF');
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ seniorityBand: 'STAFF' })),
+    );
+
+    await userEvent.click(screen.getByTestId('hr-position-filter-reset'));
+
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ seniorityBand: undefined, organizationUnitId: undefined }),
+      ),
     );
   });
 
@@ -181,7 +300,7 @@ describe('HrPositionsView', () => {
     );
   });
   it('hides every mutation control without hr.positions.manage', async () => {
-    grant([READ, ORG_READ]);
+    grant([READ]);
 
     render(<HrPositionsView />);
 
@@ -189,8 +308,10 @@ describe('HrPositionsView', () => {
     expect(screen.queryByTestId('hr-position-create-open')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hr-position-edit-pos-1')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hr-position-toggle-pos-1')).not.toBeInTheDocument();
-    // And it does not read a catalogue it has no permission to show.
+    // Without hr.organization.read the unit catalogue is not read at all —
+    // and the «همه واحدها» filter simply is not offered.
     expect(unitsMock).not.toHaveBeenCalled();
+    expect(document.getElementById('hr-position-unit-filter')).toBeNull();
   });
 
   it('offers no delete control at all — a position is retired, never removed', async () => {
@@ -220,9 +341,38 @@ describe('HrPositionsView', () => {
         code: 'POS-200',
         title: 'کارشناس شبکه',
         organizationUnitId: 'unit-1',
+        capacity: 1,
       }),
     );
     expect(await screen.findByTestId('hr-notice-ok')).toHaveTextContent(/ثبت شد/);
+  });
+
+  it('sends seniority band, grade and capacity in the create payload', async () => {
+    createMock.mockResolvedValue(position({ id: 'pos-new' }));
+
+    render(<HrPositionsView />);
+    await screen.findByTestId('hr-position-table');
+
+    await userEvent.click(screen.getByTestId('hr-position-create-open'));
+    await userEvent.type(byId<HTMLInputElement>('hr-position-code'), 'DIR-01');
+    await userEvent.type(byId<HTMLInputElement>('hr-position-title'), 'مدیر ارشد راهبری');
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-unit'), 'unit-1');
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-seniority-band'), 'EXECUTIVE');
+    await userEvent.clear(byId<HTMLInputElement>('hr-position-capacity'));
+    await userEvent.type(byId<HTMLInputElement>('hr-position-capacity'), '2');
+    await userEvent.type(byId<HTMLInputElement>('hr-position-grade'), '18');
+    await userEvent.click(screen.getByTestId('hr-position-create-submit'));
+
+    await waitFor(() =>
+      expect(createMock).toHaveBeenCalledWith({
+        code: 'DIR-01',
+        title: 'مدیر ارشد راهبری',
+        organizationUnitId: 'unit-1',
+        seniorityBand: 'EXECUTIVE',
+        grade: 18,
+        capacity: 2,
+      }),
+    );
   });
 
   /**
@@ -283,6 +433,9 @@ describe('HrPositionsView', () => {
       expect(updateMock).toHaveBeenCalledWith('pos-1', {
         title: 'کارشناس ارشد امنیت',
         organizationUnitId: 'unit-1',
+        seniorityBand: 'SPECIALIST',
+        grade: 14,
+        capacity: 1,
       }),
     );
     const payload = updateMock.mock.calls[0]?.[1];

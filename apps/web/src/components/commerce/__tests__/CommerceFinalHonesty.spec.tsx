@@ -42,11 +42,11 @@ function walk(dir: string): string[] {
   });
 }
 
-/** The Commerce UI sources (its own tests excluded) plus the three Commerce lib modules. */
+/** The Commerce UI sources (its own tests excluded) plus the four Commerce lib modules. */
 const UI_FILES = walk(COMMERCE_DIR).filter(
   (file) => !file.includes('__tests__') && /\.(ts|tsx)$/.test(file)
 );
-const LIB_FILES = ['commerce-api.ts', 'commerce-labels.ts', 'commerce-decimals.ts'].map((name) =>
+const LIB_FILES = ['commerce-api.ts', 'commerce-labels.ts', 'commerce-decimals.ts', 'commerce-pending-api.ts'].map((name) =>
   join(LIB_DIR, name)
 );
 
@@ -102,10 +102,23 @@ describe('PHASE UI-5 — the final Commerce frontend gate', () => {
       '/commerce/commercial-approvals',
       '/commerce/workflow-definitions',
       '/commerce/workflow-versions',
+      // PHASE C2 (GAP-1b): the session-scoped pending-decisions inbox — read-only,
+      // the tasks screen's and the dashboard count's sole source.
+      '/commerce/pending-decisions',
+      // PHASE UI-6 (GAP-1, closed by C2): the §11 run reads and the step decision —
+      // `workflow-execution.controller.ts` serves all of them under commerce.read /
+      // commerce.approve. The client surfaces the persisted run, nothing invented.
+      '/commerce/workflow-instances',
       // PHASE C4-R (GAP-3): the completion policy's configuration routes
       // (`commerce/completion-policies`) are a live surface now — the Settings Center's
       // «تکمیل خرید» section reads and writes them.
       '/commerce/completion-policies',
+      // PHASE GAP-6: the price-quotation routes — the trail read, the version create and
+      // the confirm/return decision are all served by `quotation.controller.ts` now.
+      '/commerce/price-quotations',
+      // W2-C: the Commerce→Inventory posting read and its idempotent retry —
+      // `inventory-posting.controller.ts` serves both under commerce.read / .manage.
+      '/commerce/inventory-postings',
     ];
 
     it('addresses only routes that exist on the server', () => {
@@ -124,15 +137,17 @@ describe('PHASE UI-5 — the final Commerce frontend gate', () => {
       ).toEqual([]);
     });
 
-    it('names no still-open gap as if it were an API — workflow, routing, KPI, queue, search, audit', () => {
+    it('names no still-open gap as if it were an API — routing, KPI, queue, search, audit', () => {
+      // '/commerce/workflow-instances' (GAP-1) left this list: C2 registered the route
+      // and UI-6 renders it — keeping it here would now forbid a REAL capability.
       const deferred = [
-        '/commerce/workflow-instances', // GAP-1
         'approvals/pending', // GAP-1b
         'line-routing', // GAP-2
         '/commerce/summary', // GAP-4
         '/commerce/search', // GAP-5
-        '/timeline', // GAP-7
-        '/audit', // GAP-7
+        // PHASE W3 (GAP-7 CLOSED): `GET …/purchase-documents/:id/timeline` and
+        // `…/status-events` are real routes rendered by the events tab — the
+        // deferred-list entries for them were removed with the implementation.
         '/commerce/notifications', // GAP-9
       ];
       expect(deferred.filter((needle) => SOURCES.some(({ code }) => code.includes(needle)))).toEqual(
@@ -140,14 +155,24 @@ describe('PHASE UI-5 — the final Commerce frontend gate', () => {
       );
     });
 
-    it('offers no Close control — the completion UI is a later, explicit task (GAP-3, C4-R §30)', () => {
-      // PHASE C4-R changed the REASON this assertion holds, not the assertion itself: the
-      // backend now DOES define the CLOSED transition (a published Purchase Completion
-      // Policy authorises it and `POST …/purchase-documents/:id/close` performs it), but the
-      // C4-R brief explicitly defers the close CONTROL to a later UI task — "the backend
-      // contract must not be bent to the current UI". So no screen may render one yet, and
-      // the honesty gate keeps refusing the vocabulary that would imply one.
-      expect(offenders(/data-testid=["'`][^"'`]*close-document|بستن سند|بستن درخواست/)).toEqual([]);
+    it('the Close control exists AND is gated — W3 implemented the deferred §30 control (GAP-3, closed)', () => {
+      // The C4-R brief deferred the close CONTROL; W3 delivered it. What the
+      // gate now refuses is a close WITHOUT the server's discipline: no
+      // un-confirming button, no client-side eligibility claim, no fabricated
+      // reason.
+      const detail = source('CommercePurchaseDetailView.tsx');
+      expect(detail).toContain('commerce-detail-close');
+      expect(detail).toContain('commerce-detail-confirm-close');
+      expect(detail).toContain('closeCommercePurchaseDocument');
+      // Refusal reasons come from the server's 409 `reasons`, mapped — never
+      // invented client-side.
+      expect(detail).toContain('commerceClosureRefusalLabel');
+      expect(detail).toContain('err.details');
+      // The client posts NO body: no actor, tenant or timestamp can be stated.
+      const client = source('commerce-api.ts');
+      const start = client.indexOf('function closeCommercePurchaseDocument');
+      const send = client.slice(start, client.indexOf(');', start) + 2);
+      expect(send).not.toMatch(/approverUserId|actorUserId|tenantId|completedAt/);
     });
   });
 
@@ -195,6 +220,10 @@ describe('PHASE UI-5 — the final Commerce frontend gate', () => {
       '/admin/commerce/purchases',
       '/admin/commerce/purchases/new',
       '/admin/commerce/purchases/', // `[id]` — dynamic, matched by prefix
+      // SUPPLIER MASTER DATA: the supplier directory, its create form and its
+      // `[id]`/`[id]/edit` pages — served under the same prefix as purchases.
+      '/admin/commerce/suppliers/',
+      '/admin/commerce/suppliers',
       '/admin/settings', // the Settings Center every configuration surface lives in
     ];
 
@@ -230,22 +259,46 @@ describe('PHASE UI-5 — the final Commerce frontend gate', () => {
   });
 
   describe('§10/§13/§14 — the deferred gaps stay honestly deferred', () => {
-    it('My Tasks keeps the bounded-composition disclosure and claims no complete inbox', () => {
+    it('My Tasks uses the server-authoritative inbox and claims no complete inbox', () => {
       const tasks = source('CommerceTasksView.tsx');
-      expect(tasks).toContain('ممکن است موارد خارج از این بازه در آن نباشند');
+      expect(tasks).toContain('fetchCommercePendingDecisions');
+      expect(tasks).not.toContain('pendingApprovalsForUser');
       expect(tasks).not.toMatch(/همه کارهای (شما|من)/);
     });
 
-    it('Purchase Detail labels its events as read-derived and admits the audit gap', () => {
+    it('Purchase Detail renders the REAL histories — status events + audit timeline (GAP-7, closed)', () => {
+      // W3 wired the events tab to the two real reads. What the gate refuses:
+      // events fabricated from other sections' data, an empty-as-error collapse,
+      // and raw audit payload fields the projection whitelist omits.
       const detail = source('CommercePurchaseDetailView.tsx');
-      expect(detail).toContain('تاریخچهٔ کامل ممیزی');
-      expect(detail).toContain('اطلاعات خوانده‌شدهٔ همین صفحه');
+      expect(detail).toContain('fetchCommercePurchaseStatusEvents');
+      expect(detail).toContain('fetchCommercePurchaseTimeline');
+      expect(detail).toContain('رویداد ممیزی برای این سند ثبت نشده است'); // empty ≠ failed
+      expect(detail).not.toMatch(/item\.(oldValue|newValue|ip|userAgent|sessionId|tenantId)/);
     });
 
-    it('shows no workflow-execution vocabulary as a control anywhere (GAP-1)', () => {
+    it('the workflow-execution surface renders persisted fields only — nothing fabricated (GAP-1, closed)', () => {
+      // C2 registered the §11 routes and UI-6 renders them, so the control EXISTS now.
+      // What the gate still refuses is invention: a guessed next step, an ETA the run
+      // does not record, a person name the server never returned, a progress measure
+      // the vocabulary does not define.
       expect(
-        offenders(/data-testid=["'`][^"'`]*workflow-(step-)?(approve|decision)|resolvedApprover/)
+        offenders(
+          /nextApprover|upcomingStep|assigneeName|assigneeLabel|workflowEta|progressPercent|progress-?bar/i
+        )
       ).toEqual([]);
+      // The step-decision panel renders what the step carries — it never resolves a
+      // person the server did not name (no member-directory lookup for an approver).
+      expect(source('CommerceWorkflowStepDecisionPanel.tsx')).not.toContain(
+        'useCommerceMemberNames'
+      );
+      // The decision POST is the DTO and nothing else: decision plus optional comment.
+      const client = source('commerce-api.ts');
+      const start = client.indexOf('function decideCommerceWorkflowStep');
+      const send = client.slice(start, start + 900);
+      expect(send).toContain('decision: input.decision');
+      expect(send).toContain('decision,');
+      expect(send).not.toMatch(/approverUserId|actorUserId|actingUserId|tenantId/);
     });
   });
 });

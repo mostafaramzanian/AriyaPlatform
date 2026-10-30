@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import Link from 'next/link';
+import { Plus, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useOptionalPreferences } from '@/components/providers/PreferenceProvider';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
@@ -9,6 +10,9 @@ import { CoreEmpty, CoreLoading } from '@/components/core/CoreStates';
 import { CoreWidgetBoundary } from '@/components/core/CoreWidgetCard';
 import { WIDGET_COMPONENTS, type CoreWidgetContext } from '@/components/core/CoreDashboardWidgets';
 import { CoreDashboardLayoutEditor } from '@/components/core/CoreDashboardLayoutEditor';
+import { CoreHomeMetrics, useHomeOverview } from '@/components/core/CoreHomeMetrics';
+import { JALALI_MONTH_NAMES, jalaliWeekday, todayJalali } from '@/lib/jalali';
+import { toPersianDigits } from '@/lib/calendar-api';
 import {
   defaultWidgetLayout,
   isKnownWidget,
@@ -44,6 +48,17 @@ import {
  * app layout) the dashboard renders the DEFAULT layout read-only instead of throwing.
  * Personalization is an enhancement of this page, not a precondition for it.
  */
+
+/** Full weekday names — `JALALI_WEEKDAY_NAMES` is the abbreviated set. */
+const JALALI_FULL_WEEKDAY_NAMES = [
+  'شنبه',
+  'یکشنبه',
+  'دوشنبه',
+  'سه‌شنبه',
+  'چهارشنبه',
+  'پنجشنبه',
+  'جمعه',
+] as const;
 
 export function CoreDashboard() {
   const { user, isAuthenticated } = useAuth();
@@ -88,36 +103,106 @@ export function CoreDashboard() {
    */
   const layoutPending = preferences?.loading ?? false;
 
+  // One shared snapshot feeds the hero sentence AND the metric strip — the page
+  // pays for each capability's contract once, never once per consumer.
+  const overview = useHomeOverview(isAuthenticated);
+
+  // The jalaali converter, not `Intl` — `toLocaleDateString('fa-IR')` resolved the
+  // wrong calendar year on some runtimes («۱۲ آبان ۱۴۰۴» for a day that is really
+  // ۴ آبان ۱۴۰۵). `todayJalali` is the same exact converter the calendar uses.
+  const todayLabel = React.useMemo(() => {
+    const j = todayJalali();
+    return `${JALALI_FULL_WEEKDAY_NAMES[jalaliWeekday(j.jy, j.jm, j.jd)]}، ${toPersianDigits(
+      j.jd,
+    )} ${JALALI_MONTH_NAMES[j.jm - 1]} ${toPersianDigits(j.jy)}`;
+  }, []);
+
   return (
     <div className="space-y-core-gap">
+      {/*
+        Stitch welcome banner: pill eyebrow, gradient greeting, a live summary
+        line built ONLY from contracts that actually answered (a count that did
+        not resolve is omitted rather than invented), and the page's primary
+        actions on the end side — «تیکت جدید» opens the existing support flow,
+        «شخصی‌سازی چیدمان» toggles the layout editor.
+      */}
       <section
         className="core-card hero-glow relative overflow-hidden p-core-card md:p-core-card-lg"
       >
-        <p className="text-xs font-medium uppercase tracking-[0.24em] text-primary">پلتفرم آریا</p>
-        <h2 className="mt-3 text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-          {user?.email ? `${user.email} خوش آمدید` : 'خوش آمدید'}
-        </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          این صفحه نقطه ورود پلتفرم است. ماژول‌های سازمانی در فازهای بعدی اضافه می‌شوند.
-        </p>
+        {/* Decorative glows, matching the reference's blur wash. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 -start-16 h-72 w-72 rounded-full bg-primary/15 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-20 end-1/4 h-64 w-64 rounded-full bg-primary-glow/10 blur-3xl"
+        />
+
+        <div className="relative z-10">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+              پیشخوان اصلی پرتال آریا
+            </p>
+            <span className="text-xs text-muted-foreground">{todayLabel}</span>
+          </div>
+
+          <h2 className="mt-4 text-2xl font-black tracking-tight md:text-3xl">
+            <span className="text-foreground">خوش آمدید، </span>
+            <span className="gradient-text">{user?.email ?? 'کاربر گرامی'}</span>
+          </h2>
+          <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">
+            نمای کلی از وضعیت امروز شما
+            {overview.pendingActions !== null && overview.pendingActions > 0 && (
+              <>
+                {' — '}
+                <span className="rounded border border-amber-500/20 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-600 dark:text-amber-300">
+                  {overview.pendingActions.toLocaleString('fa-IR')} مورد نیازمند اقدام
+                </span>
+              </>
+            )}
+            {overview.unreadAnnouncements !== null && overview.unreadAnnouncements > 0 && (
+              <>
+                {' و '}
+                <span className="rounded border border-primary/20 bg-primary/10 px-1.5 py-0.5 font-bold text-primary">
+                  {overview.unreadAnnouncements.toLocaleString('fa-IR')} اطلاعیه خوانده‌نشده
+                </span>
+              </>
+            )}
+            {(overview.pendingActions ?? 0) + (overview.unreadAnnouncements ?? 0) > 0
+              ? ' در کارتابل شماست.'
+              : ' — مورد فوری برای اقدام ثبت نشده است.'}
+          </p>
+        </div>
+
+        <div className="relative z-10 mt-6 flex flex-wrap items-center gap-3">
+          <Link
+            href="/admin/support/new"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            تیکت جدید
+          </Link>
+
+          {/* The editor only exists where a layout can actually be changed. */}
+          {!layoutPending && preferences && (
+            <button
+              type="button"
+              onClick={() => setEditorOpen((open) => !open)}
+              aria-expanded={editorOpen}
+              aria-controls="core-dashboard-layout-editor"
+              data-testid="core-layout-toggle"
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-medium text-foreground transition hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              شخصی‌سازی چیدمان
+            </button>
+          )}
+        </div>
       </section>
 
-      {/* The editor only exists where a layout can actually be changed. */}
-      {!layoutPending && preferences && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => setEditorOpen((open) => !open)}
-            aria-expanded={editorOpen}
-            aria-controls="core-dashboard-layout-editor"
-            data-testid="core-layout-toggle"
-            className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow"
-          >
-            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-            شخصی‌سازی چیدمان
-          </button>
-        </div>
-      )}
+      {/* Stitch QuickStatsRow — every tile a real contract, every tile a doorway. */}
+      <CoreHomeMetrics overview={overview} />
 
       {preferences && editorOpen && (
         <div id="core-dashboard-layout-editor">
@@ -144,7 +229,7 @@ export function CoreDashboard() {
         />
       ) : (
         <div
-          className="grid auto-rows-min gap-core-gap md:grid-cols-2"
+          className="grid auto-rows-min gap-core-gap md:grid-cols-2 lg:grid-cols-3"
           data-testid="core-widget-grid"
         >
           {visible.map((entry) => {
@@ -158,7 +243,11 @@ export function CoreDashboard() {
                 title={widgetLabel(entry.id)}
                 wide={isWideWidget(entry.id)}
               >
-                <Widget context={context} />
+                {/* The action-centre widgets are lazy; the fallback is the same
+                    skeleton any widget paints while its own request is in flight. */}
+                <React.Suspense fallback={<CoreLoading label="در حال بارگذاری کارت..." lines={2} />}>
+                  <Widget context={context} />
+                </React.Suspense>
               </CoreWidgetBoundary>
             );
           })}

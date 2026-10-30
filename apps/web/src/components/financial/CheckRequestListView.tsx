@@ -4,9 +4,12 @@ import * as React from 'react';
 import Link from 'next/link';
 
 import { CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
+import { CoreSelect } from '@/components/core/CoreSelect';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { useReloadToken } from '@/hooks/use-reload-token';
+import { CoreApiError } from '@/lib/core-http';
 import {
   FINANCIAL_DEFAULT_PAGE_SIZE,
   fetchFinancialCheckRequests,
@@ -62,9 +65,13 @@ export function CheckRequestListView() {
   const [data, setData] = React.useState<FinancialCheckRequestPage | null>(null);
   const [isLoading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [httpStatus, setHttpStatus] = React.useState<number | null>(null);
   // Re-arms loading/cleared in the retry handler (same commit as the token
   // bump), so the fetch effect below needs no in-effect setter resets.
-  const { token: reloadToken, reload } = useReloadToken(setLoading, setError);
+  const { token: reloadToken, reload } = useReloadToken(setLoading, (value: null) => { setError(value); setHttpStatus(value); });
+  // request.status_changed bumps `inbox`: an approver's open register re-reads
+  // the same authorized list instead of waiting for a reload.
+  const inboxVersion = useRealtimeVersion('inbox');
 
   React.useEffect(() => {
     // No request before the grants are known, and none without the read the route demands;
@@ -87,6 +94,7 @@ export function CheckRequestListView() {
       .catch((err: unknown) => {
         if (!active) return;
         const body = (err as { details?: { code?: string } }).details;
+        setHttpStatus(err instanceof CoreApiError ? err.status : null);
         setError(
           financialErrorMessage(
             body?.code,
@@ -108,10 +116,16 @@ export function CheckRequestListView() {
     statusFilter,
     appliedSearch,
     reloadToken,
+    inboxVersion,
   ]);
 
   if (!isAuthenticated || rbac.isLoading) return <CoreLoading lines={4} />;
   if (!canRead) return <CoreForbidden />;
+
+  // A server-side 403 replaces the WHOLE surface (platform rule: no access → no partial UI).
+  if (error !== null && httpStatus === 403) {
+    return <CoreForbidden message={error} />;
+  }
 
   const items = data?.items ?? [];
   // Whether a request cycle is meaningfully in flight. The early returns above
@@ -165,22 +179,22 @@ export function CheckRequestListView() {
           </label>
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">وضعیت</span>
-            <select
+            <CoreSelect
               value={statusFilter === '' ? '' : String(statusFilter)}
-              onChange={(event) => {
+              onChange={(next) => {
                 setPage(1);
-                setStatusFilter(event.target.value === '' ? '' : Number(event.target.value));
+                setStatusFilter(next === '' ? '' : Number(next));
               }}
-              data-testid="financial-check-status-filter"
-              className="h-10 rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">همه</option>
-              {FINANCIAL_CHECK_REQUEST_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {financialStatusLabel(status)}
-                </option>
-              ))}
-            </select>
+              testId="financial-check-status-filter"
+              options={[
+                { value: '', label: 'همه' },
+                ...FINANCIAL_CHECK_REQUEST_STATUSES.map((status) => ({
+                  value: String(status),
+                  label: financialStatusLabel(status),
+                })),
+              ]}
+              triggerClassName="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 text-sm"
+            />
           </label>
           <button
             type="submit"

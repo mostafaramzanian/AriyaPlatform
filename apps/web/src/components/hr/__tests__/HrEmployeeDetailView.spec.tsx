@@ -266,14 +266,17 @@ it('sends ONLY the field that changed when the employee panel is saved', async (
     expect(statusMock).toHaveBeenCalledWith('emp-1', 'INACTIVE');
   });
 
-  it('refuses a termination date that is not YYYY-MM-DD before calling the API', async () => {
+  it('never lets an unparseable termination date reach the API', async () => {
     renderDetail();
     await userEvent.click(await screen.findByTestId('hr-detail-terminate-open'));
 
-    await userEvent.type(screen.getByTestId('hr-terminate-end-date'), '1405/01/01');
+    // The Jalali control keeps the draft while typing but never emits it, and
+    // reverts to the last valid value on blur — so the wire field stays empty.
+    const input = screen.getByTestId('hr-terminate-end-date');
+    await userEvent.type(input, 'روز نامعتبر');
     await userEvent.click(screen.getByTestId('hr-terminate-submit'));
 
-    expect(await screen.findByText('تاریخ پایان باید به شکل YYYY-MM-DD باشد.')).toBeInTheDocument();
+    expect(input).toHaveValue('');
     expect(terminateMock).not.toHaveBeenCalled();
   });
 
@@ -289,7 +292,8 @@ it('sends ONLY the field that changed when the employee panel is saved', async (
     renderDetail();
     await userEvent.click(await screen.findByTestId('hr-detail-terminate-open'));
 
-    await userEvent.type(screen.getByTestId('hr-terminate-end-date'), '2026-05-01');
+    // ۱۴۰۵/۰۲/۱۱ = 2026-05-01 — the picker converts the Jalali day to the ISO wire value.
+    await userEvent.type(screen.getByTestId('hr-terminate-end-date'), '۱۴۰۵/۰۲/۱۱');
     await userEvent.click(screen.getByTestId('hr-terminate-submit'));
 
     await waitFor(() =>

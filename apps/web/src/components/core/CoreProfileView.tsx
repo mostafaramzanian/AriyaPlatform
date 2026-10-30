@@ -18,6 +18,23 @@ import {
   type LoginHistoryItem,
   type SessionRecord,
 } from '@/lib/users-api';
+import {
+  BadgeCheck,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  KeyRound,
+  Mail,
+  MonitorSmartphone,
+  Pencil,
+  Phone,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  User,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useCorePermissions } from './useCorePermissions';
 import { CoreError, CoreForbidden, CoreLoading } from './CoreStates';
@@ -68,11 +85,11 @@ function formatDate(value?: string | null): string {
  */
 type AccountTabId = 'profile' | 'sessions' | 'login-history' | 'modules';
 
-const ACCOUNT_TABS: ReadonlyArray<{ id: AccountTabId; label: string }> = [
-  { id: 'profile', label: 'مشخصات حساب' },
-  { id: 'sessions', label: 'نشست‌های فعال' },
-  { id: 'login-history', label: 'تاریخچه ورود' },
-  { id: 'modules', label: 'ماژول‌های در دسترس' },
+const ACCOUNT_TABS: ReadonlyArray<{ id: AccountTabId; label: string; icon: LucideIcon }> = [
+  { id: 'profile', label: 'مشخصات حساب', icon: BadgeCheck },
+  { id: 'sessions', label: 'نشست‌های فعال', icon: MonitorSmartphone },
+  { id: 'login-history', label: 'تاریخچه ورود', icon: ShieldCheck },
+  { id: 'modules', label: 'ماژول‌های در دسترس', icon: KeyRound },
 ];
 
 /** Unknown or missing tab params resolve to the profile tab, mirroring the old page. */
@@ -99,6 +116,9 @@ export function CoreProfileView() {
   const [profile, setProfile] = React.useState<CoreProfile | null>(null);
   const [sessions, setSessions] = React.useState<SessionRecord[]>([]);
   const [history, setHistory] = React.useState<LoginHistoryItem[]>([]);
+  // Captured when the data lands so render-time "last 30 days" maths never calls
+  // Date.now() during render (react-hooks purity rule).
+  const [loadedAt, setLoadedAt] = React.useState<number | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const [isEditing, setIsEditing] = React.useState(false);
@@ -193,6 +213,7 @@ export function CoreProfileView() {
         setProfile(data);
         setSessions(sessionData);
         setHistory(historyData);
+        setLoadedAt(Date.now());
         setDraft({
           firstName: data.firstName ?? '',
           lastName: data.lastName ?? '',
@@ -313,231 +334,390 @@ export function CoreProfileView() {
     );
   }
 
-  const rows: Array<{ label: string; value: React.ReactNode }> = [];
   const name = fullName(profile);
-  if (name) rows.push({ label: 'نام', value: name });
-  rows.push({ label: 'ایمیل', value: profile.email });
-  if (profile.phone) rows.push({ label: 'تلفن', value: profile.phone });
-  if (profile.status) rows.push({ label: 'وضعیت حساب', value: STATUS_LABELS[profile.status] ?? profile.status });
-  if (typeof profile.emailVerified === 'boolean') {
-    rows.push({ label: 'تأیید ایمیل', value: profile.emailVerified ? 'تأیید شده' : 'تأیید نشده' });
+  const activeSessions = sessions.filter((session) => !session.revoked);
+  const lastLogin = history.find((item) => item.action === 'login' && item.success) ?? null;
+  // Real 30-day successful-login count, measured against the fetch timestamp —
+  // never Date.now() during render.
+  const recentLogins = loadedAt
+    ? history.filter((item) => {
+        if (!item.success) return false;
+        const at = new Date(item.createdAt).getTime();
+        return !Number.isNaN(at) && loadedAt - at < 30 * 24 * 60 * 60 * 1000;
+      }).length
+    : 0;
+
+  const fieldRows: Array<{ icon: LucideIcon; label: string; value: React.ReactNode; meta?: React.ReactNode }> = [];
+  if (name) fieldRows.push({ icon: User, label: 'نام و نام خانوادگی', value: name });
+  fieldRows.push({ icon: Mail, label: 'ایمیل', value: profile.email });
+  if (profile.phone) fieldRows.push({ icon: Phone, label: 'تلفن', value: profile.phone });
+  if (profile.status) {
+    fieldRows.push({ icon: BadgeCheck, label: 'وضعیت حساب', value: STATUS_LABELS[profile.status] ?? profile.status });
   }
-  if (highestRole) rows.push({ label: 'نقش اصلی', value: highestRole.displayName });
-  if (roles.length > 1) rows.push({ label: 'همه نقش‌ها', value: roles.map((r) => r.displayName).join('، ') });
-  if (profile.createdAt) rows.push({ label: 'تاریخ ایجاد', value: formatDate(profile.createdAt) });
+  if (typeof profile.emailVerified === 'boolean') {
+    fieldRows.push({ icon: CheckCircle2, label: 'تأیید ایمیل', value: profile.emailVerified ? 'تأیید شده' : 'تأیید نشده' });
+  }
+  if (highestRole) fieldRows.push({ icon: ShieldCheck, label: 'نقش اصلی', value: highestRole.displayName });
+  if (roles.length > 1) fieldRows.push({ icon: KeyRound, label: 'همه نقش‌ها', value: roles.map((r) => r.displayName).join('، ') });
+  if (profile.tenantId) fieldRows.push({ icon: Building2, label: 'شناسه مستأجر', value: profile.tenantId });
+  if (profile.createdAt) fieldRows.push({ icon: CalendarDays, label: 'تاریخ ایجاد', value: formatDate(profile.createdAt) });
+
+  const openEditor = () => {
+    if (activeTab !== 'profile') selectTab('profile');
+    setIsEditing(true);
+  };
 
   return (
-    <div className="space-y-core-gap">
-      {/*
-        Phase 49C-1: the tablist replaces vertical stacking as the page's own
-        navigation. `overflow-x-auto` (not a breakpoint hack) keeps the tabs usable
-        at 360px; since 49C-4 there are four labels, so on the narrowest phones the
-        TABLIST — and only the tablist — scrolls horizontally. Arrow keys are
-        handled on each FOCUSED tab (the container is never focused itself), which
-        is the WAI-ARIA Authoring Practices tab pattern.
-      */}
-      <div role="tablist" aria-label="بخش‌های حساب" className="flex gap-2 overflow-x-auto border-b border-border">
-        {ACCOUNT_TABS.map((tab, index) => (
+    <div className="space-y-6">
+      {/* Hero — the reference's «پیکربندی هویت سازمانی» header with the real id chip. */}
+      <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-6 shadow-sm md:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[11px] font-medium tracking-wider text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5">
+                <ShieldCheck className="h-3 w-3 text-primary" aria-hidden />
+                شناسه کاربر: <span dir="ltr">{profile.id}</span>
+              </span>
+            </p>
+            <h1 className="mt-3 text-xl font-bold text-foreground md:text-2xl">مشخصات و امنیت حساب کاربری</h1>
+            <p className="mt-1.5 max-w-xl text-sm text-muted-foreground">
+              اطلاعات هویتی، نشست‌های فعال، سابقهٔ ورود و مجوزهای دسترسی حساب شما در سامانه آریا
+            </p>
+          </div>
           <button
-            key={tab.id}
-            ref={(node) => {
-              tabRefs.current[index] = node;
-              /*
-               * Phase 49C-4: on a DIRECT load of `/admin/profile?tab=modules` the
-               * tablist mounts long after this component did (behind the loading
-               * gate), so the [activeTab] effect below has already run and would
-               * never fire again. Scrolling here, in the ref callback, covers the
-               * mount case: whatever tab the URL selected becomes visible inside
-               * the scrollable tablist. `nearest/nearest` keeps the PAGE from
-               * scrolling — only the tablist moves — and the optional call keeps
-               * environments without scrollIntoView (jsdom) unaffected.
-               */
-              if (activeTab === tab.id) {
-                node?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-              }
-            }}
             type="button"
-            role="tab"
-            id={`account-tab-${tab.id}`}
-            aria-selected={activeTab === tab.id}
-            aria-controls={`account-panel-${tab.id}`}
-            tabIndex={activeTab === tab.id ? 0 : -1}
-            onClick={() => selectTab(tab.id)}
-            onKeyDown={handleTablistKeyDown}
-            className={cn(
-              'whitespace-nowrap rounded-md px-4 py-2.5 text-sm font-medium transition',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              activeTab === tab.id
-                ? 'border-b-2 border-primary text-primary'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
+            onClick={openEditor}
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {tab.label}
+            <Pencil className="h-4 w-4" aria-hidden />
+            ویرایش اطلاعات
           </button>
-        ))}
-      </div>
+        </div>
+      </section>
 
-      {/*
-        Only the ACTIVE panel is mounted. The active tab is preserved on refresh
-        because it lives in the URL (`?tab=`), not in component state alone.
-      */}
-      {activeTab === 'profile' ? (
+      <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
+        {/*
+          The reference's left rail is section navigation — this page already HAS
+          those sections as the accessible tablist, so the rail IS the tablist
+          (role/aria-controls/keyboard unchanged). On mobile it stays a
+          horizontally scrolling strip; from lg it stacks vertically.
+        */}
         <div
-          role="tabpanel"
-          id="account-panel-profile"
-          aria-labelledby="account-tab-profile"
-          tabIndex={0}
-          className="space-y-core-gap"
+          role="tablist"
+          aria-label="بخش‌های حساب"
+          className="flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible"
         >
-          <section className="core-card p-core-card md:p-core-card-lg" aria-labelledby="profile-heading">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 id="profile-heading" className="text-base font-semibold text-foreground">اطلاعات حساب</h2>
-                <p className="mt-1 text-xs text-muted-foreground">پروفایل خود را مشاهده و در صورت وجود قرارداد امن، ویرایش کنید.</p>
-              </div>
-              {!isEditing ? (
-                <button className="rounded-md border border-border px-3 py-2 text-sm" onClick={() => setIsEditing(true)}>
-                  ویرایش
-                </button>
-              ) : null}
-            </div>
-
-            <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-center">
-              <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border border-border bg-muted text-lg font-semibold text-foreground">
-                {profile.avatarUrl ? (
-                  <Image
-                    src={profile.avatarUrl}
-                    alt="avatar"
-                    unoptimized
-                    width={80}
-                    height={80}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  (name ?? profile.email[0] ?? 'U').toUpperCase()
+          {ACCOUNT_TABS.map((tab, index) => {
+            const TabIcon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(node) => {
+                  tabRefs.current[index] = node;
+                  if (active) {
+                    node?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+                  }
+                }}
+                type="button"
+                role="tab"
+                id={`account-tab-${tab.id}`}
+                aria-selected={active}
+                aria-controls={`account-panel-${tab.id}`}
+                tabIndex={active ? 0 : -1}
+                onClick={() => selectTab(tab.id)}
+                onKeyDown={handleTablistKeyDown}
+                className={cn(
+                  'flex shrink-0 items-center gap-3 rounded-xl border px-4 py-3 text-start text-sm font-medium transition',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  active
+                    ? 'border-primary/40 bg-primary/5 text-primary shadow-sm'
+                    : 'border-border bg-card text-muted-foreground hover:bg-muted/40 hover:text-foreground',
                 )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <label className="cursor-pointer rounded-md border border-border px-3 py-2 text-sm">
-                  {avatarBusy ? 'در حال آپلود...' : 'آپلود تصویر'}
-                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={onAvatarChange} />
-                </label>
-                {profile.avatarUrl ? (
-                  <button type="button" className="rounded-md border border-border px-3 py-2 text-sm" onClick={onRemoveAvatar} disabled={avatarBusy}>
-                    حذف تصویر
-                  </button>
+              >
+                <span
+                  className={cn(
+                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                    active ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
+                  )}
+                >
+                  <TabIcon className="h-4 w-4" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+                {tab.id === 'sessions' && activeSessions.length > 0 ? (
+                  // aria-hidden so the count never leaks into the tab's accessible name.
+                  <span aria-hidden="true" className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
+                    {activeSessions.length} برخط
+                  </span>
                 ) : null}
-              </div>
-            </div>
+              </button>
+            );
+          })}
+        </div>
 
+        <div className="min-w-0">
+          {activeTab === 'profile' ? (
+            <div
+              role="tabpanel"
+              id="account-panel-profile"
+              aria-labelledby="account-tab-profile"
+              tabIndex={0}
+              className="space-y-6"
+            >
+              {/* Identity card — real avatar, name, role, status. */}
+              <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="profile-identity-heading">
+                <div className="h-16 bg-gradient-to-l from-primary/15 via-primary/5 to-transparent" aria-hidden />
+                <div className="flex flex-col gap-4 p-5 pt-0 md:flex-row md:items-center md:gap-5">
+                  <div className="-mt-8 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-card bg-muted text-xl font-bold text-foreground shadow-sm">
+                    {profile.avatarUrl ? (
+                      <Image src={profile.avatarUrl} alt="avatar" unoptimized width={80} height={80} className="h-full w-full object-cover" />
+                    ) : (
+                      (name ?? profile.email[0] ?? 'U').toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 id="profile-identity-heading" className="flex flex-wrap items-center gap-2 text-base font-bold text-foreground">
+                      {name ?? profile.email}
+                      {highestRole ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                          <ShieldCheck className="h-3 w-3" aria-hidden />
+                          {highestRole.displayName}
+                        </span>
+                      ) : null}
+                    </h2>
 
-            {isEditing ? (
-              <div className="mt-6 grid gap-4 md:grid-cols-2">
-                <label className="space-y-2 text-sm">
-                  <span>نام</span>
-                  <input value={draft.firstName} onChange={(e) => setDraft((d) => ({ ...d, firstName: e.target.value }))} className="w-full rounded-md border border-border bg-background px-3 py-2" />
-                </label>
-                <label className="space-y-2 text-sm">
-                  <span>نام خانوادگی</span>
-                  <input value={draft.lastName} onChange={(e) => setDraft((d) => ({ ...d, lastName: e.target.value }))} className="w-full rounded-md border border-border bg-background px-3 py-2" />
-                </label>
-                <label className="space-y-2 text-sm md:col-span-2">
-                  <span>تلفن</span>
-                  <input value={draft.phone} onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))} className="w-full rounded-md border border-border bg-background px-3 py-2" />
-                </label>
-                <div className="md:col-span-2 flex items-center gap-2">
-                  <button onClick={saveProfile} disabled={isSaving} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
-                    {isSaving ? 'در حال ذخیره...' : 'ذخیره'}
-                  </button>
-                  <button onClick={() => setIsEditing(false)} className="rounded-md border border-border px-4 py-2 text-sm">
-                    انصراف
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <dl className="mt-5 divide-y divide-border text-sm">
-                {rows.map((row) => (
-                  <div key={row.label} className="flex items-start justify-between gap-4 py-3.5">
-                    <dt className="shrink-0 text-muted-foreground">{row.label}</dt>
-                    <dd className="min-w-0 break-words text-end font-medium text-foreground">{row.value}</dd>
+                    <p className="mt-0.5 truncate text-sm text-muted-foreground">{profile.email}</p>
+                    {profile.status ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        <CheckCircle2 className="me-1 inline h-3.5 w-3.5 text-emerald-500" aria-hidden />
+                        {STATUS_LABELS[profile.status] ?? profile.status}
+                      </p>
+                    ) : null}
                   </div>
-                ))}
-              </dl>
-            )}
-          </section>
-        </div>
-      ) : activeTab === 'sessions' ? (
-        <div
-          role="tabpanel"
-          id="account-panel-sessions"
-          aria-labelledby="account-tab-sessions"
-          tabIndex={0}
-        >
-          <section className="core-card p-core-card md:p-core-card-lg" aria-labelledby="account-sessions-heading">
-            <h2 id="account-sessions-heading" className="text-base font-semibold text-foreground">نشست‌های فعال</h2>
-            <div className="mt-4 space-y-3">
-              {sessions.length === 0 ? <p className="text-sm text-muted-foreground">هیچ نشست فعالی ثبت نشده است.</p> : sessions.map((session) => (
-                <div key={session.id} className="flex items-center justify-between rounded-md border border-border p-3 text-sm">
-                  <div>
-                    <div>ایجاد: {formatDate(session.createdAt)}</div>
-                    <div>انقضا: {formatDate(session.expiresAt)}</div>
+                  <div className="flex flex-wrap gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm transition hover:bg-muted/40">
+                      <Upload className="h-4 w-4" aria-hidden />
+                      {avatarBusy ? 'در حال آپلود...' : 'آپلود تصویر'}
+                      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={onAvatarChange} />
+                    </label>
+                    {profile.avatarUrl ? (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-destructive transition hover:bg-destructive/5"
+                        onClick={onRemoveAvatar}
+                        disabled={avatarBusy}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden />
+                        حذف آواتار
+                      </button>
+                    ) : null}
                   </div>
-                  <button className="rounded-md border border-border px-3 py-2" onClick={() => onRevokeSession(session.id)} disabled={session.revoked}>
-                    {session.revoked ? 'لغو شده' : 'لغو نشست'}
-                  </button>
                 </div>
-              ))}
-            </div>
-          </section>
-        </div>
-      ) : activeTab === 'login-history' ? (
-        <div
-          role="tabpanel"
-          id="account-panel-login-history"
-          aria-labelledby="account-tab-login-history"
-          tabIndex={0}
-        >
-          <section className="core-card p-core-card md:p-core-card-lg" aria-labelledby="account-history-heading">
-            <h2 id="account-history-heading" className="text-base font-semibold text-foreground">تاریخچه ورود</h2>
-            <div className="mt-4 space-y-3">
-              {history.length === 0 ? <p className="text-sm text-muted-foreground">تاریخچه ورود موجود نیست.</p> : history.map((item) => (
-                <div key={item.id} className="rounded-md border border-border p-3 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={item.success ? 'text-green-600' : 'text-red-600'}>{item.success ? 'موفق' : 'ناموفق'}</span>
-                    <span className="text-muted-foreground">{formatDate(item.createdAt)}</span>
+              </section>
+
+              {isEditing ? (
+                <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="profile-edit-heading">
+                  <div className="flex items-center justify-between gap-4">
+                    <h2 id="profile-edit-heading" className="text-base font-semibold text-foreground">ویرایش اطلاعات حساب</h2>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(false)}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:text-foreground"
+                      aria-label="بستن"
+                    >
+                      <X className="h-4 w-4" aria-hidden />
+                    </button>
                   </div>
-                  <div className="mt-2 text-muted-foreground">{item.action === 'login' ? 'ورود موفق' : 'ورود ناموفق'}</div>
-                  {item.ipAddress ? <div className="mt-1 text-muted-foreground">IP: {item.ipAddress}</div> : null}
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    <label className="space-y-2 text-sm">
+                      <span className="font-medium text-foreground">نام</span>
+                      <input value={draft.firstName} onChange={(e) => setDraft((d) => ({ ...d, firstName: e.target.value }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring" />
+                    </label>
+                    <label className="space-y-2 text-sm">
+                      <span className="font-medium text-foreground">نام خانوادگی</span>
+                      <input value={draft.lastName} onChange={(e) => setDraft((d) => ({ ...d, lastName: e.target.value }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring" />
+                    </label>
+                    <label className="space-y-2 text-sm md:col-span-2">
+                      <span className="font-medium text-foreground">تلفن</span>
+                      <input value={draft.phone} onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring" />
+                    </label>
+                    <div className="flex items-center gap-2 md:col-span-2">
+                      <button onClick={saveProfile} disabled={isSaving} className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50">
+                        {isSaving ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
+                      </button>
+                      <button onClick={() => setIsEditing(false)} className="rounded-lg border border-border px-4 py-2.5 text-sm transition hover:bg-muted/40">
+                        انصراف
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              ) : (
+                <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="profile-fields-heading">
+                  <h2 id="profile-fields-heading" className="text-base font-semibold text-foreground">اطلاعات شناسنامه‌ای و سازمانی</h2>
+                  <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+                    {fieldRows.map((row) => {
+                      const RowIcon = row.icon;
+                      return (
+                        <div key={row.label} className="flex items-start gap-3">
+                          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                            <RowIcon className="h-4 w-4" aria-hidden />
+                          </span>
+                          <div className="min-w-0">
+                            <dt className="text-[11px] text-muted-foreground">{row.label}</dt>
+                            <dd className="mt-0.5 break-words text-sm font-medium text-foreground">{row.value}</dd>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </section>
+              )}
+
+              {/* Security summary — every figure real: last success, verified flag,
+                  30-day successes. */}
+              <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="profile-security-heading">
+                <h2 id="profile-security-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <ShieldCheck className="h-4 w-4 text-primary" aria-hidden />
+                  وضعیت امنیت و احراز هویت
+                </h2>
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-xl border border-border bg-muted/30 p-4">
+                    <p className="text-[11px] text-muted-foreground">آخرین ورود موفق</p>
+                    <p className="mt-1.5 text-sm font-medium text-foreground">
+                      {lastLogin ? formatDate(lastLogin.createdAt) : '—'}
+                    </p>
+                    {lastLogin?.ipAddress ? (
+                      <p className="mt-1 truncate text-[11px] text-muted-foreground" dir="ltr">IP: {lastLogin.ipAddress}</p>
+                    ) : null}
+                  </div>
+                  <div className="rounded-xl border border-border bg-muted/30 p-4">
+                    <p className="text-[11px] text-muted-foreground">تأیید ایمیل</p>
+                    <p className="mt-1.5 text-sm font-medium text-foreground">
+                      {typeof profile.emailVerified === 'boolean' ? (profile.emailVerified ? 'تأیید شده' : 'تأیید نشده') : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-muted/30 p-4">
+                    <p className="text-[11px] text-muted-foreground">ورودهای موفق ۳۰ روز اخیر</p>
+                    <p className="mt-1.5 text-sm font-medium text-foreground">{recentLogins} عملیات</p>
+                  </div>
                 </div>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => selectTab('login-history')}
+                  className="mt-4 text-sm font-medium text-primary transition hover:underline"
+                >
+                  مشاهده تاریخچه کامل ورود و امنیت
+                </button>
+              </section>
             </div>
-          </section>
-        </div>
-      ) : activeTab === 'modules' ? (
-        <div
-          role="tabpanel"
-          id="account-panel-modules"
-          aria-labelledby="account-tab-modules"
-          tabIndex={0}
-        >
-          {/*
-            Phase 49C-4: the authorised-modules surface, moved from the dashboard.
-            Same shared presentation (`CoreModulesList`), same single RBAC read this
-            view already performs — no extra request, no second discovery path. The
-            dashboard's own modules card is gone, so this is now the ONLY surface
-            that answers "what can I actually open?" outside the sidebar.
-          */}
-          <section className="core-card p-core-card md:p-core-card-lg" aria-labelledby="account-modules-heading">
-            <h2 id="account-modules-heading" className="text-base font-semibold text-foreground">ماژول‌های در دسترس</h2>
-            <div className="mt-4">
-              <CoreModulesList
-                permissions={rbac.permissions}
-                enforcePermissions={enforcePermissions}
-              />
+          ) : activeTab === 'sessions' ? (
+            <div
+              role="tabpanel"
+              id="account-panel-sessions"
+              aria-labelledby="account-tab-sessions"
+              tabIndex={0}
+            >
+              <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="account-sessions-heading">
+                <div className="flex items-center justify-between gap-4">
+                  <h2 id="account-sessions-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
+                    <MonitorSmartphone className="h-4 w-4 text-primary" aria-hidden />
+                    نشست‌های فعال کاربر
+                  </h2>
+                  <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    {activeSessions.length} نشست فعال
+                  </span>
+                </div>
+                <div className="mt-4 space-y-3">
+                  {sessions.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">هیچ نشست فعالی ثبت نشده است.</p>
+                  ) : (
+                    sessions.map((session) => (
+                      <div key={session.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5 text-sm transition hover:bg-muted/20">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', session.revoked ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary')}>
+                            <MonitorSmartphone className="h-4 w-4" aria-hidden />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-medium text-foreground">ایجاد: {formatDate(session.createdAt)}</div>
+                            <div className="mt-0.5 text-xs text-muted-foreground">انقضا: {formatDate(session.expiresAt)}</div>
+                          </div>
+                        </div>
+                        <button
+                          className="shrink-0 rounded-lg border border-border px-3 py-2 text-sm transition hover:bg-muted/40 disabled:opacity-50"
+                          onClick={() => onRevokeSession(session.id)}
+                          disabled={session.revoked}
+                        >
+                          {session.revoked ? 'لغو شده' : 'لغو نشست'}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
             </div>
-          </section>
+          ) : activeTab === 'login-history' ? (
+            <div
+              role="tabpanel"
+              id="account-panel-login-history"
+              aria-labelledby="account-tab-login-history"
+              tabIndex={0}
+            >
+              <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="account-history-heading">
+                <h2 id="account-history-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <ShieldCheck className="h-4 w-4 text-primary" aria-hidden />
+                  تاریخچه ورود و امنیت
+                </h2>
+                {history.length === 0 ? (
+                  <p className="mt-4 text-sm text-muted-foreground">تاریخچه ورود موجود نیست.</p>
+                ) : (
+                  <ol className="relative mt-5 space-y-4 border-s-2 border-border ps-5">
+                    {history.map((item) => (
+                      <li key={item.id} className="relative">
+                        <span
+                          aria-hidden
+                          className={cn(
+                            'absolute -start-[26px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-card',
+                            item.success ? 'bg-emerald-500' : 'bg-red-500',
+                          )}
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                          <span className={cn('inline-flex items-center gap-1.5 font-medium', item.success ? 'text-emerald-600 dark:text-emerald-300' : 'text-red-600 dark:text-red-300')}>
+                            {item.success ? 'موفق' : 'ناموفق'} — {item.action === 'login' ? 'ورود موفق' : 'ورود ناموفق'}
+                          </span>
+                          <span className="text-xs text-muted-foreground">{formatDate(item.createdAt)}</span>
+                        </div>
+                        {item.ipAddress ? <div className="mt-1 text-xs text-muted-foreground" dir="ltr">IP: {item.ipAddress}</div> : null}
+                        {item.userAgent ? <div className="mt-0.5 truncate text-xs text-muted-foreground" dir="ltr">{item.userAgent}</div> : null}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </div>
+          ) : activeTab === 'modules' ? (
+            <div
+              role="tabpanel"
+              id="account-panel-modules"
+              aria-labelledby="account-tab-modules"
+              tabIndex={0}
+            >
+              <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="account-modules-heading">
+                <h2 id="account-modules-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <KeyRound className="h-4 w-4 text-primary" aria-hidden />
+                  ماژول‌های در دسترس
+                </h2>
+                <div className="mt-4">
+                  <CoreModulesList
+                    permissions={rbac.permissions}
+                    enforcePermissions={enforcePermissions}
+                    roleDisplayName={highestRole?.displayName ?? null}
+                  />
+                </div>
+              </section>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

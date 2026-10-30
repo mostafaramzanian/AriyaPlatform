@@ -159,7 +159,10 @@ describe('Phase F1 — CheckRequestListView', () => {
     render(<CheckRequestListView />);
     await screen.findByTestId('financial-check-list-table');
 
-    await userEvent.selectOptions(screen.getByTestId('financial-check-status-filter'), '2');
+    await userEvent.click(screen.getByTestId('financial-check-status-filter'));
+    await userEvent.click(
+      await screen.findByTestId('financial-check-status-filter-option-2')
+    );
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 2, page: 1 }))

@@ -113,6 +113,7 @@ export function CoreGlobalSearch() {
 
   const panelRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const mobileInputRef = React.useRef<HTMLInputElement>(null);
 
   // Debounced query. `input` drives the field; `query` drives the request.
   React.useEffect(() => {
@@ -212,8 +213,32 @@ export function CoreGlobalSearch() {
     setOpen(true);
     // Focus is moved on the next frame: the field does not exist until the panel renders
     // on small viewports, where the trigger is an icon button.
-    requestAnimationFrame(() => inputRef.current?.focus());
+    requestAnimationFrame(() => {
+      const target =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(max-width: 639px)').matches
+          ? mobileInputRef.current
+          : inputRef.current;
+      (target ?? inputRef.current)?.focus();
+    });
   };
+
+  // Ctrl+Q (⌘Q on macOS) opens the search from anywhere — the same affordance as
+  // Ctrl+K in other tools, remapped because this platform's Persian users asked for
+  // Ctrl+Q. `preventDefault` keeps the browser's own quit/close binding from firing.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // `code`, not `key`: the physical key position. With a Persian layout
+      // `key` is 'ض', so a layout-dependent shortcut would silently die.
+      if (event.code !== 'KeyQ' || !(event.ctrlKey || event.metaKey)) return;
+      if (event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      openPanel();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   /**
    * Navigates to a result.
@@ -253,9 +278,11 @@ export function CoreGlobalSearch() {
       </button>
 
       <div className="relative hidden sm:block">
+        {/* RTL: `start` is the right edge — the magnifier sits before the
+            placeholder, the kbd hint on the opposite edge. */}
         <Search
           aria-hidden="true"
-          className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
         />
         <input
           ref={inputRef}
@@ -273,8 +300,14 @@ export function CoreGlobalSearch() {
           aria-label="جست‌وجوی سراسری"
           placeholder="جست‌وجو در تیکت‌ها، پیام‌ها، نظرسنجی‌ها..."
           data-testid="global-search-input"
-          className="w-[min(20rem,40vw)] rounded-xl border border-input bg-surface px-4 py-2 pe-10 text-sm text-foreground transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+          className="w-[min(20rem,40vw)] rounded-xl border border-input bg-surface px-4 py-2 ps-9 pe-16 text-sm text-foreground transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
         />
+        <kbd
+          aria-hidden="true"
+          className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 select-none rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+        >
+          Ctrl+Q
+        </kbd>
       </div>
 
       <DropdownPanel
@@ -290,16 +323,17 @@ export function CoreGlobalSearch() {
             <div className="relative">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
               />
               <input
+                ref={mobileInputRef}
                 type="search"
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 aria-label="جست‌وجوی سراسری"
                 placeholder="جست‌وجو..."
                 data-testid="global-search-input-mobile"
-                className="w-full rounded-xl border border-input bg-surface px-4 py-2 pe-10 text-sm text-foreground transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full rounded-xl border border-input bg-surface px-4 py-2 ps-9 text-sm text-foreground transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
           </div>

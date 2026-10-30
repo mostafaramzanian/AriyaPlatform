@@ -2,6 +2,7 @@
 
 import { useState, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
@@ -62,6 +63,17 @@ export function LoginForm() {
       <Button type="submit" disabled={isLoading} className="w-full">
         {isLoading ? 'در حال ورود...' : 'ورود'}
       </Button>
+
+      {/*
+        PHASE PASSWORD-RESET-CODE: the way into the reset flow, placed with the submit button
+        rather than under the form: a user who cannot sign in looks HERE first, and a link that
+        needs scrolling is a link that gets missed when someone is already stuck.
+      */}
+      <div className="text-center text-sm">
+        <Link href="/forgot-password" className="text-primary hover:underline">
+          رمز عبور را فراموش کرده‌اید؟
+        </Link>
+      </div>
 
       {process.env.NODE_ENV !== 'production' && (
         <div className="mt-3 rounded-md border border-dashed border-muted-foreground/30 bg-muted/30 px-3 py-2 text-center text-xs text-muted-foreground">
