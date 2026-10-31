@@ -37,6 +37,39 @@ const capabilities = [
   },
 ];
 
+/**
+ * PHASE 8.7 — F-87-02 / R-1 / C-2. Two module families the release brief requires were absent from
+ * every public page: HR and correspondence. The gap was in the COPY, not the product —
+ * `apps/web/src/app/admin/hr/**` and `apps/web/src/app/admin/correspondence/**` both exist and are
+ * wired, and the site never claimed otherwise; it simply did not name them, which reads as "the
+ * platform does not do this". Each description is written from the routes that actually exist, so
+ * the sentence cannot outrun the software.
+ */
+const moduleFamilies = [
+  {
+    title: 'منابع انسانی',
+    description:
+      'پرونده پرسنلی، ساختار سازمانی و پستها، حضور و غیاب، مرخصی و مأموریت — هر یک با گردش تأیید و سیاستهای قابل تنظیم.',
+  },
+  {
+    title: 'مکاتبات و دبیرخانه',
+    description:
+      'ثبت و شمارهگذاری نامهها، پیشنویس، ارسال، بایگانی و جستوجو در مکاتبات، با پیگیری وضعیت هر نامه.',
+  },
+];
+
+/** The rest of the families, named without adding a claim the site does not already make. */
+const otherFamilies = [
+  'CRM و فروش',
+  'مالی و حسابداری',
+  'انبار',
+  'تدارکات',
+  'پروژهها',
+  'گردش کار',
+  'اسناد',
+  'داشبورد و گزارشها',
+];
+
 export default function ProductPage() {
   return (
     <PublicLayout>
@@ -72,6 +105,33 @@ export default function ProductPage() {
                 ))}
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-shell">
+        <div className="container-shell">
+          <div className="mb-12 max-w-3xl">
+            <div className="eyebrow mb-5">خانوادههای ماژول</div>
+            <h2 className="section-title">پوشش ماژولهای سازمانی</h2>
+            <p className="mt-5 text-lg leading-8 text-muted-foreground">
+              آریا مجموعهای از خانوادههای ماژول سازمانی را پوشش میدهد که روی یک هسته مشترک هویت، دسترسی و گردش کار اجرا میشوند.
+            </p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            {moduleFamilies.map((item) => (
+              <div key={item.title} className="card-panel p-8">
+                <h3 className="text-lg font-semibold text-foreground">{item.title}</h3>
+                <p className="mt-3 text-sm leading-7 text-muted-foreground">{item.description}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-8 flex flex-wrap gap-3">
+            {otherFamilies.map((item) => (
+              <span key={item} className="rounded-full border border-border/70 bg-surface px-4 py-2 text-sm text-muted-foreground">
+                {item}
+              </span>
+            ))}
           </div>
         </div>
       </section>

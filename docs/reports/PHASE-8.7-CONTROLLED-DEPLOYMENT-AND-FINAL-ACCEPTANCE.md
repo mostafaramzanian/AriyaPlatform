@@ -6,9 +6,18 @@
 starting point was `e726f8d`, and the one source change this phase made is commit `7eb98d7`).
 **Environment:** isolated staging project `aria864` on this workstation; every published port
 binds `127.0.0.1`; production was neither touched nor deployed.
-**Date:** 2026-10-30.
-**Decision:** **CONDITIONAL GO FOR SCOPE A** — see §34. The conditions are listed in §32 and are
-all of the "named, owned, dated" kind, not open-ended ones.
+**Date:** 2026-10-30 (acceptance) · **closure session:** 2026-10-31.
+**Decision:** **CONDITIONAL GO FOR SCOPE A — narrowed at closure** — see §34. The conditions are
+listed in §32 and §34, and are all of the "named, owned, dated" kind, not open-ended ones.
+
+**Closure session (2026-10-31).** The four bounded checks this report deferred were executed and are
+recorded in §7.1 (secret-artefact disposition), §19.1 (public copy), §18.1 (runtime 403), §20.1 (lead
+dedupe) and §9.1 (full API suite). Two conditions closed outright (**C-2**, **C-4**), one closed
+through both of its runtime halves (**C-3** with **R-7**), one produced a new finding (**C-5** →
+**F-87-03**: a stale test expectation, with the product behaviour correct and documented), and the two
+that need a human or an external party (**C-1** purge approval, **C-6**/**C-7**) are unchanged. The
+staging web service now runs `aria864-web:rc4` (the corrected copy); `rc1` and `rc3` were not
+overwritten.
 
 **How to read the verification levels.** Every claim below carries one of: *source* (code read),
 *git* (commit object), *docker* (measured inside the artifact), *staging* (measured on the running
@@ -56,10 +65,14 @@ have found with the methods it was using.
    13 real entries, ROI, lead intake, pricing `503`, registration `403`, six security headers, the
    administrator's full journey, and the audit trail).
 
-**What remains conditional.** Three items cannot be closed by a staging run: the checkpoint
-objects must be **purged on this workstation** (an approval, not a finding), the two ignored
-key-material files must be **removed from disk** (a decision, because they are also in the build
-*context*), and one runtime authorization path (**403**, NR-10) is still only verified in source.
+**What remains conditional.** Three items cannot be closed by a staging run, and the closure session
+changed which ones they are: the checkpoint objects must be **purged on this workstation** and the
+ignored key-material files **removed from disk** (one approval, §7.1 — and the two are *different*
+copies, so both steps are needed); the full API suite carries **one deterministic red test** whose
+expectation contradicts the documented product behaviour (**F-87-03**, §9.1); and the business
+approvals plus the production authorization are outside this report's authority. The runtime
+authorization path (**403**, NR-10) and the public-copy gap (F-87-02) that used to be named here are
+both **closed** — §18.1 and §19.1.
 
 
 ---
@@ -140,7 +153,7 @@ boundary* rather than as an accepted capability.
 | **NR-4** | `operator_file` bootstrap credential never authenticated | High | a UTF-8 BOM the reader did not strip, hashed verbatim | **FIXED_NOT_VERIFIED_IN_ARTIFACT → now VERIFIED** (§8) | rc2 vs rc3 probes in-image; 6 new tests; `bcrypt.compare` unchanged | API | none beyond shipping `rc3` |
 | **CG-4.2 / SE-1** | campaign JWT signing key material in local Git objects + on disk | High | tool checkpoints captured ignored files | **RELEASE_RESTRICTED + BLOCKED_EXTERNAL_APPROVAL** for the purge | §6, §7 | operator | purge `refs/cline/*`; delete the two ignored files — both need approval |
 | **F-87-01** | public lead intake answered 503 on the deployment | **High (Scope A blocker)** | `PUBLIC_LEAD_TENANT_CODE` was present but **empty** | **FIXED + VERIFIED** | 503 → 202 + a stored row with the right tenant | deployment | ship the variable; smoke-test it post-deploy (§29) |
-| **NR-10** | permission denial (`403`) verified in source only | Low | — | **NOT_VERIFIED** (runtime) | 401 paths verified at the edge; 403 not exercised | API | add a least-privilege runtime check |
+| **NR-10** | permission denial (`403`) verified in source only | Low | — | **VERIFIED at runtime** (§18.1) | 401 measured at the edge; **403 measured** from a real least-privilege session, with an authenticated `200` (own rights = 0) as the contrast | API | done: `.tmp-87/final-403.ps1` |
 | **NR-5** | XLSX export test times out under full-suite load | Low | load, not logic (green 12/12 in isolation) | **VERIFIED_INFRASTRUCTURE_LIMITATION** | 8.6.3 §16 | engineering | none for Scope A (§9) |
 | **NR-2** | database upgrade path untested | Low | Scope A installs fresh | **DEFERRED** | §10 | ops | test before any in-place upgrade |
 | **NR-6** | full ERP database-integration inventory | — | Scope A needs a subset | **Scope A subset VERIFIED, rest POST_RELEASE_BACKLOG** | §11 | engineering | per §11 |
@@ -268,6 +281,40 @@ items whose remedy lies entirely inside this workstation:
 held this key. This is explicitly **not** a false-positive classification: the key material is real;
 it is simply not reachable from anything that runs.
 
+### 7.1 CHECK 1 — disposition manifest for the flagged artefacts (measured 2026-10-31)
+
+**Nothing was deleted. This is a disposition, not a cleanup.** The purge is `R-10` and stays
+approval-bound; what this check adds is a per-artefact decision record so the operator receives a
+precise instruction instead of a category. Each row was measured, and the decisive column is the
+**content hash**, not the file name: a path that appears in history and a path that exists on disk
+are two different pieces of evidence.
+
+| # | Artefact | Size on disk | Purpose (what it actually is) | Tracked? | Exact content in the object DB? | Reachable from a branch? | Read by any code? | Disposition | Impact if removed |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | `.tmp-w4f-keyset.json` | 2,294 B | the **public** JWK set of the 2026-10-20 E2E campaign (`kid=w4f-e2e-2026-10-20`); its private half is variable 1 of artefact 2 | no — `.gitignore:88` (`.tmp-*`) | **yes** — blob `9d60b72573e8c792e0884a042fe9c4f00af105df` | **no** — 0 commits on `ui-redesign`; the blob is reachable only inside the `refs/cline/checkpoints/*` namespace | **no** | delete file **and** purge the checkpoint refs (both, since they hold different copies) | none |
+| 2 | `.tmp-w4f-campaign.env` | 9,893 B | the campaign environment file; holds the single PEM-bearing variable that is the leaked material | no — `.gitignore:88` | **yes** — blob `03e3a90c788b18f97b2d5612df509879d3b9f4c3` | **no** — same namespace only | **no** | same as 1 | none |
+| 3 | `ERP_Complete_v1.xml` | 86,732,925 B (mtime `2026-10-29T22:39`) | a Repomix architecture pack; read-only documentation input to earlier phases | no — `.gitignore:122` (`/ERP_Complete_v1.xml`) | **NO** — the file on disk today hashes to `565cab74392db7f90e1d73eeefb99ef57a076f81`, which **is not in this `.git` at all**; history holds **three earlier revisions** (`25e8cff1…`, `ee8a4191…`, `2a711b5d…`) | **no** — 22 checkpoint commits, 0 branch commits | **no** | delete the file; the three historical revisions disappear with the checkpoint purge | none |
+| 4 | `apps/web/qa-w3-close.js` | 15,578 B | a QA helper script, ignored since 8.x | no — `.gitignore:119` | **yes** — blob `27b39ef7e53de244ce6657729cb0d693216377e9` | **no** | **no** | keep or delete at operator discretion; it carries no key material — listed here only because the identical reachability question applies to it | none |
+
+**Two corrections to §6 that this check produces** (both measured, both narrow):
+
+1. **The on-disk `ERP_Complete_v1.xml` is not the blob in history.** §6 grouped the XML with the two
+   `.tmp-w4f-*` files as "present in `.git` objects". That is true of the *historical* revisions and
+   **false of today's file**: the 86.7 MB export written on 2026-10-29 has never been staged. The
+   operational consequence is that step 1 (purge refs) and step 2 (delete files) retire **different
+   copies**, and neither alone finishes the job — which is why §7 keeps both as one approval.
+2. **No code path reads any of the four.** `git grep -i 'tmp-w4f'` matches three earlier report
+   documents and nothing executable; `git grep 'ERP_Complete_v1'` matches `.gitignore` and report
+   prose. Removal is therefore behaviour-neutral — hygiene, not a code change — which is what makes
+   it safe to schedule rather than urgent to improvise.
+
+**Reproduce:** `.tmp-87/check1-objectdb.ps1` (hash-object + `cat-file -e` + `rev-list --all --objects`
+reachability), `git log --all --full-history --oneline -- <path>` for the checkpoint count.
+
+**Status: `PENDING APPROVAL` (R-10), unchanged.** The material remains: real, inactive (its `kid` is
+not the live signing key), absent from the branch, absent from the images, absent from `origin`, and
+present in exactly two local places — this `.git`'s checkpoint namespace and this workstation's disk.
+
 ## 8. NR-4 — the operator credential path: SUPPORTED, and now correct
 
 **Decision: `operator_file` is an officially supported bootstrap method, and it is fixed.** It is a
@@ -342,10 +389,85 @@ evidence supports, and no more:
 | Classification | **VERIFIED_INFRASTRUCTURE_LIMITATION** (the timeout) + **NOT_VERIFIED** (any 2026-10-30 full-suite result) |
 | Release impact | **none for Scope A** — the test exercises an XLSX export that no Scope A workflow calls |
 
-**Honest boundary:** no full-suite green run is claimed. If the production gate wants one it is one
-command (`npm test --workspace=apps/api`) on a quiet machine; this phase chose the release-blocking
-work (NR-4, F-87-01, secret classification, Scope A acceptance) over re-running a suite whose only
-known failure is a documented load artefact.
+**Honest boundary:** no full-suite green run existed when this section was written. The closure
+session has since run one, and the result is recorded below in full — including the parts that do not
+support a clean verdict.
+
+### 9.1 CHECK 4 / `C-5` — the full suite, run once on a quiet machine
+
+The web build and the staging redeploy finished first, and nothing else was launched during it, so
+the precondition this section demanded ("quiet machine") held. Command and result, verbatim:
+
+```
+npm test            # apps/api, HEAD 21803f5, working tree unchanged in apps/api
+Test Suites: 3 failed, 1 skipped, 357 passed, 360 of 361 total
+Tests:       7 failed, 13 skipped, 5568 passed, 5588 total
+Snapshots:   0 total
+Time:        272.3 s, estimated 287 s
+Ran all test suites.
+```
+
+Against 8.6.3's recorded run (`1 failed, 13 skipped, 5567 passed, 5581 total`): the suite count is
+**identical** (361), the skips are **identical** (13), and the totals differ by **+7 tests, +6
+failures**. `git status --porcelain -- apps/api` was **0 lines** before the run, so nothing in this
+session's work is an input to it.
+
+**Classification by re-measurement, not by appearance.** The three failing suites were re-run on the
+same tree with no competing work and `--runInBand`:
+
+| Suite | Under full-suite load | Re-run in isolation | Classification |
+|---|---|---|---|
+| `src/commercial-documents/admin-commercial-documents.controller.spec.ts` | **FAIL** — `Exceeded timeout of 5000 ms` inside `createHarness()`, booting an in-process Nest app (99.4 s) | **PASS** (9.9 s) | **load artefact** |
+| `src/runtime-policy.spec.ts` | **FAIL** — 5 tests; the suite's `execFileSync` of `scripts/runtime-policy.mjs` failed | **PASS** | **load artefact** — the script is not broken: `node scripts/runtime-policy.mjs runtimes` from `apps/api` exits **0** and prints `core/cms/combined/future-hr` |
+| `src/auth/auth.service.spec.ts` | **FAIL** — 1 test, assertion mismatch | **FAIL** (reproduced) | **deterministic** — diagnosed below |
+
+So **6 of the 7 are load and 1 is real**. The load class is corroborated from the other direction too:
+**NR-5's own suite passed in this run** — `PASS src/modules/reporting/export/report-export.spec.ts
+(13.402 s)` — the first time it has been observed green inside a full run, while two *other* suites
+timed out under the same load. The victim moved with the load, which is what "load, not logic" looks
+like when it is measured rather than assumed.
+
+**The one deterministic failure, diagnosed to the line.** Test: `AuthService › incrementTokenVersion
+— the platform.revocation@v1 emission › publishes the revocation event AFTER the version bump, with
+the committed ver`.
+
+```
+Expected: "platform.revocation", ObjectContaining {"contract": "platform.revocation@v1",
+                                                     "ver": 8, "tid": "tenant-1", "userId": "user-1"}
+Received: "platform.revocation", {"contract": "platform.revocation@v1", "revokedAt": "...",
+                                  "ver": 7, "tid": "tenant-1", "userId": "user-1"}
+```
+
+`PrincipalRevocationService.revoke()` writes `tokenVersion: { increment: 1 }` and then **deliberately**
+publishes the *previous* value, in a comment that states the reason:
+
+> *THE VERSION THAT GOES ON THE WIRE IS THE HIGHEST DEAD ONE, NOT THE NEW LIVE ONE. ... Recording the
+> POST-increment version here made the rule `<=` swallow the version it had just created: after a
+> revocation took the row from 5 to 6, the deny-set held 6, so the legitimate token the user obtained
+> by logging in again (ver 6) was refused with `token-revoked` ... The visible symptom was an
+> administrator who could authenticate and then got HTTP 401 on every protected request.*
+> — `apps/api/src/auth/principal-revocation.service.ts`
+
+and the registry's own interface agrees: `isRevoked` is documented as *"True when `(userId, ver)` is at
+or below the highest revoked version"* (`apps/api/src/platform/auth/token-revocation.ts`). The wire
+value **must** therefore be 7. Publishing 8 is exactly the defect commit **`36376af`** — *"stop the
+revocation act from revoking the version it just created"* — deliberately reversed, and `597a0fc`
+wired the **real** service into this spec's dependency graph, so the assertion is now measuring
+product code against an expectation written for the pre-`36376af` semantics.
+
+**This is a stale test, not a product defect** — and the distinguishing evidence is in the same run:
+`expect(result).toBe(8)` at line 738 **passes** (the caller still receives the committed version), the
+block's sibling test (no event for a tenant-less user) passes, and the value on the wire matches the
+rule the wire consumer implements. The repair is a one-line expectation change in the spec, owned by
+engineering; it is **not** made here, because editing the release artifact's test to turn a gate green
+is the one move this report will not make on the owner's behalf.
+
+**What this does to `C-5`.** Its exit test was written as *"only the documented NR-5 load artefact, or
+nothing"*. **It is not met as written**: the run produced two load-affected suites and one
+deterministic failure. Both halves are stated plainly — six failures are load (re-measured green in
+isolation), one is a stale expectation — and the stale expectation is registered as a new finding
+(**F-87-03**) rather than absorbed into NR-5's category, because a suite that is red for a reason is
+not the same thing as a suite that is red under load.
 
 ## 10. NR-2 — database upgrade path: decision
 
@@ -503,6 +625,38 @@ historical image tag are exactly as they were.
 | Correlation ids | present in responses (`traceId` in the API envelope) |
 | Secrets in logs | none: probes print lengths/booleans; the CLI prints `credential: operator_file` |
 
+### 17.1 Re-verification after the copy change (2026-10-31, web on `aria864-web:rc4`)
+
+The same acceptance script as the baseline, run against the redeployed artifact on a **fresh limiter
+budget** — the probe waited for `rl:public-lead:ip:<ip>` to expire instead of deleting the key, so no
+`429` could be mistaken for a regression:
+
+| Surface | Result |
+|---|---|
+| 18 paths through the edge | 17 × **200**, and `/this-page-does-not-exist-87` → **404** |
+| `/sitemap.xml` | **13** entries, every one **200**, `SITEMAP_MENTIONS_TERMS=False` |
+| Security headers | **6/6 PRESENT** |
+| `/api/v1/health`, `/api/v1/ready`, `/.well-known/jwks.json` | **200 / 200 / 200** |
+| Lead intake | valid **202**, invalid **422**, undeclared field **422**, honeypot **202** — no `429` |
+| ROI | valid **200**, invalid currency **422**, caller-supplied price under `VERIFIED_PRICE` **422** |
+| Pricing | **503 `PRICING_DISABLED`** — with a payload the DTO accepts (note below) |
+| Registration | **403**, and **403** for the `role: SUPER_ADMIN` variant |
+| Protected reads without a token | **401 ×3**, plus **401** for an invalid token |
+| Containers | **8/8 healthy**; web on `aria864-web:rc4`, api on `rc3`, every published port on `127.0.0.1` |
+
+**A harness flaw this re-run exposed, recorded rather than smoothed over.** `scopea-public.ps1` posts
+`{licensedUsers, packageCode}` to `/public/pricing/estimate` **without `currencyCode`**, so the DTO's
+validation answers **422** *before* the pricing gate is consulted and the script prints
+`PRICING_BODY_HAS_DISABLED_CODE=False`. That line is in the accepted baseline log too — it was never a
+product signal — and §23's `503` came from a payload that carries `currencyCode`. The re-check above
+uses that payload and gets `503 PRICING_DISABLED` with a body that names no internal host. The script is
+deliberately left as it ran (its log is the record of a real run); this note exists so its `422` can
+never later be read as "the pricing gate stopped working".
+
+**Reproduce:** `.tmp-87/await-and-reverify.ps1` (waits for the limiter window, then runs
+`scopea-public.ps1`; writes `scopea-public-postcopy.log` and preserves the accepted baseline as
+`scopea-public-8.7-accepted-baseline.log`), and `.tmp-87/reverify-pricing.ps1`.
+
 ## 18. Administrator authentication and authorization — the real journey
 
 The 8.6.4 credential was consumed and its artefact deleted, so the **documented recovery path** was
@@ -545,11 +699,57 @@ Four things worth stating plainly:
 4. **`hierarchy: 0` for `SUPER_ADMIN`, and permissions resolved from the database** — the
    bootstrapped identity is not privileged by a bypass; it holds `role_permissions` rows.
 
-**A remaining gap, stated as one:** permission **denial (403)** was not exercised at runtime
-(**NR-10**, Low). Every *authentication* refusal was measured (401), and the authorization rules are
-verified in source and covered by the unit suite, but the runtime 403 path itself is
-`NOT_VERIFIED`. It cannot cause exposure — a 403 and a 401 both refuse — which is why it is Low and
-why it does not block Scope A.
+### 18.1 CHECK 3 — the runtime 403 path, with a real least-privilege account (NR-10 → `VERIFIED`)
+
+**How the principal was obtained — and why it is not a fabricated administrator.** The account was
+created by the product itself: `POST /api/v1/users` (gated by `admin.users.create`) after the acting
+session was established through the documented recovery path the table above already uses
+(forgot-password → Mailpit code → reset-password → login). `CreateUserDto` declares **no** role field
+and `UsersService.adminCreate` assigns **no** role, so this route's natural product is a principal
+holding **zero** permissions. Nothing was inserted into a table by hand, no role was invented, and no
+permission was granted to make a test pass.
+
+Every row below was measured through the edge (`Host: localhost`):
+
+| Request | Principal | Result | Body (measured, not summarised) |
+|---|---|---|---|
+| `GET /api/v1/rbac/roles` | none | **401** | 78 B, `Invalid or expired token`, `HAS_DATA_FIELD=False` |
+| `GET /api/v1/rbac/roles` | forged `alg:none` token | **401** | 78 B |
+| `GET /api/v1/rbac/roles` | least-privilege session | **403** | 75 B, `Insufficient permissions`, `HAS_DATA_FIELD=False`, `HAS_ROLES_ARRAY=False` |
+| `GET /api/v1/rbac/permissions` | least-privilege session | **403** | 75 B, no data field |
+| `GET /api/v1/users/directory/<admin id>` | least-privilege session | **403** | 75 B, no data field |
+| `POST /api/v1/users` (**unauthorized mutation attempt**) | least-privilege session | **403** | 75 B, no data field |
+| `GET /api/v1/rbac` (the caller's own rights) | least-privilege session | **200** | `OWN_PERMISSION_COUNT=0` |
+| `GET /api/v1/rbac/roles` / `/rbac/permissions` / `/rbac` / `/users/directory` | the `SUPER_ADMIN` session | **200 / 200 / 200 / 200** | full payloads |
+| `POST /api/v1/auth/login` with a wrong password | — | **401** | — |
+
+**The load-bearing row is the 200.** A principal that is refused every protected read would also be
+refused by a dead or malformed token, so a 403 alone cannot distinguish "not allowed" from "not
+authenticated". The same session is **accepted** on the route that reports its own rights, and that
+route reports **0 permissions** — the refusal is an authorization decision about a genuinely
+rightless identity. That is the 401/403 distinction this section previously had only in source.
+
+**The database agrees** (`staging-db`, `core_db`):
+
+```
+User rows                       = 2       (the bootstrapped admin + the created principal)
+created principal               = status EMPLOYEE, tenantId aria864
+UserRole rows for it            = 0       -> effective permissions (UserRole x RolePermission) = 0
+rows from the blocked mutation  = 0       (email LIKE 'unauthorized-mutation-%')
+```
+
+Two properties worth naming: the refused `POST /users` left **no row** — the denial is enforced
+before any write, so "403" is not a response decoration; and the created account was still scoped to
+the acting tenant (`aria864`), so least privilege did not come from tenant confusion.
+
+**Tenant isolation — stated with its boundary, not folded into a pass.** The deployment holds exactly
+**one** tenant (`SELECT count(*) FROM "Tenant"` = 1), so a cross-tenant *row-level* denial cannot be
+exercised here at all; it remains `NOT_VERIFIED` on the same grounds 8.6.3 recorded, and the denials
+above are intra-tenant authorization denials. The cross-tenant test needs a second tenant with data,
+which this release does not create — a coverage boundary, not a result.
+
+**NR-10 → `VERIFIED`** (runtime 403 from a real session). **Reproduce:** `.tmp-87/final-403.ps1`,
+log `.tmp-87/final-403.log`, database cross-check `.tmp-87/db-403-verify.sql`.
 
 ## 19. Public website functional acceptance
 
@@ -590,13 +790,75 @@ projects, workflow, documents, correspondence. Measured over `apps/web/src/app/(
 | **HR / people management** | **NO** — `منابع انسانی`, `پرسنل`, `کارگزینی`, `پرسنلی`, `استخدام`, `مرخصی` all return **0 files** (`حقوق و دستمزد` appears once) |
 | **correspondence / registry** | **NO** — `مکاتبات`, `دبیرخانه` return **0 files** |
 
-**Decision: `RELEASE_RESTRICTION` → `POST_RELEASE_BACKLOG`, owner: content/product.** It is a copy
-gap, not a functional or security one: the site does **not** make a false claim (it simply does not
-name those two families), the platform is presented broadly rather than as an HR-only product, and
-no essential Scope A workflow depends on it. The narrow correction is two additions to
-`/product` (or the module list the site renders from `apps/web/src/lib/modules-api.ts`). **It must not
-silently become "HR is not a module"** — the product has the module; the marketing copy does not
-name it yet.
+**Original decision (kept for the record): `RELEASE_RESTRICTION` → `POST_RELEASE_BACKLOG`,
+owner content/product** — a copy gap, not a functional or security one: the site did **not** make a
+false claim, the platform was presented broadly rather than as an HR-only product, and no essential
+Scope A workflow depended on it. The narrow correction was specified as "two additions to `/product`".
+
+### 19.1 CHECK 2 — the two families are now named (`F-87-02` closed; `R-1`, `C-2` retired)
+
+**What changed.** One section added to `apps/web/src/app/(marketing)/product/page.tsx`: a
+«خانوادههای ماژول» block that names **منابع انسانی** and **مکاتبات و دبیرخانه** with one line each,
+and lists the remaining families as labels. It is the correction §19 specified and nothing more — no
+new capability claim, no price, no date, no roadmap.
+
+**Why the sentences cannot outrun the software.** Every phrase was written from routes that exist:
+HR's line follows `admin/hr/employees`, `organization`, `positions`, `attendance`, `leave`, `missions`;
+correspondence's follows `admin/correspondence/new`, `drafts`, `sent`, `archive`, `search`. The other
+families were listed as names only, precisely so the edit could not quietly enlarge any claim the site
+already made.
+
+**Measured before and after, each with a positive control.** Both measurements use the same explicit
+byte-level UTF-8 decode and the same control term `پلتفرم`, which was already on the page before the
+change — a control that reads 0 invalidates the run:
+
+| Artifact | `پلتفرم` (control) | منابع انسانی | پرسنلی | مرخصی | مکاتبات | دبیرخانه |
+|---|---|---|---|---|---|---|
+| `aria864-web:rc1` — **pre-change**, booted on a spare loopback port (`127.0.0.1:34099`) purely for this comparison | 40 | **0** | **0** | **0** | **0** | **0** |
+| `aria864-web:rc4` — **post-change**, served through the staging edge (`:9090`, `Host: localhost`) | 40 | **3** | **2** | **2** | **5** | **3** |
+
+Source tree, same probe: `apps/web/src/app/(marketing)` returned **0 files** for all six family terms
+before the change and **1 file** after. The page is still `dir="rtl"`, `lang="fa"`, Vazirmatn, 200.
+
+**The probe was wrong twice before it was right — and a control caught both, not luck.** This belongs
+in the report because one of the two errors had already produced a number:
+
+1. The first term set transposed two code points, so `دستمزد` was searched as `دستمـدز` and read 0 on a
+   word §19 itself records as present. Fixed; that term then read 1/1, which is how §19's original
+   claim was reproduced before being relied on.
+2. The first *served* measurement read the HTML without an explicit encoding, letting PowerShell 5.1
+   decode a UTF-8 body as ANSI — every Persian term read 0 while the byte count had grown by the size
+   of the new section. The control term read **0 in that same run**, which is the only reason the
+   reading was not mistaken for "the copy is not served".
+
+Consequence for the record: **those earlier zeros were an artifact of my measurement, not a product
+finding.** The pre-change zero row above is a *re-measurement* of the old artifact with the corrected
+decoder; without that step, the table would be comparing a good measurement against a broken one.
+
+**Deployment of the correction, and its rollback.** `aria864-web:rc4` — **`sha256:192069f7237ecf85…c06d8e`**
+— was built from the committed tree with the staging build args, and the staging `web` service was
+moved to it with `docker compose -p aria864 -f docker-compose.yml -f .tmp-864/compose.override.yml -f
+.tmp-87/compose.override.yml -f .tmp-87/compose.web-rc4.yml up -d --no-build --no-deps web`. Only the
+web container was recreated (every other container's uptime is unchanged in §17.1); `aria864-web:rc1`
+and `rc3` are untouched, so rollback is deleting one overlay file and re-running the same command. The
+API suite was deliberately run **after** the build, so C-5's "quiet machine" precondition held.
+
+Two details of that build are stated rather than hidden, because both are the kind of thing a later
+reader would otherwise have to guess:
+
+1. **The image was built twice, and the first one is kept.** The first `rc4` was produced while the
+   source still carried a longer comment block and a multi-line attribute list; `prettier --write`
+   later normalised that file — and, as measured, also rewrote 30+ **pre-existing** lines that were
+   already non-conformant at `HEAD` (the file is not prettier-clean on the release commit either:
+   `HEAD` 6 631 characters vs prettier's 7 128). Reformatting unrelated lines inside a release-hygiene
+   commit is churn, so the formatting was **reverted** and only the addition re-applied: the diff is
+   **60 insertions, 0 deletions**, and `prettier(HEAD)` vs `prettier(mine)` differs by exactly the added
+   block (64 lines) — i.e. the addition is formatter-clean and it moved nothing else. The first image
+   is preserved as **`aria864-web:rc4-preformat`** (`sha256:2d8ab89d4082…`) and the deployed `rc4` is
+   the rebuild from the **committed** source.
+2. **The keyword probe was re-run against the rebuilt image and returned identical counts** (control
+   40; منابع انسانی 3, پرسنلی 2, مرخصی 2, مکاتبات 5, دبیرخانه 3; 49 548 bytes), which is also a
+   repeatability check on the measurement itself rather than on the page.
 
 **A measurement artefact worth preserving:** an early probe of `/sitemap.xml` returned 404 while the
 web container returned 200 for the same path. The cause was the `Host` header (§16), not the product.
@@ -634,13 +896,48 @@ value becomes undecryptable.
 | Honeypot filled | **202** with `honeypot_rows=0` — the bot learns nothing, nothing is stored | edge + staging-db |
 | Rejected submissions create no rows | `refused_503_lead_rows=0`, `honeypot_pass1_rows=0`, invalid probes `0` | staging-db |
 | Rate limiting | **429 `TooManyRequests`**, observed repeatedly; the limiter is global rather than declared on this controller | edge |
-| Duplicate handling inside the dedupe window | **`NOT_VERIFIED` in runtime** — two attempts were answered `429` before dedupe could be exercised. The 10-minute window is documented (`lead.service.ts:19`) and unit-tested, but not measured here. | — |
+| Duplicate handling inside the dedupe window | **VERIFIED at runtime** — the repeat submission returned the **first** submission's reference id with `deduplicated=true`, and the database holds exactly one row per identity (§20.1) | edge + staging-db |
 | Internal configuration exposure | none: the 503 body names the variable, never a value or an internal host | edge |
 
 **Two harness errors of this phase are recorded beside the blocker** so the 422s are not later
 mistaken for product failures: an over-narrow `RegisterDto` assumption (`acceptTerms` does not exist,
 and sending it is a 422 rather than a "registration restricted" verdict), and a reduced ROI body.
 Both are fixed in the scripts in §33.
+
+### 20.1 CHECK 3 — duplicate handling inside the dedupe window (`R-7` → measured)
+
+The earlier attempts failed for a reason that is itself evidence: the public-lead limiter allows **5
+requests per 3600 s** keyed by client IP (`rl:public-lead:ip:<ip>`), and the acceptance probes had
+already spent that budget. The window has since expired, a fresh budget was available, and the probe
+spent it exactly — six requests, every one of them accounted for:
+
+| # | Request | HTTP | Body / effect | Why it matters |
+|---|---|---|---|---|
+| R1 | invalid body | **422** | `VALIDATION_FAILED` | validation still fails closed ahead of the dedupe path |
+| R2 | honeypot field filled | **202** | `stored=false` | the bot learns nothing and nothing is written |
+| R3 | lead A, valid | **202** | `deduplicated=false`, reference `9c50e3f3-ca37-42ec-89ec-bc0206fb4149` | first submission creates the row |
+| R4 | **lead A again**, seconds later | **202** | `deduplicated=true`, reference **`9c50e3f3-ca37-42ec-89ec-bc0206fb4149`** | **the same identity comes back** — the window matched the existing row |
+| R5 | lead B, different email | **202** | `deduplicated=false` | the window is per-identity, not a global lock |
+| R6 | one request over budget | **429** | `TooManyRequests` | the limiter's sixth request is refused, as designed |
+
+Database (`staging-db`, `core_db`, `db-lead-verify.sql`):
+
+```
+COUNT_PER_EMAIL  scopea-dup-...@aria-acceptance.test    = 1
+COUNT_PER_EMAIL  scopea-other-...@aria-acceptance.test  = 1
+HONEYPOT_ROWS                                           = 0
+row for a lead never sent                               = 0
+every lead's tenant code                                = aria864   (tenant_match = true)
+Lead total                                              = 3  (one pre-existing + A + B)
+```
+
+**The load-bearing measurement is the reference equality, not the row count.** "No second row" is also
+what a silent write failure produces, so the count alone cannot distinguish dedupe from breakage. R4's
+response **carries R3's reference id**: the repeat was answered *with the first submission's identity*,
+which only a path that found the existing row can produce. `R-7` is measured; `C-3` is closed.
+
+**Reproduce:** `.tmp-87/final-duplicate.ps1` (log `final-duplicate.log`, bodies `dup-r1..r6.json`),
+then `docker exec -i aria864-postgres psql -U aria_user -d core_db -f -` on `.tmp-87/db-lead-verify.sql`.
 
 ## 21. ROI estimator
 
@@ -807,19 +1104,20 @@ controlled procedure without losing a volume or a database.
 | CG-1 | authenticated runtime acceptance | — | 8.6.4 | **CLOSED** | login + protected reads + 401s, §18 |
 | CG-2 | networked image build + isolated boot | — | 8.6.4 | **CLOSED and extended** | `rc3` built, staging runs it, §13–§16 |
 | CG-4.1 / NR-4 | `operator_file` credential | High | 8.6.3 | **FIXED + VERIFIED** | §8 |
-| CG-4.2 | leaked key material in local Git objects + ignored files | High | 8.6.4 | **RELEASE_RESTRICTED; PURGE PENDING APPROVAL** | §6, §7 |
+| CG-4.2 | leaked key material in local Git objects + ignored files | High | 8.6.4 | **RELEASE_RESTRICTED; PURGE PENDING APPROVAL** — disposition manifest now itemised (§7.1) | §6, §7, §7.1 |
 | CG-4.3 / NR-2 | upgrade path | Low | 8.6.4 | **DEFERRED**, restriction stated | §10 |
 | CG-4.4 / NR-6 | DB integration inventory | — | 8.6.4 | **Scope A subset VERIFIED**, rest backlog | §11 |
 | CG-4.5 / NR-7 | commercial document E2E | — | 8.6.4 | **DEFERRED_TO_SCOPE_B** | §12 |
-| CG-4.6 | API full suite | — | 8.6.4 | **NOT_VERIFIED** (timeout classified) | §9 |
+| CG-4.6 | API full suite | — | 8.6.4 | **RUN in this session** — 6 load artefacts re-measured green + 1 stale expectation (**F-87-03**) | §9.1 |
 | CG-4.7 / R-2 / C-2 | pricing + legal/business approvals | — | 8.6 | **BLOCKED_EXTERNAL_APPROVAL** | §23, §32 |
 | NR-3 | no staging stack existed | — | 8.6.3 | **CLOSED** | the `aria864` stack, §16 |
 | NR-5 | XLSX timeout under load | Low | 8.6.3 | **VERIFIED_INFRASTRUCTURE_LIMITATION** | §9 |
 | NR-8 | protected read returned 401 | High | 8.6.3 | **CLOSED** | fixed by `36376af`; re-verified §18 |
 | NR-9 | 8.6.3 finding | — | 8.6.3 | unchanged | 8.6.4 |
-| NR-10 | permission denial (403) at runtime | Low | 8.6.4 | **NOT_VERIFIED** | §18 |
+| NR-10 | permission denial (403) at runtime | Low | 8.6.4 | **VERIFIED** — measured from a real least-privilege session; cross-tenant row-level denial still `NOT_VERIFIED` (one tenant exists) | §18.1 |
 | **F-87-01** | public lead intake answered 503 | **High** | **this phase** | **FIXED + VERIFIED** | §20 |
-| **F-87-02** | HR and correspondence modules not named in the public copy | Medium | **this phase** | **RELEASE_RESTRICTION → POST_RELEASE_BACKLOG** | §19 |
+| **F-87-02** | HR and correspondence modules not named in the public copy | Medium | **this phase** | **CLOSED** — both families named on `/product`; measured through the edge, with the pre-change artifact re-measured as the control | §19.1 |
+| **F-87-03** | `auth.service.spec.ts` expects the revocation event to carry the **post**-increment version — the behaviour `36376af` deliberately reversed — leaving one deterministic red test on the release branch | Medium (QA gate, not runtime) | **this session** | **OPEN — owner engineering**; the product behaviour is correct and documented (`principal-revocation.service.ts`, `token-revocation.ts`); the repair is a one-line expectation change | §9.1 |
 | — | `/sitemap.xml` 404 through the edge | — | this phase | **WITHDRAWN** — `Host`-header artefact, cause measured before withdrawal | §16, §19 |
 | — | bootstrap audit row "missing" | — | this phase | **WITHDRAWN** — probe pattern error; the row exists | §18 |
 
@@ -828,15 +1126,16 @@ controlled procedure without losing a volume or a database.
 | Scope A capability | Status | Level |
 |---|---|---|
 | Homepage, product, architecture, navigation, sitemap, robots | **VERIFIED** | edge |
-| Module descriptions as a broad platform | **VERIFIED for 9 of 11 families**; HR + correspondence copy **RELEASE_RESTRICTED** (F-87-02) | source + edge |
-| Public lead intake (capture, persistence, tenant, honeypot, throttling, rejection) | **VERIFIED** — duplicate handling `NOT_VERIFIED` | edge + staging-db |
+| Module descriptions as a broad platform | **VERIFIED for 11 of 11 families** — HR and correspondence named on `/product` (F-87-02 closed, §19.1) | source + edge |
+| Public lead intake (capture, persistence, tenant, honeypot, throttling, rejection, **duplicate handling**) | **VERIFIED** — including dedupe inside the window (§20.1) | edge + staging-db |
 | ROI estimator | **VERIFIED** | edge |
 | Registration restricted (incl. no public `SUPER_ADMIN`) | **VERIFIED** | edge |
 | Pricing disabled | **VERIFIED** | edge |
 | Persian RTL, typography, responsive classes | **VERIFIED in the artifact**; browser-level layout `NOT_VERIFIED` | edge |
 | Administrator authentication, protected reads, audit trail | **VERIFIED** | edge + staging-db |
-| Permission denial (403) | **NOT_VERIFIED** (Low) | — |
-| RBAC + tenant context | **VERIFIED**; a cross-tenant row-level test is `NOT_VERIFIED` | staging-db |
+| Permission denial (403) | **VERIFIED** — 403 from a real least-privilege session, with 200/401 as controls; unauthorized mutation wrote no row | edge + staging-db |
+| RBAC + tenant context | **VERIFIED**; a cross-tenant row-level test remains `NOT_VERIFIED` — the deployment holds one tenant (§18.1) | staging-db |
+| API regression suite | **RUN** — 5588 tests: 5568 passed, 13 skipped, 7 failed = 6 load artefacts (re-measured green in isolation) + 1 stale expectation (**F-87-03**) | source + measured log |
 | API image built from the release commit | **VERIFIED** | docker |
 | Web image reproducibility | **PARTIALLY VERIFIED** (builds from this tree; a Next.js digest is not byte-stable) | docker |
 | Staging healthy, isolated, running the release candidate | **VERIFIED** | docker |
@@ -848,20 +1147,22 @@ controlled procedure without losing a volume or a database.
 
 | ID | Restriction | How it is enforced | Owner | Exit condition |
 |---|---|---|---|---|
-| **R-1** | Public copy does not name the HR or correspondence module families (F-87-02) | nothing false is claimed; the gap is a gap, not a lie | product/content | the two families added to `/product` copy (or to the module list the site renders) |
+| **R-1** | ~~Public copy does not name the HR or correspondence module families~~ (F-87-02) | **CLOSED** — both families named on `/product` (§19.1) | product/content | **met**: the keyword probe returns hits for both, through the edge, against a measured zero baseline |
 | **R-2** | Public numeric pricing stays disabled | `PUBLIC_PRICING_ENABLED` gate read before any DB access → `503 PRICING_DISABLED` | business | an approved price list; then the gate is switched and the route re-tested |
 | **R-3** | Public registration stays disabled | `AuthService.register` → `403` with a reason | business | an approved invitation/tenant-membership flow |
 | **R-4** | Browser-level responsive/mobile verification outstanding | none needed — it is a verification gap, not a product restriction | QA | a headless-browser pass over the built image |
 | **R-5** | Commercial-document workflows unavailable | Scope B; no public claim | product | Scope B acceptance |
 | **R-6** | Newsletter subscription path not exercised end to end (`leadSource: website:newsletter`) | contract present; no public claim beyond the form | product | one runtime check when the newsletter surface is enabled |
-| **R-7** | Duplicate handling inside the lead dedupe window not measured at runtime | 10-minute window documented and unit-tested | API | one spaced-out pair of submissions |
+| **R-7** | ~~Duplicate handling inside the lead dedupe window not measured at runtime~~ | **CLOSED** — the repeat submission returned the original reference id with `deduplicated=true` (§20.1) | API | **met**: exactly one row per identity in `staging-db` |
 | **R-8** | Terms/Privacy content unpublished | no route, no sitemap entry | legal | approved text |
 | **R-9** | In-place database upgrade not approved | fresh-database installs only | ops | a tested upgrade path (§10) |
 | **R-10** | Workstation key-material purge pending approval (CG-4.2) | the material is not active, not on any branch, not in the images, not on `origin` | operator | the purge in §7 steps 1–2 executed, then the scanner re-run |
+| **R-11** | One deterministic red test on the release branch (`auth.service.spec.ts`, **F-87-03**) — a stale expectation, not product behaviour | none in the artifact: the product's wire value matches the documented deny-set rule | engineering | the expectation corrected to the highest-dead version, then `npm test` green on a quiet machine |
 
 **None of these restrictions relies on a report telling users to avoid a working endpoint.** Each is
-either server-enforced (R-2, R-3), structurally absent (R-5, R-8), or a verification gap that does
-not change behaviour (R-1, R-4, R-6, R-7, R-9, R-10).
+either server-enforced (R-2, R-3), structurally absent (R-5, R-8), a verification gap that does not
+change behaviour (R-4, R-6, R-9, R-10), a closed item kept for the audit trail (R-1, R-7), or — R-11 —
+a red test whose expected value contradicts the product's documented rule.
 
 ## 33. Evidence paths and reproduction commands
 
@@ -887,6 +1188,12 @@ Evidence lives in `E:\Ariya-Dev\.tmp-87\` (ignored by Git), plus the committed f
 | `classify-secrets.ps1`, `classify-history-secrets.ps1` | the structural classification of the scanner findings |
 | `runtime-evidence.sql`, `probe-admin-row2.sql`, `probe-audit.sql` | database evidence, each stripping `passwordHash` inside the database |
 | `compose.override.yml` | the Scope A override (tenant code, `image: aria864-api:rc3`) |
+| `final-duplicate.ps1` / `.log`, `dup-r1..r6.json`, `db-lead-verify.sql` | **CHECK 3**: the six-request budget probe — 422, honeypot (nothing stored), first store, **repeat answered with the same reference id**, a second identity, then 429 — plus the per-identity row counts in `core_db` |
+| `final-403.ps1` / `.log`, `db-403-verify.sql`, `db-rbac-inspect.sql`, `db-columns.sql` | **CHECK 3**: the 401 → 403 → 200 ladder, the least-privilege principal's zero `UserRole` rows and zero effective permissions, and the absence of any row from the refused mutation |
+| `check1-objectdb.ps1`, `term-check.txt` | **CHECK 1**: blob hashes (`hash-object`), object-DB presence (`cat-file -e`) and reachability (`rev-list --all --objects`) for the four flagged artefacts; and the code-point self-check that exposed a mis-typed probe term |
+| `copy-probe.ps1`, `rc1-baseline-probe.ps1`, `product-served.html`, `product-baseline-rc1.html` | **CHECK 2**: source and edge keyword counts with a positive control, and the **pre-change artifact re-measured with the same decoder** (the first attempt's zeros were a decoding artefact) |
+| `run-rc4-web-build.ps1` / `rc4-web-build.log`, `compose.web-rc4.yml` | the corrected-copy image (`aria864-web:rc4`) and the single-service redeploy with its one-file rollback |
+| `run-full-suite.ps1`, `full-suite.log/.out/.err`, `run-isolated-rerun.ps1`, `isolated-rerun.log/.err` | **CHECK 4**: the full run's verbatim summary, and the isolation re-run that separated six load artefacts from one stale expectation |
 
 **Reproduction, in order** (PowerShell, from `E:\Ariya-Dev`):
 
@@ -903,44 +1210,76 @@ node --experimental-vm-modules ..\..\node_modules\jest\bin\jest.js --runTestsByP
 
 .tmp-87\scopea-public.ps1 ; .tmp-87\lead-recheck.ps1
 .tmp-87\admin-acceptance.ps1 ; .tmp-87\rc3-reacceptance.ps1
+
+# the four closure checks
+.tmp-87\check1-objectdb.ps1                                          # CHECK 1: hashes + reachability
+.tmp-87\run-rc4-web-build.ps1 ; .tmp-87\rc1-baseline-probe.ps1        # CHECK 2: rc4 vs a re-measured rc1
+.tmp-87\copy-probe.ps1                                               # CHECK 2: keyword probe, edge + source
+.tmp-87\final-duplicate.ps1                                          # CHECK 3: dedupe inside the window
+.tmp-87\final-403.ps1                                                # CHECK 3: the 401/403/200 ladder
+.tmp-87\run-full-suite.ps1 ; .tmp-87\run-isolated-rerun.ps1           # CHECK 4: 5588, then the 3 suites alone
 ```
 
 ## 34. Final deployment recommendation
 
-# CONDITIONAL GO FOR SCOPE A
+# CONDITIONAL GO FOR SCOPE A — narrowed at closure
 
-**Why not plain GO.** Two things are true at once: Scope A is functional, secure and accepted on the
-release candidate (§16–§24), and two items still need a **human decision** rather than another test —
-the workstation key-material purge (§7, R-10) and the public-copy gap (§19, R-1). Neither is a live
-exposure or a broken workflow, which is why this is not NO-GO; both are real enough to keep the
-verdict conditional.
+**What changed since this section was first written.** The four bounded checks this phase deferred were
+executed and are recorded above: the secret-artefact **disposition** (§7.1 — still approval-bound, and
+nothing was deleted), the public **copy correction** (§19.1 — closed and measured through the edge
+against a re-measured pre-change baseline), the **runtime 403** (§18.1 — verified from a real
+least-privilege session), the **dedupe** measurement (§20.1 — the repeat submission returned the
+original reference id), and the **full suite** (§9.1). Three closed cleanly. The fourth produced a
+finding, and that finding is why this verdict is not a plain GO.
 
-**Why not NO-GO.** Nothing in the release is insecure, unreliable or dishonest: no active exposed
+**Why not plain GO — three items now, and one of them is new.**
+
+1. **The workstation purge is still an approval** (R-10). §7.1 makes the instruction precise — two
+   `.git` checkpoint copies *and* the files on disk, plus the correction that today's 86.7 MB
+   `ERP_Complete_v1.xml` was never staged — but no file was deleted without the owner's word.
+2. **The full suite is not green** (§9.1): of 7 failures, **6 are load** (each re-measured green in
+   isolation, and NR-5's own suite passed this time) and **1 is deterministic** — a **stale test
+   expectation** (**F-87-03** / R-11) whose expected value contradicts the deny-set rule the product
+   implements and documents in a 20-line rationale. The product is right and the test is wrong. A red
+   gate on the release branch is still not something this report waves through: the repair is a
+   one-line expectation change owned by engineering, and until it is made, `C-5`'s exit test is **not
+   met as written**.
+3. **The external decisions are unchanged**: the business approvals behind R-2 (pricing) and R-3
+   (registration), and the production authorization C-7, are outside this report's authority.
+
+**Why not NO-GO.** Nothing in the artifact is insecure, unreliable or dishonest: no active exposed
 credential, no authentication bypass, no privilege escalation, no tenant-isolation failure, no data
-loss, no broken essential workflow, and no unverified artifact. The one High blocker that existed at
-the start of this phase — **F-87-01: lead intake dead on the deployment** — was found, fixed and
-verified precisely because this phase insisted on real acceptance instead of more unit tests.
+loss, no broken essential workflow, no unverified artifact — and the one deterministic test failure is
+a *test* whose expectation contradicts the documented product behaviour, not a behaviour that
+endangers anything. The High blocker that existed at the start of this phase — **F-87-01, lead intake
+dead on the deployment** — was found, fixed and verified precisely because this phase insisted on real
+acceptance instead of more unit tests, and the same insistence is what surfaced F-87-03 now.
 
-| # | Condition | Owner | Exit test |
-|---|---|---|---|
-| C-1 | Complete the workstation purge of the checkpoint refs and the ignored key files (§7 steps 1–2), then re-run the scanner | operator | the 156 checkpoint-only findings disappear |
-| C-2 | Close F-87-02: name the HR and correspondence families in the public copy | product/content | the keyword probe returns hits for both |
-| C-3 | Measure duplicate handling inside the dedupe window at runtime | API | a spaced-out pair of submissions yields exactly one row |
-| C-4 | Exercise the runtime **403** path with a least-privilege account (NR-10) | API | a 403 (not a 401) from a real session |
-| C-5 | Run the full API suite once on a quiet machine (CG-4.6) | engineering | only the documented NR-5 load artefact, or nothing |
-| C-6 | Obtain the business approvals behind R-2 (pricing) and R-3 (registration) | business | an approved price list / invitation flow |
-| C-7 | Obtain explicit production authorization, then walk §29 | deployment | §29 items 1–18 signed and item 8 green |
+| # | Condition | Owner | Exit test | Status at closure |
+|---|---|---|---|---|
+| C-1 | Complete the workstation purge of the checkpoint refs and the ignored key files (§7 steps 1–2), then re-run the scanner | operator | the 156 checkpoint-only findings disappear | **OPEN — approval**; the disposition that makes it executable is §7.1 |
+| C-2 | Close F-87-02: name the HR and correspondence families in the public copy | product/content | the keyword probe returns hits for both | **CLOSED** — measured through the edge with a positive control (§19.1) |
+| C-3 | Measure duplicate handling inside the dedupe window at runtime | API | a spaced-out pair of submissions yields exactly one row | **CLOSED** — the repeat returned the original reference id (§20.1) |
+| C-4 | Exercise the runtime **403** path with a least-privilege account (NR-10) | API | a 403 (not a 401) from a real session | **CLOSED** — 403 with 200/401 controls; no unauthorized write (§18.1) |
+| C-5 | Run the full API suite once on a quiet machine (CG-4.6) | engineering | only the documented NR-5 load artefact, or nothing | **RUN — exit test NOT met as written**: 6 load artefacts + 1 stale expectation (§9.1) |
+| C-6 | Obtain the business approvals behind R-2 (pricing) and R-3 (registration) | business | an approved price list / invitation flow | **OPEN — external** (unchanged) |
+| C-7 | Obtain explicit production authorization, then walk §29 | deployment | §29 items 1–18 signed and item 8 green | **OPEN — external** (unchanged) |
+| C-8 | Correct the stale expectation in `auth.service.spec.ts` that asserts the post-increment version (F-87-03 / R-11) | engineering | `npm test` green on a quiet machine | **OPEN — new at closure**; one line, no product change |
 
 ### The nineteen required answers
 
-1. **Is Release Scope A fully defined?** **Yes** (§2), with two exclusions stated inside it: the
-   HR/correspondence *copy* (R-1) and browser-level layout verification (R-4).
+1. **Is Release Scope A fully defined?** **Yes** (§2). One of its two stated exclusions has since been
+   closed — the HR/correspondence *copy* (R-1, §19.1) — so only browser-level layout verification
+   (R-4) remains an exclusion.
 2. **Are all Critical and High security findings addressed?** **Yes.** NR-4 is fixed and verified
    (§8); the key material is real but inactive and absent from branch, image and remote, with its
    purge named as an approval (R-10). No Critical finding remains open.
 3. **Are the 67 secret findings classified?** The count was **re-derived: 196 findings, all
    classified** (§6) — 156 confined to tool checkpoints, 40 in real commits and all
-   fixtures/placeholders. "67" is recorded as unreproducible from the artifact it came from.
+   fixtures/placeholders. "67" is recorded as unreproducible from the artifact it came from. The
+   closure session added the per-artefact disposition (§7.1) and one correction: the 86.7 MB
+   `ERP_Complete_v1.xml` on disk today is **not** any of the three XML revisions in the object
+   database, so the purge retires two different copies and must do both.
 4. **Are exposed private keys revoked, rotated, or formally blocked pending authorization?** **Blocked
    pending authorization** (R-10), with the technical case against rotation: a campaign JWT signing
    key that is not the active deployment key (`kid` mismatch) and never reached a shared surface.
@@ -951,7 +1290,8 @@ verified precisely because this phase insisted on real acceptance instead of mor
    operator's own tooling, on a fresh installation, from the release artifact (§8).
 7. **Do protected administrative operations work?** **Yes** — `/auth/me`, `/users/directory`,
    `/rbac/roles`, `/rbac/permissions` all 200 with a real session; 401 without a token or with a forged
-   one (§18).
+   one (§18); and **403** — not 401 — for an authenticated principal that lacks the permission, measured
+   from a real least-privilege account created through the product's own `POST /users` (§18.1).
 8. **Is the API image verified?** **Yes** — `rc3`, `sha256:60211139…d39175`, built from `7eb98d7`,
    running in staging, non-root, no secrets inside (§13–§14).
 9. **Is the Web image verified?** **Verified as the serving artifact** (`rc1`,
@@ -960,7 +1300,9 @@ verified precisely because this phase insisted on real acceptance instead of mor
 10. **Is staging healthy and isolated?** **Yes** — 8/8 healthy, every published port on `127.0.0.1`,
     no production network or volume, and the API now runs the release candidate (§16).
 11. **Do public lead-capture routes work?** **Yes, after F-87-01 was fixed** — 202 + a stored row with
-    the right tenant, the honeypot storing nothing, invalid input refused, throttling active (§20).
+    the right tenant, the honeypot storing nothing, invalid input refused, throttling active (§20), and
+    **dedupe inside the window measured**: the repeat submission was answered with the *first*
+    submission's reference id, and the database holds exactly one row per identity (§20.1).
 12. **Does ROI behave correctly?** **Yes** — 200 with the complete contract; 422 for an invalid
     currency; 422 when a caller claims `VERIFIED_PRICE` and states the price itself; no personal data
     collected; no fabricated savings (§21).
@@ -970,19 +1312,20 @@ verified precisely because this phase insisted on real acceptance instead of mor
     one carrying `role: SUPER_ADMIN`; no public path mints a privileged account (§22).
 15. **Are Persian RTL and responsive layouts accepted?** **Accepted in the artifact** (RTL, `lang`,
     Vazirmatn, breakpoints); browser-level layout remains `NOT_VERIFIED` (R-4).
-16. **Are all required Scope A database integrations verified?** **Yes for the Scope A subset** (§11),
-    with dedupe handling named as the one runtime gap (R-7).
+16. **Are all required Scope A database integrations verified?** **Yes for the Scope A subset** (§11) —
+    and the one runtime gap that answer used to name, dedupe handling (R-7), is now measured (§20.1).
 17. **Are deferred Scope B capabilities clearly identified?** **Yes** (§3, §31) — and never claimed as
     ready.
 18. **Is the production deployment checklist complete?** **Yes, and not executed** (§29); item 8 is a
     hard gate because F-87-01's class of defect is invisible to any build.
-19. **Is Scope A technically ready for controlled production deployment?** **Yes, subject to C-1…C-7.**
+19. **Is Scope A technically ready for controlled production deployment?** **Yes, subject to C-1 to C-8.**
     The code, the images, the configuration contract and the acceptance evidence are in place; what
-    remains is one approval-bound cleanup, one copy change, three verification items, and a production
-    authorization this report explicitly does **not** grant.
+    remains is one approval-bound cleanup (C-1), one one-line test-expectation correction (C-8, with the
+    product behaviour already correct and documented), the two external business decisions (C-6), and a
+    production authorization this report explicitly does **not** grant (C-7).
 
 **No production deployment was performed. No production resource was modified. No Phase 8.6.5 was
-created.** The next action is a human decision on C-1…C-7 — not another pre-release phase.
+created.** The next action is a human decision on C-1 to C-8 — not another pre-release phase.
 
 
 **Ignored-but-present files that matter.** Four files are excluded from Git yet exist on this
