@@ -6,9 +6,10 @@
 starting point was `e726f8d`, and the one source change this phase made is commit `7eb98d7`).
 **Environment:** isolated staging project `aria864` on this workstation; every published port
 binds `127.0.0.1`; production was neither touched nor deployed.
-**Date:** 2026-10-30 (acceptance) · **closure session:** 2026-10-31.
-**Decision:** **CONDITIONAL GO FOR SCOPE A — narrowed at closure** — see §34. The conditions are
-listed in §32 and §34, and are all of the "named, owned, dated" kind, not open-ended ones.
+**Date:** 2026-10-30 (acceptance) · **closure session:** 2026-10-31 · **second closure session:** 2026-10-31 (§35).
+**Decision:** **CONDITIONAL GO FOR SCOPE A — narrowed at closure, then reduced to three permissions** —
+see §34 and §35.11. The conditions are listed in §32, §34 and §35.7, and are all of the "named, owned,
+dated" kind, not open-ended ones.
 
 **Closure session (2026-10-31).** The four bounded checks this report deferred were executed and are
 recorded in §7.1 (secret-artefact disposition), §19.1 (public copy), §18.1 (runtime 403), §20.1 (lead
@@ -18,6 +19,25 @@ through both of its runtime halves (**C-3** with **R-7**), one produced a new fi
 that need a human or an external party (**C-1** purge approval, **C-6**/**C-7**) are unchanged. The
 staging web service now runs `aria864-web:rc4` (the corrected copy); `rc1` and `rc3` were not
 overwritten.
+
+**Second closure session (2026-10-31, later the same day) — §35.** The owner-authorised repair of the
+one stale Token Revocation expectation was made (**F-87-03** / **C-8**): the expectation now asserts
+the highest **dead** version and then *enforces* the wire value through the deny-set's own `apply()`;
+the focused revocation/JWT set is **284/284 green** and the complete API suite is **green — 0 failed,
+360 passed suites, 5,575 passed of 5,588 tests**, on the same suite and test totals as the run that
+found the defect. The four cleanup targets were re-measured **by content** (the checkpoint reachability
+path is **12 refs of 111**, and today's `ERP_Complete_v1.xml` is still not the content in history), the
+staging stack was re-inspected unchanged and 8/8 healthy, and the public copy was re-probed on the
+deployed artifact with identical counts. **Nothing was deleted, rotated or deployed.** **C-5** and
+**C-8** are closed; **C-1/R-10** stays `PENDING_OWNER_APPROVAL` with a four-decision manifest; the
+verdict is **CONDITIONAL GO FOR SCOPE A** with three conditions left (C-1, C-6, C-7) — §35.11.
+
+**Closure commit:** a single scoped commit on `ui-redesign` whose subject is
+`test(auth): assert the highest dead token version in the revocation event`. It contains **exactly two
+files** — `apps/api/src/auth/auth.service.spec.ts` and this report — and **excludes** the four
+pre-existing `PHASE_A_*` deletions, which stay untouched in the working tree. Its SHA is recorded in
+`E:\Ariya-Dev\.tmp-87\closure-commit.txt` (evidence, not in this file: a commit cannot name its own
+hash without changing it).
 
 **How to read the verification levels.** Every claim below carries one of: *source* (code read),
 *git* (commit object), *docker* (measured inside the artifact), *staging* (measured on the running
@@ -65,14 +85,15 @@ have found with the methods it was using.
    13 real entries, ROI, lead intake, pricing `503`, registration `403`, six security headers, the
    administrator's full journey, and the audit trail).
 
-**What remains conditional.** Three items cannot be closed by a staging run, and the closure session
-changed which ones they are: the checkpoint objects must be **purged on this workstation** and the
-ignored key-material files **removed from disk** (one approval, §7.1 — and the two are *different*
-copies, so both steps are needed); the full API suite carries **one deterministic red test** whose
-expectation contradicts the documented product behaviour (**F-87-03**, §9.1); and the business
-approvals plus the production authorization are outside this report's authority. The runtime
-authorization path (**403**, NR-10) and the public-copy gap (F-87-02) that used to be named here are
-both **closed** — §18.1 and §19.1.
+**What remains conditional.** Three items cannot be closed by a staging run, and the closure sessions
+changed which ones they are. What is left: the checkpoint objects must be **purged on this workstation**
+and the ignored key-material files **removed from disk** (one approval, now a four-decision manifest in
+§35.5 — and the two are *different* copies, so both steps are needed); and the business approvals plus
+the production authorization are outside this report's authority. The three items that used to be named
+here are **closed**: the runtime authorization path (**403**, NR-10, §18.1), the public-copy gap
+(F-87-02, §19.1), and — since the second closure session — the one deterministic red test
+(**F-87-03**, §35.1), whose correction left the full suite **green with 0 failures** on unchanged suite
+and test totals (§35.2).
 
 
 ---
@@ -460,7 +481,8 @@ product code against an expectation written for the pre-`36376af` semantics.
 block's sibling test (no event for a tenant-less user) passes, and the value on the wire matches the
 rule the wire consumer implements. The repair is a one-line expectation change in the spec, owned by
 engineering; it is **not** made here, because editing the release artifact's test to turn a gate green
-is the one move this report will not make on the owner's behalf.
+is the one move this report will not make on the owner's behalf. *(It was made in the second closure
+session, once the owner explicitly authorised it — see the closure update below and §35.1.)*
 
 **What this does to `C-5`.** Its exit test was written as *"only the documented NR-5 load artefact, or
 nothing"*. **It is not met as written**: the run produced two load-affected suites and one
@@ -468,6 +490,19 @@ deterministic failure. Both halves are stated plainly — six failures are load 
 isolation), one is a stale expectation — and the stale expectation is registered as a new finding
 (**F-87-03**) rather than absorbed into NR-5's category, because a suite that is red for a reason is
 not the same thing as a suite that is red under load.
+
+**Closure update (2026-10-31, second closure session) — the repair was authorised and made.** The
+owner's closure mission explicitly included the one-line correction this section declined to make on
+engineering's behalf, so it was made, documented, and then verified from three directions: the
+corrected assertion alone (**PASS**), a focused revocation/JWT set of 12 suites (**284/284 passed**),
+and the complete API suite re-run once on a quiet machine — **`0 failed`; `1 skipped, 360 passed, 360
+of 361` suites; `13 skipped, 5,575 passed, 5,588` tests**. Both totals are identical to
+the run above, so nothing was narrowed to reach green: the 7 tests that failed here are the 7 that
+pass there. (The suite was run twice — once after the correction and once more on the exact tree that
+was committed, after an over-long added line was split; the counts are identical, and §35.2 quotes the
+final run's verbatim summary.) **`C-5`'s exit test is now met**, and the full detail — root cause, the
+contract read out of both enforcement points, and the assertions that pin the boundary — is in
+**§35.1–§35.2**.
 
 ## 10. NR-2 — database upgrade path: decision
 
@@ -1104,11 +1139,11 @@ controlled procedure without losing a volume or a database.
 | CG-1 | authenticated runtime acceptance | — | 8.6.4 | **CLOSED** | login + protected reads + 401s, §18 |
 | CG-2 | networked image build + isolated boot | — | 8.6.4 | **CLOSED and extended** | `rc3` built, staging runs it, §13–§16 |
 | CG-4.1 / NR-4 | `operator_file` credential | High | 8.6.3 | **FIXED + VERIFIED** | §8 |
-| CG-4.2 | leaked key material in local Git objects + ignored files | High | 8.6.4 | **RELEASE_RESTRICTED; PURGE PENDING APPROVAL** — disposition manifest now itemised (§7.1) | §6, §7, §7.1 |
+| CG-4.2 | leaked key material in local Git objects + ignored files | High | 8.6.4 | **RELEASE_RESTRICTED; PURGE PENDING OWNER APPROVAL** — disposition re-measured by content at the second closure, now a four-decision manifest (§35.3, §35.5) | §6, §7, §7.1, §35.3, §35.5 |
 | CG-4.3 / NR-2 | upgrade path | Low | 8.6.4 | **DEFERRED**, restriction stated | §10 |
 | CG-4.4 / NR-6 | DB integration inventory | — | 8.6.4 | **Scope A subset VERIFIED**, rest backlog | §11 |
 | CG-4.5 / NR-7 | commercial document E2E | — | 8.6.4 | **DEFERRED_TO_SCOPE_B** | §12 |
-| CG-4.6 | API full suite | — | 8.6.4 | **RUN in this session** — 6 load artefacts re-measured green + 1 stale expectation (**F-87-03**) | §9.1 |
+| CG-4.6 | API full suite | — | 8.6.4 | **CLOSED at the second closure** — the stale expectation was corrected and the suite re-run green: 0 failed, 360 passed suites, 5,575 of 5,588 tests (§35.2) | §9.1, §35.2 |
 | CG-4.7 / R-2 / C-2 | pricing + legal/business approvals | — | 8.6 | **BLOCKED_EXTERNAL_APPROVAL** | §23, §32 |
 | NR-3 | no staging stack existed | — | 8.6.3 | **CLOSED** | the `aria864` stack, §16 |
 | NR-5 | XLSX timeout under load | Low | 8.6.3 | **VERIFIED_INFRASTRUCTURE_LIMITATION** | §9 |
@@ -1117,7 +1152,7 @@ controlled procedure without losing a volume or a database.
 | NR-10 | permission denial (403) at runtime | Low | 8.6.4 | **VERIFIED** — measured from a real least-privilege session; cross-tenant row-level denial still `NOT_VERIFIED` (one tenant exists) | §18.1 |
 | **F-87-01** | public lead intake answered 503 | **High** | **this phase** | **FIXED + VERIFIED** | §20 |
 | **F-87-02** | HR and correspondence modules not named in the public copy | Medium | **this phase** | **CLOSED** — both families named on `/product`; measured through the edge, with the pre-change artifact re-measured as the control | §19.1 |
-| **F-87-03** | `auth.service.spec.ts` expects the revocation event to carry the **post**-increment version — the behaviour `36376af` deliberately reversed — leaving one deterministic red test on the release branch | Medium (QA gate, not runtime) | **this session** | **OPEN — owner engineering**; the product behaviour is correct and documented (`principal-revocation.service.ts`, `token-revocation.ts`); the repair is a one-line expectation change | §9.1 |
+| **F-87-03** | `auth.service.spec.ts` expected the revocation event to carry the **post**-increment version — the behaviour `36376af` deliberately reversed — leaving one deterministic red test on the release branch | Medium (QA gate, not runtime) | **this session** | **CLOSED at the second closure** — the expectation now asserts the highest **dead** version (`ver: 7` for a row taken to 8) and enforces it through the deny-set's own `apply()`; the product behaviour was correct and documented all along, and no product file changed (§35.1) | §9.1, §35.1 |
 | — | `/sitemap.xml` 404 through the edge | — | this phase | **WITHDRAWN** — `Host`-header artefact, cause measured before withdrawal | §16, §19 |
 | — | bootstrap audit row "missing" | — | this phase | **WITHDRAWN** — probe pattern error; the row exists | §18 |
 
@@ -1135,7 +1170,7 @@ controlled procedure without losing a volume or a database.
 | Administrator authentication, protected reads, audit trail | **VERIFIED** | edge + staging-db |
 | Permission denial (403) | **VERIFIED** — 403 from a real least-privilege session, with 200/401 as controls; unauthorized mutation wrote no row | edge + staging-db |
 | RBAC + tenant context | **VERIFIED**; a cross-tenant row-level test remains `NOT_VERIFIED` — the deployment holds one tenant (§18.1) | staging-db |
-| API regression suite | **RUN** — 5588 tests: 5568 passed, 13 skipped, 7 failed = 6 load artefacts (re-measured green in isolation) + 1 stale expectation (**F-87-03**) | source + measured log |
+| API regression suite | **PASS** — 5,588 tests: 5,575 passed, 13 skipped, **0 failed** (focused set 284/284 too) | source + measured log, §35.2 |
 | API image built from the release commit | **VERIFIED** | docker |
 | Web image reproducibility | **PARTIALLY VERIFIED** (builds from this tree; a Next.js digest is not byte-stable) | docker |
 | Staging healthy, isolated, running the release candidate | **VERIFIED** | docker |
@@ -1156,13 +1191,13 @@ controlled procedure without losing a volume or a database.
 | **R-7** | ~~Duplicate handling inside the lead dedupe window not measured at runtime~~ | **CLOSED** — the repeat submission returned the original reference id with `deduplicated=true` (§20.1) | API | **met**: exactly one row per identity in `staging-db` |
 | **R-8** | Terms/Privacy content unpublished | no route, no sitemap entry | legal | approved text |
 | **R-9** | In-place database upgrade not approved | fresh-database installs only | ops | a tested upgrade path (§10) |
-| **R-10** | Workstation key-material purge pending approval (CG-4.2) | the material is not active, not on any branch, not in the images, not on `origin` | operator | the purge in §7 steps 1–2 executed, then the scanner re-run |
-| **R-11** | One deterministic red test on the release branch (`auth.service.spec.ts`, **F-87-03**) — a stale expectation, not product behaviour | none in the artifact: the product's wire value matches the documented deny-set rule | engineering | the expectation corrected to the highest-dead version, then `npm test` green on a quiet machine |
+| **R-10** | Workstation key-material purge pending owner approval (CG-4.2) | the material is not active, not on any branch, not in the images, not on `origin`; the reachability path is now exactly **12 checkpoint refs of 111**, itemised as decisions A–D in §35.5 | operator | the approved subset of §35.5 executed, then the scanner re-run |
+| **R-11** | ~~One deterministic red test on the release branch (`auth.service.spec.ts`, **F-87-03**)~~ | **CLOSED** — the expectation asserts the highest dead version and the value is enforced through the deny-set's `apply()`; no product file changed | engineering | **met**: focused set 284/284, full suite **0 failed** on unchanged suite/test totals (§35.2) |
 
 **None of these restrictions relies on a report telling users to avoid a working endpoint.** Each is
 either server-enforced (R-2, R-3), structurally absent (R-5, R-8), a verification gap that does not
-change behaviour (R-4, R-6, R-9, R-10), a closed item kept for the audit trail (R-1, R-7), or — R-11 —
-a red test whose expected value contradicts the product's documented rule.
+change behaviour (R-4, R-6, R-9, R-10), or a closed item kept for the audit trail (R-1, R-7, **R-11** —
+whose red test was corrected at the second closure, §35.1).
 
 ## 33. Evidence paths and reproduction commands
 
@@ -1194,6 +1229,16 @@ Evidence lives in `E:\Ariya-Dev\.tmp-87\` (ignored by Git), plus the committed f
 | `copy-probe.ps1`, `rc1-baseline-probe.ps1`, `product-served.html`, `product-baseline-rc1.html` | **CHECK 2**: source and edge keyword counts with a positive control, and the **pre-change artifact re-measured with the same decoder** (the first attempt's zeros were a decoding artefact) |
 | `run-rc4-web-build.ps1` / `rc4-web-build.log`, `compose.web-rc4.yml` | the corrected-copy image (`aria864-web:rc4`) and the single-service redeploy with its one-file rollback |
 | `run-full-suite.ps1`, `full-suite.log/.out/.err`, `run-isolated-rerun.ps1`, `isolated-rerun.log/.err` | **CHECK 4**: the full run's verbatim summary, and the isolation re-run that separated six load artefacts from one stale expectation |
+| `f87-03-before.ps1` / `.log` | **F-87-03, before**: the stale assertion failing verbatim — `Expected … "ver": 8` vs `Received … "ver": 7` on the real product path |
+| `f87-03-after.ps1` / `.log` | **F-87-03, after**: the corrected assertion passing alone, plus `prettier --check` and `eslint` on the changed file |
+| `f87-03-focused.ps1` / `.log/.out/.err` | **C-8**: the 12-suite revocation/JWT set in band — `12 passed`, `284 passed / 284`, 15.133 s |
+| `run-full-suite-after-f87-03.ps1`, `full-suite-after-f87-03.log/.out/.err` | **C-5**: the first post-correction full-suite run — `0 failed`, `360 of 361` suites, `5,575 of 5,588` tests, 188.175 s |
+| `run-full-suite-final.ps1`, `full-suite-final.log/.out/.err` | **C-5, the committed bytes**: the full suite re-run on the final tree (after the one-line split), with `SPEC_SHA256` recorded in the log — `0 failed`, `360 of 361` suites, `5,575 of 5,588` tests, 215.149 s |
+| `f87-03-final-gates.ps1` / `.log` | the corrected assertion passing alone on the final tree, and `eslint` exit 0 for the changed file |
+| `f87-03-closure-check1b.ps1` / `.log` | **C-1/R-10**: per-artefact content hashes, object-DB presence, `--full-history` commit counts, the **12** refs on the reachability path, the code-reader greps, and the proof that nothing was deleted |
+| `f87-03-closure-check1.ps1` / `.log` | the first pass, kept **because it was wrong**: its path-limited `git log` returned a false zero for every path (no `--full-history`), which §35.3 records as a measurement correction |
+| `f87-03-closure-staging.ps1` / `.log`, `product-closure.html` | **staging re-validation**: container/image IDs, health, loopback ports, volumes, the edge probe — and the F-87-02 keyword counts on the deployed artifact |
+| `f87-03-closure-db.sql` / `.out`, `f87-03-closure-db-actions.out` | **the database re-read**: database/role identity, one tenant, 4 lead rows with no duplicate email, the two accounts from §18/§18.1, and the audit actions read with the **correct** pattern (`admin_bootstrap_completed`) |
 
 **Reproduction, in order** (PowerShell, from `E:\Ariya-Dev`):
 
@@ -1218,6 +1263,17 @@ node --experimental-vm-modules ..\..\node_modules\jest\bin\jest.js --runTestsByP
 .tmp-87\final-duplicate.ps1                                          # CHECK 3: dedupe inside the window
 .tmp-87\final-403.ps1                                                # CHECK 3: the 401/403/200 ladder
 .tmp-87\run-full-suite.ps1 ; .tmp-87\run-isolated-rerun.ps1           # CHECK 4: 5588, then the 3 suites alone
+
+# the second closure session (F-87-03 / C-8, C-1 re-verification, staging re-validation)
+.tmp-87\f87-03-before.ps1                                             # the stale assertion, failing verbatim
+.tmp-87\f87-03-after.ps1                                              # the corrected assertion + prettier + eslint
+.tmp-87\f87-03-focused.ps1                                            # 12-suite revocation/JWT set: 284/284
+.tmp-87\run-full-suite-after-f87-03.ps1                               # the full suite again: 0 failed
+.tmp-87\run-full-suite-final.ps1                                      # ...and once more on the committed tree
+.tmp-87\f87-03-final-gates.ps1                                        # the corrected test alone + eslint on the file
+.tmp-87\f87-03-closure-check1b.ps1                                    # artefact hashes + the 12 reachable refs
+.tmp-87\f87-03-closure-staging.ps1                                    # the stack, unchanged and healthy
+Get-Content .tmp-87\f87-03-closure-db.sql -Raw | docker exec -i aria864-postgres psql -U aria_user -d core_db -t -A -f -
 ```
 
 ## 34. Final deployment recommendation
@@ -1232,18 +1288,25 @@ least-privilege session), the **dedupe** measurement (§20.1 — the repeat subm
 original reference id), and the **full suite** (§9.1). Three closed cleanly. The fourth produced a
 finding, and that finding is why this verdict is not a plain GO.
 
-**Why not plain GO — three items now, and one of them is new.**
+**What changed in the second closure session (§35).** The finding was **repaired under the owner's
+explicit authorisation**: the stale expectation now asserts the highest dead version and enforces it
+through the deny-set's own `apply()`, the focused revocation/JWT set is 284/284, and the **complete API
+suite is green — 0 failed, on the same 361 suites and 5,588 tests** as the run that found it. So
+**C-5 and C-8 are closed**, and the reasons this is still not a plain GO are down to **three
+permissions**: the purge approval (C-1/R-10, now a four-decision manifest), the business approvals
+(C-6), and the production authorization (C-7).
 
-1. **The workstation purge is still an approval** (R-10). §7.1 makes the instruction precise — two
-   `.git` checkpoint copies *and* the files on disk, plus the correction that today's 86.7 MB
-   `ERP_Complete_v1.xml` was never staged — but no file was deleted without the owner's word.
-2. **The full suite is not green** (§9.1): of 7 failures, **6 are load** (each re-measured green in
-   isolation, and NR-5's own suite passed this time) and **1 is deterministic** — a **stale test
-   expectation** (**F-87-03** / R-11) whose expected value contradicts the deny-set rule the product
-   implements and documents in a 20-line rationale. The product is right and the test is wrong. A red
-   gate on the release branch is still not something this report waves through: the repair is a
-   one-line expectation change owned by engineering, and until it is made, `C-5`'s exit test is **not
-   met as written**.
+**Why not plain GO — three items, and none of them is a defect in the artifact.**
+
+1. **The workstation purge is still an approval** (R-10). §35.5 makes the instruction precise — the two
+   `.git` checkpoint copies (exactly **12 refs of 111** are on the reachability path), the files on
+   disk, and the correction that today's 86.7 MB `ERP_Complete_v1.xml` was never staged — but no file
+   was deleted without the owner's word, and none was.
+2. ~~**The full suite is not green** (§9.1)~~ **CLOSED.** The 6 load artefacts were re-measured green in
+   isolation, and the 1 deterministic failure — a **stale test expectation** (**F-87-03** / R-11) whose
+   expected value contradicted the deny-set rule the product implements and documents — was corrected
+   in the second closure session, after which the complete suite reports **0 failed** on unchanged
+   suite and test totals (§35.2). No product file changed; the comparison operator was never in scope.
 3. **The external decisions are unchanged**: the business approvals behind R-2 (pricing) and R-3
    (registration), and the production authorization C-7, are outside this report's authority.
 
@@ -1257,14 +1320,14 @@ acceptance instead of more unit tests, and the same insistence is what surfaced 
 
 | # | Condition | Owner | Exit test | Status at closure |
 |---|---|---|---|---|
-| C-1 | Complete the workstation purge of the checkpoint refs and the ignored key files (§7 steps 1–2), then re-run the scanner | operator | the 156 checkpoint-only findings disappear | **OPEN — approval**; the disposition that makes it executable is §7.1 |
+| C-1 | Complete the workstation purge of the checkpoint refs and the ignored key files (§7 steps 1–2), then re-run the scanner | operator | the 156 checkpoint-only findings disappear | **`PENDING_OWNER_APPROVAL`** — re-measured at the second closure: 4 targets, **12 refs of 111** on the reachability path, split into decisions A–D (§35.5); nothing deleted |
 | C-2 | Close F-87-02: name the HR and correspondence families in the public copy | product/content | the keyword probe returns hits for both | **CLOSED** — measured through the edge with a positive control (§19.1) |
 | C-3 | Measure duplicate handling inside the dedupe window at runtime | API | a spaced-out pair of submissions yields exactly one row | **CLOSED** — the repeat returned the original reference id (§20.1) |
 | C-4 | Exercise the runtime **403** path with a least-privilege account (NR-10) | API | a 403 (not a 401) from a real session | **CLOSED** — 403 with 200/401 controls; no unauthorized write (§18.1) |
-| C-5 | Run the full API suite once on a quiet machine (CG-4.6) | engineering | only the documented NR-5 load artefact, or nothing | **RUN — exit test NOT met as written**: 6 load artefacts + 1 stale expectation (§9.1) |
+| C-5 | Run the full API suite once on a quiet machine (CG-4.6) | engineering | only the documented NR-5 load artefact, or nothing | **CLOSED — exit test met**: after the C-8 correction, **0 failed**, 360 passed suites, 5,575 of 5,588 tests, 215.1 s on the final tree (§35.2) |
 | C-6 | Obtain the business approvals behind R-2 (pricing) and R-3 (registration) | business | an approved price list / invitation flow | **OPEN — external** (unchanged) |
 | C-7 | Obtain explicit production authorization, then walk §29 | deployment | §29 items 1–18 signed and item 8 green | **OPEN — external** (unchanged) |
-| C-8 | Correct the stale expectation in `auth.service.spec.ts` that asserts the post-increment version (F-87-03 / R-11) | engineering | `npm test` green on a quiet machine | **OPEN — new at closure**; one line, no product change |
+| C-8 | Correct the stale expectation in `auth.service.spec.ts` that asserts the post-increment version (F-87-03 / R-11) | engineering | `npm test` green on a quiet machine | **CLOSED at the second closure** — expectation corrected to the highest dead version, value enforced through `apply()`; focused set 284/284, full suite 0 failed (§35.1, §35.2) |
 
 ### The nineteen required answers
 
@@ -1318,14 +1381,16 @@ acceptance instead of more unit tests, and the same insistence is what surfaced 
     ready.
 18. **Is the production deployment checklist complete?** **Yes, and not executed** (§29); item 8 is a
     hard gate because F-87-01's class of defect is invisible to any build.
-19. **Is Scope A technically ready for controlled production deployment?** **Yes, subject to C-1 to C-8.**
-    The code, the images, the configuration contract and the acceptance evidence are in place; what
-    remains is one approval-bound cleanup (C-1), one one-line test-expectation correction (C-8, with the
-    product behaviour already correct and documented), the two external business decisions (C-6), and a
-    production authorization this report explicitly does **not** grant (C-7).
+19. **Is Scope A technically ready for controlled production deployment?** **Yes, subject to C-1, C-6 and
+    C-7.** The code, the images, the configuration contract and the acceptance evidence are in place.
+    Since this answer was first written, the full suite went green (C-5) and the one-line
+    test-expectation correction was made under the owner's authorisation (C-8) — §35. What remains is
+    one approval-bound cleanup (C-1), the two external business decisions (C-6), and a production
+    authorization this report explicitly does **not** grant (C-7).
 
 **No production deployment was performed. No production resource was modified. No Phase 8.6.5 was
-created.** The next action is a human decision on C-1 to C-8 — not another pre-release phase.
+created.** The next action is a human decision on C-1, C-6 and C-7 — not another pre-release phase.
+The second closure session's own report is **§35**.
 
 
 **Ignored-but-present files that matter.** Four files are excluded from Git yet exist on this
@@ -1337,4 +1402,335 @@ than as a non-event.
 **Two inherited numbers that did not survive re-derivation.** The secret-finding count (67 → **196**,
 §6) and the bootstrap's "audit row" claim (the row is present; the earlier probe used the wrong
 `action` pattern, §18). Everything else in this report was measured here.
+
+
+## 35. Closure — the token-revocation expectation corrected, the artefact disposition re-verified, Scope A decided
+
+**Session:** 2026-10-31 (second closure session). **Branch at entry:** `ui-redesign` @ **`24ceb73`**.
+**What this session was allowed to change:** the stale Token Revocation test expectation, its own
+documentation, and this report. Nothing else. **No production resource was touched, no staging
+container was recreated or replaced, no database row was written, and no file or Git ref was
+deleted.**
+
+### 35.1 F-87-03 — root cause, the correction, and the invariant it preserves
+
+**Root cause, verified in source and in Git history.** `PrincipalRevocationService.revoke()` commits
+the durable bump (`User.tokenVersion += 1`) and then records *and* publishes the **highest DEAD**
+version (`committed − 1`), in a 20-line rationale written into the producer. `auth.service.spec.ts`
+still asserted the pre-`36376af` value — `ver: 8` for a row taken to 8. Commit **`36376af`** reversed
+that semantic in the producer and **`597a0fc`** wired the **real** service into this spec's dependency
+graph, so the assertion began measuring product code against an expectation written for the earlier
+contract. The failure was therefore in the *expectation*, and it was settled by reading the contract
+out of **both enforcement points** rather than out of the test:
+
+| Where the value is read | The rule, as written in the code | File |
+|---|---|---|
+| the deny-set | `isRevoked(userId, ver)` is `ver <= entry.ver` — *"True when `(userId, ver)` is at or below the highest revoked version"* | `apps/api/src/platform/auth/token-revocation.ts` |
+| the wire contract | `platform.revocation@v1`'s `ver` is what `registry.apply()` writes as the deny level, so the event's `ver` **is** the highest dead version by definition of its own consumer | `token-revocation.ts` (`apply` → `record`) |
+| the cold path | `CorePrincipalStatusAuthority` answers `revoked` only when the durable `tokenVersion` is **AHEAD** of the token's `ver`; a token ahead of the row answers `active` | `auth/principal-status.core.ts`, pinned in `principal-status.core.spec.ts` |
+
+Publishing the live version would deny exactly the token the user receives by authenticating again —
+the `36376af` symptom (200 at login, then 401 on every protected request). **The declared contract and
+the implementation agree**, so the correction is legitimate and the comparison operator was not part of
+it.
+
+**The correction — one file, `apps/api/src/auth/auth.service.spec.ts`.** The expectation now asserts
+`ver: 7` for a row taken to 8; the test's own title and doc-comment state *"the highest DEAD version"*
+and why; and the exact payload handed to the publisher is **fed back into a real
+`InMemoryRevocationRegistry` through `apply()`** — the same entry point a cross-process feed uses —
+so the wire value is enforced, not merely compared:
+
+- `registry.isRevoked('user-1', 6)` → **true** — older versions stay revoked
+- `registry.isRevoked('user-1', 7)` → **true** — the version the act superseded is dead
+- `registry.isRevoked('user-1', 8)` → **false** — the version the act created, i.e. the one the next
+  legitimate login mints from the committed row, is accepted
+- `expect(result).toBe(8)` — unchanged: the caller still receives the committed version
+
+**Security invariants preserved (nothing in this list was modified).** `isRevoked` remains `<=`, not
+`<`; no revocation check was disabled, skipped or made conditional; nothing was added to the token's
+lifetime; JWT validation, the `alg` pin, the audience/issuer assertions and the `ver`-claim check are
+untouched; no unrelated expectation was edited and no test was reordered, renamed away or hidden; the
+producer correction `36376af` stands exactly as committed.
+
+### 35.2 Measured results — the corrected assertion, the focused regression set, and one full-suite run
+
+**1. The corrected assertion, alone** (`jest auth.service.spec.ts -t "publishes the revocation event"`,
+in band): **PASS** — 1 passed, 32 skipped, 33 total, 7.551 s.
+
+**2. The focused regression set** — the suites that own the contract the expectation touches, run
+together in band on the same tree (`f87-03-focused.log`):
+
+```
+Test Suites: 12 passed, 12 total
+Tests:       284 passed, 284 total
+Time:        15.133 s
+```
+
+`auth.service.spec.ts` · `principal-revocation.service.spec.ts` · `principal-status.core.spec.ts` ·
+`guards/principal-status.guard.spec.ts` · `guards/jwt-auth.guard.spec.ts` · `token-revocation.spec.ts` ·
+`token-revocation-feed.spec.ts` · `token-contract.spec.ts` · `token-issuer.spec.ts` ·
+`token-verifier.spec.ts` · `token-policy.spec.ts` · `messaging.gateway.spec.ts` (the WebSocket surface
+that asks the deny-set about live sockets). **Exit 0, no narrowing, no skipped assertion.**
+
+**3. The complete API suite, once, on a quiet machine — run twice, and the second run is the one that
+describes the committed bytes.** The workspace's own `npm test`, unchanged and unnarrowed, with no
+Docker build or browser competing. The first run (`full-suite-after-f87-03.err`) was made right after
+the correction; one added line was then split so that prettier would not want to rewrap it, and since a
+green run must describe the artifact that ships, the suite was run **again on the final tree**
+(`full-suite-final.err`, with `SPEC_SHA256=1C3D0B9A…CC3D1E` recorded in the log and exactly one file
+changed in `apps/api`):
+
+```
+Test Suites: 1 skipped, 360 passed, 360 of 361 total
+Tests:       13 skipped, 5575 passed, 5588 total
+Snapshots:   0 total
+Time:        215.149 s
+Ran all test suites.
+```
+
+The two runs agree on **every** count (0 failed; 360 passed suites; 5,575 of 5,588 tests; 13 skipped);
+only the wall time differs (188.2 s → 215.1 s), which is the machine, not the code.
+
+| | Before the correction (§9.1) | After the correction (final tree) |
+|---|---|---|
+| Suites | 3 failed, 1 skipped, 357 passed (360 of 361) | **0 failed**, 1 skipped, 360 passed (360 of 361) |
+| Tests | 7 failed, 13 skipped, 5,568 passed (5,588) | **0 failed**, 13 skipped, 5,575 passed (5,588) |
+| Time | 272.3 s | 215.1 s |
+| Verdict | 6 load artefacts + 1 deterministic stale expectation | **PASS** |
+
+**The suite total is identical (361) and the test total is identical (5,588)**, so the green result
+was not reached by skipping, deleting, reordering or suppressing anything; the 7 previously-failing
+tests are the 7 that now pass. The three suites that were red under load in §9.1 —
+`runtime-policy.spec.ts`, `admin-commercial-documents.controller.spec.ts` (14.8 s) — and NR-5's own
+`report-export.spec.ts` all **PASS** in this run as well, which is consistent with the load diagnosis
+and does not need to be re-litigated. **`C-5`'s exit test — "only the documented NR-5 load artefact,
+or nothing" — is now met by the stronger of its two branches.**
+
+**The other gates on the changed file.** ESLint (`node node_modules/eslint/bin/eslint.js
+src/auth/auth.service.spec.ts`) exits **0**. Prettier is reported honestly rather than conveniently:
+the file is **not** prettier-clean at HEAD either (74 lines differ from prettier's output at HEAD, 95
+after this change), and the difference is a pre-existing block that prettier would re-indent — not
+something this commit introduced. The question that matters was therefore asked directly: are the
+**added** lines conforming? Comparing prettier's own output against the file with leading whitespace
+stripped shows the added lines match exactly once one over-long line was split, and that split is why
+the suite was re-run.
+
+### 35.3 The four cleanup targets, re-measured by content (C-1 / R-10)
+
+**Nothing was deleted, moved, rotated or garbage-collected.** Every row below was measured again in
+this session (`f87-03-closure-check1b.ps1` / `.log`), and the identifier that decides is the **content
+hash**, not the file name.
+
+| # | Target | Size / mtime | Content fingerprint | In the object DB? | Reachable from a ref? | Path revisions in history | On a branch? | Code readers | Filesystem copy |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | `.tmp-w4f-keyset.json` | 2,294 B · 2026-10-20T10:51 | blob `9d60b72573e8c792e0884a042fe9c4f00af105df` | **yes** | **yes** — checkpoint namespace only | 1 | **0 commits** | **0** | present |
+| 2 | `.tmp-w4f-campaign.env` | 9,893 B · 2026-10-20T10:54 | blob `03e3a90c788b18f97b2d5612df509879d3b9f4c3` | **yes** | **yes** — checkpoint namespace only | 1 | **0 commits** | **0** | present |
+| 3 | `ERP_Complete_v1.xml` | 86,732,925 B · 2026-10-29T22:39 | on-disk `565cab74392db7f90e1d73eeefb99ef57a076f81` | **NO** — this exact content was never staged | no | 3 historical revisions **do** exist: `25e8cff1…`, `ee8a4191…`, `2a711b5d…` (22 commits on the path) | **0** | **0** | present |
+| 4 | `apps/web/qa-w3-close.js` | 15,578 B · 2026-10-19T16:48 | blob `27b39ef7e53de244ce6657729cb0d693216377e9` | **yes** | **yes** — checkpoint namespace only | — | **0** | **0** | present |
+
+**The checkpoint namespace, measured.** `111` refs under `refs/cline/checkpoints/*`, pointing at
+`111` distinct commits. The complete set of refs on the reachability path to the two sensitive blobs
+is **12**, not 111 — these, and only these, are what a purge would have to handle for targets 1 and 2:
+
+```
+refs/cline/checkpoints/1792263538757_gumbk/2      refs/cline/checkpoints/1792525556616_pw75a/1
+refs/cline/checkpoints/1792478721081_znudi/2      refs/cline/checkpoints/1792529657513_z0ql4/1
+refs/cline/checkpoints/1792478721081_znudi/3      refs/cline/checkpoints/1792529657513_z0ql4/2
+refs/cline/checkpoints/1792501606109_ay2ny/1      refs/cline/checkpoints/1792531381481_29bes/1
+refs/cline/checkpoints/1792504825789_8zxob/1      refs/cline/checkpoints/1792532318423_uhdfz/1
+refs/cline/checkpoints/1792516461154_s2wtw/1      refs/cline/checkpoints/1792533733261_87335/1
+```
+
+**What those 12 refs also carry — a cost the owner must see before approving.** Each tip is a
+*"cline checkpoint session=… run=1"* snapshot containing **121–264 other tracked files** (the code as
+it stood in that session), and the two sensitive blobs sit in the tip's parent, an *"untracked files
+on cline checkpoint"* snapshot that holds 555–653 files (mostly other `.tmp-*` scratch). So
+"delete the 12 refs" is **not** a key-only operation: it also discards the session snapshots those
+refs name. **The 7 `refs/heads/cline/*` branches are outside this manifest and are not part of it**;
+no ordinary branch and no shared history is in scope for any item here.
+
+**A measurement correction worth recording.** The first closure pass ran `git log --all -- <path>`
+and got **0 commits for all three paths** — a reassuring zero that was **false**. This namespace is
+merge-heavy, so path-limited history is simplified away unless `--full-history` is passed; with it,
+all three paths resolve to **22 commits each** and §7.1's numbers are confirmed. The zeros were
+discarded, not reported.
+
+### 35.4 Runtime dependency on any of the four — analysed, not assumed
+
+| Question | Answer | Level |
+|---|---|---|
+| Does any source, script, build step, compose file or test read `.tmp-w4f-*`? | **No** — `git grep -I -l 'tmp-w4f'` over `*.ts *.tsx *.js *.cjs *.mjs *.json *.yaml *.yml *.sh *.cmd` returns **0 files** | verified in source |
+| Does anything read `ERP_Complete_v1.xml`? | **No** — same grep pattern for that name: **0 files**. Only `.gitignore:122` and report prose mention it | verified in source |
+| Does anything read `apps/web/qa-w3-close.js`? | **No** — **0 files** | verified in source |
+| Are they inputs to the built images? | **No** — they are ignored and never copied into any image; §14/§15 list what the images contain, read from the images themselves | verified in docker |
+| Is the XML being held open by a running process right now? | **NOT_VERIFIED as an OS-level fact** — open-handle enumeration is not available on this workstation. What *is* verified: nothing in the tree reads it, and its `LastWriteTime` still reads **2026-10-29T22:39:38**, i.e. no run since this mission began has touched it | verified locally (mtime) / not verified (handles) |
+| Would removing all four change any behaviour? | **No.** The only readers would be the application, a build or a test, and none exists; the two sensitive blobs were never on a branch, so no checkout could miss them either | verified in source + Git |
+
+### 35.5 Cleanup authorization — what is *not* authorized, and the exact manifest to approve
+
+**Status: `PENDING_OWNER_APPROVAL` (R-10), unchanged. Has any cleanup been performed without approval?
+NO.** Re-verified in this session: both `.tmp-w4f-*` files still exist, `ERP_Complete_v1.xml` still
+exists, `qa-w3-close.js` still exists, the checkpoint namespace still holds **111** refs, and no
+`git gc`, `git prune`, reflog expiry or history rewrite was run.
+
+The manifest asks for **four separable decisions**, because these are four different operations and
+approving one is not approving the rest:
+
+| # | Decision the owner is asked for | Exact target | Effect | Recovery |
+|---|---|---|---|---|
+| **A** | delete the two ignored **files** on disk | `.tmp-w4f-keyset.json`, `.tmp-w4f-campaign.env` | removes the workstation copies of the campaign JWK set and its PEM-bearing env file | **none** — the content is not reproducible |
+| **B** | delete **12 Git refs** in the checkpoint namespace | the 12 refs listed in §35.3 | the two sensitive blobs become unreachable from any ref **and** those 12 session snapshots (121–264 tracked files each) are discarded | **none** for the snapshots; the blobs remain in the object DB until (D) |
+| **C** | delete the 86.7 MB local **file** | `ERP_Complete_v1.xml` (`565cab74…`) | removes today's document export, which is **not** the content in history | re-exportable from the source tree if the Repomix step is re-run |
+| **D** | run **object storage reclamation** after A–C | `git gc` / `git prune` / reflog expiry | finally drops the unreachable blobs from `.git`, as do the 3 historical XML revisions | **none** — this is the irreversible step, and it is *not* required to stop the material being reachable or shipped |
+
+Recommended order **only if the owner approves**: A → B → C → D, with a `git fsck` and a scanner
+re-run between B and D, then §32's exit test ("the 156 checkpoint-only findings disappear"). **None
+of A–D is authorized by this report, and none was performed.** Decisions B and D touch no ordinary
+branch and no shared history; decisions A and C touch only this workstation.
+
+### 35.6 The accepted staging release, re-inspected (not rebuilt)
+
+Nothing was recreated, redeployed or restarted. Read from the running stack (`f87-03-closure-staging.log`):
+
+| Item | Measured now | Matches §13–§16? |
+|---|---|---|
+| `aria864-web` | `cef099301186` · `aria864-web:rc4` (`sha256:192069f7…c06d8e`) · healthy, up ~1 h · `127.0.0.1:34000→3000` | **yes** — the corrected-copy image, unchanged |
+| `aria864-api` | `9f970d502add` · `aria864-api:rc3` (`sha256:60211139…d39175`) · healthy, up 9 h · `127.0.0.1:34001→3001` | **yes** — the release candidate (§14) |
+| edge, postgres, redis, rabbitmq, minio, mailpit | all **healthy**; every published port bound to **127.0.0.1** | **yes** — 8 of 8 healthy |
+| images retained | `rc1` `6223dc36…`, `rc1-recheck`, `rc2`, `api:rc1` all still present — **no historical image was overwritten** | **yes** |
+| volumes | `aria864_postgres_data_pgv`, `aria864_redis_data`, `aria864_rabbitmq_data`, `aria864_minio_data`, `aria864_mailpit_data` — **no production volume mounted** | **yes** |
+| database identity | `aria864-postgres`, database **`core_db`**, role **`aria_user`**, search path `"$user", public` | **yes** |
+| tenancy | **1** `Tenant` row, code **`aria864`** — the cross-tenant row-level denial therefore stays `NOT_VERIFIED` as a *coverage* boundary, not a failure | **yes** |
+| rows this phase left behind | `4` lead rows, **no duplicate email**; `admin864@aria.local` (`tokenVersion=5`) and `leastpriv87-…@aria-acceptance.test` (`tokenVersion=1`) both still present | **yes** |
+| audit trail, re-read with the **correct** pattern | `admin_bootstrap_completed` × 1, `login` × 5, `login_failed` × 3, `password_reset_requested` × 4, `password_reset_success` × 4 (17 rows) | **yes** — and the trap is worth naming: a probe looking for `admin.bootstrap%` (dots) returns **0**, the same class of error §18 already withdrew once |
+| production | no production container, volume, network or credential appears anywhere in the inspection | **yes** |
+
+**Independent re-verification of the dedupe claim (C-3 / R-7) from the database rather than the HTTP
+log:** the two submissions of one identity (`scopea-dup-…`) produced **one** row, the second identity
+(`scopea-other-…`) one row, and the per-email uniqueness query returns **`none`** as violating rows.
+
+**F-87-02 preserved, re-measured on the deployed artifact** — `/product` through the edge: HTTP **200**,
+49,548 bytes, positive control «پلتفرم» **40**, منابع انسانی **3**, پرسنلی **2**, مرخصی **2**,
+مکاتبات **5**, دبیرخانه **3**, plus `dir="rtl"` and Vazirmatn. **Identical to the numbers §19.1
+recorded**, so the page that was corrected is still the page that is served, and no web image was
+rebuilt for this session because no public source changed.
+
+### 35.7 The condition matrix, updated at closure
+
+Definitions are §34's, unchanged; only the status column moves.
+
+| # | Condition (as defined in §34) | Owner | Exit test | Status at this closure | Level |
+|---|---|---|---|---|---|
+| **C-1** | workstation purge of the checkpoint refs and the ignored key files, then re-run the scanner | operator | the 156 checkpoint-only findings disappear | **`PENDING_OWNER_APPROVAL`** — manifest itemised into A/B/C/D in §35.5; **nothing deleted** | pending owner approval |
+| **C-2** | close F-87-02 (name HR and correspondence in the public copy) | product/content | keyword probe returns hits for both | **CLOSED** (§19.1) — and **still** returning hits on the deployed artifact (§35.6) | verified through staging HTTP |
+| **C-3** | measure duplicate handling inside the dedupe window at runtime | API | a spaced-out pair yields exactly one row | **CLOSED** (§20.1) — **re-verified in the database** at closure (§35.6) | verified against a staging database |
+| **C-4** | exercise the runtime **403** path with a least-privilege account | API | a 403 (not a 401) from a real session | **CLOSED** (§18.1); the account it used is still present and intact (§35.6) | verified through staging HTTP + staging database |
+| **C-5** | run the full API suite once on a quiet machine | engineering | only the documented NR-5 load artefact, or nothing | **CLOSED — exit test met**: 0 failed, 360 passed suites, 5,575 passed tests of 5,588 (§35.2) | verified locally (measured log) |
+| **C-6** | obtain the business approvals behind R-2 and R-3 | business | an approved price list / invitation flow | **OPEN — external**, unchanged; both restrictions remain server-enforced | requires commercial approval |
+| **C-7** | obtain explicit production authorization, then walk §29 | deployment | §29 items 1–18 signed and item 8 green | **OPEN — external**, unchanged; **no production deployment happened** | requires production authorization |
+| **C-8** | correct the stale expectation in `auth.service.spec.ts` (F-87-03 / R-11) | engineering | `npm test` green on a quiet machine | **CLOSED** — expectation corrected, focused set 284/284, full suite 0 failed (§35.1, §35.2) | verified locally + verified in source |
+
+### 35.8 What remains for the owner and for other parties — exactly three things
+
+1. **Owner (technical):** the four separable cleanup decisions A–D in §35.5. Until they are taken, the
+   material stays where it is: real, inactive, off-branch, off-image, off-remote, on this workstation.
+2. **Business:** the price list behind R-2 and the invitation/tenant-membership flow behind R-3. Both
+   features stay **server-enforced off** in the meantime (`503 PRICING_DISABLED`, `403` for
+   registration).
+3. **Deployment authority:** the production authorization behind C-7. §29 is prepared and unexecuted,
+   and this report grants no such authorization.
+
+Nothing else is outstanding on the technical side, and **no new phase is required to reach this
+state**: the remaining items are permissions, not work.
+
+### 35.9 Final acceptance matrix for Scope A
+
+| Finding | Final status | Evidence / level |
+|---|---|---|
+| **F-87-03** — Token version assertion | **VERIFIED** (corrected) | §35.1 — expectation now `ver: 7`, enforced through `apply()`; verified in source + verified locally |
+| **C-8** — Token Revocation regression | **VERIFIED** | §35.2 — focused set 12/12 suites, 284/284 tests; full suite 0 failed |
+| **C-1 / R-10** — Sensitive-artifact cleanup | **`PENDING_OWNER_APPROVAL`** (targets itemised A–D) | §35.3, §35.5 — nothing deleted; verified in Git history + locally |
+| **F-87-02** — HR/correspondence presentation | **VERIFIED** | §19.1 and re-measured §35.6 — verified through staging HTTP |
+| **Duplicate Lead Intake** | **VERIFIED** | §20.1 and re-verified §35.6 — verified against a staging database |
+| **Permission 403** | **VERIFIED** | §18.1 — verified through staging HTTP (403, with 401/200 controls) |
+| **Authenticated 200** | **VERIFIED** | §18 — `/auth/me`, `/users/directory`, `/rbac/roles`, `/rbac/permissions` |
+| **Full API suite** | **PASS** — 0 failed, 360 passed suites, 5,575 passed of 5,588 tests, 13 skipped, 215.1 s (final tree) | §35.2 — verified locally (measured log) |
+| **Staging health** | **VERIFIED** — 8/8 healthy, loopback-only, running the release candidate | §35.6 — verified in docker |
+| **Public pricing** | **`RELEASE_RESTRICTED`** — `503 PRICING_DISABLED`, decided before any database read | §23 |
+| **Public registration** | **`RELEASE_RESTRICTED`** — `403`, including for `role: SUPER_ADMIN` | §22 |
+| **Production deployment** | **`REQUIRES_PRODUCTION_AUTHORIZATION`** — not performed, not attempted | §29, §35.8 |
+| Cross-tenant row-level denial | **`NOT_VERIFIED`** — coverage boundary: the deployment holds exactly one tenant | §18.1, §35.6 |
+| Browser-level layout / responsive | **`NOT_VERIFIED`** — verification gap (R-4); artifact-level RTL accepted | §24 |
+
+### 35.10 The fifteen closure questions, answered
+
+1. **Does F-87-03 pass?** **Yes** — the corrected assertion passes alone, and inside a full green run
+   (§35.1, §35.2).
+2. **Does the Token Revocation implementation preserve the intended dead-version boundary?**
+   **Yes** — the deny-set keeps the **highest dead** version (`revokedThrough = committed − 1`) and the
+   comparison stays `ver <= entry.ver`; the cold path's "durable version ahead of the token" rule
+   agrees with it, and neither was modified.
+3. **Does a new legitimate token remain accepted?** **Yes** — after an act that takes the row to 7 or 8,
+   the version the act created is **not** in the deny-set (`isRevoked(7) === false` after a row of 7;
+   `isRevoked(8) === false` after a row of 8), so the next login's token works. This is the property
+   the corrected test now enforces through `apply()`.
+4. **Are old revoked tokens rejected?** **Yes** — every version at or below the deny level is refused
+   (`isRevoked` → `token-revoked`), re-asserted in the corrected test and in the guard/gateway suites.
+5. **Did the API regression run complete, and what was its result?** **Yes, once on the final tree:**
+   `0 failed`, `1 skipped, 360 passed, 360 of 361` suites; `13 skipped, 5,575 passed, 5,588` tests;
+   `215.149 s`. The run was repeated after the last source edit (a one-line split) so that the green
+   result describes exactly the committed file — the counts are identical to the first post-correction
+   run (§35.2).
+6. **Are the four sensitive cleanup targets individually identified?** **Yes** — by content hash, size
+   and mtime, not by name (§35.3).
+7. **Is their Git reachability understood?** **Yes** — 22 commits per path; **12 of the 111** checkpoint
+   refs are the complete reachability path to the two blobs; **0** branch commits; the snapshot cost of
+   those refs is stated (§35.3).
+8. **Is the local XML file distinguished from the historical Git objects?** **Yes** — the file on disk
+   (`565cab74…`, 86,732,925 B) is **not in the object database at all**; history instead holds
+   **three** older revisions (`25e8cff1…`, `ee8a4191…`, `2a711b5d…`), so the purge retires two
+   different copies and both steps are needed (§35.3).
+9. **Is any runtime dependency on these files present?** **No** — 0 code readers for all three names,
+   not copied into any image, never on a branch; the only honest gap is OS-level open-handle
+   enumeration, which is unavailable here and is stated as such (§35.4).
+10. **Has any cleanup been performed without approval?** **NO** — files present, 111 refs intact, no
+    `gc`/`prune`/reflog expiry/history rewrite (§35.5).
+11. **Are F-87-02 and the public module descriptions still correct?** **Yes** — re-measured on the
+    deployed artifact with a positive control and identical to §19.1 (§35.6).
+12. **Is the accepted staging stack still healthy?** **Yes** — the same containers and image digests,
+    8/8 healthy, loopback-bound ports, the same database and volumes, production absent (§35.6).
+13. **Are pricing and registration restrictions preserved?** **Yes** — both remain server-enforced
+    (`503 PRICING_DISABLED`; `403` for registration, including the privileged variant) (§22, §23).
+14. **Is the latest report updated and committed?** **Yes** — this section and the status rows it
+    supersedes are in the closure commit named in this report's header: two files, nothing else, and the
+    four `PHASE_A_*` deletions stay out of it.
+15. **Is Scope A still eligible for an explicitly authorized production deployment?** **Yes, subject to
+    C-1, C-6 and C-7** — no unresolved Critical or High issue remains in the artifact; the open items
+    are one owner-controlled local cleanup and two external authorizations (§35.11).
+
+### 35.11 Final Scope A closure decision
+
+# CONDITIONAL GO FOR SCOPE A — conditions reduced to three, none of them a defect in the artifact
+
+**Why GO is not available yet.** Three items stand between this release and an unconditional GO, and
+none of them is something this project can repair by itself:
+
+1. **C-1 / R-10** — the workstation key-material purge is a **decision**, not work. The material is
+   real but inactive, is on no branch, in no image and on no remote, and its only copies are this
+   workstation's disk and this `.git`'s checkpoint namespace. The manifest (§35.5) is now precise
+   enough to approve or reject **item by item**.
+2. **C-6** — the business approvals behind R-2 (pricing) and R-3 (registration).
+3. **C-7** — the production authorization, which this report explicitly does **not** grant.
+
+**Why it is a GO and not a NO-GO.** Every condition of the NO-GO branch was checked and none holds:
+Token Revocation is intact and now test-enforced **at the wire boundary**; no active exposed credential
+exists in a deployable artifact or an operational service; authentication and authorization pass (the
+401 → 403 → 200 ladder, with controls); tenant isolation shows no failure; Lead Intake works and
+deduplicates; staging is healthy; and the one deterministic red test that existed at the previous
+closure is **fixed** — with the full suite green on **the same 361 suites and 5,588 tests** as the run
+that found it.
+
+**No production deployment was performed. No production resource was modified. No numbered phase was
+created. No file, ref, image, container, database row or credential was deleted, rotated or replaced.**
+The technical file on Scope A is closed; what remains is three permissions.
 

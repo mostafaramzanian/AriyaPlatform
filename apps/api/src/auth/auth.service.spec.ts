@@ -723,9 +723,17 @@ describe('AuthService', () => {
  * ALSO publish `platform.revocation@v1` so the deny-set hears within the TTL window.
  * The publish is asserted on the publisher double — what the contract demands is
  * "the exact vocabulary on the right routing key", not a broker.
+ *
+ * F-87-03 (regression pin, corrected at the Scope A closure): the `ver` this event carries is the
+ * HIGHEST DEAD version — the version the durable write just superseded — and NOT the version it
+ * created. Every enforcement point reads it that way: `TokenRevocationRegistry.isRevoked` is
+ * "at or below" (`ver <= entry.ver`), and `CorePrincipalStatusAuthority` calls a token revoked only
+ * when the durable `tokenVersion` is AHEAD of the token's own. Naming the live version therefore
+ * denies the very token the user receives by authenticating again — the defect `36376af` fixed in
+ * the producer. This test carried the pre-fix expectation until the closure corrected it.
  */
 describe('incrementTokenVersion — the platform.revocation@v1 emission', () => {
-  it('publishes the revocation event AFTER the version bump, with the committed ver', async () => {
+  it('publishes the revocation event AFTER the version bump, naming the highest DEAD version', async () => {
     const publisher = moduleRef.get(NotificationPublisher);
     (prisma.user.update as jest.Mock).mockResolvedValue({
       tokenVersion: 8,
@@ -740,15 +748,31 @@ describe('incrementTokenVersion — the platform.revocation@v1 emission', () => 
       data: { tokenVersion: { increment: 1 } },
       select: { tokenVersion: true, tenantId: true },
     });
+    // The durable write took the row to 8, so the tokens this act revokes are the ones minted
+    // BEFORE it — they carry 7 — and 7 is what the other processes must be told.
     expect(publisher.publish).toHaveBeenCalledWith(
       'platform.revocation',
       expect.objectContaining({
         contract: 'platform.revocation@v1',
         userId: 'user-1',
-        ver: 8,
+        ver: 7,
         tid: 'tenant-1',
       })
     );
+
+    // The wire value is asserted, then ENFORCED: the exact payload handed to the publisher is fed
+    // to the deny-set the way a cross-process feed feeds it (`apply`), and the verifier's question
+    // is asked of the result. The versions this act superseded are dead; the version it created —
+    // the one `login` mints from the committed row on the next legitimate login — is accepted.
+    const publishMock = publisher.publish as unknown as jest.Mock;
+    const [routingKey, publishedEvent] = publishMock.mock.calls[0];
+    const registry = new InMemoryRevocationRegistry(300);
+
+    expect(routingKey).toBe('platform.revocation');
+    expect(registry.apply(publishedEvent)).toBe('applied');
+    expect(registry.isRevoked('user-1', 6)).toBe(true);
+    expect(registry.isRevoked('user-1', 7)).toBe(true);
+    expect(registry.isRevoked('user-1', 8)).toBe(false);
   });
 
   it('emits NO event for a tenant-less user — the contract cannot name it', async () => {
