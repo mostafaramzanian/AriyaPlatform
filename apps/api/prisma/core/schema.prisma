@@ -1113,6 +1113,10 @@ model Survey {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  /// Phase 4: soft delete — drafts only. Non-null = in Trash, excluded from the
+  /// register/list; restored by clearing the column.
+  deletedAt DateTime?
+
   createdBy User @relation("SurveyCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   questions SurveyQuestion[]
@@ -1241,6 +1245,31 @@ model SurveyAnswer {
   @@index([questionId, optionId])
 }
 
+// Centralized Recycle Bin registry (Phase 4). entityType+entityId is a logical
+// reference only — cross-database records (correspondence_db letters) cannot FK
+// here — so service handlers MUST existence-check the live row in the owning
+// module before every list/restore/purge. The unique pair guarantees a single
+// active trash record per entity; snapshot keeps only non-sensitive display
+// fields (title/deletedBy name).
+model TrashItem {
+  id          String   @id @default(uuid())
+  entityType  String   /// 'SURVEY_DRAFT' | 'CORRESPONDENCE_DRAFT' | 'REMINDER'
+  entityId    String
+  tenantId    String?
+  title       String
+  deletedById String
+  reason      String?
+  deletedAt   DateTime @default(now())
+  /// Filled when the cleanup job or an admin permanently removes the entity —
+  /// a purged row can NEVER be restored.
+  purgedAt    DateTime?
+
+  @@unique([entityType, entityId])
+  @@index([tenantId, deletedAt(sort: Desc)])
+  /// Serves the retention sweep: WHERE purgedAt IS NULL AND deletedAt <= cutoff.
+  @@index([purgedAt, deletedAt])
+}
+
 // ============================================================================
 // Phase 49I: Personal Reminders (Calendar).
 //
@@ -1314,6 +1343,9 @@ model Reminder {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  /// Phase 4: soft delete. Non-null = in Trash, skipped by the dispatcher.
+  deletedAt DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

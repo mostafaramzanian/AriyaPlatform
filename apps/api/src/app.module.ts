@@ -27,6 +27,7 @@ import { RolesGuard } from './auth/rbac/guards/roles.guard';
 import { BlogModule } from './modules/cms/blog/blog.module';
 import { MediaModule } from './modules/cms/media/media.module';
 import { SurveysModule } from './surveys/surveys.module';
+import { TrashModule } from './trash/trash.module';
 import { CalendarModule } from './calendar/calendar.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { SupportModule } from './support/support.module';
@@ -158,6 +159,7 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     MessagingModule,
     SupportModule,
     SurveysModule,
+    TrashModule,
     SearchModule,
     PreferencesModule,
     IntegrationsModule,

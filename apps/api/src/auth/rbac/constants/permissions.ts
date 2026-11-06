@@ -160,6 +160,11 @@ export const Permissions = {
   ADMIN_SURVEYS_MANAGE: 'admin.surveys.manage',
   ADMIN_SURVEYS_RESULTS: 'admin.surveys.results',
 
+  // Phase 4 — tenant-wide management of eligible Survey and Reminder trash.
+  // Correspondence visibility and restoration remain strictly owner-only.
+  // This permission authorizes no permanent deletion or purge.
+  ADMIN_TRASH_MANAGE: 'admin.trash.manage',
+
   // Correspondence / Official Letters (Phase 50)
   //
   // THREE permissions, and the personal workflow is deliberately gated by NONE of
@@ -552,6 +557,7 @@ export const PermissionToDomain = {
 
   [Permissions.ADMIN_SURVEYS_MANAGE]: 'ADMIN',
   [Permissions.ADMIN_SURVEYS_RESULTS]: 'ADMIN',
+  [Permissions.ADMIN_TRASH_MANAGE]: 'ADMIN',
 
   [Permissions.CORRESPONDENCE_MANAGE]: 'CORRESPONDENCE',
   [Permissions.CORRESPONDENCE_CONFIDENTIAL_READ]: 'CORRESPONDENCE',
@@ -668,6 +674,7 @@ export const PermissionsByDomain = {
     // Surveys
     Permissions.ADMIN_SURVEYS_MANAGE,
     Permissions.ADMIN_SURVEYS_RESULTS,
+    Permissions.ADMIN_TRASH_MANAGE,
     // AI provider configuration
     Permissions.ADMIN_AI_MANAGE,
     Permissions.ADMIN_AI_READ,
