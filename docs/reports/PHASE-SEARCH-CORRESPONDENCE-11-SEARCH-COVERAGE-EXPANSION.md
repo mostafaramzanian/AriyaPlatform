@@ -4,8 +4,9 @@
 
 | Item | Value |
 | --- | --- |
-| Worktree | `E:\Ariya-Dev\.tmp-p11-wt` (detached at the verified release commit) |
-| Baseline commit | `ed590e4` — `docs(correspondence): record the Phase 10C report commit hash` |
+| Worktree | `E:\Ariya-Dev\.tmp-p11-wt` — established detached at the verified release commit, now on `release/correspondence-search-11` (§12.4) |
+| Baseline commit | `ed590e4` — `docs(correspondence): record the Phase 10C report commit hash` (tip of `release/correspondence-search-10a`) |
+| Phase commit | **`c1a7405`** on `release/correspondence-search-11` — 8 files, +1303 / −22 |
 | Search source | `correspondence.letter` (UNCHANGED key, route template, weight class, entitlement declaration, identifier formats) |
 | New passage family | `${letterId}#d` — the OFFICIAL LETTER DATE (family 5 of 5) |
 | Module | `apps/api/src/modules/correspondence` + `apps/api/scripts/reconcile-correspondence-letter-search.ts` |
@@ -80,6 +81,12 @@ file:
 
 Both are recorded because a reader reproducing this phase will meet the same two walls, and because "it typechecked" is
 not evidence if the typechecker could not resolve the generated client.
+
+**Both worktrees are left in place on purpose** (`.tmp-p11-wt` for this phase, `.tmp-p11-base` for the baseline
+comparison in §10.3) — the repository already keeps several such scratch worktrees. They were NOT deleted, and that is a
+deliberate safety decision rather than an oversight: each contains a junction into the SHARED `E:\Ariya-Dev\node_modules`,
+and a recursive delete that follows a junction destroys the target's contents. Leaving two gitignored scratch trees is
+the cheap option; deleting the repository's dependency tree is not.
 
 ---
 
@@ -570,10 +577,16 @@ tree's status.)
 ### 12.4 Commit
 
 ```
-branch/ref : detached HEAD of the worktree, committed onto no branch (the phase's changes are delivered as a commit
-             whose hash is recorded below)
-message    : feat(correspondence): make the official letter date searchable (PHASE SEARCH-CORRESPONDENCE-11)
+ref       : release/correspondence-search-11   (created AT this phase's baseline ed590e4, advanced by this commit)
+commit    : c1a7405
+message   : feat(correspondence): make the official letter date searchable (PHASE SEARCH-CORRESPONDENCE-11)
+files     : 8 changed, 1303 insertions(+), 22 deletions(-)
 ```
+
+`release/correspondence-search-10a` — the pending-release artifact awaiting production authorization (PHASE
+SEARCH-CORRESPONDENCE-10C) — was NOT moved and NOT touched: its tip is still `ed590e4`. This phase's commit was made on
+a NEW branch off that commit, so the deferred release artifact is exactly as it was found, and this phase's work is
+durable and reviewable without asserting anything about that pending decision.
 
 ---
 
