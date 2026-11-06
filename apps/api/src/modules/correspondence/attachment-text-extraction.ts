@@ -71,6 +71,14 @@ import {
   isPdfMimeType,
   type PdfExtractionFailure,
 } from './pdf-text-extraction';
+import {
+  DOCX_EXTRACTION_FAILURES,
+  DOCX_MIME_TYPE,
+  MAX_DOCX_CONTENT_BYTES,
+  isDocxMimeType,
+  type DocxExtractionFailure,
+} from './docx-extraction-contract';
+import { extractDocxText } from './docx-text-extraction';
 
 /**
  * The accepted MIME types, and they are the ROUTE'S OWN strings.
@@ -87,6 +95,11 @@ export const SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES: ReadonlySet<string> = new 
   // second one because the pipeline must agree with itself: "may this be attempted" and "is this still eligible at
   // authorization time" are one question with one answer.
   PDF_MIME_TYPE,
+  // PHASE SEARCH-CORRESPONDENCE-6. The same reasoning, one format later: the route already accepts `.docx`, and what
+  // changed is that this phase can READ it — its document text, through the isolated package and XML readers in
+  // `docx-text-extraction.ts`. It joins the SAME set for the SAME reason: "may this be attempted" and "is this still
+  // eligible at authorization time" must remain one question with one answer.
+  DOCX_MIME_TYPE,
 ]);
 
 /**
@@ -119,7 +132,14 @@ export const MAX_ATTACHMENT_CONTENT_BYTES = 512 * 1024;
  * process hold an object the storage contract forbids.
  */
 export function attachmentContentByteCeiling(mimeType: string | null | undefined): number {
-  return isPdfMimeType(mimeType) ? MAX_PDF_CONTENT_BYTES : MAX_ATTACHMENT_CONTENT_BYTES;
+  if (isPdfMimeType(mimeType)) return MAX_PDF_CONTENT_BYTES;
+  // PHASE SEARCH-CORRESPONDENCE-6: a DOCX is a compressed package whose XML repeats every element name around every
+  // run of text, so the same letter costs more bytes than a PDF and far more than a `.txt`. Its ceiling is 3 MiB —
+  // derived in `docx-extraction-contract.ts` from the storage read bound rather than from taste — and it is applied by
+  // THIS function so that projection time and authorization time cannot disagree.
+  if (isDocxMimeType(mimeType)) return MAX_DOCX_CONTENT_BYTES;
+
+  return MAX_ATTACHMENT_CONTENT_BYTES;
 }
 
 /**
@@ -203,6 +223,46 @@ export const ATTACHMENT_CONTENT_SKIP_REASONS = {
   pdf_signature_missing: 'pdf_signature_missing',
   /** The object is larger than the ceiling that applies to its type. */
   pdf_size_limit_exceeded: 'pdf_size_limit_exceeded',
+  /*
+   * PHASE SEARCH-CORRESPONDENCE-6: the DOCX family's own states, in the SAME vocabulary for the same reason.
+   *
+   * Each name is the fact an operator has to act on, and several exist precisely because MERGING them would hide that
+   * fact: `docx_macro_enabled` is a policy refusal, `docx_ole_container` is a format this repository never claimed to
+   * read, `docx_encrypted` is a password, `docx_package_invalid` is a corrupt or hostile container, and
+   * `docx_entry_rejected` is an entry the package policy refused. "It did not work" is not an operator message.
+   */
+  /** The package declares executable content, or carries a VBA project. A policy refusal, not a parse failure. */
+  docx_macro_enabled: 'docx_macro_enabled',
+  /**
+   * An OLE compound file — a legacy `.doc`, or an encrypted Office package.
+   *
+   * Reported through `encrypted_or_password_protected` rather than as its own reason, because the two are the same
+   * bytes and this phase cannot tell them apart without a key it does not hold. `DOCX_FAILURE_SKIP_REASONS` below is
+   * where that decision lives.
+   */
+  docx_ole_container: 'docx_ole_container',
+  /** An OPC package whose entries are encrypted. */
+  docx_encrypted: 'docx_encrypted',
+  /** The ZIP container is broken or hostile: no end record, a truncated directory, a CRC that does not match. */
+  docx_package_invalid: 'docx_package_invalid',
+  /** An entry violates the package policy: a traversal, a duplicate, an oversized or an over-expanding entry. */
+  docx_entry_rejected: 'docx_entry_rejected',
+  /** A structure this phase deliberately does not read: ZIP64, an unknown compression method, a CDATA section. */
+  docx_unsupported_feature: 'docx_unsupported_feature',
+  /** A required OOXML part is absent: the content-type map, the package relationships, or the main document. */
+  docx_part_missing: 'docx_part_missing',
+  /** The main document part is not declared as the wordprocessingml main type. */
+  docx_content_type_invalid: 'docx_content_type_invalid',
+  /** A part that had to be read is not well-formed XML, or carries a DTD. */
+  docx_xml_invalid: 'docx_xml_invalid',
+  /** The document was read completely and carries no readable text: every paragraph hidden, deleted or empty. */
+  docx_no_text: 'docx_no_text',
+  /** The parse did not finish inside its budget; the thread was terminated. */
+  docx_parser_timeout: 'docx_parser_timeout',
+  /** The parser thread died under its declared heap or stack before it answered. */
+  docx_parser_resource_limit: 'docx_parser_resource_limit',
+  /** The parser could not be started, or answered with a shape the extractor does not accept. */
+  docx_parser_internal_error: 'docx_parser_internal_error',
 } as const;
 
 /**
@@ -220,23 +280,83 @@ export const ATTACHMENT_CONTENT_SKIP_REASONS = {
  *   * `pdf_size_limit_exceeded` maps onto the shared `size_limit_exceeded`, so an operator sees ONE reason for "too
  *     big", whatever the format.
  */
-export const PDF_FAILURE_SKIP_REASONS: Readonly<Record<PdfExtractionFailure, AttachmentContentSkipReason>> = {
+export const PDF_FAILURE_SKIP_REASONS: Readonly<
+  Record<PdfExtractionFailure, AttachmentContentSkipReason>
+> = {
   [PDF_EXTRACTION_FAILURES.pdf_encrypted]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_encrypted,
-  [PDF_EXTRACTION_FAILURES.pdf_structural_invalid]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_structural_invalid,
+  [PDF_EXTRACTION_FAILURES.pdf_structural_invalid]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_structural_invalid,
   [PDF_EXTRACTION_FAILURES.pdf_no_text_layer]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_no_text_layer,
-  [PDF_EXTRACTION_FAILURES.pdf_page_limit_exceeded]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_page_limit_exceeded,
+  [PDF_EXTRACTION_FAILURES.pdf_page_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_page_limit_exceeded,
   [PDF_EXTRACTION_FAILURES.pdf_text_item_limit_exceeded]:
     ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_item_limit_exceeded,
-  [PDF_EXTRACTION_FAILURES.pdf_text_limit_exceeded]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_limit_exceeded,
+  [PDF_EXTRACTION_FAILURES.pdf_text_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_limit_exceeded,
   [PDF_EXTRACTION_FAILURES.pdf_parser_timeout]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_timeout,
   [PDF_EXTRACTION_FAILURES.pdf_parser_resource_limit]:
     ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_resource_limit,
-  [PDF_EXTRACTION_FAILURES.pdf_unsupported_feature]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_unsupported_feature,
+  [PDF_EXTRACTION_FAILURES.pdf_unsupported_feature]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_unsupported_feature,
   [PDF_EXTRACTION_FAILURES.pdf_parser_internal_error]:
     ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_internal_error,
   [PDF_EXTRACTION_FAILURES.pdf_type_conflict]: ATTACHMENT_CONTENT_SKIP_REASONS.mime_mismatch,
-  [PDF_EXTRACTION_FAILURES.pdf_signature_missing]: ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature,
-  [PDF_EXTRACTION_FAILURES.pdf_size_limit_exceeded]: ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded,
+  [PDF_EXTRACTION_FAILURES.pdf_signature_missing]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature,
+  [PDF_EXTRACTION_FAILURES.pdf_size_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded,
+};
+
+/**
+ * THE ONE TRANSLATION FROM DOCX CODES TO OPERATOR REASONS — a total map, so adding a code without deciding what an
+ * operator should see is a compile error rather than a silent `undefined` in a log line.
+ *
+ * FOUR MAPPINGS ARE NOT ONE-TO-ONE, and each is deliberate:
+ *
+ *   * `docx_parser_timeout` and `docx_parser_resource_limit` describe the ATTEMPT, not the file, and keep their own
+ *     reasons so the projection can treat them as TRANSIENT — a budget that expired on a loaded machine must not
+ *     withdraw a projection that is still correct.
+ *   * `docx_type_conflict` maps onto `mime_mismatch` and `docx_signature_missing` onto `invalid_signature`, because
+ *     those are the two facts the existing vocabulary already names: the declaration and the bytes disagree.
+ *   * `docx_ole_container` maps onto `encrypted_or_password_protected`, because a legacy `.doc` and a password-protected
+ *     package are the SAME BYTES. Reporting them as one reason is honest: this phase can tell the file is one of the
+ *     two and cannot tell which without a key it does not hold.
+ *   * `docx_size_limit_exceeded` maps onto the shared `size_limit_exceeded` and `docx_limit_exceeded` onto
+ *     `passage_limit_exceeded`, so an operator sees ONE reason for "too big" and one for "too much text", whatever the
+ *     format. A document over the character ceiling is one the passage family cannot represent — the same product fact
+ *     the text path reports.
+ */
+export const DOCX_FAILURE_SKIP_REASONS: Readonly<
+  Record<DocxExtractionFailure, AttachmentContentSkipReason>
+> = {
+  [DOCX_EXTRACTION_FAILURES.docx_macro_enabled]: ATTACHMENT_CONTENT_SKIP_REASONS.docx_macro_enabled,
+  [DOCX_EXTRACTION_FAILURES.docx_ole_container]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.encrypted_or_password_protected,
+  [DOCX_EXTRACTION_FAILURES.docx_encrypted]: ATTACHMENT_CONTENT_SKIP_REASONS.docx_encrypted,
+  [DOCX_EXTRACTION_FAILURES.docx_type_conflict]: ATTACHMENT_CONTENT_SKIP_REASONS.mime_mismatch,
+  [DOCX_EXTRACTION_FAILURES.docx_signature_missing]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature,
+  [DOCX_EXTRACTION_FAILURES.docx_size_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded,
+  [DOCX_EXTRACTION_FAILURES.docx_package_invalid]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_package_invalid,
+  [DOCX_EXTRACTION_FAILURES.docx_entry_rejected]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_entry_rejected,
+  [DOCX_EXTRACTION_FAILURES.docx_unsupported_feature]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_unsupported_feature,
+  [DOCX_EXTRACTION_FAILURES.docx_part_missing]: ATTACHMENT_CONTENT_SKIP_REASONS.docx_part_missing,
+  [DOCX_EXTRACTION_FAILURES.docx_content_type_invalid]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_content_type_invalid,
+  [DOCX_EXTRACTION_FAILURES.docx_xml_invalid]: ATTACHMENT_CONTENT_SKIP_REASONS.docx_xml_invalid,
+  [DOCX_EXTRACTION_FAILURES.docx_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded,
+  [DOCX_EXTRACTION_FAILURES.docx_no_text]: ATTACHMENT_CONTENT_SKIP_REASONS.docx_no_text,
+  [DOCX_EXTRACTION_FAILURES.docx_parser_timeout]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_parser_timeout,
+  [DOCX_EXTRACTION_FAILURES.docx_parser_resource_limit]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_parser_resource_limit,
+  [DOCX_EXTRACTION_FAILURES.docx_parser_internal_error]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_parser_internal_error,
 };
 
 export type AttachmentContentSkipReason =
@@ -591,6 +711,10 @@ export async function extractAttachmentContent(
     return extractPdfAttachmentContent(request);
   }
 
+  if (eligibility.mimeType === DOCX_MIME_TYPE) {
+    return extractDocxAttachmentContent(request);
+  }
+
   return extractTextAttachmentContent(request.bytes);
 }
 
@@ -651,6 +775,49 @@ async function extractPdfAttachmentContent(
 
   if (text.length > MAX_ATTACHMENT_CONTENT_CHARS) {
     return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_limit_exceeded };
+  }
+
+  return { extracted: true, text };
+}
+
+/**
+ * The DOCX family, through the isolated package and XML readers — and through the SAME normalizer and the SAME ceilings.
+ *
+ * THE ORDER OF OPERATIONS IS THE POINT, exactly as on the PDF path. The readers return the document's own characters;
+ * this function then hands them to `normalizeExtractedAttachmentText`, so a phrase reads the same way whether it came
+ * from a `.txt` upload, a letter body, a PDF or a `.docx`. A second normalizer here would be a second answer to "what is
+ * a word", and the symptom would be indexed text nobody can find.
+ *
+ * WHAT THE READERS ALREADY DECIDED, AND WHY IT IS RE-CHECKED. `docx_text_extraction` refuses a document with no readable
+ * text and one over the character ceiling, so the two branches below are defence in depth: they exist so that a change
+ * to the reader cannot make this function return `extracted: true` with nothing, or with more text than the passage
+ * family can represent. The reasons differ from the text path on purpose — `docx_no_text` tells an operator "this letter
+ * is empty, or everything in it is hidden or deleted", which `empty_document` would not.
+ *
+ * OVER THE CHARACTER CEILING IS A REFUSAL, NOT A TRUNCATION. There is no path here that returns a prefix of a document
+ * along with a claim of success: a `.docx` whose text does not fit is reported as `passage_limit_exceeded` and mints no
+ * passage, which is the difference between "we could not index this" and "we indexed the first part of this".
+ */
+async function extractDocxAttachmentContent(
+  request: AttachmentContentExtractionRequest
+): Promise<AttachmentContentExtraction> {
+  const result = await extractDocxText({
+    bytes: request.bytes,
+    mimeType: request.mimeType,
+  });
+
+  if (!result.extracted) {
+    return { extracted: false, reason: DOCX_FAILURE_SKIP_REASONS[result.failure] };
+  }
+
+  const text = normalizeExtractedAttachmentText(result.text);
+
+  if (text.length === 0) {
+    return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.docx_no_text };
+  }
+
+  if (text.length > MAX_ATTACHMENT_CONTENT_CHARS) {
+    return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded };
   }
 
   return { extracted: true, text };

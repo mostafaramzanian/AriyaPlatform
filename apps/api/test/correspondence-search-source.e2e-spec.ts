@@ -39,6 +39,7 @@ import { SearchSourceService } from '../src/platform/search-source/search-source
 import type { SearchResponseDto, SearchResultDto } from '../src/search/search.types';
 import { normalizeForQuery, ZWNJ } from '../src/search/persian-normalize';
 import { buildImageOnlyPdf, buildTextPdf } from './pdf-fixtures';
+import { DOCX_SENTINELS, buildCanonicalDocx } from './docx-fixtures';
 
 /**
  * PHASE SEARCH-CORRESPONDENCE-1: the Correspondence LETTER search source, end to end over REAL
@@ -2467,6 +2468,144 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         letterAttachmentPassageId(scannedDraft.id, scanned.id)
       );
     });
+
+    it('FINDS a token from the LAST CELL of the LAST TABLE of a real DOCX, and never the hidden ones', async () => {
+      /*
+       * PHASE SEARCH-CORRESPONDENCE-6: THE HEADLINE ACCEPTANCE, THROUGH THE PRODUCTION PATH.
+       *
+       * The `.docx` is built by the same fixture writer the unit specs use, uploaded through the module's OWN route into
+       * the REAL MinIO, extracted by the REAL package and XML readers in a worker thread, projected by the REAL lifecycle
+       * hook, and retrieved by the REAL `GET /search`. `DOCX_SENTINELS.LAST_TABLE_CELL` sits in the LAST CELL of the LAST
+       * ROW of a NESTED table at the END of the document, and appears in no subject, body, category or file name — so
+       * finding it is only possible if the package was opened, the main part resolved from its relationship, and the
+       * document walked COMPLETELY, through two tables and into the last cell of the second one.
+       *
+       * THE NEGATIVES ARE THE OTHER HALF OF THE ACCEPTANCE, and they are all in the SAME file: a hidden run, a hidden
+       * paragraph, a tracked deletion, a comment anchor, a field instruction, a text box, and — in the package itself — a
+       * header, a footnote, an embedded object and a hyperlink whose TARGET is a URL. Every one of those exists with its
+       * text in the bytes that were uploaded. None may appear in the index, because none is text a reader of the letter
+       * can see, and because a retracted or internal sentence that becomes findable is the failure this phase's whole
+       * partition exists to prevent.
+       */
+      const docxDraft = await createDraft(senderId, {
+        subject: `${SUBJECT_ATTACH} — پیوست جدولدار`,
+        category: 'مکاتبات اداری',
+      });
+      createdLetterIds.push(docxDraft.id);
+
+      const uploaded = await uploadFile(
+        docxDraft.id,
+        senderId,
+        'letter-with-nested-table.docx',
+        buildCanonicalDocx(),
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      );
+      await sendWithRecipient(docxDraft.id, senderId, 'docx-table');
+
+      // THE LAST CELL OF THE LAST TABLE IS REACHABLE BY THE REAL ENDPOINT.
+      const found = await search(DOCX_SENTINELS.LAST_TABLE_CELL, senderId);
+      expect(found.status).toBe(200);
+      expect(letterResults(found.body).map((result) => result.sourceId)).toContain(docxDraft.id);
+
+      // AND SO IS THE PARAGRAPH AT THE TOP OF THE LETTER, so the walk covered the whole document rather than its tail.
+      const opening = await search(DOCX_SENTINELS.BODY, senderId);
+      expect(letterResults(opening.body).map((result) => result.sourceId)).toContain(docxDraft.id);
+
+      // THE CONTENT FAMILY EXISTS FOR IT.
+      const contentRows = (await indexRows(docxDraft.id)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
+      expect(contentRows.length).toBeGreaterThan(0);
+
+      // NOTHING THE READER CANNOT SEE IS IN THE INDEXED BYTES, read back from the real `SearchDocument` rows.
+      //
+      // BOTH SIDES OF EVERY COMPARISON ARE NORMALIZED. The projection stores the text the SEARCH pipeline will match
+      // against — lower-cased, Persian digits folded — so comparing a raw sentinel against it would fail for the
+      // positive case and, worse, would make every negative case pass vacuously. `normalizeForQuery` is the same
+      // function the query path uses, which is what makes these assertions statements about what a user would find.
+      const indexed = contentRows.map((row) => row.searchText).join('\n');
+      expect(indexed).toContain(normalizeForQuery(DOCX_SENTINELS.LAST_TABLE_CELL));
+
+      for (const hidden of [
+        DOCX_SENTINELS.HIDDEN_RUN,
+        DOCX_SENTINELS.HIDDEN_PARAGRAPH,
+        DOCX_SENTINELS.DELETED_REVISION,
+        DOCX_SENTINELS.COMMENT,
+        DOCX_SENTINELS.FIELD_INSTRUCTION,
+        DOCX_SENTINELS.TEXT_BOX,
+        DOCX_SENTINELS.HEADER,
+        DOCX_SENTINELS.FOOTNOTE,
+        DOCX_SENTINELS.EMBEDDED,
+        DOCX_SENTINELS.HYPERLINK_TARGET,
+      ]) {
+        const normalizedHidden = normalizeForQuery(hidden);
+
+        // The guard against a vacuous pass: the token is long enough to be distinctive and its normalized form is not
+        // empty, so a `toContain` with the SAME input would be a real test — which is what makes the `not` meaningful.
+        expect(normalizedHidden.length).toBeGreaterThan(8);
+        expect(indexed).not.toContain(normalizedHidden);
+      }
+
+      // AND THE SEARCH ENDPOINT AGREES — a query for a hidden token finds no letter at all, not even this one.
+      for (const hidden of [
+        DOCX_SENTINELS.HIDDEN_RUN,
+        DOCX_SENTINELS.DELETED_REVISION,
+        DOCX_SENTINELS.COMMENT,
+        DOCX_SENTINELS.FIELD_INSTRUCTION,
+      ]) {
+        const hiddenSearch = await search(hidden, senderId);
+
+        expect(hiddenSearch.status).toBe(200);
+        expect(letterResults(hiddenSearch.body).map((result) => result.sourceId)).not.toContain(
+          docxDraft.id
+        );
+      }
+
+      // THE NAME PASSAGE STILL EXISTS, so the file is findable by its own name — the feature that must not regress.
+      expect((await indexRows(docxDraft.id)).map((row) => row.sourceId)).toContain(
+        letterAttachmentPassageId(docxDraft.id, uploaded.id)
+      );
+    }, 120_000);
+
+    it('refuses a macro-enabled DOCX package by name, and still indexes the file name', async () => {
+      // THE POLICY HALF OF THE ACCEPTANCE. The route accepts the type; the package declares a VBA project; the phase
+      // refuses it (`docx_macro_enabled`), mints NO content passage — the stronger statement, because there is nothing
+      // for a future authorization bug to authorize — and leaves the name passage exactly as it was.
+      const macroDraft = await createDraft(senderId, {
+        subject: `${SUBJECT_ATTACH} — ماکرو`,
+        category: 'مکاتبات اداری',
+      });
+      createdLetterIds.push(macroDraft.id);
+
+      const uploaded = await uploadFile(
+        macroDraft.id,
+        senderId,
+        'macro-enabled-policy-probe.docx',
+        buildCanonicalDocx({
+          extraParts: [{ name: 'word/vbaProject.bin', data: Buffer.from('macro', 'utf8') }],
+        }),
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      );
+      await sendWithRecipient(macroDraft.id, senderId, 'docx-macro');
+
+      const macroContentRows = (await indexRows(macroDraft.id)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
+      expect(macroContentRows).toHaveLength(0);
+
+      // The token in its last cell is therefore nowhere in the index.
+      const lastCell = await search(DOCX_SENTINELS.LAST_TABLE_CELL, senderId);
+      expect(letterResults(lastCell.body).map((result) => result.sourceId)).not.toContain(
+        macroDraft.id
+      );
+
+      // The NAME is still indexed, exactly as before this phase.
+      const byName = await search('macro-enabled-policy-probe', senderId);
+      expect(letterResults(byName.body).map((result) => result.sourceId)).toEqual([macroDraft.id]);
+      expect((await indexRows(macroDraft.id)).map((row) => row.sourceId)).toContain(
+        letterAttachmentPassageId(macroDraft.id, uploaded.id)
+      );
+    }, 120_000);
 
     it('withdraws the content family when the letter is trashed, and rebuilds it on restore', async () => {
       // A DRAFT, because the module's own soft-delete route is the draft route — this is the real lifecycle an

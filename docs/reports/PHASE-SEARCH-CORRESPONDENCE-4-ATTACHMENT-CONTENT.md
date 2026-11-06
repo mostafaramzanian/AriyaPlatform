@@ -72,7 +72,7 @@ matrix would have made it describe a system that no longer existed when it was w
 | `text/plain` | yes | yes | **yes** | **yes** | **yes** | no |
 | `text/csv` | yes | yes | **yes** | **yes** | **yes** | no |
 | `application/pdf` | yes | yes | **yes — text layer, since PHASE SEARCH-CORRESPONDENCE-5** | **yes** | **yes** | no |
-| `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (`.docx`) | yes | yes | no | no | no | no |
+| `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (`.docx`) | yes | yes | **yes — standard document text, since PHASE SEARCH-CORRESPONDENCE-6** | **yes** | **yes** | no |
 | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (`.xlsx`) | yes | yes | no | no | no | no |
 | `application/msword` (`.doc`) | yes | yes | no | no | no | no |
 | `application/vnd.ms-excel` (`.xls`) | yes | yes | no | no | no | no |
@@ -95,7 +95,8 @@ readable PDF" path — but it is no longer a statement about PDFs in general. Se
 | Format | Decision | Reason |
 |---|---|---|
 | `application/pdf` | **extracted since PHASE SEARCH-CORRESPONDENCE-5** | This report's verdict — "no parser installed" — was true when it was written and stopped being true in the next phase. `pdfjs-dist` 6.5.438 (Apache-2.0, zero runtime dependencies) now reads the TEXT LAYER inside a terminable worker thread with declared byte, page, item, character, heap and wall-clock ceilings. A **scanned** PDF still has no text layer and contributes nothing (`pdf_no_text_layer`) — that half of the original reasoning was right, and it is why OCR is still explicitly out of scope. See `PHASE-SEARCH-CORRESPONDENCE-5-PDF-TEXT-LAYER.md`. |
-| `.docx`, `.xlsx` | not extracted | Both need a ZIP container reader plus XML parsing with entity hardening. `exceljs` exists here as a writer; reading untrusted uploads with it is a new security surface taken on for convenience. |
+| `.docx` | **extracted since PHASE SEARCH-CORRESPONDENCE-6** | This report's verdict — "a new security surface taken on for convenience" — was true when it was written and stopped being true two phases later, but for a reason it could not have foreseen: the phase that reads `.docx` **wrote its own** bounded ZIP-central-directory reader and used `saxes` (no DTD processing, no entity definitions, no I/O) rather than `jszip` or a writer's archive stack. The same paragraph's other claim is untouched: `.xlsx` is still not extracted, and it is still refused for exactly this reason. See `PHASE-SEARCH-CORRESPONDENCE-6-DOCX-TEXT-EXTRACTION.md`. |
+| `.xlsx` | not extracted | Needs a ZIP container reader plus XML parsing with entity hardening, and — unlike a Word document, whose text is one part — a spreadsheet's text is spread across a shared-string table, sheets and styles. `exceljs` exists here as a writer; reading untrusted uploads with it is a new security surface taken on for convenience. |
 ---
 
 ## §3. Storage and parser architecture

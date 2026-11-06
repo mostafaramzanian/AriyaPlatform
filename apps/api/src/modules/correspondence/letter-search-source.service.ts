@@ -1642,12 +1642,32 @@ const DEFINITIVE_EXTRACTION_FAILURES: ReadonlySet<AttachmentContentSkipReason> =
     ATTACHMENT_CONTENT_SKIP_REASONS.pdf_type_conflict,
     ATTACHMENT_CONTENT_SKIP_REASONS.pdf_signature_missing,
     ATTACHMENT_CONTENT_SKIP_REASONS.pdf_size_limit_exceeded,
-    // NOT DEFINITIVE, and deliberately absent above: `pdf_parser_timeout` and `pdf_parser_resource_limit` describe
-    // the ATTEMPT — a budget that expired on a loaded machine, a thread that died under a heap bound — and say
-    // nothing about the file. They take the transient path, exactly as a storage timeout does, so an earlier,
-    // complete projection survives and reconciliation reports the divergence instead of the write deleting evidence
-    // it cannot replace. `pdf_parser_internal_error` is here for the same reason: it is this process failing, not
-    // this document.
+    /*
+     * PHASE SEARCH-CORRESPONDENCE-6: the DOCX states, split by the SAME question — does this say something about the
+     * FILE, or about the ATTEMPT?
+     *
+     * DEFINITIVE: the package is macro-enabled, its entries are encrypted, its container is broken or hostile, it
+     * declares an entry this policy refuses, it is not really a Word document, a part it needs is missing or is not
+     * well-formed XML, it crossed a declared bound, or it carries no readable text at all. Every one of those is a
+     * property of the FILE, so a passage claiming otherwise is stale and must go.
+     *
+     * `docx_ole_container` is here through `encrypted_or_password_protected`, which is where it maps: a legacy `.doc` and
+     * a password-protected package are the same bytes, and neither will ever be content-searchable by this phase.
+     */
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_macro_enabled,
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_encrypted,
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_package_invalid,
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_entry_rejected,
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_unsupported_feature,
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_part_missing,
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_content_type_invalid,
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_xml_invalid,
+    ATTACHMENT_CONTENT_SKIP_REASONS.docx_no_text,
+    // NOT DEFINITIVE, and deliberately absent above: `docx_parser_timeout` and `docx_parser_resource_limit` describe the
+    // ATTEMPT — a budget that expired on a loaded machine, a thread that died under its heap bound — and say nothing
+    // about the file. They take the transient path, exactly as a storage timeout does, so an earlier complete projection
+    // survives and reconciliation reports the divergence instead of the write deleting evidence it cannot replace.
+    // `docx_parser_internal_error` is absent for the same reason: it is this process failing, not this document.
   ]);
 
 /** True when the file itself cannot be content-searchable, so its passage range must be withdrawn. */

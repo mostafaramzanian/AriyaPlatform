@@ -1,5 +1,6 @@
 import {
   ATTACHMENT_CONTENT_SKIP_REASONS,
+  DOCX_FAILURE_SKIP_REASONS,
   MAX_ATTACHMENT_CONTENT_BYTES,
   MAX_ATTACHMENT_CONTENT_CHARS,
   PDF_FAILURE_SKIP_REASONS,
@@ -16,11 +17,13 @@ import {
 } from './attachment-text-extraction';
 import { MAX_PDF_CONTENT_BYTES, PDF_EXTRACTION_FAILURES } from './pdf-text-extraction';
 import { isDefinitiveExtractionFailure } from './letter-search-source.service';
+import { buildEncryptedPdf, buildImageOnlyPdf, buildTextPdf } from '../../../test/pdf-fixtures';
+import { DOCX_SENTINELS, buildCanonicalDocx } from '../../../test/docx-fixtures';
 import {
-  buildEncryptedPdf,
-  buildImageOnlyPdf,
-  buildTextPdf,
-} from '../../../test/pdf-fixtures';
+  DOCX_EXTRACTION_FAILURES,
+  DOCX_MIME_TYPE,
+  MAX_DOCX_CONTENT_BYTES,
+} from './docx-extraction-contract';
 import { LETTER_SEARCH_CHUNK_CHARS, planLetterSearchChunks } from './letter-body-text';
 import { MAX_ATTACHMENT_CONTENT_CHUNKS } from './letter-search-passages';
 
@@ -42,19 +45,21 @@ const PERSIAN_SENTENCE = `صورت‌جلسه دربارهٔ قرارداد MAIN
 
 describe('attachment-text-extraction — the declared type decides only whether to try', () => {
   it('accepts exactly the types this phase reads, and they are the route’s own strings', async () => {
-    // PHASE SEARCH-CORRESPONDENCE-5 added `application/pdf`: the route already accepted it, and it is now READ — its
-    // text layer, through the isolated parser. The set is asserted exactly, so adding or losing a type is a test
-    // failure rather than a quiet widening of what untrusted bytes this process will open.
+    // PHASE SEARCH-CORRESPONDENCE-5 added `application/pdf` and PHASE SEARCH-CORRESPONDENCE-6 added the standard DOCX
+    // type: the route already accepted both, and both are now READ — through an isolated worker either way. The set is
+    // asserted exactly, so adding or losing a type is a test failure rather than a quiet widening of what untrusted
+    // bytes this process will open.
     expect([...SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES].sort()).toEqual([
       'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       'text/csv',
       'text/plain',
     ]);
   });
 
   it('refuses every other accepted upload type by NAME, without looking at the bytes', async () => {
-    // Every remaining member of the route's allowlist: images, an archive, a PDF, the two Office container
-    // formats and the legacy binary one. None is extractable here, and each must say so.
+    // Every remaining member of the route's allowlist: images, an archive, the legacy binary Office format, a
+    // spreadsheet and the macro-enabled Word type. None is extractable here, and each must say so.
     for (const mimeType of [
       'image/png',
       'image/jpeg',
@@ -62,7 +67,7 @@ describe('attachment-text-extraction — the declared type decides only whether 
       'image/webp',
       'application/zip',
       'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-word.document.macroEnabled.12',
       'application/vnd.ms-excel',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ]) {
@@ -197,7 +202,9 @@ describe('attachment-text-extraction — decoding, and the four checks in order'
 
   it('treats an empty buffer as an EMPTY DOCUMENT, which is a state and not a failure', async () => {
     expect(decodeAttachmentBytes(Buffer.alloc(0))).toEqual({ text: '' });
-    expect(await extractAttachmentContent({ mimeType: 'text/plain', bytes: Buffer.alloc(0) })).toEqual({
+    expect(
+      await extractAttachmentContent({ mimeType: 'text/plain', bytes: Buffer.alloc(0) })
+    ).toEqual({
       extracted: false,
       reason: ATTACHMENT_CONTENT_SKIP_REASONS.empty_document,
     });
@@ -461,4 +468,103 @@ describe('attachment-text-extraction — the PDF family at the shared entry poin
       expect(isDefinitiveExtractionFailure(reason)).toBe(false);
     }
   });
+});
+describe('attachment-text-extraction — the DOCX family at the shared entry point', () => {
+  it('applies the DOCX ceiling by declared type, through the same one function', () => {
+    expect(
+      attachmentContentByteCeiling(
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      )
+    ).toBe(MAX_DOCX_CONTENT_BYTES);
+    expect(
+      attachmentContentByteCeiling(
+        ' Application/VND.openxmlformats-officedocument.wordprocessingml.document '
+      )
+    ).toBe(MAX_DOCX_CONTENT_BYTES);
+
+    // The other two families are untouched by this phase, which is asserted here rather than assumed: a `.txt` is still
+    // bounded at 512 KiB and a PDF at 2 MiB.
+    expect(attachmentContentByteCeiling('text/plain')).toBe(MAX_ATTACHMENT_CONTENT_BYTES);
+    expect(attachmentContentByteCeiling('application/pdf')).toBe(MAX_PDF_CONTENT_BYTES);
+  });
+
+  it('extracts a real package through the shared entry point, normalized like every other format', async () => {
+    const result = await extractAttachmentContent({
+      mimeType: DOCX_MIME_TYPE,
+      bytes: buildCanonicalDocx(),
+    });
+
+    expect(result.extracted).toBe(true);
+    if (!result.extracted) return;
+
+    // The text is the document's own, and it went through the SAME normalizer: the phrase from the last cell of the
+    // last table is present, and so is the paragraph at the top of the letter.
+    expect(result.text).toContain(DOCX_SENTINELS.LAST_TABLE_CELL);
+    expect(result.text).toContain(DOCX_SENTINELS.BODY);
+    // Nothing a reader cannot see is present.
+    expect(result.text).not.toContain(DOCX_SENTINELS.HIDDEN_RUN);
+    expect(result.text).not.toContain(DOCX_SENTINELS.DELETED_REVISION);
+    expect(result.text).not.toContain(DOCX_SENTINELS.COMMENT);
+    expect(result.text).not.toContain(DOCX_SENTINELS.HEADER);
+    expect(result.text).not.toContain(DOCX_SENTINELS.EMBEDDED);
+  }, 30_000);
+
+  it('keeps the parser vocabulary and the operator vocabulary in step, exhaustively', () => {
+    const reasons = Object.values(ATTACHMENT_CONTENT_SKIP_REASONS) as readonly string[];
+
+    for (const failure of Object.values(DOCX_EXTRACTION_FAILURES)) {
+      const reason = DOCX_FAILURE_SKIP_REASONS[failure];
+
+      expect(typeof reason).toBe('string');
+      expect(reasons).toContain(reason);
+    }
+  });
+
+  it('never reports a DOCX refusal as success, whatever the code', async () => {
+    // A legacy `.doc`: the one shape the phase can detect without opening anything, and the one whose reason must be
+    // the operator's own vocabulary rather than a new string.
+    const legacy = Buffer.concat([
+      Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+      Buffer.alloc(256),
+    ]);
+
+    expect(await extractAttachmentContent({ mimeType: DOCX_MIME_TYPE, bytes: legacy })).toEqual({
+      extracted: false,
+      reason: ATTACHMENT_CONTENT_SKIP_REASONS.encrypted_or_password_protected,
+    });
+  });
+
+  it('treats a file-level DOCX refusal as DEFINITIVE and an attempt-level one as TRANSIENT', () => {
+    for (const reason of [
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_macro_enabled,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_encrypted,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_package_invalid,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_entry_rejected,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_unsupported_feature,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_part_missing,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_content_type_invalid,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_xml_invalid,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_no_text,
+    ]) {
+      expect(isDefinitiveExtractionFailure(reason)).toBe(true);
+    }
+
+    for (const reason of [
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_parser_timeout,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_parser_resource_limit,
+      ATTACHMENT_CONTENT_SKIP_REASONS.docx_parser_internal_error,
+    ]) {
+      expect(isDefinitiveExtractionFailure(reason)).toBe(false);
+    }
+  });
+
+  it('refuses a DOCX the route labelled as text, instead of indexing its container', async () => {
+    const result = await extractAttachmentContent({
+      mimeType: 'text/plain',
+      bytes: buildCanonicalDocx(),
+      fileName: 'mislabeled.txt',
+    });
+
+    expect(result.extracted).toBe(false);
+  }, 30_000);
 });

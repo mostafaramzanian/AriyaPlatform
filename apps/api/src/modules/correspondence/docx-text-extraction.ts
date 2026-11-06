@@ -1,0 +1,371 @@
+/**
+ * PHASE SEARCH-CORRESPONDENCE-6: THE DOCX EXTRACTION ENTRY POINT.
+ *
+ * WHAT THIS FILE IS, AND WHAT IT IS NOT. It is the POLICY boundary: the cheap checks that decide whether a thread should
+ * exist at all, the spawn itself, the wall-clock budget that TERMINATES that thread, and the validation of what came
+ * back. It is NOT a parser: it never looks inside a ZIP, never sees an XML tag, and never holds a decompressed buffer.
+ * Those live in `docx-ooxml-package.ts` and `docx-wordprocessingml.ts`, which run inside the worker,
+ * and in `docx-text-extraction.worker.ts`, which is the thread that hosts them.
+ *
+ * WHY THE THREAD EXISTS AT ALL. A `.docx` is a compressed container of XML whose structure an attacker chooses. Reading
+ * it in the application's event loop would mean one document could stall every request in the process, and a
+ * `Promise.race` around a synchronous parse would bound nothing: the work would continue, and the process would keep the
+ * memory. A `node:worker_threads` worker with declared `resourceLimits` and a real `terminate()` is the only shape in
+ * Node where "bounded" is true rather than hoped for — the phase's PDF family made the same argument, and this file
+ * follows it deliberately rather than inventing a second policy.
+ *
+ * THE ORDER OF THE CHECKS IS THE ORDER OF THEIR COSTS, cheapest first:
+ *
+ *   1. a MIME comparison, which costs nothing;
+ *   2. the MEASURED byte length against `MAX_DOCX_CONTENT_BYTES`, before anything is looked at;
+ *   3. a container sanity check that reads at most eight bytes — an OLE signature is a legacy `.doc` or a password, and
+ *      reporting it as "not a ZIP" would send an operator looking for the wrong problem;
+ *   4. only then is a worker spawned.
+ *
+ * WHAT IT NEVER DOES. It never throws, never returns a partial document, and never returns a text that failed a bound.
+ * Every outcome is a state from `DOCX_EXTRACTION_FAILURES`, which is what lets the projection decide — separately — which
+ * failures withdraw an existing projection and which do not.
+ */
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import {
+  DOCX_EXTRACTION_FAILURES,
+  DOCX_EXTRACTION_LIMITS,
+  DOCX_PACKAGE_LIMITS,
+  MAX_DOCX_CONTENT_BYTES,
+  isDocxExtractionFailure,
+  isDocxMimeType,
+} from './docx-extraction-contract';
+import type { DocxExtractionFailure, DocxTextExtractionResult } from './docx-extraction-contract';
+
+export { DOCX_MIME_TYPE, MAX_DOCX_CONTENT_BYTES, isDocxMimeType } from './docx-extraction-contract';
+
+/** The OLE/Compound File Binary signature: a legacy `.doc`, or an encrypted Office package. */
+const OLE_SIGNATURE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+/** The ZIP local-file-header signature, the first four bytes of every package this phase reads. */
+const ZIP_SIGNATURE = 0x04034b50;
+
+/**
+ * What a caller asks for.
+ *
+ * THE BUDGET IS AN OPTIONAL, NARROWER VALUE. It can only lower `PARSE_TIMEOUT_MS`, never raise it, so no caller can widen
+ * the ceiling this module declares; it exists so a spec can prove the timeout path in milliseconds instead of seconds.
+ */
+export interface DocxTextExtractionRequest {
+  readonly bytes: Buffer;
+  /** The attachment's stored MIME type, as the route has it. Checked, never trusted. */
+  readonly mimeType: string | null | undefined;
+  /** A TIGHTER wall-clock budget in milliseconds, clamped into `[1, PARSE_TIMEOUT_MS]`. */
+  readonly budgetMs?: number;
+}
+
+/** The budget this call will actually use, clamped into `[1, PARSE_TIMEOUT_MS]`. */
+function resolveBudgetMs(budgetMs: number | undefined): number {
+  if (typeof budgetMs !== 'number' || !Number.isFinite(budgetMs)) {
+    return DOCX_EXTRACTION_LIMITS.PARSE_TIMEOUT_MS;
+  }
+
+  return Math.min(Math.max(Math.floor(budgetMs), 1), DOCX_EXTRACTION_LIMITS.PARSE_TIMEOUT_MS);
+}
+
+/** True when the buffer begins with the OLE signature. A legacy `.doc` and an encrypted package both do. */
+export function hasOleSignature(bytes: Buffer): boolean {
+  return bytes.length >= OLE_SIGNATURE.length && bytes.subarray(0, 8).equals(OLE_SIGNATURE);
+}
+
+/** True when the buffer begins with a ZIP local file header. Cheap, and not a proof of anything on its own. */
+export function hasZipSignature(bytes: Buffer): boolean {
+  return bytes.length >= 4 && bytes.readUInt32LE(0) === ZIP_SIGNATURE;
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+ * THE ISOLATED PARSER
+ *
+ * The worker's contract is declared here and implemented in `docx-text-extraction.worker.ts`. It is a small,
+ * positional, JSON-shaped protocol on purpose: the parser thread never sees a database row, a storage key, a logger, a
+ * configuration value or a callback.
+ * ------------------------------------------------------------------------------------------------------ */
+
+/** The worker's input. Bytes are the ONLY document-derived field, and the limits are plain integers. */
+export interface DocxParserWorkerRequest {
+  readonly bytes: Uint8Array;
+  readonly limits: {
+    readonly maxPackageBytes: number;
+    readonly maxEntries: number;
+    readonly maxEntryUncompressedBytes: number;
+    readonly maxInflatedBytes: number;
+    readonly maxCompressionRatio: number;
+    readonly maxPartNameLength: number;
+    readonly maxRelationships: number;
+    readonly maxXmlElements: number;
+    readonly maxTextChars: number;
+  };
+}
+
+/** What the worker answers. Unknown shapes are refused by the receiver rather than trusted. */
+export type DocxParserWorkerReply =
+  | {
+      readonly ok: true;
+      readonly text: string;
+      readonly paragraphCount: number;
+      readonly tableCount: number;
+      readonly tableCellCount: number;
+      readonly textChars: number;
+    }
+  | { readonly ok: false; readonly failure: DocxExtractionFailure };
+
+/**
+ * The worker entry, resolved for BOTH the compiled and the in-repository layout.
+ *
+ * WHY TWO CANDIDATES AND NOT ONE. `nest build` compiles `src/**` to `dist/**`, so a deployed process loads
+ * `<dist>/.../docx-text-extraction.worker.js`. A test run executes the TypeScript sources directly, where only
+ * `docx-text-extraction.worker.ts` exists. Both are the same program; the compiled one is preferred, and the source one
+ * is used only when it is the only one present. Anything else — the `null` branch — becomes
+ * `docx_parser_internal_error`, never a crash and never silence.
+ */
+function resolveWorkerEntry(): string | null {
+  const compiled = path.join(__dirname, 'docx-text-extraction.worker.js');
+  if (existsSync(compiled)) return compiled;
+
+  const source = path.join(__dirname, 'docx-text-extraction.worker.ts');
+  if (existsSync(source)) return source;
+
+  return null;
+}
+
+/**
+ * A worker failure, as this module's vocabulary sees it.
+ *
+ * `ERR_WORKER_OUT_OF_MEMORY` is the declared resource limit being ENFORCED — the worker's heap was exhausted and the
+ * runtime killed it, which is designed behaviour and is reported as such. Every other error crosses the boundary as an
+ * internal state: the message is deliberately NOT carried, because a parser message is attacker-influenced text and
+ * nothing in this phase may print it.
+ */
+function classifyWorkerError(error: unknown): DocxExtractionFailure {
+  const code = (error as { code?: unknown } | null)?.code;
+
+  return code === 'ERR_WORKER_OUT_OF_MEMORY'
+    ? DOCX_EXTRACTION_FAILURES.docx_parser_resource_limit
+    : DOCX_EXTRACTION_FAILURES.docx_parser_internal_error;
+}
+
+/** The production bounds, assembled from the contract — the ONE translation into the worker's flat shape. */
+function workerLimits(): DocxParserWorkerRequest['limits'] {
+  return {
+    maxPackageBytes: MAX_DOCX_CONTENT_BYTES,
+    maxEntries: DOCX_PACKAGE_LIMITS.MAX_ENTRIES,
+    maxEntryUncompressedBytes: DOCX_PACKAGE_LIMITS.MAX_ENTRY_UNCOMPRESSED_BYTES,
+    maxInflatedBytes: DOCX_PACKAGE_LIMITS.MAX_INFLATED_BYTES,
+    maxCompressionRatio: DOCX_PACKAGE_LIMITS.MAX_COMPRESSION_RATIO,
+    maxPartNameLength: DOCX_PACKAGE_LIMITS.MAX_PART_NAME_LENGTH,
+    maxRelationships: DOCX_PACKAGE_LIMITS.MAX_RELATIONSHIPS,
+    maxXmlElements: DOCX_PACKAGE_LIMITS.MAX_XML_ELEMENTS,
+    maxTextChars: DOCX_EXTRACTION_LIMITS.MAX_TEXT_CHARS,
+  };
+}
+
+/**
+ * Validates what the worker answered, because a message that crossed a thread boundary is INPUT.
+ *
+ * THE COUNTS ARE RE-CHECKED AS WELL AS THE TEXT. This side stops trusting the worker at exactly the same line the
+ * contract declares: a text longer than `MAX_TEXT_CHARS`, a non-string field, a count that is not a number, or a failure
+ * code outside the closed vocabulary each become `docx_parser_internal_error`. The worker checks the same bounds while
+ * it BUILDS the result (so a refusal there costs bounded memory); neither check depends on the other, which is the point
+ * of doing both.
+ */
+function interpretWorkerReply(reply: unknown): DocxTextExtractionResult {
+  if (typeof reply !== 'object' || reply === null) {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_parser_internal_error };
+  }
+
+  const candidate = reply as {
+    ok?: unknown;
+    text?: unknown;
+    paragraphCount?: unknown;
+    tableCount?: unknown;
+    tableCellCount?: unknown;
+    textChars?: unknown;
+    failure?: unknown;
+  };
+
+  if (candidate.ok === false) {
+    return {
+      extracted: false,
+      failure: isDocxExtractionFailure(candidate.failure)
+        ? candidate.failure
+        : DOCX_EXTRACTION_FAILURES.docx_parser_internal_error,
+    };
+  }
+
+  if (candidate.ok !== true || typeof candidate.text !== 'string') {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_parser_internal_error };
+  }
+
+  const counts = [
+    candidate.paragraphCount,
+    candidate.tableCount,
+    candidate.tableCellCount,
+    candidate.textChars,
+  ];
+
+  if (counts.some((value) => typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_parser_internal_error };
+  }
+
+  if (candidate.text.length > DOCX_EXTRACTION_LIMITS.MAX_TEXT_CHARS) {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_limit_exceeded };
+  }
+
+  // A BLANK TEXT IS `docx_no_text` HERE TOO, not only in the worker: "extracted zero characters" must never reach the
+  // projection as a success, because that is the state that would silently withdraw a letter from Search.
+  if (candidate.text.trim().length === 0) {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_no_text };
+  }
+
+  return {
+    extracted: true,
+    text: candidate.text,
+    paragraphCount: candidate.paragraphCount as number,
+    tableCount: candidate.tableCount as number,
+    tableCellCount: candidate.tableCellCount as number,
+    textChars: candidate.textChars as number,
+  };
+}
+
+/**
+ * Runs the parser in a worker thread and returns what it answered — ALWAYS a value, never a rejection, and never a
+ * thread left behind.
+ *
+ * THE FOUR WAYS THIS ENDS, and all four are terminal for the worker:
+ *   * it answers           — the reply is validated above and the thread is terminated;
+ *   * it throws            — the failure is mapped, and the runtime ends the thread;
+ *   * the budget expires   — the thread is TERMINATED and `docx_parser_timeout` is returned;
+ *   * it dies under limits — `ERR_WORKER_OUT_OF_MEMORY`, or a non-zero exit, becomes `docx_parser_resource_limit`.
+ *
+ * A promise that could REJECT would push a parser failure into whatever call stack happened to be extracting, which is
+ * exactly the shape this phase forbids: every outcome has to be a state the operator can count.
+ */
+function runParserWorker(
+  request: DocxParserWorkerRequest,
+  budgetMs: number
+): Promise<DocxTextExtractionResult> {
+  const entry = resolveWorkerEntry();
+
+  if (entry === null) {
+    return Promise.resolve({
+      extracted: false,
+      failure: DOCX_EXTRACTION_FAILURES.docx_parser_internal_error,
+    });
+  }
+
+  return new Promise<DocxTextExtractionResult>((resolve) => {
+    let settled = false;
+    // The budget handle lives in a holder so `settle` can clear it without the variable ever being reassigned — the
+    // timer necessarily exists only after the worker does, and `settle` must be usable from the first handler.
+    const budget: { timer?: NodeJS.Timeout } = {};
+    let worker: Worker;
+
+    const settle = (result: DocxTextExtractionResult): void => {
+      if (settled) return;
+      settled = true;
+      if (budget.timer) clearTimeout(budget.timer);
+      resolve(result);
+    };
+
+    try {
+      worker = new Worker(entry, {
+        workerData: request,
+        // THE DECLARED HEAP IS THE POINT: the thread fails at a bound this repository chose instead of growing until the
+        // machine notices.
+        resourceLimits: {
+          maxOldGenerationSizeMb: DOCX_EXTRACTION_LIMITS.WORKER_HEAP_MB,
+          maxYoungGenerationSizeMb: DOCX_EXTRACTION_LIMITS.WORKER_YOUNG_HEAP_MB,
+          stackSizeMb: 4,
+        },
+        // The worker's own streams are CAPTURED and never read, so nothing it might write can reach this process's
+        // stdout or become a log line.
+        stdout: true,
+        stderr: true,
+      });
+    } catch {
+      // Spawning failed: no thread exists, so there is nothing to terminate.
+      settle({ extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_parser_internal_error });
+      return;
+    }
+
+    budget.timer = setTimeout(() => {
+      // TERMINATE FIRST, THEN RESOLVE. Resolving before the thread is gone would return while the resource was still
+      // held, which is the difference between a timeout and a queue of abandoned parser threads.
+      void worker.terminate();
+      settle({ extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_parser_timeout });
+    }, budgetMs);
+
+    worker.on('message', (reply: unknown) => {
+      void worker.terminate();
+      settle(interpretWorkerReply(reply));
+    });
+
+    worker.on('error', (error: unknown) => {
+      settle({ extracted: false, failure: classifyWorkerError(error) });
+    });
+
+    worker.on('exit', (code: number) => {
+      settle({
+        extracted: false,
+        failure:
+          code === 0
+            ? DOCX_EXTRACTION_FAILURES.docx_parser_internal_error
+            : DOCX_EXTRACTION_FAILURES.docx_parser_resource_limit,
+      });
+    });
+  });
+}
+
+/**
+ * THE ENTRY POINT: a DOCX's bytes in, the document's own text out — or a bounded reason it contributed none.
+ *
+ * WHAT IT NEVER DOES. It never throws, never returns a partial document, and never reads anything except the buffer it
+ * was handed. A route that stored a different MIME type is refused; a file that is really an OLE container is refused
+ * with the code that says so; an oversized file is refused before a thread exists.
+ *
+ * THE RETURNED TEXT IS NOT NORMALIZED HERE, deliberately. Normalization belongs to the shared extractor, so text from a
+ * `.txt` file, from a letter body, from a PDF and from a DOCX all pass through ONE implementation — a second normalizer
+ * here would be a second answer to "what is a word", and the symptom would be indexed text nobody can find.
+ */
+export async function extractDocxText(
+  request: DocxTextExtractionRequest
+): Promise<DocxTextExtractionResult> {
+  const { bytes } = request;
+
+  if (!isDocxMimeType(request.mimeType)) {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_type_conflict };
+  }
+
+  // MEASURED, NEVER DECLARED. The length of the buffer in hand is the only size this phase trusts; a column can say
+  // anything, and a `.docx` is read from storage by a route that has already bounded the READ.
+  if (bytes.length > MAX_DOCX_CONTENT_BYTES) {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_size_limit_exceeded };
+  }
+
+  // THE CONTAINER'S FIRST EIGHT BYTES, in the order that gives the operator the right answer: an OLE signature is a
+  // legacy `.doc` or an encrypted package, and calling it "not a ZIP" would send someone looking for the wrong problem.
+  if (hasOleSignature(bytes)) {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_ole_container };
+  }
+
+  if (!hasZipSignature(bytes)) {
+    return { extracted: false, failure: DOCX_EXTRACTION_FAILURES.docx_signature_missing };
+  }
+
+  // A COPY, DELIBERATELY. The worker is handed its own bytes so the caller's buffer is never detached and the thread's
+  // memory is accounted for separately from this process's.
+  const copy = new Uint8Array(bytes.length);
+  copy.set(bytes);
+
+  return runParserWorker(
+    { bytes: copy, limits: workerLimits() },
+    resolveBudgetMs(request.budgetMs)
+  );
+}
