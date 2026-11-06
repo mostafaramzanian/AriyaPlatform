@@ -120,9 +120,10 @@ Difference from the Phase 10A image and explanation:
   the same source and runtime content, and both are proven to contain the fixed worker (§D).
   Byte-for-byte reproducibility across a `docker commit` artifact and a buildkit build is not
   expected and is not claimed.
-- `docker images` SIZE shows `3.61GB` for the two Phase 10A commit-derived tags but `1.01GB` for the
-  10B build; this is a Docker Desktop layer-accounting display difference. The authoritative
-  `inspect .Size` is ≈1.005 GB for all of them.
+- The `docker images` SIZE column is an unstable, shared-layer accounting figure on Docker Desktop
+  (it displayed `1.01GB` for the 10B build right after creation and `3.61GB` once it shared layers
+  with the retained 10A tags). The authoritative per-image measure is `docker image inspect .Size`:
+  `1,005,400,551` bytes (10B) vs `1,005,404,511` bytes (10A).
 
 ---
 
