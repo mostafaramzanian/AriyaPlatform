@@ -4,6 +4,7 @@ import {
   cosineDistanceToSimilarity,
   hybridScore,
   mergeCandidates,
+  mergeLexicalArms,
   saturateLexicalRank,
   weightCandidate,
   type RetrievedCandidate,
@@ -481,5 +482,84 @@ describe('search-ranking', () => {
 
       expect(merged[0].tenantId).toBeNull();
     });
+  });
+});
+
+/**
+ * The LEXICAL side now has two retrieval paths — the plain token match and the exact identifier
+ * match — and `mergeLexicalArms` is what makes them ONE arm.
+ *
+ * The properties that matter, and why each is worth a test rather than a comment:
+ *
+ *  - a row found by BOTH paths appears ONCE, with the STRONGER score (the identifier arm's full
+ *    evidence must not be overwritten by a 0.09 cover-density hit that arrives later);
+ *  - a row found by ONE path survives unchanged, because a row is not diluted by the path that
+ *    missed it;
+ *  - `mergeCandidates` receives an already-deduped list, so the merge below cannot see duplicates;
+ *  - order-independence: the result must not depend on which arm the caller passed first.
+ */
+describe('mergeLexicalArms', () => {
+  const lexical = (sourceId: string, score: number): RetrievedCandidate => ({
+    sourceType: 'TICKET',
+    sourceKey: '',
+    sourceId,
+    tenantId: 't1',
+    score,
+  });
+
+  const leave = (sourceId: string, score: number): RetrievedCandidate => ({
+    sourceType: 'EXTERNAL',
+    sourceKey: 'hr.leave-request',
+    sourceId,
+    tenantId: 't1',
+    score,
+  });
+
+  it('keeps ONE row per candidate, carrying the STRONGER of the two scores', () => {
+    const merged = mergeLexicalArms([lexical('e-1042-row', 0.09)], [lexical('e-1042-row', 1)]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0].score).toBe(1);
+  });
+
+  it('is order-independent, including the score it keeps', () => {
+    const forward = mergeLexicalArms([lexical('a', 0.09)], [lexical('a', 1)]);
+    const reverse = mergeLexicalArms([lexical('a', 1)], [lexical('a', 0.09)]);
+
+    expect(forward).toEqual(reverse);
+    expect(forward[0].score).toBe(1);
+  });
+
+  it('keeps a row only one path found, at that path own score', () => {
+    const merged = mergeLexicalArms([lexical('token-only', 0.4)], [lexical('identifier-only', 1)]);
+
+    expect(merged.map((row) => [row.sourceId, row.score])).toEqual([
+      ['token-only', 0.4],
+      ['identifier-only', 1],
+    ]);
+  });
+
+  it('dedupes an EXTERNAL row by its sourceKey, so two sources may share a sourceId', () => {
+    const merged = mergeLexicalArms(
+      [leave('leave-1', 0.2), { ...leave('leave-1', 1), sourceKey: 'commerce.purchase-document' }],
+      []
+    );
+
+    expect(merged).toHaveLength(2);
+    expect(new Set(merged.map((row) => row.sourceKey))).toEqual(
+      new Set(['hr.leave-request', 'commerce.purchase-document'])
+    );
+  });
+
+  it('feeds `mergeCandidates` a list it can trust: the merged rows reach a result exactly once', () => {
+    const merged = mergeLexicalArms([leave('req-1', 0.2)], [leave('req-1', 1)]);
+    const scored = mergeCandidates(merged, [], SEARCH_MODE.LEXICAL, () => 1);
+
+    expect(scored).toHaveLength(1);
+    // A lexical score of 1 is the identifier arm's `IDENTIFIER_MATCH_SCORE`; in LEXICAL mode the
+    // hybrid score collapses to it, so the assertion cannot hide behind the weights.
+    expect(scored[0].lexicalScore).toBe(1);
+    expect(scored[0].semanticScore).toBeNull();
+    expect(scored[0].score).toBe(1);
   });
 });

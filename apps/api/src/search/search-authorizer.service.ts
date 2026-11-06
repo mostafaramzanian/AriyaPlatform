@@ -10,6 +10,10 @@ import {
   ticketHref,
 } from './search-routes';
 import type { AuthorizedSource, SearchScope } from './search.types';
+import {
+  SEARCH_RESULT_IDENTITY_PERSON_ACCOUNT,
+  deriveSearchResultIdentity,
+} from '../platform/search-source/result-identity';
 
 /**
  * Phase 49J: the authorization stage.
@@ -368,11 +372,27 @@ export class SearchAuthorizer {
    * Directory API does not have, and would expose every unassigned user to every
    * other unassigned user.
    *
-   * OBSERVED CONSEQUENCE IN THE CURRENT RUNTIME DATA, recorded rather than worked
-   * around: all 9 users in `core_db` have `tenantId = NULL`, so today NO caller can
-   * reach the USER source through search. Loosening the rule to make the source
-   * reachable would weaken the Directory's own policy, which this phase is not
-   * permitted to do.
+   * MEASURED, NOT ASSUMED (PHASE HR-SEARCH-6). An earlier revision of this comment
+   * recorded that "all 9 users in `core_db` have `tenantId = NULL`, so today NO caller
+   * can reach the USER source through search". That was true of the database it was
+   * written against and it is FALSE of the current ones: the bootstrap seed
+   * (`prisma/seed.ts`, GAP-8) and `UsersService.adminCreate` both write `User.tenantId`,
+   * and the measured state is 24/24 accounts tenant-scoped in the development
+   * `core_db` and every fixture account in the disposable e2e cluster. The source IS
+   * reachable for a tenant-scoped account, which `test/cross-source-identity.e2e-spec.ts`
+   * proves over HTTP end to end.
+   *
+   * WHAT REMAINS EXCLUDED, AND WHY IT STAYS EXCLUDED. A tenant-less account — a
+   * platform-wide or pre-GAP-8 row — is still unreachable, and TWO layers say so
+   * independently: the indexer never projects it (`projectUsers` filters
+   * `tenantId: { not: null }`) and the early return below refuses the source outright
+   * for a tenant-less caller. Neither layer may be relaxed into "null means
+   * everybody": the first would publish one tenancy's accounts to another, the second
+   * every unassigned account to every other one. `User.tenantId` is also the ONLY
+   * authoritative association this platform has — there is no membership table, no
+   * invitation row and no second tenant column — so there is nothing else a tenant
+   * could legitimately be resolved FROM, and an HR `Employee.userId` link is not a
+   * membership either (it proves identity, never access).
    *
    * The projection is the DIRECTORY allowlist — name, job title, department. Never
    * `passwordHash`, `tokenVersion`, `emailVerified`, `status`, `tenantId` or any token
@@ -381,12 +401,16 @@ export class SearchAuthorizer {
    * search result cannot become a contact-detail export.
    */
   private async users(scope: SearchScope, ids: readonly string[]): Promise<AuthorizedSource[]> {
-    if (scope.tenantId === null) {
+    // Narrowed into a `const` so the closure below can use it: a `scope.tenantId` read inside a callback
+    // is `string | null` again even after the guard, and deriving a tenant-scoped identity from a nullable
+    // tenant is exactly the mistake the guard exists to prevent. `const` narrowing survives the callback.
+    const tenantId = scope.tenantId;
+    if (tenantId === null) {
       return [];
     }
 
     const rows = await this.prisma.user.findMany({
-      where: { id: { in: [...ids] }, tenantId: scope.tenantId },
+      where: { id: { in: [...ids] }, tenantId },
       select: {
         id: true,
         firstName: true,
@@ -404,6 +428,21 @@ export class SearchAuthorizer {
       snippetFields: [row.jobTitle, row.department],
       timestamp: row.updatedAt,
       navigation: { href: directoryHref(row.id) },
+      // PHASE HR-SEARCH-5: the INTERNAL grouping key of this account.
+      //
+      // DERIVED HERE, AFTER THE RE-READ ABOVE, from the two facts this method already holds and trusts:
+      // the AUTHORITATIVE account id from the row that satisfied the rule, and the TRUSTED actor tenant.
+      // Not from the projection, not from the query, not from the display name. An account the rule
+      // dropped never reaches this line, which is what makes "identity only exists for an authorized
+      // result" structural rather than promised.
+      //
+      // It is `undefined` for a tenant-less caller by construction (the early return above), because a
+      // tenant-scoped key cannot be derived without a tenant.
+      resultIdentity: deriveSearchResultIdentity(
+        SEARCH_RESULT_IDENTITY_PERSON_ACCOUNT,
+        tenantId,
+        row.id
+      ),
     }));
   }
 }

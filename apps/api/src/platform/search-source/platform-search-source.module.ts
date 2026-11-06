@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../database/prisma.module';
 import { PlatformAIModule } from '../ai/platform-ai.module';
+import { PlatformEntitlementModule } from '../entitlement/platform-entitlement.module';
 import { SEARCH_SOURCE_PORT } from './search-source.contract';
 import { SearchDocumentWriter } from './search-document.writer';
 import { SearchEmbeddingService } from './search-embedding.service';
@@ -36,9 +37,17 @@ import { SearchSourceService } from './search-source.service';
  * module re-exports nothing from `PrismaModule`. There is no HTTP controller here
  * and none is needed: registration is application composition, not an end-user
  * operation.
+ *
+ * PHASE SEARCH-ENTITLEMENT: `PlatformEntitlementModule` joins the import list, for
+ * `SearchSourceService` alone. The registry answers each declared source requirement
+ * through the SAME `ENTITLEMENT_PORT` a destination route's guard consults, and the
+ * entitlement module exports that token and nothing else — the decision path here
+ * cannot reach `ModuleFeatureService`, the admin writes, or the registry tables. The
+ * import is PLATFORM-TO-PLATFORM: no bounded context gains anything by it, because
+ * nothing in `PlatformEntitlementModule`'s exports passes on through this module.
  */
 @Module({
-  imports: [PrismaModule, PlatformAIModule],
+  imports: [PrismaModule, PlatformAIModule, PlatformEntitlementModule],
   providers: [
     SearchEmbeddingService,
     SearchDocumentWriter,

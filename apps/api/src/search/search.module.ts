@@ -3,11 +3,18 @@ import { PrismaModule } from '../database/prisma.module';
 import { RbacModule } from '../auth/rbac/rbac.module';
 import { PlatformAIModule } from '../platform/ai/platform-ai.module';
 import { PlatformSearchSourceModule } from '../platform/search-source/platform-search-source.module';
+import { PlatformEntitlementModule } from '../platform/entitlement/platform-entitlement.module';
 import { SearchController } from './search.controller';
 import { SearchService } from './search.service';
 import { SearchRepository } from './search.repository';
 import { SearchAuthorizer } from './search-authorizer.service';
 import { SearchIndexerService } from './search-indexer.service';
+// PHASE SEARCH-CORRESPONDENCE-10A — RELEASE SCOPE: the P-INTENT services (`intent-availability`,
+// `intent-embedding`, `intent-resolver`, `intent.constants`) are deliberately NOT wired here. They
+// belong to a separate, still-uncommitted capability whose client half is not part of this release.
+// The RESPONSE SHAPE they feed (`SearchResponseDto.intents`) is part of the contract the committed
+// correspondence acceptance suite asserts (`Array.isArray(body.intents)`), so that field stays and is
+// served empty — `search.service.ts` says where and why.
 
 /**
  * Phase 49J: Global Search.
@@ -20,11 +27,16 @@ import { SearchIndexerService } from './search-indexer.service';
  * -----------------------
  * PrismaModule — the repository, the authorizer and the indexer all read Core tables.
  *
- * RbacModule   — `PermissionService`, and ONLY for it: the two flags that decide whether
- *                a caller sees internal ticket comments (`admin.support.manage`) and
- *                draft surveys (`admin.surveys.manage`). No `@Roles(...)` is enforced on
- *                the controller, so RolesGuard has nothing to do here; the permissions
- *                are inputs to the authorization rules, not a gate on the route.
+ * RbacModule   — the platform's permission seam, and nothing else from it. `PermissionService`
+ *                (`intent-availability.service.ts`) answers "does this actor hold the
+ *                permission a suggested destination names", and `PermissionSource` (Phase
+ *                HR-SEARCH-1, `search.service.ts`) is the SAME port `RolesGuard` asks: it
+ *                resolves the actor's effective permission list once per search, from which
+ *                the two context flags (`admin.support.manage` for internal ticket comments,
+ *                `admin.surveys.manage` for drafts) are derived and which then travels to an
+ *                external source as identity. No `@Roles(...)` is enforced on the controller,
+ *                so RolesGuard has nothing to do here; the permissions are inputs to the
+ *                authorization rules, not a gate on the route.
  *
  * PlatformAIModule — the AI GATEWAY contract (`AI_GATEWAY`), the ONLY AI surface
  *                search may use since Phase AI-ARCH-HARDENING. `SearchService`
@@ -60,7 +72,20 @@ import { SearchIndexerService } from './search-indexer.service';
  * and no bounded context needs to import anything from `src/search/**`.
  */
 @Module({
-  imports: [PrismaModule, RbacModule, PlatformAIModule, PlatformSearchSourceModule],
+  imports: [
+    PrismaModule,
+    RbacModule,
+    PlatformAIModule,
+    PlatformSearchSourceModule,
+    // PHASE SEARCH-ENTITLEMENT: the ENTITLEMENT seam, and ONLY its port. `SearchService` resolves the
+    // set of registered EXTERNAL sources THIS TENANCY may use through `SearchSourceService`, which asks
+    // each source's declared `requiredModuleId`/`requiredFeatureId` through the same exported token a
+    // route's `@RequiresModule`/`@RequiresFeature` guard consults — so a source's rows cannot outlive
+    // the tenant's entitlement to the capability they belong to, and the decision is read from ONE
+    // place. `PlatformEntitlementModule` exports `ENTITLEMENT_PORT` and nothing else — the admin
+    // surface (`PlatformEntitlementService`, `ModuleFeatureService`) stays unreachable from here.
+    PlatformEntitlementModule,
+  ],
   controllers: [SearchController],
   providers: [SearchService, SearchRepository, SearchAuthorizer, SearchIndexerService],
   exports: [SearchService, SearchIndexerService],

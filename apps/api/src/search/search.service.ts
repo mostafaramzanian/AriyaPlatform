@@ -1,20 +1,34 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import type { SearchSourceType } from '../generated/core-client';
 import { RequestContextService } from '../common/request-context.service';
-import { PermissionService } from '../auth/rbac/services/permission.service';
+import { PermissionSource } from '../platform/auth/permission-source.contract';
 import { Permissions } from '../auth/rbac/constants/permissions';
 import { AI_GATEWAY, type AIGatewayContract } from '../platform/ai/ai-gateway.contract';
 import { SearchRepository } from './search.repository';
 import { SearchAuthorizer } from './search-authorizer.service';
 import { normalizeForQuery } from './persian-normalize';
+import { extractQueryIdentifiers, type QueryIdentifier } from './query-identifiers';
+import {
+  identifierNamespaces,
+  isIdentifierConstrained,
+  type SearchNamespace,
+} from './identifier-domains';
 import { buildBestSnippet } from './search-snippet';
 import {
   candidateKey,
+  candidateMergeKey,
   hybridScore,
   mergeCandidates,
+  mergeLexicalArms,
   weightCandidate,
   type RetrievedCandidate,
 } from './search-ranking';
+import {
+  composeDistinctSubjects,
+  platformIdentityRepresentation,
+  collapseAggregatedEntries,
+  type ComposableResult,
+} from './search-composition';
 import {
   DEFAULT_SEARCH_LIMIT,
   EMBEDDING_DIMENSIONS,
@@ -22,20 +36,15 @@ import {
   MAX_MERGED_CANDIDATES,
   MAX_SEARCH_LIMIT,
   MIN_QUERY_LENGTH,
+  MIN_SEMANTIC_RESULT_SIMILARITY,
   SEARCH_MODE,
   type PlatformSearchSourceType,
   type SearchMode,
 } from './search.constants';
-import {
-  externalCandidateKey,
-} from '../platform/search-source/search-source.contract';
+import { externalCandidateKey } from '../platform/search-source/search-source.contract';
 import { SearchSourceService } from '../platform/search-source/search-source.service';
 import type { SearchQueryDto } from './dto/search-query.dto';
-import type {
-  SearchResponseDto,
-  SearchResultDto,
-  SearchScope,
-} from './search.types';
+import type { SearchResponseDto, SearchResultDto, SearchScope } from './search.types';
 
 /**
  * Phase 49J: Global Search orchestration.
@@ -45,20 +54,58 @@ import type {
  *
  *   1. NORMALIZE      — the same function the indexer used, so the query and the index
  *                       cannot disagree about what a word is.
- *   2. LEXICAL ARM    — always runs. It is the only arm that works with no credential.
+ *   2. LEXICAL ARM    — always runs. It is the only arm that works with no credential. It has TWO
+ *                       retrieval paths, merged into one arm by `mergeLexicalArms`: the plain token
+ *                       match (`plainto_tsquery`, which ANDs every token) and — only when the query
+ *                       names a code in one of the established formats — an EXACT identifier phrase
+ *                       match. The second exists because the first cannot express "find this code
+ *                       even though I described it in words": see `query-identifiers.ts`. Both are
+ *                       lexical evidence, both report `matchedBy.lexical`, and neither is an
+ *                       authorization boundary.
+ *   2b. IDENTIFIER CONSTRAINT — a code the query names is a HARD CONSTRAINT on the namespace that
+ *                       carries it, and on nothing else: inside that namespace only the identifier
+ *                       path's rows survive (`applyIdentifierConstraint`), so a recognised code that
+ *                       exists nowhere yields silence there instead of somebody else's records. Both
+ *                       retrieval arms pass through it, which is what keeps `matchedBy` honest. See
+ *                       `identifier-domains.ts`.
  *   3. EMBED THE QUERY— ONE call, wrapped, and a failure DEGRADES rather than fails.
  *   4. SEMANTIC ARM   — only if step 3 produced a vector of the right width.
- *   5. MERGE + RANK   — pure functions, then truncate to MAX_MERGED_CANDIDATES.
+ *   5. MERGE + RANK   — pure functions, then truncate to MAX_MERGED_CANDIDATES. TWO
+ *                       source-level gates run HERE, before the merge, because both are
+ *                       properties of a SOURCE and not of a row: the platform's
+ *                       SOURCE-AVAILABILITY gate (PHASE SEARCH-ENTITLEMENT) — a
+ *                       registered external source the TENANCY is not entitled to is
+ *                       excluded through the same `null` the merge already uses for an
+ *                       unregistered one — and the source's OWN QUERY-RELEVANCE
+ *                       decision (PHASE HR-SEARCH-5), which is excluded through that
+ *                       same `null`. Either gate prevents the source's candidates from
+ *                       consuming a page slot, a candidate budget or an adapter call,
+ *                       and the relevance gate is asked BEFORE authorization on
+ *                       purpose: a source that has refused a query must not be able to
+ *                       learn from an authorization call that rows about it exist.
  *   6. AUTHORIZE      — the security boundary. Runs AFTER retrieval, on a BOUNDED set,
  *                       because retrieval cannot express these rules. Platform
  *                       candidates go to `SearchAuthorizer` (Core re-read);
  *                       `EXTERNAL` candidates go to their OWNING source's adapter
  *                       through `SearchSourceService`, in one batched call per
  *                       source. Neither side trusts the index.
- *   7. SNIPPET        — from the AUTHORITATIVE row returned by step 6, never from the
+ *   7. IDENTIFY       — PHASE HR-SEARCH-5, and it runs AFTER step 6, never before: a
+ *                       source is asked for the deduplication identity ONLY of the ids
+ *                       it JUST AUTHORIZED, so an identity can never describe a row the
+ *                       actor may not see, and a source cannot report on a row it
+ *                       refused.
+ *   8. COMPOSE        — collapse the cards for one subject into ONE card, and do it
+ *                       BEFORE anything countable. Deduplication after paging returns
+ *                       short pages; after counting it advertises `hasMore` for a card
+ *                       that cannot be shown. The composed set is therefore the set
+ *                       `count`, `hasMore`, `sourceCounts` and the page all agree on.
+ *                       Nothing here merges FIELDS or ranks anything: see
+ *                       `search-composition.ts`, which is deliberately not part of
+ *                       `search-ranking.ts`.
+ *   9. SNIPPET        — from the AUTHORITATIVE row returned by step 6, never from the
  *                       projection, so a snippet cannot be stale and unauthorized text
  *                       is never read.
- *   8. PAGE           — slice the authorized, re-sorted list.
+ *  10. PAGE           — slice the authorized, composed, re-sorted list.
  *
  * WHY AUTHORIZATION IS LAST AND NOT A QUERY PREDICATE: the rules span eight tables and
  * include `ConversationMember` membership, ticket participation, survey publication
@@ -73,7 +120,12 @@ export class SearchService {
   constructor(
     private readonly repository: SearchRepository,
     private readonly authorizer: SearchAuthorizer,
-    private readonly permissions: PermissionService,
+    // The platform's permission PORT rather than `PermissionService` (Phase HR-SEARCH-1):
+    // the port is the seam `RolesGuard` and the Commerce search source both already ask, so
+    // this search's two context flags and the authority set it hands to an external source
+    // are resolved the SAME way, at the trust level the token actually carries (its `perm`
+    // claim at asymmetric trust, Core's cached catalogue otherwise).
+    private readonly permissions: PermissionSource,
     // The platform AI GATEWAY contract (§19), not `AIConfigService` and never a
     // provider class: search states "embed this query" and cannot see which provider
     // runs, where a credential is stored, or what the endpoint is. The same seam the
@@ -85,12 +137,18 @@ export class SearchService {
   /**
    * Resolves the caller's scope from the AUTHENTICATED REQUEST ONLY.
    *
-   * `userId` is asserted against `RequestContextService`, `tenantId` is read from it,
-   * and the two permission flags come from the RBAC catalogue. Nothing here can be
-   * influenced by a query parameter, a header or a body — which is why `SearchQueryDto`
-   * has no `tenantId`, `userId` or `asUser` field.
+   * `userId` is asserted against `RequestContextService`, `tenantId` is read from it, and
+   * the actor's EFFECTIVE PERMISSIONS are resolved through the platform's `PermissionSource`
+   * port — the seam `RolesGuard` itself asks for `@Roles(...)`, so a search and the route it
+   * authorizes cannot disagree about what the caller holds.
    *
-   * The two permissions are resolved CONCURRENTLY, matching `SurveysService.scope`.
+   * ONE RESOLUTION, THREE ANSWERS (Phase HR-SEARCH-1). The list is fetched once and the two
+   * context flags are DERIVED from it — which is exactly what the two `userHasPermission`
+   * calls did, since that method answers `getUserPermissions(userId).includes(name)`. The
+   * same list is then carried into `SearchSourceActorContext`, so an external source is never
+   * told a different authority set than the one this search was scoped by. Nothing here can
+   * be influenced by a query parameter, a header or a body — which is why `SearchQueryDto`
+   * has no `tenantId`, `userId` or `asUser` field.
    */
   private async scope(userId: string): Promise<SearchScope> {
     const context = RequestContextService.get();
@@ -101,16 +159,14 @@ export class SearchService {
       throw new ForbiddenException('Search context is required');
     }
 
-    const [isSupportAgent, isSurveyManager] = await Promise.all([
-      this.permissions.userHasPermission(userId, Permissions.ADMIN_SUPPORT_MANAGE),
-      this.permissions.userHasPermission(userId, Permissions.ADMIN_SURVEYS_MANAGE),
-    ]);
+    const permissions = await this.permissions.getEffectivePermissions(userId, null);
 
     return {
       userId,
       tenantId: context.tenantId ?? null,
-      isSupportAgent,
-      isSurveyManager,
+      isSupportAgent: permissions.includes(Permissions.ADMIN_SUPPORT_MANAGE),
+      isSurveyManager: permissions.includes(Permissions.ADMIN_SURVEYS_MANAGE),
+      permissions,
     };
   }
 
@@ -139,10 +195,37 @@ export class SearchService {
     }
 
     // ---- Arm 1: lexical. Always runs. -------------------------------------------
-    const lexical = await this.repository.lexicalCandidates(
+    // The extracts are taken from `query.q` — the RAW text — because an identifier's BOUNDARIES are
+    // what make it an identifier and normalization folds them into token separators. See
+    // `query-identifiers.ts`; the phrases it produces are normalized by the same pipeline the index
+    // used, which is what keeps the two sides agreeing about what the code's tokens are.
+    const identifiers = extractQueryIdentifiers(query.q);
+
+    // ---- Arm 1c: the IDENTIFIER CONSTRAINT. -------------------------------------
+    // A recognised code is not just a hint any more (Phase IDENTIFIER-HARDENING): it decides which
+    // rows of the namespace that CARRIES it may be returned at all. `constraint` is empty for every
+    // query that names no code, and for a query that does name one it lists only the namespaces that
+    // DECLARED that format — so `hr-code` constrains the HR leave projection and leaves every other
+    // source's hybrid behaviour untouched. See `identifier-domains.ts` for why the rule exists and
+    // what it cost before it did.
+    const constraint = this.identifierConstraint(identifiers);
+
+    // ---- Arm 1: lexical (two retrieval paths, ONE arm). --------------------------
+    const lexicalHits = await this.repository.lexicalCandidates(
       normalizedQuery,
       scope.tenantId,
       sourceType
+    );
+    const identifierHits = await this.identifierCandidates(identifiers, scope.tenantId, sourceType);
+
+    // BOTH arms pass through the constraint, and the ORDER here is what keeps `matchedBy` truthful:
+    // filtering the arms BEFORE the merge keeps a verified row's semantic score (so the hybrid score
+    // is the one the formula always produced) while removing every unverified row in a constrained
+    // namespace — including the ones the vector arm liked.
+    const lexical = this.applyIdentifierConstraint(
+      mergeLexicalArms(lexicalHits, identifierHits),
+      constraint,
+      identifierHits
     );
 
     // ---- Arm 2: semantic. Best-effort. ------------------------------------------
@@ -162,21 +245,181 @@ export class SearchService {
             error instanceof Error ? error.message : 'unknown error'
           }`
         );
-        return this.assemble(query.q, normalizedQuery, scope, lexical, [], SEARCH_MODE.LEXICAL, true, limit, offset);
+        return {
+          ...(await this.assemble(
+            query.q,
+            normalizedQuery,
+            scope,
+            lexical,
+            [],
+            SEARCH_MODE.LEXICAL,
+            true,
+            limit,
+            offset
+          )),
+          // PHASE SEARCH-CORRESPONDENCE-10A — RELEASE SCOPE: the field is part of the response
+          // contract the committed correspondence suite asserts; the P-INTENT resolver is not
+          // part of this release, so it is served empty.
+          intents: [],
+        };
       }
+
+      // ---- Arm 2b: the ADMISSION FLOOR. -----------------------------------------
+      // A nearest-neighbour index always has an answer, so "the vector arm returned
+      // something" is not evidence that anything relevant exists. Candidates whose
+      // similarity is below `MIN_SEMANTIC_RESULT_SIMILARITY` are dropped HERE, at the arm
+      // boundary — which is what keeps the floor away from the lexical side: a row the
+      // lexical arm also found arrives through `lexical` above and keeps its place, and an
+      // exact identifier or document number is never affected by a similarity it does not
+      // need. The consequence for the user is the honest one: a query nothing resembles
+      // produces an empty panel instead of a list of its closest strangers.
+      //
+      // NOT APPLIED PER SOURCE: one source failing the floor must not suppress another
+      // source's healthy results, so the filter is a property of the CANDIDATE.
+      //
+      // THE FLOOR IS NOT THE IDENTIFIER'S TOOL, AND THE IDENTIFIER IS NOT THE FLOOR'S. A query that
+      // NAMES A CODE is answered by `applyIdentifierConstraint` immediately below, which is a rule
+      // about OWNERSHIP rather than about similarity: the neighbours of «E-9999 مرخصی استحقاقی»
+      // score well above this floor precisely because they are about leave, and no threshold can tell
+      // "another employee's leave request" from "a paraphrase of this one". Lowering the floor,
+      // raising it, or turning semantic retrieval off globally would all be wrong answers to that
+      // defect; the value stays exactly as calibrated.
+      const admitted = semantic.filter(
+        (candidate) => candidate.score >= MIN_SEMANTIC_RESULT_SIMILARITY
+      );
+
+      if (admitted.length !== semantic.length) {
+        this.logger.debug(
+          `Semantic arm admitted ${admitted.length} of ${semantic.length} neighbours (floor ${MIN_SEMANTIC_RESULT_SIMILARITY})`
+        );
+      }
+
+      semantic = this.applyIdentifierConstraint(admitted, constraint, identifierHits);
     }
 
-    return this.assemble(
-      query.q,
-      normalizedQuery,
-      scope,
-      lexical,
-      semantic,
-      mode,
-      degraded,
-      limit,
-      offset
+    return {
+      ...(await this.assemble(
+        query.q,
+        normalizedQuery,
+        scope,
+        lexical,
+        semantic,
+        mode,
+        degraded,
+        limit,
+        offset
+      )),
+      // PHASE SEARCH-CORRESPONDENCE-10A — RELEASE SCOPE: the field is part of the response
+      // contract the committed correspondence suite asserts; the P-INTENT resolver is not
+      // part of this release, so it is served empty.
+      intents: [],
+    };
+  }
+
+  /**
+   * Arm 1b: the EXACT-IDENTIFIER arm, degraded to `[]` when it cannot run.
+   *
+   * NEVER THROWS. Like the semantic arm, this is an ADDITION to a lexical arm that already works: a
+   * statement failure, a planner error or a timeout must leave the plain token match serving the
+   * query, because a search that returns the descriptive matches is still a working search. The
+   * response is not marked `degraded` for this — `degraded` is about the SEMANTIC arm (and the
+   * provider/credential facts behind it), while a missing identifier path is only a missing extra.
+   *
+   * NO IDENTIFIER, NO QUERY: `[]` in, `[]` out, so a query with no recognised code costs neither a
+   * statement nor a candidate slot.
+   */
+  private async identifierCandidates(
+    identifiers: readonly QueryIdentifier[],
+    tenantId: string | null,
+    sourceType?: SearchSourceType
+  ): Promise<RetrievedCandidate[]> {
+    if (identifiers.length === 0) return [];
+
+    try {
+      return await this.repository.identifierCandidates(
+        identifiers.map((identifier) => identifier.normalizedPhrase),
+        tenantId,
+        sourceType
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Identifier retrieval failed - the token arm still serves this query, and the ` +
+          `identifier-constrained sources are suppressed rather than served by similarity: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`
+      );
+      return [];
+    }
+  }
+
+  /**
+   * The namespaces this query's identifiers own, or `[]` when it names no code.
+   *
+   * TWO INPUTS, ONE RULE. The formats come from the extractor; the EXTERNAL half of each format's
+   * namespace comes from the sources that declared it in their own validated descriptor
+   * (`SearchSourceService.identifierSourceKeys`), and the PLATFORM half from
+   * `PLATFORM_IDENTIFIER_NAMESPACES`. Neither is a business assumption made here: this method knows
+   * that `hr-code` has an owner, not that the owner is HR.
+   *
+   * CALLED ONCE PER SEARCH, and it costs one pass over the registry's in-memory descriptors — no
+   * statement, no adapter, no per-candidate work. A query with no code short-circuits before the
+   * registry is touched at all.
+   */
+  private identifierConstraint(
+    identifiers: readonly QueryIdentifier[]
+  ): readonly SearchNamespace[] {
+    if (identifiers.length === 0) return [];
+
+    return identifierNamespaces(
+      identifiers.map((identifier) => identifier.format),
+      (format) => this.searchSources.identifierSourceKeys(format)
     );
+  }
+
+  /**
+   * Drops every candidate in a constrained namespace that the IDENTIFIER ARM did not return.
+   *
+   * WHAT THIS IS, PRECISELY. Not "less semantic search": a rule about which rows a recognised code
+   * speaks for. The identifier arm is the authoritative answer to "which rows of the HR projection
+   * carry `E-1042`", so inside that namespace it is the ONLY admissible evidence. A row it did not
+   * return is a row about somebody else, whatever its cosine similarity says; a row it DID return
+   * keeps every score it earned (including a semantic one), because it survives this filter.
+   *
+   * IT CANNOT WIDEN ANYTHING. The filter only removes: the set it returns is a subset of the set it
+   * was given, so no candidate arrives that retrieval had not already produced, and the source
+   * availability gate and the source's own authorization still run afterwards on exactly these rows.
+   *
+   * FAIL-CLOSED ON A FAILED ARM. `verified` is empty when the identifier statement failed, so a
+   * constrained namespace resolves to NO candidates rather than to its nearest neighbours. The warning
+   * is logged by `identifierCandidates`; the response is not relabelled, because `degraded` is the
+   * SEMANTIC arm's contract and this remains a working (lexical) search for every other namespace.
+   */
+  private applyIdentifierConstraint(
+    candidates: readonly RetrievedCandidate[],
+    namespaces: readonly SearchNamespace[],
+    verified: readonly RetrievedCandidate[]
+  ): RetrievedCandidate[] {
+    if (namespaces.length === 0 || candidates.length === 0) return [...candidates];
+
+    const verifiedKeys = new Set(verified.map((candidate) => candidateMergeKey(candidate)));
+    const kept = candidates.filter(
+      (candidate) =>
+        verifiedKeys.has(candidateMergeKey(candidate)) ||
+        !isIdentifierConstrained(candidate, namespaces)
+    );
+
+    if (kept.length !== candidates.length) {
+      // Namespace identities only: no tenant, no query text, no candidate ids — an operator reads
+      // "how much the constraint removed and from where", which is all this line is for.
+      this.logger.debug(
+        `Identifier constraint suppressed ${candidates.length - kept.length} candidate(s) outside ` +
+          `the named code in ${namespaces
+            .map((namespace) => `${namespace.sourceType}:${namespace.sourceKey}`)
+            .join(', ')}`
+      );
+    }
+
+    return kept;
   }
 
   /**
@@ -237,6 +480,9 @@ export class SearchService {
       mode,
       degraded,
       sourceCounts: {},
+      // A query too short to retrieve cannot explain a capability either; the empty shape is
+      // identical to a populated one, which is what lets the client render it unconditionally.
+      intents: [],
     };
   }
 
@@ -247,6 +493,13 @@ export class SearchService {
    * first keeps the authorization stage's cost bounded, and authorizing before paging is
    * what makes every returned row one the caller may actually see. Slicing first would
    * hand back a page whose size depended on how much the caller was not allowed to read.
+   *
+   * RETURNS EVERYTHING EXCEPT `intents`, and that is the point of the `Omit`: suggestions are not a
+   * property of the RETRIEVAL result (they can exist with zero results), so `search()` owns that
+   * field. Keeping it out of this signature makes it impossible for a future edit here to invent
+   * suggestions that were never scored or authorised — and, in THIS release, `search()` serves the
+   * field empty because the resolver that would fill it is not part of the release (see the note at
+   * each assembly site).
    */
   private async assemble(
     query: string,
@@ -258,10 +511,35 @@ export class SearchService {
     degraded: boolean,
     limit: number,
     offset: number
-  ): Promise<SearchResponseDto> {
-    // The external weight resolver is created ONCE per search so the merge step and
-    // the final scoring below read the same registry view.
-    const externalWeights = (sourceKey: string) => this.searchSources.weightMultiplier(sourceKey);
+  ): Promise<Omit<SearchResponseDto, 'intents'>> {
+    // PHASE SEARCH-ENTITLEMENT: the sources THIS TENANCY may use, resolved ONCE per search —
+    // one entitlement decision per registered source that DECLARED a requirement, and none at
+    // all for the sources that declared none. Resolving it before the merge is what makes the
+    // gate effective everywhere downstream for free: an unavailable source cannot occupy a page
+    // slot, cannot consume `MAX_MERGED_CANDIDATES`, is never handed to its adapter for
+    // authorization, and never appears in `sourceCounts`.
+    //
+    // The resolver returns `null` for a key that is unregistered OR unavailable, which is the
+    // merge step's documented meaning of `null`: EXCLUDE the candidate. The two reasons an
+    // `EXTERNAL` row must not surface — this runtime does not serve its source, and this tenancy
+    // is not entitled to it — are therefore ONE code path rather than two that can disagree.
+    const availableSources = await this.searchSources.availableSourceKeys();
+
+    // PHASE HR-SEARCH-5: the sources whose OWN relevance policy refused this query.
+    //
+    // ASKED BEFORE THE MERGE, and folded into the SAME `null` the entitlement gate already produces, so
+    // a refusal and an unavailability are one code path with one meaning — EXCLUDE the candidate. That is
+    // what makes the refusal total: a suppressed source's candidates never occupy a `MAX_MERGED_CANDIDATES`
+    // slot, are never authorized, and cannot reach `hasMore`, `count` or `sourceCounts`.
+    //
+    // ONE SYNCHRONOUS PASS over in-memory policies, so it costs no statement and no adapter call, and the
+    // query text is never persisted anywhere by this step.
+    const suppressedSources = this.searchSources.suppressIrrelevant(normalizedQuery);
+
+    const externalWeights = (sourceKey: string) =>
+      availableSources.has(sourceKey) && !suppressedSources.has(sourceKey)
+        ? this.searchSources.weightMultiplier(sourceKey)
+        : null;
 
     const merged = mergeCandidates(lexical, semantic, mode, externalWeights).slice(
       0,
@@ -276,7 +554,8 @@ export class SearchService {
     // tables; EXTERNAL rows are authorized by their OWNING bounded context through
     // the search source contract. Two dispatches, both batched (one grouped query per
     // source type; one adapter call per source) — never one call per candidate.
-    const platformCandidates: Array<{ sourceType: PlatformSearchSourceType; sourceId: string }> = [];
+    const platformCandidates: Array<{ sourceType: PlatformSearchSourceType; sourceId: string }> =
+      [];
     const externalCandidates: Array<{ sourceKey: string; entityId: string }> = [];
 
     for (const candidate of merged) {
@@ -287,18 +566,46 @@ export class SearchService {
       }
     }
 
+    const actor = {
+      userId: scope.userId,
+      tenantId: scope.tenantId,
+      // IDENTITY, NOT A DECISION: the actor's own authority set travels with the
+      // request so a bounded context can evaluate its OWN permission rule without
+      // importing Core's RBAC (`SearchSourceActorContext`).
+      permissions: scope.permissions,
+    };
+
     const [authorized, authorizedExternal] = await Promise.all([
       this.authorizer.authorize(scope, platformCandidates),
-      this.searchSources.authorize(
-        { userId: scope.userId, tenantId: scope.tenantId },
-        externalCandidates
-      ),
+      this.searchSources.authorize(actor, externalCandidates),
     ]);
+
+    // PHASE HR-SEARCH-5: the deduplication identities of what each source JUST AUTHORIZED.
+    //
+    // ASKED AFTER AUTHORIZATION, AND ONLY ABOUT THE AUTHORIZED IDS. `externalCandidates` is the candidate
+    // list; the request is built from `authorizedExternal` below (`identify` filters to the ids the source
+    // itself returned), so an identity can only ever be attached to a card the actor may read. Nothing here
+    // can reveal that a hidden row exists: an unauthorized candidate simply has no entry in the map.
+    //
+    // ONE CALL PER SOURCE THAT CAN ANSWER, in parallel, and one round trip per source regardless of how
+    // many of its rows matched. A source that cannot answer costs nothing and contributes nothing, so its
+    // results behave exactly as they did before this phase.
+    //
+    // NEVER FATAL. `identify` swallows every failure per source and returns what it has; a broken identity
+    // answer can cost a duplicate card, and can never hide a result or fail the search.
+    const identities = await this.searchSources.identify(
+      actor,
+      externalCandidates.filter(
+        (candidate) =>
+          authorizedExternal.get(externalCandidateKey(candidate.sourceKey, candidate.entityId)) !=
+          null
+      )
+    );
 
     // Re-scored from the authoritative answers and re-sorted, because authorization
     // may have dropped rows and because the source weight is applied here for the
     // last time.
-    const results: SearchResultDto[] = [];
+    const entries: ComposableResult[] = [];
     for (const candidate of merged) {
       const isExternal = candidate.sourceType === EXTERNAL_SEARCH_SOURCE_TYPE;
 
@@ -324,28 +631,121 @@ export class SearchService {
       // raw text.
       const snippet = buildBestSnippet(source.snippetFields, normalizedQuery);
 
-      results.push({
-        sourceType: candidate.sourceType,
-        // Present ONLY on external results; platform results keep their byte-identical
-        // wire shape (omitted, not `undefined` — see SearchResultDto).
-        ...(isExternal ? { sourceKey: candidate.sourceKey } : {}),
-        sourceId: candidate.sourceId,
-        title: source.title,
-        snippet: snippet.text,
-        highlights: snippet.highlights,
-        score,
-        matchedBy: {
-          lexical: candidate.lexicalScore !== null,
-          // Honest in degraded mode: false for every result, because no semantic arm ran.
-          semantic: mode !== SEARCH_MODE.LEXICAL && candidate.semanticScore !== null,
+      // PHASE HR-SEARCH-5: the INTERNAL grouping key, attached to the COMPOSITION ENTRY and never to the
+      // DTO. `SearchResultDto` has no such field, so the wire shape is byte-identical to before this phase
+      // and there is no "strip it on the way out" step that a future response path could forget: identity
+      // cannot leave the server because it never enters the object that gets serialized.
+      //
+      // DERIVED, NOT ASSERTED. A platform result takes the key the authorizer computed from the account it
+      // just re-read; an external result takes the source's own answer for THIS id, and only because that id
+      // was in the authorized set above. `null` means "not observable from here", which is also every
+      // source that declined to answer — and a `null` card is never grouped.
+      const identity = isExternal
+        ? (identities.get(externalCandidateKey(candidate.sourceKey, candidate.sourceId)) ?? null)
+        : 'resultIdentity' in source
+          ? (source.resultIdentity ?? null)
+          : null;
+
+      // The identity an EXTERNAL source may state: the entity this row is a part of, when it indexed one
+      // entity as several rows. Only the external answer can carry it (`AuthorizedSource`, the platform's
+      // own re-read shape, has no such field and never will), so the union is narrowed here rather than
+      // widened there.
+      const aggregateEntityId = isExternal
+        ? (source as { aggregateEntityId?: string }).aggregateEntityId
+        : undefined;
+
+      entries.push({
+        result: {
+          sourceType: candidate.sourceType,
+          // Present ONLY on external results; platform results keep their byte-identical
+          // wire shape (omitted, not `undefined` — see SearchResultDto).
+          ...(isExternal ? { sourceKey: candidate.sourceKey } : {}),
+          // THE AUTHORITATIVE ROW'S ID, WHICH IS WHAT THIS FIELD HAS ALWAYS MEANT. A source that indexed
+          // one entity as several passages says which entity each passage is a part of, and the passage id
+          // must never reach the client: `sourceId` is documented as the entity, and the card's href is
+          // composed from the entity too, so the two can never disagree.
+          sourceId: isExternal ? (aggregateEntityId ?? candidate.sourceId) : candidate.sourceId,
+          title: source.title,
+          snippet: snippet.text,
+          highlights: snippet.highlights,
+          score,
+          matchedBy: {
+            lexical: candidate.lexicalScore !== null,
+            // Honest in degraded mode: false for every result, because no semantic arm ran.
+            semantic: mode !== SEARCH_MODE.LEXICAL && candidate.semanticScore !== null,
+          },
+          timestamp: source.timestamp,
+          navigation: source.navigation,
         },
-        timestamp: source.timestamp,
-        navigation: source.navigation,
+        identity,
+        // The declared representative role, read from the registry's validated descriptor. `null` for the
+        // platform's own sources — the registry holds no descriptor for them — and for any external source
+        // that declared none, which means "no opinion" and never wins a tie.
+        representation: isExternal
+          ? this.searchSources.identityRepresentation(candidate.sourceKey)
+          : platformIdentityRepresentation(candidate.sourceType),
+        // The entity this result is a part of, when its source indexed several rows for it. `undefined`
+        // for every source that does not chunk, which is why their behaviour is unchanged.
+        aggregateEntityId,
       });
     }
 
-    results.sort((a, b) => b.score - a.score || a.sourceId.localeCompare(b.sourceId));
+    // Sorted ONCE, on the COMPOSITION ENTRIES, so the winner selection and the page order are the same
+    // order and no second sort can disagree with the first.
+    entries.sort(
+      (a, b) =>
+        b.result.score - a.result.score || a.result.sourceId.localeCompare(b.result.sourceId)
+    );
 
+    // PHASE SEARCH-CORRESPONDENCE-2: PASSAGE AGGREGATION, and it runs HERE for the same reason composition
+    // does — after authorization, before every number the caller can see.
+    //
+    // ONE INDEXED ENTITY MUST PRESENT ONE CARD. A source that stores an entity as several rows (a letter
+    // long enough to need several passages) would otherwise return the SAME letter several times, inflate
+    // `count` and `sourceCounts`, and let content length shift `hasMore` and paging. The surviving card is
+    // the highest-scoring passage, because the array is already sorted by score.
+    //
+    // NOTHING MOVES FOR SOURCES THAT DO NOT CHUNK: an entry that states no aggregate id is passed through
+    // verbatim, so every existing source's results, order and counts are exactly what they were.
+    const aggregated = collapseAggregatedEntries(entries);
+
+    if (aggregated.removed > 0) {
+      // A COUNT ONLY. Which entity collapsed is a fact about one caller's authorized results and is not
+      // logged, for the same reason composition logs no subjects.
+      this.logger.debug(
+        `Passage aggregation merged ${aggregated.removed} extra row(s) of already-authorized entities`
+      );
+    }
+
+    // PHASE HR-SEARCH-5: RESULT COMPOSITION, and it runs HERE — after authorization, before every number
+    // the caller can see. `count`, `hasMore`, `sourceCounts` and the page are all derived from the composed
+    // set below, which is the only placement that keeps the response self-consistent: deduplicating after
+    // paging would return short pages, and deduplicating after counting would advertise `hasMore` for a card
+    // that can never be shown.
+    //
+    // NO NEW OVERFETCH IS INTRODUCED, AND THE PAGE'S SHORTFALL IS BOUNDED. A group is collapsed only when it
+    // has at least two members, so at most HALF of the authorized results can be removed; with
+    // `MAX_MERGED_CANDIDATES` (150) at least twice `MAX_SEARCH_LIMIT` (50), a full page remains available
+    // whenever the merged window was full. When the merged window was NOT full, the page would have been
+    // short for a reason that has nothing to do with this stage. The one visible consequence is the honest
+    // one: a page may be shorter by the number of duplicate CARDS that were merged, and never contains a
+    // result twice.
+    //
+    // IT CANNOT ADD, REVEAL OR RE-AUTHORIZE ANYTHING. It is given only already-authorized results and only
+    // removes; every surviving card is one source's own authorized result, verbatim, with its own fields.
+    const composition = composeDistinctSubjects(aggregated.results);
+
+    if (composition.removed > 0 || composition.ambiguousGroups > 0) {
+      // Counts only, and never the query text or the subjects: composition is the one place where two
+      // people could be merged by mistake, so the numbers are worth observing — and the identities behind
+      // them are exactly what must not appear in a log.
+      this.logger.debug(
+        `Result composition merged ${composition.removed} duplicate card(s) and left ` +
+          `${composition.ambiguousGroups} ambiguous identity group(s) ungrouped`
+      );
+    }
+
+    const results = composition.results;
     const page = results.slice(offset, offset + limit);
 
     return {

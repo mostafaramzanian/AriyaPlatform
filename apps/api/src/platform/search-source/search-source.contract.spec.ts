@@ -30,7 +30,7 @@ describe('search-source contract', () => {
     key: 'commerce.purchase-document',
     ownerModuleId: 'commerce',
     weightClass: 'SUPPORTING',
-    routeTemplate: '/admin/commerce/purchase-documents/:id',
+    routeTemplate: '/home/commerce/purchase-documents/:id',
   };
 
   const validRecord = {
@@ -94,9 +94,10 @@ describe('search-source contract', () => {
     });
 
     it('refuses a descriptor carrying an unknown field — no arbitrary object', () => {
-      expect(
-        validateSearchSourceDescriptor({ ...validDescriptor, numericWeight: 0.99 })
-      ).toEqual({ ok: false, code: 'SOURCE_KEY_INVALID' });
+      expect(validateSearchSourceDescriptor({ ...validDescriptor, numericWeight: 0.99 })).toEqual({
+        ok: false,
+        code: 'SOURCE_KEY_INVALID',
+      });
     });
 
     it('refuses a missing field rather than defaulting it', () => {
@@ -104,8 +105,8 @@ describe('search-source contract', () => {
       delete withoutOwner.ownerModuleId;
       expect(
         validateSearchSourceDescriptor(
-          withoutOwner as Parameters<typeof validateSearchSourceDescriptor>[0],
-        ),
+          withoutOwner as Parameters<typeof validateSearchSourceDescriptor>[0]
+        )
       ).toEqual({
         ok: false,
         code: 'SOURCE_OWNER_INVALID',
@@ -119,28 +120,177 @@ describe('search-source contract', () => {
     });
   });
 
-  describe('route templates', () => {
-    it.each([
-      '/admin/support',
-      '/admin/commerce/purchase-documents/:id',
-      '/:id',
-      '/admin/a-b.c_d/e',
-    ])('accepts an app-absolute template %s', (template) => {
-      expect(validateSearchSourceRouteTemplate(template)).toEqual({ ok: true });
+  /**
+   * PHASE SEARCH-ENTITLEMENT: the OPTIONAL entitlement requirement the availability gate reads.
+   *
+   * The metadata is only useful if the platform REFUSES a claim it cannot honour, so every
+   * test here names the malformed declaration it rejects — a typo that would otherwise leave a
+   * source silently unreachable once the gate consults the registry.
+   */
+  describe('descriptor entitlement requirement', () => {
+    it('accepts a requirement naming a module and a feature', () => {
+      expect(
+        validateSearchSourceDescriptor({
+          ...validDescriptor,
+          requiredModuleId: 'hr',
+          requiredFeatureId: 'leave',
+        })
+      ).toEqual({ ok: true });
     });
+
+    it('accepts a MODULE-only requirement — the module level is a whole question', () => {
+      expect(
+        validateSearchSourceDescriptor({ ...validDescriptor, requiredModuleId: 'hr' })
+      ).toEqual({ ok: true });
+    });
+
+    it('accepts a descriptor with NO requirement — the source is reachable by everyone', () => {
+      expect(validateSearchSourceDescriptor(validDescriptor)).toEqual({ ok: true });
+    });
+
+    it('accepts a hyphenated feature slug — the same grammar the feature admin surface enforces', () => {
+      expect(
+        validateSearchSourceDescriptor({
+          ...validDescriptor,
+          requiredModuleId: 'hr',
+          requiredFeatureId: 'leave-policy',
+        })
+      ).toEqual({ ok: true });
+    });
+
+    it('refuses a FEATURE with no module — a feature is addressed by its module', () => {
+      expect(
+        validateSearchSourceDescriptor({ ...validDescriptor, requiredFeatureId: 'leave' })
+      ).toEqual({ ok: false, code: 'SOURCE_REQUIREMENT_INVALID' });
+    });
+
+    it.each([
+      ['a module id that is not a slug', { requiredModuleId: 'HR' }],
+      ['an empty module id', { requiredModuleId: '' }],
+      ['a module id past the length bound', { requiredModuleId: 'h'.repeat(65) }],
+      ['a non-string module id', { requiredModuleId: 7 }],
+      ['a feature id with an underscore', { requiredModuleId: 'hr', requiredFeatureId: 'leave_x' }],
+      ['a feature id that is one character', { requiredModuleId: 'hr', requiredFeatureId: 'x' }],
+      [
+        'a feature id past the length bound',
+        {
+          requiredModuleId: 'hr',
+          requiredFeatureId: 'f'.repeat(65),
+        },
+      ],
+      [
+        'a feature id with a trailing hyphen',
+        {
+          requiredModuleId: 'hr',
+          requiredFeatureId: 'leave-',
+        },
+      ],
+      ['a non-string feature id', { requiredModuleId: 'hr', requiredFeatureId: 5 }],
+    ] as const)('refuses %s', (_name, patch) => {
+      expect(validateSearchSourceDescriptor({ ...validDescriptor, ...patch })).toEqual({
+        ok: false,
+        code: 'SOURCE_REQUIREMENT_INVALID',
+      });
+    });
+
+    it('still refuses an unknown field BESIDE a valid requirement', () => {
+      expect(
+        validateSearchSourceDescriptor({
+          ...validDescriptor,
+          requiredModuleId: 'hr',
+          requiredFeatureId: 'leave',
+          entitlementOverride: true,
+        })
+      ).toEqual({ ok: false, code: 'SOURCE_KEY_INVALID' });
+    });
+  });
+
+  describe('descriptor identifier formats', () => {
+    /**
+     * PHASE IDENTIFIER-HARDENING: the source's DECLARATION of which identifier format its rows carry.
+     *
+     * It is data on a validated descriptor, and every way of getting it wrong is a REFUSAL — because
+     * the alternative (a declaration the platform cannot read) is a source that silently stays outside
+     * the identifier constraint while looking correct in review.
+     */
+    it('accepts a declared format', () => {
+      expect(
+        validateSearchSourceDescriptor({ ...validDescriptor, identifierFormats: ['hr-code'] })
+      ).toEqual({ ok: true });
+    });
+
+    it('accepts a source that declares NOTHING — most sources carry no code contract', () => {
+      expect(validateSearchSourceDescriptor(validDescriptor)).toEqual({ ok: true });
+    });
+
+    it('refuses a format the extractor never produces', () => {
+      // The fail-closed direction: a typo must not quietly leave the source unconstrained.
+      for (const formats of [['employee-number'], ['hr-code', 'nope'], [123]]) {
+        expect(
+          validateSearchSourceDescriptor({ ...validDescriptor, identifierFormats: formats })
+        ).toEqual({ ok: false, code: 'SOURCE_IDENTIFIER_FORMATS_INVALID' });
+      }
+    });
+
+    it('refuses an EMPTY declaration — "none" has one spelling, and it is omission', () => {
+      expect(validateSearchSourceDescriptor({ ...validDescriptor, identifierFormats: [] })).toEqual(
+        { ok: false, code: 'SOURCE_IDENTIFIER_FORMATS_INVALID' }
+      );
+    });
+
+    it('refuses a duplicate and a non-array', () => {
+      expect(
+        validateSearchSourceDescriptor({
+          ...validDescriptor,
+          identifierFormats: ['hr-code', 'hr-code'],
+        })
+      ).toEqual({ ok: false, code: 'SOURCE_IDENTIFIER_FORMATS_INVALID' });
+
+      expect(
+        validateSearchSourceDescriptor({ ...validDescriptor, identifierFormats: 'hr-code' })
+      ).toEqual({ ok: false, code: 'SOURCE_IDENTIFIER_FORMATS_INVALID' });
+    });
+
+    it('refuses a list longer than the closed vocabulary itself', () => {
+      expect(
+        validateSearchSourceDescriptor({
+          ...validDescriptor,
+          identifierFormats: ['hr-code', 'ticket-tracking-number', 'hr-code'],
+        })
+      ).toEqual({ ok: false, code: 'SOURCE_IDENTIFIER_FORMATS_INVALID' });
+    });
+
+    it('keeps the field in the closed set of descriptor keys — no arbitrary object', () => {
+      expect(
+        validateSearchSourceDescriptor({
+          ...validDescriptor,
+          identifierFormats: ['hr-code'],
+          identifierPriority: 'HIGH',
+        })
+      ).toEqual({ ok: false, code: 'SOURCE_KEY_INVALID' });
+    });
+  });
+
+  describe('route templates', () => {
+    it.each(['/home/support', '/home/commerce/purchase-documents/:id', '/:id', '/home/a-b.c_d/e'])(
+      'accepts an app-absolute template %s',
+      (template) => {
+        expect(validateSearchSourceRouteTemplate(template)).toEqual({ ok: true });
+      }
+    );
 
     it.each([
       ['no leading slash', 'admin/x'],
       ['protocol-relative', '//evil.example/x'],
       ['absolute URL', 'https://evil.example/x'],
       ['scheme injection', 'javascript:alert(1)'],
-      ['query string', '/admin/x?q=1'],
-      ['fragment', '/admin/x#y'],
-      ['traversal segment', '/admin/../etc/passwd'],
-      ['dot segment', '/admin/./x'],
-      ['placeholder not final', '/admin/:id/edit'],
-      ['placeholder embedded', '/admin/:identifier'],
-      ['trailing slash', '/admin/x/'],
+      ['query string', '/home/x?q=1'],
+      ['fragment', '/home/x#y'],
+      ['traversal segment', '/home/../etc/passwd'],
+      ['dot segment', '/home/./x'],
+      ['placeholder not final', '/home/:id/edit'],
+      ['placeholder embedded', '/home/:identifier'],
+      ['trailing slash', '/home/x/'],
       ['empty', ''],
       ['non-string', 7],
     ] as const)('refuses %s', (_name, template) => {
@@ -154,18 +304,18 @@ describe('search-source contract', () => {
 
   describe('route composition', () => {
     it('substitutes the FINAL placeholder only', () => {
-      expect(composeRouteHref('/admin/commerce/purchase-documents/:id', 'doc-9')).toBe(
-        '/admin/commerce/purchase-documents/doc-9'
+      expect(composeRouteHref('/home/commerce/purchase-documents/:id', 'doc-9')).toBe(
+        '/home/commerce/purchase-documents/doc-9'
       );
       expect(composeRouteHref('/:id', 'x')).toBe('/x');
     });
 
     it('URL-ENCODES the entity id so it cannot add path structure', () => {
-      expect(composeRouteHref('/admin/x/:id', 'a/b?c=#d')).toBe('/admin/x/a%2Fb%3Fc%3D%23d');
+      expect(composeRouteHref('/home/x/:id', 'a/b?c=#d')).toBe('/home/x/a%2Fb%3Fc%3D%23d');
     });
 
     it('leaves a template without a placeholder untouched', () => {
-      expect(composeRouteHref('/admin/messages', 'whatever')).toBe('/admin/messages');
+      expect(composeRouteHref('/home/messages', 'whatever')).toBe('/home/messages');
     });
   });
 
@@ -228,8 +378,8 @@ describe('search-source contract', () => {
       delete withoutContent.searchContent;
       expect(
         validateSearchProjectionRecord(
-          withoutContent as Parameters<typeof validateSearchProjectionRecord>[0],
-        ),
+          withoutContent as Parameters<typeof validateSearchProjectionRecord>[0]
+        )
       ).toEqual({
         ok: false,
         code: 'PROJECTION_SHAPE_INVALID',
@@ -324,9 +474,9 @@ describe('search-source contract', () => {
     });
 
     it('accepts a subset — omission is how a source says "unauthorized"', () => {
-      expect(
-        validateSearchSourceAuthorizationResult({ entries: [entry('a')] }, requested)
-      ).toEqual({ ok: true });
+      expect(validateSearchSourceAuthorizationResult({ entries: [entry('a')] }, requested)).toEqual(
+        { ok: true }
+      );
       expect(validateSearchSourceAuthorizationResult({ entries: [] }, requested)).toEqual({
         ok: true,
       });
@@ -346,10 +496,9 @@ describe('search-source contract', () => {
 
     it('refuses more entries than requested', () => {
       expect(
-        validateSearchSourceAuthorizationResult(
-          { entries: [entry('a'), entry('b'), entry('a')] },
-          ['a']
-        )
+        validateSearchSourceAuthorizationResult({ entries: [entry('a'), entry('b'), entry('a')] }, [
+          'a',
+        ])
       ).toEqual({ ok: false, code: 'AUTHORIZATION_RESULT_INVALID' });
     });
 
@@ -401,9 +550,9 @@ describe('search-source contract', () => {
     const authorize = async () => ({ entries: [] });
 
     it('accepts a plain adapter and a CLASS adapter (prototype methods)', () => {
-      expect(
-        validateSearchSourceAdapter({ descriptor: validDescriptor, authorize })
-      ).toEqual({ ok: true });
+      expect(validateSearchSourceAdapter({ descriptor: validDescriptor, authorize })).toEqual({
+        ok: true,
+      });
 
       class TestSource {
         readonly descriptor = validDescriptor;
@@ -418,12 +567,51 @@ describe('search-source contract', () => {
       ['an array', []],
       ['a missing authorize', { descriptor: validDescriptor }],
       ['a non-function authorize', { descriptor: validDescriptor, authorize: 'no' }],
-      [
-        'a bad descriptor',
-        { descriptor: { ...validDescriptor, key: 'BAD' }, authorize },
-      ],
+      ['a bad descriptor', { descriptor: { ...validDescriptor, key: 'BAD' }, authorize }],
     ] as const)('refuses %s', (_name, adapter) => {
       expect(validateSearchSourceAdapter(adapter).ok).toBe(false);
     });
+  });
+});
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-2: the OPTIONAL aggregate id.
+ *
+ * A source that indexes one entity as several rows states, per authorized entry, which entity that row
+ * presents. The field is optional — every existing source omits it and is validated exactly as before — and
+ * when it IS present it must satisfy the same id rule `entityId` does, because the platform composes the
+ * card's route from it.
+ */
+describe('validateSearchSourceAuthorizationResult — the aggregate entity id', () => {
+  const entry = {
+    entityId: 'letter-1#0',
+    title: 'عنوان',
+    snippetFields: ['متن'],
+    timestamp: new Date('2026-01-01T00:00:00.000Z'),
+  };
+
+  it('accepts an entry that omits it, exactly as before this phase', () => {
+    expect(validateSearchSourceAuthorizationResult({ entries: [entry] }, ['letter-1#0'])).toEqual({
+      ok: true,
+    });
+  });
+
+  it('accepts a well-formed aggregate id', () => {
+    expect(
+      validateSearchSourceAuthorizationResult(
+        { entries: [{ ...entry, aggregateEntityId: 'letter-1' }] },
+        ['letter-1#0']
+      )
+    ).toEqual({ ok: true });
+  });
+
+  it('REFUSES a malformed aggregate id rather than ignoring it', () => {
+    for (const aggregateEntityId of ['', 'a b', '.', '..', 42, null]) {
+      expect(
+        validateSearchSourceAuthorizationResult({ entries: [{ ...entry, aggregateEntityId }] }, [
+          'letter-1#0',
+        ])
+      ).toEqual({ ok: false, code: 'AUTHORIZATION_RESULT_INVALID' });
+    }
   });
 });
