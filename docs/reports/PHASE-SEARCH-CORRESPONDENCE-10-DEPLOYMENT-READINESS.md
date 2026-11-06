@@ -751,10 +751,31 @@ Each statement below is backed by an execution artefact from this phase, not by 
 | Fact | Value |
 | --- | --- |
 | Starting HEAD | `81ea7c0c51e5e207904ff13915864f9eef4074a1` (`ui-redesign`) |
-| Ending HEAD (before this phase's own commit) | unchanged — see the commit recorded below |
+| Ending HEAD | `35cefc89cd2a5f505f8bac4bfe2b9e3d67a12357` (+ the hash-record commit below) |
 | Pre-existing dirty paths at start | `948` |
-| Dirty paths at end (before committing) | `949` — the 948 preserved untouched, plus the one new directory |
-| Staged paths at start / during work | `0` / `0` (nothing was staged until the explicit commit of this phase's own files) |
+| Dirty paths after this phase's commits | **`948`** — the pre-existing set is byte-for-byte preserved; this phase's files are now committed rather than dirty |
+| Staged paths at start / during work | `0` / never more than the one file being committed |
+
+**Commits made by this phase (each staged by exact path; the third records these two hashes in this
+file and cannot name its own hash by construction):**
+
+```
+35cefc8  docs(correspondence): record the phase-10 deployment-readiness report (PHASE SEARCH-CORRESPONDENCE-10)
+         docs/reports/PHASE-SEARCH-CORRESPONDENCE-10-DEPLOYMENT-READINESS.md   (+789)
+
+09150a1  docs(correspondence): record the phase-10 deployment-readiness assessment (PHASE SEARCH-CORRESPONDENCE-10)
+         infrastructure/minio/policies/correspondence-search-readonly.json      (+11)
+```
+
+**One provenance defect, disclosed rather than hidden.** The two `git` invocations were issued in
+parallel and collided on `.git/index.lock`: the policy commit failed, the report commit won the lock,
+and the first commit therefore landed as `09150a1` carrying the *policy file* under the *report's*
+subject line. Its content is correct and its scope is minimal (`+11` lines, one new JSON file); only the
+subject line is mislabelled. It was **not** corrected with `git commit --amend`, because history
+rewriting is one of this phase's explicit prohibitions — a cosmetic fix is not worth breaking the rule,
+so the mismatch is recorded here instead. The commit immediately below (`35cefc8`) carries the report
+and is correctly labelled. A future maintainer may reasonably reword `09150a1` when the phase's own
+branch is next reviewed.
 
 **Files added by this phase (exactly two):**
 
