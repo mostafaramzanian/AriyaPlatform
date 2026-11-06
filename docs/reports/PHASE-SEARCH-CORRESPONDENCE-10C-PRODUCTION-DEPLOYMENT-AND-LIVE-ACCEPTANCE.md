@@ -493,10 +493,7 @@ Residual risks / limitations:
 
 This report is added on `release/correspondence-search-10a` with exact-path staging (a single file; no
 source or configuration change was required this phase; no credentials, backups, fixtures, or build
-contexts were staged). The final commit hash is recorded in the transcript and, if a follow-up hash
-commit is made, on the branch tip.
+contexts were staged).
 
-
-
-
-
+Report commit: `e8f304ea0d7e87fe6b6ff9af91fed6a0f79cb6e4` (parent `461d7ac`). This follow-up
+documentation commit records that hash; it is the branch tip.
