@@ -425,7 +425,7 @@ No destructive compensation (full DB restore, column drop, bucket wipe) is part 
 
 ## M. Commit record
 
-This report is the only change introduced by Phase 10B, committed on
-`release/correspondence-search-10a` with exact-path staging (no source changes were required for the
-verifications performed; no credentials, fixtures, backups, or build contexts were staged). Commit
-hash is recorded by the phase's follow-up documentation commit and by `git log` on the branch.
+This report was added by commit `bf903e2b1fc8a2517b077f819a559619c07620d7` on
+`release/correspondence-search-10a`, using exact-path staging (single file; no source changes were
+required for the verifications performed; no credentials, fixtures, backups, or build contexts were
+staged). A subsequent documentation commit records this hash.
