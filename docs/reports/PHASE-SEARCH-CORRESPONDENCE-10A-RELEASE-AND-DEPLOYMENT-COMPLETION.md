@@ -775,7 +775,7 @@ restoration behaving; and `SearchDocument` never used as an authorization source
 | Release range | `bb47450..cb08919`, **27 files, +5338/−211** (code only; the report is a separate follow-up docs commit) |
 | Build commit for the image | `cb08919` (first image `10a-000f0af` built from `000f0af`; final image `10a-cb08919`) |
 | Final image | `aria-search-corr:10a-cb08919` = `sha256:3817c74789ea455b5e05a3b89338e4ae5e73826b000d5cb35d1598d06847744b` (§E) |
-| Report commit | recorded in the follow-up commit that carries this line (see §L.1) |
+| Report commit | `d84fe96` (docs-only, on `release/correspondence-search-10a`; named here by the second, thinner follow-up this line belongs to) |
 | Ending branch / HEAD of the main worktree | `ui-redesign` / `bb47450c3693caa384eb8d853a43ea61b7cddf17` — **unchanged** |
 | Main worktree dirty paths | **948 before and after**, 0 staged, 194 untracked; no pre-existing path was modified, reverted, stashed or cleaned |
 | History rewriting / broad staging | **none**: no `reset --hard`, `clean`, `stash`, `commit --amend`, rebase or force-push; every commit staged explicit paths only (no `git add .` / `git add -A`) |
@@ -790,7 +790,7 @@ intended narrative, and each commit's content is exactly what its own message de
 corrected by rewriting history: the four code commits are the release. Every later `git` call in this
 phase was serialized.
 
-This report is committed as its own **docs-only** follow-up on the release branch
+This report is committed as its own **docs-only** follow-up `d84fe96` on the release branch
 (`docs/reports/PHASE-SEARCH-CORRESPONDENCE-10A-RELEASE-AND-DEPLOYMENT-COMPLETION.md`), with no source
 file staged, so the main worktree's `ui-redesign` / `bb47450` and its 948 dirty paths are untouched.
 
