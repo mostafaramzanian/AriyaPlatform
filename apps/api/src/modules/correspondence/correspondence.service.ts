@@ -44,6 +44,18 @@ import {
   jalaliWallTimeToInstant,
   parseJalaliDateKey,
 } from '../../calendar/jalali.util';
+// PHASE SEARCH-CORRESPONDENCE-1: the letter access predicate and its scope type now live in a PURE
+// module (`correspondence-visibility.ts`) that the Global Search source can call without importing this
+// service — which is what keeps ONE rule behind the lists, the bounded correspondence search, the
+// attachment/signature reads and `correspondence.letter` in Global Search. This service still resolves
+// the SCOPE (context + the three permissions) exactly as before; only the predicate moved.
+import {
+  visibleLetterWhere as letterVisibilityWhere,
+  type CorrScope,
+} from './correspondence-visibility';
+import { LetterSearchSourceService } from './letter-search-source.service';
+
+export type { CorrScope };
 
 /**
  * Phase 50: Official Correspondence / مکاتبات اداری — domain service.
@@ -195,14 +207,6 @@ export interface CorrListResult<T> {
   hasMore: boolean;
   /** Server-measured query time in ms — returned by the search endpoint only. */
   tookMs?: number;
-}
-
-export interface CorrScope {
-  userId: string;
-  tenantId: string;
-  canManage: boolean;
-  canReadConfidential: boolean;
-  canWriteConfidential: boolean;
 }
 
 /**
@@ -431,7 +435,46 @@ export class CorrespondenceService {
     private readonly numbers: LetterNumberService,
     @Optional() private readonly notifications?: NotificationService,
     @Optional() private readonly audit?: AuditService,
+    /**
+     * PHASE SEARCH-CORRESPONDENCE-1: this module's Global Search source, injected OPTIONALLY so a
+     * process that composes Correspondence without the platform search seam (a unit spec, or a worker
+     * that only needs the module) still boots. When it is absent the module simply has no index to
+     * maintain — the letters themselves are unaffected, and every call site is written as
+     * `this.letterSearch?.…`, so a missing index can never fail a business write.
+     *
+     * IT IS INJECTED RATHER THAN IMPORTED so the dependency direction stays controller → service →
+     * source: the service pushes lifecycle events, and the source owns the projection.
+     */
+    @Optional() private readonly letterSearch?: LetterSearchSourceService
   ) {}
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-1: the ONE lifecycle hook into Global Search.
+   *
+   * WHY A PRIVATE HELPER RATHER THAN A DIRECT CALL AT EACH SITE. The projection is a CROSS-DATABASE
+   * side effect of a committed correspondence write: it must run AFTER the transaction commits (inside
+   * it, a rolled-back send would leave an index entry for a letter that never existed), it must never
+   * throw into the caller, and it must re-read the row rather than trust the caller's copy. Those three
+   * properties are stated once, here, so no call site can get one of them wrong.
+   *
+   * The failure mode this creates is a STALE projection, never a leak: `authorize` re-reads the row
+   * under the current predicate on every search, so an index entry that outlived its letter is a cache
+   * entry that resolves to nothing. Nothing here claims atomicity across the two databases.
+   */
+  private async refreshLetterProjection(tenantId: string, letterId: string): Promise<void> {
+    await this.letterSearch?.refresh(tenantId, letterId);
+  }
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-1: withdraws a letter's projection after a delete.
+   *
+   * Same three properties as `refreshLetterProjection` — after the authoritative state moved, never
+   * throwing, and idempotent. A removal that fails is a stale cache entry the authorization re-read
+   * already neutralizes, which is why a deleted letter cannot become discoverable because of it.
+   */
+  private async discardLetterProjection(letterId: string): Promise<void> {
+    await this.letterSearch?.discard([letterId]);
+  }
 
   /**
    * THE identity hydration path — every projection goes through it.
@@ -654,35 +697,17 @@ export class CorrespondenceService {
   /**
    * The SINGLE letter access predicate: which letters may this caller SEE. Owner,
    * any recipient, any referral target — plus the tenant-manager extension when the
-   * caller holds manage (+ confidential.read for confidential letters). Tenant is
-   * part of every branch, so the predicate can never leak across tenants.
+   * caller holds manage (+ confidential.read for confidential letters).
+   *
+   * PHASE SEARCH-CORRESPONDENCE-1: the RULE now lives in the pure, dependency-free
+   * `correspondence-visibility.ts`, and this method delegates to it so the HTTP lists, the bounded
+   * correspondence search, the attachment/signature reads and the `correspondence.letter` Global
+   * Search source cannot drift apart. Nothing about the rule changed — it is the same predicate,
+   * in one place, which is what makes the adapter's authorization the letters' own authorization
+   * rather than a copy of it.
    */
   private visibleLetterWhere(scope: CorrScope): Prisma.LetterWhereInput {
-    const participantBranches: Prisma.LetterWhereInput[] = [
-      { senderId: scope.userId },
-      { recipients: { some: { userId: scope.userId } } },
-      { referrals: { some: { toUserId: scope.userId } } },
-    ];
-
-    if (scope.canManage) {
-      // Tenant-wide ordinary letters; confidential ones additionally require
-      // correspondence.confidential.read.
-      return {
-        tenantId: scope.tenantId,
-        OR: [
-          ...participantBranches,
-          {
-            classification: {
-              in: scope.canReadConfidential
-                ? ['NORMAL', 'CONFIDENTIAL', 'SECRET']
-                : ['NORMAL'],
-            },
-          },
-        ],
-      };
-    }
-
-    return { tenantId: scope.tenantId, OR: participantBranches };
+    return letterVisibilityWhere(scope);
   }
 
   /** Creates a DRAFT. The sender is the caller; the number stays NULL until send. */
@@ -755,6 +780,10 @@ export class CorrespondenceService {
 
       return letter;
     });
+
+    // PHASE SEARCH-CORRESPONDENCE-1: a new DRAFT is searchable to its own sender immediately — the
+    // hook runs after the transaction committed.
+    await this.refreshLetterProjection(scope.tenantId, created.id);
 
     return this.getLetterFor(scope, created.id);
   }
@@ -871,6 +900,12 @@ export class CorrespondenceService {
       }
     });
 
+    // PHASE SEARCH-CORRESPONDENCE-1: every projected field of this letter may have changed here — the
+    // subject, the category, the number, the status — so the projection is rebuilt from the committed
+    // row. The body and the other excluded fields never reach it (the mapper's allowlist decides, not
+    // this call site).
+    await this.refreshLetterProjection(scope.tenantId, letter.id);
+
     return this.getLetterFor(scope, letter.id);
   }
 
@@ -896,6 +931,11 @@ export class CorrespondenceService {
       throw new NotFoundException('پیش‌نویس یافت نشد یا قابل حذف نیست.');
     }
 
+    // PHASE SEARCH-CORRESPONDENCE-1: the projection is withdrawn only AFTER the authoritative delete
+    // has committed. If this removal cannot be performed the deleted letter is STILL invisible to
+    // Search, because `authorize` re-reads the row; the projection is a cache, not an access path.
+    await this.discardLetterProjection(letterId);
+
     return { deleted: true, id: letterId };
   }
 
@@ -912,7 +952,7 @@ export class CorrespondenceService {
   ): Promise<CorrLetterDto> {
     const scope = await this.scope(userId);
 
-    return this.prisma.$transaction(async (tx) => {
+    const updatedLetterId = await this.prisma.$transaction(async (tx) => {
       const letter = await tx.letter.findFirst({
         where: {
           id: letterId,
@@ -950,8 +990,16 @@ export class CorrespondenceService {
         },
       });
 
-      return this.getLetterFor(scope, letter.id);
+      return letter.id;
     });
+
+    // PHASE SEARCH-CORRESPONDENCE-1: the STATUS is a projected field (its display label), so a real
+    // transition — READY_TO_SEND, a recall, a cancellation — is reflected in Global Search. After the
+    // commit: a transition that rolled back must not be indexed.
+    await this.refreshLetterProjection(scope.tenantId, updatedLetterId);
+
+    return this.getLetterFor(scope, updatedLetterId);
+
   }
 
   /**
@@ -1145,6 +1193,11 @@ export class CorrespondenceService {
       success: true,
       reason: `letterNumber=${letterNumber}`,
     });
+
+    // PHASE SEARCH-CORRESPONDENCE-1: the SEND is the transition that mints the official number, so the
+    // projection is rebuilt here — this is what makes a letter findable by its number after it is sent
+    // and not before. Post-commit, like every other hook in this service.
+    await this.refreshLetterProjection(scope.tenantId, sentLetterId);
 
     return this.getLetterFor(scope, sentLetterId);
   }

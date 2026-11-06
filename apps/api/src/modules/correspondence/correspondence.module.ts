@@ -3,6 +3,7 @@ import { RbacModule } from '../../auth/rbac/rbac.module';
 import { NotificationModule } from '../../notifications/notification.module';
 import { StorageModule } from '../../storage/storage.module';
 import { UserDirectoryModule } from '../../platform/user-directory/user-directory.module';
+import { PlatformSearchSourceModule } from '../../platform/search-source/platform-search-source.module';
 import { CorrespondencePrismaModule } from './database/correspondence-prisma.module';
 import { CorrespondenceService } from './correspondence.service';
 import { CorrespondenceInboxSource } from './correspondence-inbox.source';
@@ -10,6 +11,7 @@ import { CorrespondenceController } from './correspondence.controller';
 import { CorrespondenceAttachmentService } from './correspondence-attachment.service';
 import { CorrespondenceSignatureService } from './correspondence-signature.service';
 import { LetterNumberService } from './letter-number.service';
+import { LetterSearchSourceService } from './letter-search-source.service';
 import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher';
 
 /**
@@ -56,6 +58,15 @@ import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher
  * service to send them. It is deliberately NOT a Core scheduler reaching into this
  * database — that would rebuild exactly the coupling this phase removed.
  *
+ * GLOBAL SEARCH (PHASE SEARCH-CORRESPONDENCE-1)
+ * --------------------------------------------
+ * `LetterSearchSourceService` is a provider HERE and imports ONLY `PlatformSearchSourceModule`
+ * (the `SEARCH_SOURCE_PORT` seam). It registers ONE source (`correspondence.letter`) covering the
+ * authoritative `Letter` entity, pushes that projection from this module's own lifecycle hooks, and
+ * answers the platform's batched authorization question by re-reading the rows under the SHARED
+ * predicate in `correspondence-visibility.ts` — so the index and the letters' own pages cannot drift.
+ * It is not a second search API, it holds no entitlement decision, and it is not exported.
+ *
  * Introduces THREE permissions (`correspondence.manage`,
  * `correspondence.confidential.read`, `correspondence.confidential.manage`), seeded
  * in core_db by 20260912120500_seed_correspondence_permission_grants, granted to
@@ -69,6 +80,12 @@ import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher
     RbacModule,
     NotificationModule,
     StorageModule,
+    // PHASE SEARCH-CORRESPONDENCE-1: the platform's search-source SEAM, and nothing else from
+    // `src/search/**`. It exports exactly `SEARCH_SOURCE_PORT` (register a source, push projections,
+    // remove them) — so this module acquires the ability to CONTRIBUTE searchable rows without
+    // acquiring the query capability, Core's permission tables or the result envelope. The same
+    // one-way import `hr.module.ts` makes for its four sources.
+    PlatformSearchSourceModule,
   ],
   controllers: [CorrespondenceController],
   providers: [
@@ -76,6 +93,11 @@ import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher
     CorrespondenceAttachmentService,
     CorrespondenceSignatureService,
     LetterNumberService,
+    // PHASE SEARCH-CORRESPONDENCE-1: the module's FIRST Global Search source — one source, one entity
+    // (`Letter`), registered with the platform port at construction. Deliberately NOT exported: it is
+    // the module's own integration, and a sibling module that could inject it could push projections
+    // into this namespace.
+    LetterSearchSourceService,
     ScheduledSendDispatcherService,
     CorrespondenceInboxSource,
   ],
