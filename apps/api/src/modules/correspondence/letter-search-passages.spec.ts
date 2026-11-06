@@ -8,10 +8,14 @@ import {
   letterContentPassageId,
   letterContentPassageIds,
   letterContentRemovalIds,
+  // PHASE SEARCH-CORRESPONDENCE-11: the fifth family's id, its range of one, and its parser.
+  letterDatePassageId,
+  letterDatePassageIds,
   parseLetterArchivePassageId,
   parseLetterAttachmentPassageId,
   parseLetterChunkEntityId,
   parseLetterContentPassageId,
+  parseLetterDatePassageId,
   parseLetterPassageId,
   MAX_ATTACHMENT_CONTENT_CHUNKS,
   MAX_LETTER_SEARCH_CHUNKS,
@@ -319,6 +323,66 @@ describe('letter search passage identity — the attachment CONTENT family', () 
         `${LETTER}#f${ENTRY}`,
       ]);
       expect(letterArchivePassageIds(LETTER, [])).toEqual([]);
+    });
+  });
+
+  describe('the OFFICIAL-DATE family (PHASE SEARCH-CORRESPONDENCE-11)', () => {
+    const LETTER = '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d';
+
+    it('mints `${letterId}#d` — the bare marker, because a letter states exactly ONE date', () => {
+      const id = letterDatePassageId(LETTER);
+
+      expect(id).toBe(`${LETTER}#d`);
+      expect(parseLetterDatePassageId(id)).toEqual({ letterId: LETTER });
+      // The range of one is what `discard` names; it is a range rather than a scalar so every family's withdrawal
+      // reads the same way.
+      expect(letterDatePassageIds(LETTER)).toEqual([id]);
+    });
+
+    it('is parsed by the ONE dispatcher as its OWN kind, and is disjoint from all four other families', () => {
+      expect(parseLetterPassageId(letterDatePassageId(LETTER))).toEqual({
+        kind: 'DATE',
+        letterId: LETTER,
+      });
+
+      // FIVE families, FIVE alphabets: 1-3 digits, `a`, `c`, `f`, and the bare `d`. A date passage is never read as
+      // another family, and no other family's id is ever read as a date.
+      expect(parseLetterDatePassageId(`${LETTER}#0`)).toBeNull();
+      expect(parseLetterDatePassageId(`${LETTER}#a${LETTER}`)).toBeNull();
+      expect(parseLetterDatePassageId(`${LETTER}#c${LETTER}_0`)).toBeNull();
+      expect(parseLetterDatePassageId(`${LETTER}#f${LETTER}`)).toBeNull();
+
+      expect(parseLetterChunkEntityId(letterDatePassageId(LETTER))).toBeNull();
+      expect(parseLetterAttachmentPassageId(letterDatePassageId(LETTER))).toBeNull();
+      expect(parseLetterContentPassageId(letterDatePassageId(LETTER))).toBeNull();
+      expect(parseLetterArchivePassageId(letterDatePassageId(LETTER))).toBeNull();
+    });
+
+    it('REFUSES a selector that carries anything beyond the marker', () => {
+      for (const id of [
+        `${LETTER}#d0`,
+        `${LETTER}#d1`,
+        `${LETTER}#dx`,
+        `${LETTER}#date`,
+        `${LETTER}#D`,
+        `${LETTER}#`,
+        `#d`,
+        'letter with space#d',
+        `${LETTER}#d#d`,
+        '',
+      ]) {
+        expect(parseLetterDatePassageId(id)).toBeNull();
+      }
+    });
+
+    it('stays inside the platform entity-id bound, and refuses an owner beyond it', () => {
+      const id = letterDatePassageId('l'.repeat(36));
+      expect(id.length).toBeLessThanOrEqual(MAX_SEARCH_ENTITY_ID_LENGTH);
+      expect(parseLetterDatePassageId(id)).not.toBeNull();
+
+      // The owner is bounded by the same rule every family uses, so an over-long owner is REFUSED rather than
+      // truncated to a parent that exists.
+      expect(parseLetterDatePassageId(`${'l'.repeat(MAX_SEARCH_ENTITY_ID_LENGTH)}#d`)).toBeNull();
     });
   });
 });

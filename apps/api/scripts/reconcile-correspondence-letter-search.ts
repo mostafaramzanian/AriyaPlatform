@@ -44,10 +44,14 @@ import {
   planLetterSearchChunks,
 } from '../src/modules/correspondence/letter-body-text';
 import { letterAttachmentSearchText } from '../src/modules/correspondence/letter-attachment-name';
+import { letterDateSearchText } from '../src/modules/correspondence/letter-date-text';
 import {
   letterArchivePassageId,
   letterAttachmentPassageId,
   letterChunkEntityId,
+  // PHASE SEARCH-CORRESPONDENCE-11: the OFFICIAL-DATE family, judged by the SAME helper the adapter projects
+  // with, so a diagnostic run and a projection run cannot disagree about whether a letter names a date.
+  letterDatePassageId,
   parseLetterContentPassageId,
   parseLetterPassageId,
 } from '../src/modules/correspondence/letter-search-passages';
@@ -174,6 +178,20 @@ function expectedArchivePassageIds(letterId: string, entries: readonly ArchiveRo
     .map((entry) => letterArchivePassageId(letterId, entry.id));
 }
 
+/**
+ * What one letter SHOULD have in the OFFICIAL-DATE family — exactly one passage when it states a date, and none
+ * when it does not.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-11. The test is `letterDateSearchText`, NOT `letter.letterDate !== null`: the
+ * projection refuses to mint a record for a value that is not a usable instant, and a diagnostic that asked a
+ * SLIGHTLY different question would report a correct projection as missing. The date is never PRINTED here, and
+ * never compared against what is stored in the index: this pass reads no text column at all (see `ProjectionRow`),
+ * so its only question is whether the row whose id says "this letter's date" is present.
+ */
+function expectedDatePassageIds(letter: { id: string; letterDate: Date | null }): string[] {
+  return letterDateSearchText(letter.letterDate) === null ? [] : [letterDatePassageId(letter.id)];
+}
+
 /** Counts plus a bounded sample of ids per finding. */
 interface Finding {
   readonly label: string;
@@ -231,6 +249,10 @@ const LETTER_FIELDS = {
   id: true,
   tenantId: true,
   bodyHtml: true,
+  // PHASE SEARCH-CORRESPONDENCE-11: read for ONE question — does this letter state an official date, and
+  // therefore should its date passage exist? Nothing is printed from it, exactly as nothing is printed from
+  // `bodyHtml`, and it is read through the same `letterDateSearchText` the projection uses.
+  letterDate: true,
   updatedAt: true,
   deletedAt: true,
 } as const;
@@ -345,7 +367,10 @@ async function reconcileLetters(
       const bodyIds = expectedBody.get(letter.id) ?? [];
       const attachmentIds = expectedAttachments.get(letter.id) ?? [];
       const archiveIds = expectedArchives.get(letter.id) ?? [];
-      const ids = [...bodyIds, ...attachmentIds, ...archiveIds];
+      // PHASE SEARCH-CORRESPONDENCE-11: the FIFTH family, derived from the letter's own row and from nothing
+      // else — which is why it is computed here rather than from a map of related reads.
+      const dateIds = expectedDatePassageIds(letter);
+      const ids = [...bodyIds, ...attachmentIds, ...archiveIds, ...dateIds];
       expected += ids.length;
 
       const present = ids.filter((id) => indexed.has(id));
@@ -395,6 +420,11 @@ async function reconcileLetters(
       // passage is repaired by re-projecting THIS letter, and an operator needs to know that is what is wrong.
       if (archiveIds.some((id) => !indexed.has(id)))
         note(findings, 'missing archive passage', letter.id, args.examples);
+      // PHASE SEARCH-CORRESPONDENCE-11: the fifth family, with its own label for the same reason — a missing date
+      // passage is repaired by re-projecting THIS letter, and an operator should not have to guess that from a
+      // generic count. A letter with NO date contributes no id here, so this can never fire for a draft.
+      if (dateIds.some((id) => !indexed.has(id)))
+        note(findings, 'missing date passage', letter.id, args.examples);
 
       // ---- the CONTENT family (PHASE SEARCH-CORRESPONDENCE-4) -------------------------------------------------
       //

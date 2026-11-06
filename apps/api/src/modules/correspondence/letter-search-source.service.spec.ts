@@ -60,7 +60,11 @@ import {
   letterChunkRemovalIds,
   letterContentPassageId,
   letterContentRemovalIds,
+  // PHASE SEARCH-CORRESPONDENCE-11: the fifth family's one id, so the assertions below name it the way the
+  // adapter does instead of re-typing a string the parser would have to agree with.
+  letterDatePassageId,
 } from './letter-search-passages';
+import { letterDateSearchText } from './letter-date-text';
 import {
   StorageObjectMissingError,
   StorageReadTimeoutError,
@@ -639,7 +643,13 @@ describe('LetterSearchSourceService — the projection allowlist', () => {
       { length: 400 },
       (_, index) => `<p>بند ${index} صورت‌جلسه هیئت مدیره شرکت نمونه</p>`
     ).join('');
-    const projections = letterSearchProjections(letterRow({ bodyHtml: long }));
+    // PHASE SEARCH-CORRESPONDENCE-11: the DATE family appends ONE record after the body range, so this test takes
+    // the BODY range by its own count. `letterBodyProjectionCount` is that count, and it is the same function the
+    // prune and the reconciliation script use — never `projections.length`, which now includes another family.
+    const projections = letterSearchProjections(letterRow({ bodyHtml: long })).slice(
+      0,
+      letterBodyProjectionCount(letterRow({ bodyHtml: long }))
+    );
 
     expect(projections.length).toBeGreaterThan(1);
     expect(projections[0].entityId).toBe('letter-1#0');
@@ -678,13 +688,23 @@ describe('LetterSearchSourceService — the attachment file-name passages', () =
     const records = letterSearchProjections(row, [attachmentRow()]);
 
     const bodyCount = letterBodyProjectionCount(row);
-    expect(records).toHaveLength(bodyCount + 1);
 
-    const attachmentRecord = records[records.length - 1];
-    expect(attachmentRecord.entityId).toBe(letterAttachmentPassageId(row.id, ATTACHMENT_ID));
+    // PHASE SEARCH-CORRESPONDENCE-11 appended the DATE family LAST, so the attachment record is no longer the
+    // final element. This test is about the ATTACHMENT family, so it reads that record by IDENTITY and asserts the
+    // whole ORDER explicitly — a stronger claim than the count it used to make, because it also pins WHERE each
+    // family sits rather than merely how many there are.
+    const attachmentRecord = records.find(
+      (record) => record.entityId === letterAttachmentPassageId(row.id, ATTACHMENT_ID)
+    );
+    expect(records.map((record) => record.entityId)).toEqual([
+      ...Array.from({ length: bodyCount }, (_, index) => letterChunkEntityId(row.id, index)),
+      letterAttachmentPassageId(row.id, ATTACHMENT_ID),
+      letterDatePassageId(row.id),
+    ]);
+    expect(attachmentRecord).toBeDefined();
     // THE NAME ALONE. No subject, no number, no status: repeating the letter's metadata into an attachment
     // passage would make the letter answerable through its attachment by a query about its subject.
-    expect(attachmentRecord.searchContent).toEqual([ATTACHMENT_NAME]);
+    expect(attachmentRecord?.searchContent).toEqual([ATTACHMENT_NAME]);
   });
 
   it('mints a STABLE identity from the attachment id, never an array index', () => {
@@ -740,8 +760,14 @@ describe('LetterSearchSourceService — the attachment file-name passages', () =
     ]);
 
     // A blank `searchText` is refused by the database CHECK, so refusing to mint the record is what keeps the
-    // platform's "indexed" answer honest.
-    expect(records).toHaveLength(letterBodyProjectionCount(row));
+    // platform's "indexed" answer honest. PHASE SEARCH-CORRESPONDENCE-11: the fixture letter states a date, so the
+    // body range plus the ONE date record is the whole projection — nothing came from either blank name.
+    expect(records.map((record) => record.entityId)).toEqual([
+      ...Array.from({ length: letterBodyProjectionCount(row) }, (_, index) =>
+        letterChunkEntityId(row.id, index)
+      ),
+      letterDatePassageId(row.id),
+    ]);
   });
 
   it('keeps the storage key, the uploader and the file metadata OFF every record', () => {
@@ -753,8 +779,13 @@ describe('LetterSearchSourceService — the attachment file-name passages', () =
     for (const secret of Object.values(ATTACHMENT_EXCLUDED)) {
       expect(serialized).not.toContain(String(secret));
     }
-    // ...and the passage text is still exactly the name, not the name plus a type or a byte count.
-    expect(records[records.length - 1].searchContent).toEqual([ATTACHMENT_NAME]);
+    // ...and the passage text is still exactly the name, not the name plus a type or a byte count. PHASE
+    // SEARCH-CORRESPONDENCE-11: identified by its own id rather than by position, because the date family is now
+    // the final record.
+    const namePassage = records.find(
+      (record) => record.entityId === letterAttachmentPassageId(letterRow().id, ATTACHMENT_ID)
+    );
+    expect(namePassage?.searchContent).toEqual([ATTACHMENT_NAME]);
   });
 
   it('never lets the ATTACHMENT fields of a letter row reach the projection either', () => {
@@ -773,7 +804,10 @@ describe('LetterSearchSourceService — the attachment file-name passages', () =
     const without = letterSearchProjections(row);
     const withAttachments = letterSearchProjections(row, [attachmentRow()]);
 
-    expect(withAttachments.slice(0, without.length)).toEqual(without);
+    // PHASE SEARCH-CORRESPONDENCE-11: the DATE family sits at the END of both projections, so the claim this test
+    // makes — the BODY range is a PREFIX, unaffected by what is attached — is asserted on the body range itself.
+    const bodyCount = letterBodyProjectionCount(row);
+    expect(withAttachments.slice(0, bodyCount)).toEqual(without.slice(0, bodyCount));
   });
 
   it('passes the platform’s OWN projection validator for every record it mints', () => {
@@ -1219,8 +1253,13 @@ describe('LetterSearchSourceService — the projection lifecycle', () => {
 
     expect(project).toHaveBeenCalledTimes(3);
     for (const call of project.mock.calls) {
-      expect(call[0]).toHaveLength(1);
-      expect(call[0][0].entityId).toBe(letterChunkEntityId('letter-1', 0));
+      // PHASE SEARCH-CORRESPONDENCE-11: the body passage AND the date passage — the fixture letter states a date —
+      // and NOTHING else. Three identical calls mean the same two ids three times, which is exactly the
+      // idempotence this test is about: a repeated event upserts by identity rather than minting a second family.
+      expect(call[0].map((record: SearchProjectionRecord) => record.entityId)).toEqual([
+        letterChunkEntityId('letter-1', 0),
+        letterDatePassageId('letter-1'),
+      ]);
     }
   });
 
@@ -1244,7 +1283,13 @@ describe('LetterSearchSourceService — the projection lifecycle', () => {
       MAX_SEARCH_PROJECTION_BATCH
     );
     expect(prisma.letter.findMany.mock.calls[1][0].where.id.in).toHaveLength(5);
-    expect(project).toHaveBeenCalledTimes(2);
+    // PHASE SEARCH-CORRESPONDENCE-11: the platform's batch bound counts RECORDS, and each letter now contributes
+    // its body passage AND its date passage, so 205 letters are 410 records rather than 205 — three platform-sized
+    // calls instead of two. The CLAMP is what this test is about, so that is what is asserted; the call count is a
+    // consequence of it and is stated rather than assumed.
+    expect(project).toHaveBeenCalledTimes(3);
+    for (const call of project.mock.calls)
+      expect(call[0].length).toBeLessThanOrEqual(MAX_SEARCH_PROJECTION_BATCH);
   });
 
   it('skips a row that is not there (another tenant, or already trashed) and says so', async () => {
@@ -1277,7 +1322,12 @@ describe('LetterSearchSourceService — the projection lifecycle', () => {
     // EVERY possible passage id, in one platform-sized call: the adapter cannot see the index, so it names
     // the whole range and lets the idempotent delete prune.
     expect(remove).toHaveBeenCalledTimes(1);
-    expect(remove.mock.calls[0][0]).toEqual(letterChunkRemovalIds('letter-1'));
+    expect(remove.mock.calls[0][0]).toEqual([
+      ...letterChunkRemovalIds('letter-1'),
+      // PHASE SEARCH-CORRESPONDENCE-11: the fifth family, named unconditionally — one fixed id, and whether the
+      // letter states a date is a question this method cannot ask (it holds ids, not rows).
+      letterDatePassageId('letter-1'),
+    ]);
   });
 });
 
@@ -1315,7 +1365,8 @@ describe('LetterSearchSourceService — the attachment lifecycle', () => {
 
     await service.discard(['letter-1']);
 
-    // 120 body + 2 file names + 2 x 40 content windows = 202 ids, submitted in PLATFORM-SIZED batches, which is
+    // 120 body + 2 file names + 2 x 40 content windows + 1 official date = 203 ids (PHASE 11), submitted in
+    // PLATFORM-SIZED batches, which is
     // why this is asserted as a UNION rather than as one call: the batch bound belongs to the platform, and a
     // test that pinned the call COUNT would break the day that bound changed for an unrelated reason. What must
     // never change is WHICH ids are named — every one of the three families, and nothing else.
@@ -1328,9 +1379,12 @@ describe('LetterSearchSourceService — the attachment lifecycle', () => {
         letterAttachmentPassageId('letter-1', ATTACHMENT_ID_2),
         ...letterContentRemovalIds('letter-1', ATTACHMENT_ID),
         ...letterContentRemovalIds('letter-1', ATTACHMENT_ID_2),
+        // PHASE SEARCH-CORRESPONDENCE-11: the date family, exactly one id — the union is a SET precisely so the
+        // fixed id and the derivable ranges can be listed together without counting calls.
+        letterDatePassageId('letter-1'),
       ])
     );
-    expect(submitted).toHaveLength(202);
+    expect(submitted).toHaveLength(203);
   });
 
   it('still withdraws the BODY range when the attachment read fails — a soft delete must not fail', async () => {
@@ -1340,7 +1394,12 @@ describe('LetterSearchSourceService — the attachment lifecycle', () => {
     prisma.letterAttachment.findMany.mockRejectedValueOnce(new Error('attachment read failed'));
 
     await expect(service.discard(['letter-1'])).resolves.toBeUndefined();
-    expect(remove.mock.calls[0][0]).toEqual(letterChunkRemovalIds('letter-1'));
+    // PHASE SEARCH-CORRESPONDENCE-11: the body range AND the date family — the letter's projection is withdrawn
+    // in FULL even when the attachment read failed, because the date id needs no attachment to be nameable.
+    expect(remove.mock.calls[0][0]).toEqual([
+      ...letterChunkRemovalIds('letter-1'),
+      letterDatePassageId('letter-1'),
+    ]);
   });
 
   it('withdraws ONE attachment passage on detach, naming that id and its whole content range', async () => {
@@ -1404,7 +1463,9 @@ describe('LetterSearchSourceService — the attachment lifecycle', () => {
 
     expect(project).not.toHaveBeenCalled();
     expect(result.letters).toBe(1);
-    expect(result.passages).toBe(letterBodyProjectionCount(letterRow()) + 1);
+    // PHASE SEARCH-CORRESPONDENCE-11: the body range, the ONE file-name passage and the ONE date passage. The
+    // count is the mapper's own output, so a dry run reports exactly what a real run would write.
+    expect(result.passages).toBe(letterBodyProjectionCount(letterRow()) + 2);
   });
 
   it('projects the attachment passages in a real backfill, through the same mapper', async () => {
@@ -1416,7 +1477,8 @@ describe('LetterSearchSourceService — the attachment lifecycle', () => {
     expect(project.mock.calls[0][0]).toEqual(
       letterSearchProjections(letterRow(), [attachmentRow()])
     );
-    expect(result.passages).toBe(letterBodyProjectionCount(letterRow()) + 1);
+    // PHASE SEARCH-CORRESPONDENCE-11: + the ONE date passage, exactly as the dry run above reports it.
+    expect(result.passages).toBe(letterBodyProjectionCount(letterRow()) + 2);
   });
 
   it('does not lose the BODY projection when the attachment read fails during a projection', async () => {
@@ -2125,5 +2187,123 @@ describe('LetterSearchSourceService — archive refusals, withdrawal and the peo
     expect(metadata?.searchContent).toContain(letterRow().letterNumber);
     expect(metadata?.searchContent).toContain(letterRow().subject);
     expect(records.length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-11 — the OFFICIAL-DATE family, end to end through the adapter.
+ *
+ * THE CLAIMS THIS SUITE OWNS, none of which the pure passage-identity spec or the text spec can make:
+ *
+ *   1. the mapper MINTS the record — one, appended last, carrying the date and nothing else from the row;
+ *   2. a letter that states NO date mints nothing, and the rest of its projection is untouched;
+ *   3. a CORRECTED date is the SAME id (an upsert), so a superseded date cannot linger in the index;
+ *   4. a letter that STOPS stating a date has its passage PRUNED in the same pass that re-projects it;
+ *   5. `authorize` answers a date passage with the date and the parent card, and REFUSES one whose letter no
+ *      longer states a date — the only family whose authority is re-derived from a single column.
+ */
+describe('LetterSearchSourceService — the official-date family (PHASE SEARCH-CORRESPONDENCE-11)', () => {
+  /** Midnight at the start of 1405/04/10 in Asia/Tehran — the instant `letterDateToInstant` stores. */
+  const OFFICIAL_DATE = new Date('2026-06-30T20:30:00.000Z');
+  /** The SAME day one Jalali day earlier, so a correction is a real change rather than a reordering. */
+  const EARLIER_DATE = new Date('2026-06-29T20:30:00.000Z');
+
+  it('mints ONE date passage, APPENDED after every other family, carrying the date and nothing else', () => {
+    const row = letterRow({ letterDate: OFFICIAL_DATE });
+    const records = letterSearchProjections(row, [attachmentRow()]);
+    const date = records.find((record) => record.entityId === letterDatePassageId(row.id));
+
+    expect(date).toBeDefined();
+    expect(date?.searchContent).toEqual(['1405/04/10 1405/4/10']);
+    expect(date?.tenantId).toBe('tenant-a');
+    expect(date?.sourceUpdatedAt).toBe(row.updatedAt);
+    expect(validateSearchProjectionRecord(date as SearchProjectionRecord)).toEqual({ ok: true });
+
+    // LAST: the four families earlier phases established keep their order, and no record of theirs moved.
+    expect(records[records.length - 1].entityId).toBe(letterDatePassageId(row.id));
+
+    // NOTHING ELSE FROM THE ROW. No number, no subject, no status: the date family answers a question about a date,
+    // and repeating the metadata into it would make the letter reachable through a date by its title.
+    const text = (date?.searchContent ?? []).join(' ');
+    expect(text).not.toContain(row.letterNumber ?? '');
+    expect(text).not.toContain(row.subject);
+  });
+
+  it('mints NOTHING for a letter that states no date, and does not touch any other family', () => {
+    const row = letterRow({ letterDate: null });
+    const records = letterSearchProjections(row);
+
+    expect(records.some((record) => record.entityId === letterDatePassageId(row.id))).toBe(false);
+    // ...and the letter is still fully searchable by its own text.
+    expect(records[0].entityId).toBe(letterChunkEntityId(row.id, 0));
+    expect(records[0].searchContent.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the SAME id when the date is CORRECTED, so a superseded date cannot linger', () => {
+    const before = letterSearchProjections(letterRow({ letterDate: OFFICIAL_DATE }));
+    const after = letterSearchProjections(letterRow({ letterDate: EARLIER_DATE }));
+
+    // The identity is the letter, never the value: a correction is an idempotent upsert of ONE row.
+    expect(after.map((record) => record.entityId)).toEqual(before.map((record) => record.entityId));
+    expect(after[after.length - 1].searchContent).toEqual(['1405/04/09 1405/4/9']);
+  });
+
+  it('PRUNES the date passage when the letter STOPS stating a date', async () => {
+    const { service, project, remove } = build([letterRow({ letterDate: null })]);
+
+    await service.refresh('tenant-a', 'letter-1');
+
+    const written = project.mock.calls.flatMap((call) => call[0] as SearchProjectionRecord[]);
+    expect(written.some((record) => record.entityId === letterDatePassageId('letter-1'))).toBe(false);
+
+    // The prune is EXACT for this family — ONE id, never a range — because the fact that decides it is a column on
+    // the very row this pass just read. (The body tail is pruned in the same pass, hence `toContain`.)
+    const pruned = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    expect(pruned.filter((id) => id === letterDatePassageId('letter-1'))).toHaveLength(1);
+  });
+
+  it('NAMES the date passage of every trashed letter, not merely the first', async () => {
+    const { service, remove } = build([letterRow(), letterRow({ id: 'letter-2' })]);
+
+    await service.discard(['letter-1', 'letter-2']);
+
+    const removed = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    expect(removed).toContain(letterDatePassageId('letter-1'));
+    expect(removed).toContain(letterDatePassageId('letter-2'));
+  });
+
+  it('ANSWERS a date passage with the date and the parent card, and REFUSES one whose date is gone', async () => {
+    const asked = [letterDatePassageId('letter-1')];
+    const mine = build([letterRow({ letterDate: OFFICIAL_DATE })]);
+    const answered = await mine.adapter().authorize!({ actor: actorOf(), entityIds: asked });
+
+    expect(answered.entries).toHaveLength(1);
+    // The card is the LETTER, so a date match opens the letter rather than a fragment of it.
+    expect(answered.entries[0].aggregateEntityId).toBe('letter-1');
+    expect(answered.entries[0].title).toBe(letterSearchTitle(letterRow()));
+    // The snippet is the value the caller matched — the same two spellings the projection indexes — and never a
+    // line of the body, which is what the generic fallback would have answered with.
+    expect(answered.entries[0].snippetFields).toEqual(['1405/04/10 1405/4/10']);
+    expect(validateSearchSourceAuthorizationResult(answered, asked)).toEqual({ ok: true });
+
+    // THE SAME PASSAGE, ON THE SAME LETTER, AFTER THE DATE WAS CLEARED: the projection could not have produced it
+    // any more, so it resolves to nothing rather than being repaired or answered from the body.
+    const cleared = build([letterRow({ letterDate: null })]);
+    const refused = await cleared.adapter().authorize!({ actor: actorOf(), entityIds: asked });
+
+    expect(refused.entries).toEqual([]);
+  });
+
+  it('REFUSES a date passage whose letter the caller cannot read, like every other fragment', async () => {
+    // Gone, trashed, in another tenant — the adapter re-reads the parent and finds none, so the passage resolves to
+    // nothing. Nothing about the DATE path is special: it is the same fail-closed read every family depends on.
+    const { adapter } = build([]);
+
+    const refused = await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [letterDatePassageId('letter-1')],
+    });
+
+    expect(refused.entries).toEqual([]);
   });
 });
