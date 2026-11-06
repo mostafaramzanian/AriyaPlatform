@@ -491,10 +491,11 @@ be `HEAD + only this phase's hunks` before staging; each file was staged by its 
 | Commit | Message | Files |
 | --- | --- | --- |
 | `0d7bc5f` | `feat(correspondence): index authorized XLSX cell text (PHASE SEARCH-CORRESPONDENCE-8)` | 10 files, **+3677 / −16** |
-| this commit | `docs(correspondence): record the phase-8 XLSX extraction evidence` | 1 file (this report) |
+| `9bc2bcd` | `docs(correspondence): record the phase-8 XLSX extraction evidence` | 1 file, +528 (this report) |
 
 The code commit was verified after the fact with `git show --stat 0d7bc5f`: exactly the ten paths above, nothing else, and
-`git status --short` scoped to those ten paths is clean afterwards.
+`git status --short` scoped to those ten paths is clean afterwards. The documentation commit that follows carries this file
+and one further commit records its hash, exactly as the previous phase did.
 
 ---
 
