@@ -39,6 +39,8 @@ import type {
  */
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const workerThreads = require('node:worker_threads') as typeof import('node:worker_threads');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { fileURLToPath } = require('node:url') as typeof import('node:url');
 
 /** The three faces of the parser this file uses, and nothing else. Structural types, so no `@types` entry is needed. */
 interface ParserPage {
@@ -129,7 +131,17 @@ async function run(): Promise<void> {
   let opened = false;
 
   try {
-    const pdfjs: ParserModule = await import(request.parserUrl);
+    /*
+     * THE PARSER IS LOADED BY PATH, NOT BY ITS `file://` URL — AND THAT IS LOAD-BEARING.
+     * `nest build` compiles this repository with `module: commonjs`, which rewrites a dynamic
+     * `await import(x)` into `require(x)`. `require()` cannot resolve a `file://` URL, so importing
+     * `request.parserUrl` directly made the parser unreachable in the deployed build and refused
+     * EVERY PDF as `pdf_structural_invalid` (measured in the compiled image, not assumed).
+     * `require()` of the PATH — which Node loads through its ESM-in-`require` support — names the
+     * SAME file in both the compiled build and a source run, so the parser is loaded one way here.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const pdfjs = require(fileURLToPath(request.parserUrl)) as ParserModule;
 
     task = pdfjs.getDocument({ ...PARSER_OPTIONS, data: request.bytes });
 
