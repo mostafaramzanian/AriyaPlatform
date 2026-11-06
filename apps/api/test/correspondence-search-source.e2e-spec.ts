@@ -2719,7 +2719,19 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       const uploaded = await uploadFile(
         macroDraft.id,
         senderId,
-        'macro-enabled-spreadsheet-probe.xlsx',
+        /*
+         * THE NAME SAYS NOTHING ABOUT MACROS, ON PURPOSE. Two facts are being proven at once:
+         *
+         *  - the refusal is decided by the BYTES (`xl/vbaProject.bin` inside the package), never by the
+         *    extension or the wording, so a `.xlsx` whose name advertises nothing is still refused;
+         *  - `qzxw8`, `macrobytes` and `vj4k` occur in no other fixture, body, subject or file name — the
+         *    suite's own probe discipline (see `ATTACH_CONFIDENTIAL_WORD`). This matters more than it looks:
+         *    the semantic arm admits any document above `MIN_SEMANTIC_RESULT_SIMILARITY`, so a probe that
+         *    shares tokens with a neighbour brings that neighbour back as a second card. Phase 8A measured
+         *    exactly that with the first spelling of this fixture (`macro-enabled-spreadsheet-probe`, three
+         *    tokens shared with the DOCX macro probe) — see the report.
+         */
+        'qzxw8-macrobytes-vj4k.xlsx',
         buildCanonicalXlsx({
           extraParts: [{ name: 'xl/vbaProject.bin', data: Buffer.from('macro', 'utf8') }],
         }),
@@ -2738,9 +2750,14 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         macroDraft.id
       );
 
-      // The NAME is still indexed, exactly as before this phase.
-      const byName = await search('macro-enabled-spreadsheet-probe', senderId);
-      expect(letterResults(byName.body).map((result) => result.sourceId)).toEqual([macroDraft.id]);
+      // The NAME is still indexed, exactly as before this phase — and it is the ONLY answer to this
+      // probe, which is why the probe carries no token any other fixture shares.
+      const byName = await search('qzxw8-macrobytes-vj4k', senderId);
+      const namedCards = letterResults(byName.body);
+      expect(namedCards.map((result) => result.sourceId)).toEqual([macroDraft.id]);
+      // The card is the NAME passage, not content: the file name is what the snippet carries, and a
+      // refusal that had leaked a passage from the refused bytes could not produce this text.
+      expect(namedCards[0].snippet).toContain('qzxw8-macrobytes-vj4k');
       expect((await indexRows(macroDraft.id)).map((row) => row.sourceId)).toContain(
         letterAttachmentPassageId(macroDraft.id, uploaded.id)
       );

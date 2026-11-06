@@ -379,7 +379,7 @@ Two scenarios were added to `test/correspondence-search-source.e2e-spec.ts`, mod
 2. **`refuses a macro-enabled XLSX package by name, and still indexes the file name`** — a VBA project in the package →
    `xlsx_macro_enabled`, **zero** content passages, the last-sheet token unfindable, and the name passage untouched.
 
-**STATUS: WRITTEN, NOT RUN.** The suite requires PostgreSQL + pgvector, the correspondence database, Core, MinIO and the
+**STATUS: WRITTEN, NOT RUN — SUPERSEDED BY §18, WHICH RAN IT.** The suite requires PostgreSQL + pgvector, the correspondence database, Core, MinIO and the
 seed data — the real stack this environment does not have. It was formatted and linted with the rest of the phase's files,
 and it type-checks under the phase's explicit test-scope check (§10.1), so what is missing is the infrastructure, not the
 evidence that the code compiles. Running it is the one gate this phase leaves for the disposable-infra step:
@@ -388,6 +388,10 @@ evidence that the code compiles. Running it is the one gate this phase leaves fo
 cd apps/api
 npm run test:e2e -- correspondence-search-source
 ```
+
+**PHASE 8A EXECUTED IT AND IT PASSED — 70/70 — after correcting ONE probe in scenario 2, and the correction is a test
+fact, not a production one (see §18).** The paragraphs above are left exactly as phase 8 wrote them, as the record of what
+that session did and did not do.
 
 The exact same assertions were already proven at the unit level (§9.1: 55 tests), so what the E2E adds is the *production*
 path — route → storage → worker → lifecycle hook → projection → search endpoint — not the reader's behaviour.
@@ -521,9 +525,257 @@ and one further commit records its hash, exactly as the previous phase did.
 
 ## 17. Final status
 
-**COMPLETE**, with one gate explicitly unrun (§11) and one item explicitly deferred for infrastructure (§14).
+**COMPLETE**, and — as of §18 — the gate this phase left unrun has been RUN and passed (70/70), after one correction to a
+phase-8 *test fixture*. One item remains explicitly deferred for infrastructure (§14).
 
 The phase delivers exactly what it set out to: a bounded, secure, deterministic reader for `.xlsx` cell text, integrated
 into the EXISTING `correspondence.letter` source and the EXISTING `#c` passage family, with no new source, no new family, no
 new table, no new route and no new dependency — behind the module's unchanged authorization predicate, with every refusal a
 code from a closed vocabulary and every ceiling a declared number with a test against it.
+
+---
+
+## 18. PHASE SEARCH-CORRESPONDENCE-8A — the real acceptance, the probe correction, the reconciliation readiness
+
+### 18.1 Headline
+
+**The outstanding gate is CLOSED.** `npm run test:e2e -- correspondence-search-source` ran against a re-attested
+disposable cluster and an isolated MinIO of this phase's own: **70 tests, 70 passed**.
+
+The FIRST run of the same bytes gave **69 passed, 1 failed** — scenario 2 — and that failure was a defect in the phase-8
+**fixture**, not in any production file: the probe string shared three tokens with the phase-6 DOCX macro probe, so the
+semantic arm legitimately brought the neighbouring letter back as a second card. The correction is one file, one fixture
+name and one assertion; the reader, the dispatcher, the worker, the projection, the adapter and every bound are
+byte-identical to `0d7bc5f`.
+
+### 18.2 The environment, re-attested before anything was written
+
+| Fact | Value read in this session |
+| --- | --- |
+| live container | `aria-e2e-postgres-verify`, `pgvector/pgvector:pg16`, up, `127.0.0.1:5545->5432` |
+| backing volume | `aria-e2e-verify-pgdata` (its own volume, `docker inspect`) |
+| live `system_identifier` | `7704644251246288933` (`SELECT system_identifier FROM pg_control_system()`) |
+| expected / forbidden | equals `E2E_PG_EXPECTED_SYSTEM_ID`; **not** in `E2E_PG_FORBIDDEN_SYSTEM_IDS` (`7680696431275933734`, `7696399482676613158`) |
+| PostgreSQL | 16.15 (Debian 16.15-1.pgdg12+2) |
+| databases | nine owner databases on **that** cluster (`core`, `cms`, `correspondence`, `hr`, `commerce`, `production`, `finance`, `observability`, `inventory`); the pinned `db:migrate` chain and `db:seed` (under `E2E_SEED_OPT_IN` / `E2E_SEED_ALLOWED_DBS` / `E2E_SEED_ALLOWED_HOSTS=localhost`) ran against it |
+| the forbidden clusters | `ariya-dev-postgres` (`:15433`) and `aria-erp-postgres` (`:5433`) were never written to |
+
+**The object store needed the same correction phase 5A made, and for the same reason.** `apps/api/.env.e2e` points at
+`http://localhost:19000`, which is `ariya-dev-minio` — the **development** store. This run was given its own container
+instead, and the override was passed in the **process environment**, which `dotenv.config()` in `test/jest-setup.ts` and
+`test/global-setup.ts` does not override (`override: false`), so `.env.e2e` stays untouched and uncommitted:
+
+```
+docker run -d --name aria-e2e-minio-8a -p 127.0.0.1:19500:9000 -p 127.0.0.1:19501:9001 \
+  -e MINIO_ROOT_USER=aria-e2e -e MINIO_ROOT_PASSWORD=aria-e2e-secret \
+  -v aria-e2e-8a-minio-data:/data minio/minio:RELEASE.2025-07-23T15-54-02Z server /data
+```
+
+with `MINIO_HOST`/`MINIO_PORT`/`MINIO_ENDPOINT`/`MINIO_PUBLIC_URL`/`MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY`/
+`MINIO_BUCKET=aria-e2e-8a`/`MINIO_REGION` passed the same way.
+
+**That the override took effect is not assumed — it is falsifiable, and it was checked both ways.** The application
+created the bucket `aria-e2e-8a` inside the isolated container (the `MinioProvider` calls `ensureBucket` before the first
+write); the development store's data directory (`/bitnami/minio/data` on `ariya-dev-minio`) holds only `aria-erp-dev` and
+`aria-media`, with **no** `aria-e2e-8a` bucket and modification times older than this run — so no request of this run
+reached it.
+
+### 18.3 The command, and the two runs
+
+```bash
+cd apps/api
+npm run test:e2e -- correspondence-search-source
+```
+
+which expands to the repository's own script, unmodified:
+
+```
+node --experimental-vm-modules ../../node_modules/jest/bin/jest.js \
+  --config ./jest-e2e.json --detectOpenHandles --forceExit correspondence-search-source
+```
+
+| Run | Result | Time |
+| --- | --- | --- |
+| 1 — the committed phase-8 bytes | **69 passed, 1 failed** (70 total) | 78.9 s |
+| 2 — after the fixture correction of §18.5 | **70 passed, 70 total** | 67.4 s |
+
+Both runs executed the real bootstrap first (per-owner `prisma migrate deploy` for all nine owners, then `db:seed` under
+the existing allowlists), then the suite's own graph (`CorrespondenceModule`, `SearchModule`, `TrashModule`,
+`PrismaModule`, `RbacModule`, `TenantModule`, `InboxSourceModule`), with the JWT guard doubled for identity only and the
+embedding provider doubled through the real adapter at `127.0.0.1:4653` — the two seams the suite already declared.
+
+**Scenario 1 (visible worksheets) passed in BOTH runs**, including every negative it carries: the token on the LAST
+VISIBLE sheet, a SHARED-STRING token from sheet one, and the absence of the hidden sheet's cell, the chart part's value
+and the phonetic hint — read back from the real `SearchDocument` rows AND probed through `GET /search`. The PDF, DOCX,
+name-passage, authorization, tenancy, trash and idempotence tests all passed as well.
+
+### 18.4 The one failure, diagnosed from the run rather than guessed
+
+Scenario 2 is `refuses a macro-enabled XLSX package by name, and still indexes the file name`. It failed on its LAST
+assertion:
+
+```
+    expect(received).toEqual(expected) // deep equality
+    - Expected  - 0
+    + Received  + 1
+      Array [
+        "15bb705b-…",
+    +   "97f97d59-…",
+      ]
+      at Object.<anonymous> (test/correspondence-search-source.e2e-spec.ts:2743:75)
+```
+
+— an assertion that the name probe returns THIS letter and only it. The suite failed nowhere else: **the refusal itself,
+the zero content passages, and the `XLSX_SENTINELS.LAST_CELL` probe all behaved**.
+
+A temporary diagnostic line (added for the measurement, removed in §18.5, never committed) printed each returned card with
+the arm that found it. The reproduction — the two macro scenarios selected, so that both fixtures exist — produced:
+
+```
+8A-DIAG [
+ {"id":"0d8e0fd3-…","matchedBy":{"lexical":true,"semantic":true},"score":0.332,
+  "snippet":"macro-enabled-spreadsheet-probe.xlsx"},
+ {"id":"9a5ee453-…","matchedBy":{"lexical":false,"semantic":true},"score":0.2012,
+  "snippet":"macro-enabled-policy-probe.docx"}]
+```
+
+The extra card is **the DOCX macro letter from the preceding test**, admitted by the **semantic arm alone**. The mechanism
+is in the committed code, not in the guess:
+
+* the lexical arm builds `plainto_tsquery('simple', …)`, which **ANDs every token** (`search.repository.ts`) — and the DOCX
+  letter has no `spreadsheet` token, which is exactly why `lexical` is `false` for it;
+* `SearchQueryDto` has **no `mode` parameter** (the query contract is `q`, `limit`, `offset`, `sourceType`, and the pipe
+  rejects anything else), and the service derives `HYBRID` whenever an embedding exists (`search.service.ts`);
+* the embedding is the suite's deterministic 1536-dimension double, which places every token in its own hashed bucket — so
+  `macro-enabled-policy-probe` shares `macro`, `enabled` and `probe` with `macro-enabled-spreadsheet-probe`, and the cosine
+  similarity clears `MIN_SEMANTIC_RESULT_SIMILARITY` (0.35).
+
+**Nothing was disclosed and no rule was broken.** The second card is the same sender's own letter, in the same tenant,
+whose own NAME passage genuinely carries those three tokens; the refused package contributed nothing. The defect is the
+phase-8 fixture's choice of probe, which violated the suite's own stated discipline — the one its neighbouring constant
+spells out: *"`xzqv` occurs in no other fixture, body, subject or file name"*.
+
+### 18.5 The correction — one file, test-only
+
+| Change | Nature |
+| --- | --- |
+| reader, worker, dispatcher, projection, adapter, bounds, vocabulary | **untouched** — no production file differs from `0d7bc5f` |
+| do-not-weaken guarantees | every assertion kept; the exact-set assertion is **kept**, not softened to `toContain`; no guard, ceiling, threshold or pinned system identifier was changed to make anything pass |
+
+In `test/correspondence-search-source.e2e-spec.ts`:
+
+1. the scenario-2 fixture's file name becomes **`qzxw8-macrobytes-vj4k.xlsx`**. `qzxw8`, `macrobytes` and `vj4k` occur in
+   no other fixture, body, subject or file name (checked by searching the test tree), which is what makes the exact-set
+   assertion a statement about THIS file's name passage again;
+2. the name deliberately **says nothing about macros**, which turns §4 of the acceptance ("renaming does not bypass
+   byte-driven validation") into a property of the fixture instead of a claim about it: the package is refused for the
+   `xl/vbaProject.bin` it contains, under a name that advertises nothing;
+3. the assertion is strengthened by one line: the returned card's **snippet** must carry the file name — so what answered
+   is the NAME passage, which text from a refused package could not produce;
+4. the reason the probe must be unique is written at the fixture, next to the measurement that found it, so the next phase
+   inherits the constraint rather than the bug.
+
+### 18.6 Gates, exact commands and outcomes
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| E2E (THE gate) | `npm run test:e2e -- correspondence-search-source` | **70 passed, 70 total**, 1 suite, 67.4 s |
+| TypeScript (production) | `tsc --noEmit -p tsconfig.json` | exit 0 |
+| TypeScript (test scope) | temp config (§18.6.1) over the two specs, the three fixtures and the E2E | exit 0 |
+| ESLint | `eslint test/correspondence-search-source.e2e-spec.ts` | 0 problems |
+| Prettier | `prettier --check test/correspondence-search-source.e2e-spec.ts` | clean |
+| XLSX + dispatcher units | `jest --runInBand correspondence/xlsx-text-extraction correspondence/attachment-text-extraction` | **98 passed** (2 suites) |
+| Module suite | `jest --runInBand correspondence` | **516 passed** (19 suites) |
+| Whitespace | `git diff --check` on the changed path | clean |
+
+#### 18.6.1 The test-scope config needs two overrides, and phase 8's excerpt did not say so
+
+```json
+{ "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "rootDir": ".", "types": ["node", "jest"] },
+  "exclude": [],
+  "include": ["src/modules/correspondence/xlsx-text-extraction.spec.ts",
+              "src/modules/correspondence/attachment-text-extraction.spec.ts",
+              "test/xlsx-fixtures.ts", "test/docx-fixtures.ts",
+              "test/correspondence-search-source.e2e-spec.ts"] }
+```
+
+Without `"exclude": []` the inherited `exclude` (`test`, `**/*spec.ts`) wins and `tsc` reports **TS18003 "No inputs were
+found"** — an exit code that looks like a pass while checking nothing. Without `"rootDir": "."` the inherited `src` rootDir
+makes the E2E scenario fail **TS6059**. Both were hit in this session, and both are written down here because a check that
+silently does nothing is worse than no check. The file is created for the run and deleted afterwards.
+
+#### 18.6.2 Two pre-existing, unrelated observations (not fixed, not caused by this phase)
+
+1. `test/hr.e2e-spec.ts:3574` does not compile — `TS7005: Variable 'leaveRequestA' implicitly has an 'any' type`. It only
+   surfaces when the whole `test/**` tree is collected (which a bare `-t` filter does); the correspondence-only gate never
+   touches it. Unrelated, out of scope, left exactly as found.
+2. The phase-6 assertion in the DOCX macro scenario (`toEqual([macroDraft.id])`) carries the same latent fragility this
+   section removed from the XLSX scenario: it holds today only because the XLSX letter is created later in the file.
+   Recorded, not changed — it is not this phase's test.
+
+### 18.7 Historical reconciliation readiness — read-only, measured
+
+**THE TOOL HAS NO WRITE MODE, so the dry run is the tool.** `scripts/reconcile-correspondence-letter-search.ts` states and
+implements it: *"it WRITES nothing: no upsert, no delete, no repair (repair is `letter-search-backfill.cli.ts`)"*. There is
+therefore no write-enabled reconcile to avoid, and nothing had to be invented to have a safe dry run.
+
+```
+cd apps/api
+npx ts-node scripts/reconcile-correspondence-letter-search.ts \
+  [--tenant=<uuid>] [--batch=<n>] [--examples=<n>] [--content] [--max=<n>]
+```
+
+| Question | Answer, from the source and from the runs |
+| --- | --- |
+| Does `--content` include XLSX? | **Yes, automatically.** The deep check filters `mimeType: { in: [...SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES] }` — the ONE set phase 8 added the spreadsheet type to — so there is no second list to keep in step |
+| How are eligible XLSX attachments identified? | the shared content-type set at the attachment level; the read is bounded by `attachmentContentByteCeiling(mimeType)` (3 MiB for XLSX), and `fileName` is passed to `extractAttachmentContent` so the declaration/extension comparison is not skipped (the phase-7 defect stays fixed) |
+| Tenant-safe? | `--tenant` scopes PASS 1 (letters, and their attachments and archives). The deep content pass and the orphan pass are not tenant-filtered; they print **counts and entity ids only** — never a file name, storage key, snippet or text |
+| Deleted letters excluded? | **Yes, explicitly**: `deletedAt !== null` is reported once as `trashed but still indexed` and skipped, so a trashed letter is never counted as drift. Attachments that no longer exist surface as `stale or orphan passage`; index rows with no parent letter as `orphan parents` |
+| Idempotent? | The reads are: two runs of the same corpus produced identical numbers. The WRITE path's idempotence is asserted by the suite's own green test `re-indexes idempotently: repeated refreshes and a real backfill write ONE passage per attachment` (part of the 70) |
+| Expected candidate count | **measured on the corpus `apps/api/.env` declares (`:15433`): 14 letters (12 active), 0 attachment rows — therefore 0 eligible XLSX candidates, and 0 indexed passages for this source.** The deployed corpus was **not** measured (§18.7.1) |
+
+Measured output, both modes, read-only, on that corpus:
+
+```
+=== CORRESPONDENCE LETTER SEARCH RECONCILIATION (read-only) ===
+letters scanned   : 14
+passages expected : 17
+passages found    : 0
+orphan parents    : 0
+content deep check: skipped (pass --content to re-read eligible files)   # without --content
+content deep check: 0 file(s) re-read, 0 unreadable                      # with --content --max=25
+findings          : missing archive passage 3 · missing body passage 12 · missing passages 12
+exit code         : 2 (divergence, as designed)
+```
+
+#### 18.7.1 What is NOT ready, stated plainly
+
+1. **The deployed corpus is unmeasured.** No credentials for `aria-erp-postgres` (`:5433`) exist in this workspace's
+   `apps/api/.env`, and that cluster was not contacted. The two read-only commands above must be run **there** before any
+   write-enabled backfill is authorised; a candidate count of 0 on a dev corpus with no attachments is not evidence about a
+   corpus that has real ones.
+2. **The dev corpus has no projection at all** (0 passages for 17 expected), so its next step is a structural backfill —
+   which is the WRITE path, and it was **not** run.
+3. **`--content` was exercised, not stressed**: with zero eligible attachments it re-read 0 files. Its per-file behaviour is
+   proven by the earlier phases' runs and by this phase's E2E, not by a corpus measurement.
+
+### 18.8 Git
+
+| Fact | Value |
+| --- | --- |
+| branch / HEAD before | `ui-redesign` / `49d0b16` |
+| code changed by 8A | `apps/api/test/correspondence-search-source.e2e-spec.ts` — the only file with a real change |
+| docs changed by 8A | `docs/reports/PHASE-SEARCH-CORRESPONDENCE-8-XLSX-EXTRACTION.md` |
+| commit | **recorded in the follow-up docs commit**, exactly as phase 8's hashes were |
+| worktree | only those two paths staged and committed; **no** pre-existing dirty file staged; no `add .`, `reset`, `clean`, `stash`, `amend` or history rewrite |
+| temp artefacts | `tsconfig.phase8a-typecheck.json` created for §18.6.1 and **deleted**; the diagnostic print removed before the commit |
+
+### 18.9 What 8A does NOT authorise
+
+A green E2E is **necessary** and is **not** authorisation to modify historical indexed data. The write-enabled historical
+backfill (`npm run search:backfill:correspondence`) was deliberately not run, and remains a separately authorised step whose
+first action must be the read-only measurement of §18.7.1 on the deployment's own corpus.
+
+
+
