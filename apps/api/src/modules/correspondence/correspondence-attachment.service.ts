@@ -6,6 +6,7 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  Optional,
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -13,6 +14,7 @@ import { CorrespondencePrismaService } from './database/correspondence-prisma.se
 import { RequestContextService } from '../../common/request-context.service';
 import { IStorageProvider } from '../../storage/i-storage.provider';
 import { CorrespondenceService } from './correspondence.service';
+import { LetterSearchSourceService } from './letter-search-source.service';
 
 /**
  * Phase 50: letter attachments — EXACTLY the 49F contract re-bound to letters.
@@ -26,6 +28,16 @@ import { CorrespondenceService } from './correspondence.service';
  * which makes the authorization edge STRONGER: the letter id is resolved and checked
  * before anything is stored, so this endpoint can never be used as free object
  * storage.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-3 added ONE thing to this service, and it is deliberately the only one: after
+ * an attachment row commits (`upload`) it refreshes the letter's Global Search projection, and after one is
+ * deleted (`remove`) it withdraws that attachment's passage. Nothing else about upload, download, listing or
+ * deletion changed — this service still owns no authorization rule of its own beyond "a DRAFT the caller
+ * owns" for the write edges, and every READ still goes through `CorrespondenceService.visiblePredicateFor`.
+ *
+ * `uploadTemp` deliberately has NO hook: a `LetterTempAttachment` has no parent letter (the column does not
+ * exist on it), so there is nothing to authorize a passage against and nothing to index. Its bytes become
+ * searchable only once a draft binds it, at which point the letter's own create/update hook projects it.
  */
 
 /** Hard ceiling. Enforced here, in the Multer limits, and as a database CHECK. */
@@ -86,6 +98,20 @@ export class CorrespondenceAttachmentService {
     private prisma: CorrespondencePrismaService,
     @Inject('IStorageProvider') private storage: IStorageProvider,
     private readonly correspondence: CorrespondenceService,
+    /**
+     * PHASE SEARCH-CORRESPONDENCE-3: this module's Global Search source, injected OPTIONALLY for exactly the
+     * reason `CorrespondenceService` injects it — a process that composes Correspondence without the platform
+     * search seam still boots, and every call site is written as `this.letterSearch?.…` so a missing index can
+     * never fail an attachment operation.
+     *
+     * IT IS NEEDED HERE, AND NOT ONLY IN `CorrespondenceService`, BECAUSE AN ATTACHMENT'S LIFECYCLE IS NOT
+     * ALWAYS A LETTER'S. `POST /correspondence/attachments` adds a file to a draft that already exists, and
+     * `DELETE /correspondence/attachments/:id` removes one, without either call passing through a
+     * draft-create, a draft-edit or a send. A source fed only by letter lifecycle events would therefore miss
+     * both — and the miss is silent: the letter would keep a passage for a file the caller can no longer see,
+     * and would not gain one for a file they just uploaded.
+     */
+    @Optional() private readonly letterSearch?: LetterSearchSourceService
   ) {}
 
   private scope(userId: string): { userId: string; tenantId: string | null } {
@@ -104,7 +130,7 @@ export class CorrespondenceAttachmentService {
    */
   async uploadTemp(
     userId: string,
-    file: UploadedAttachmentFile | undefined,
+    file: UploadedAttachmentFile | undefined
   ): Promise<TempAttachmentRefDto> {
     const scope = this.scope(userId);
 
@@ -152,7 +178,10 @@ export class CorrespondenceAttachmentService {
       try {
         await this.storage.delete(storageKey);
       } catch (cleanupErr) {
-        this.logger.warn({ err: cleanupErr }, 'Failed cleaning up temp attachment after DB failure');
+        this.logger.warn(
+          { err: cleanupErr },
+          'Failed cleaning up temp attachment after DB failure'
+        );
       }
       throw new InternalServerErrorException('Failed creating temp attachment record');
     }
@@ -165,7 +194,7 @@ export class CorrespondenceAttachmentService {
   async upload(
     userId: string,
     letterId: string,
-    file: UploadedAttachmentFile | undefined,
+    file: UploadedAttachmentFile | undefined
   ): Promise<AttachmentRefDto> {
     const scope = this.scope(userId);
 
@@ -211,8 +240,10 @@ export class CorrespondenceAttachmentService {
       throw new InternalServerErrorException('Failed uploading attachment');
     }
 
+    let created: AttachmentRefDto;
+
     try {
-      return await this.prisma.letterAttachment.create({
+      created = await this.prisma.letterAttachment.create({
         data: {
           id,
           letterId,
@@ -235,6 +266,13 @@ export class CorrespondenceAttachmentService {
       }
       throw new InternalServerErrorException('Failed creating attachment record');
     }
+
+    // PHASE SEARCH-CORRESPONDENCE-3: AFTER the row has committed, and never inside the try above — a search
+    // failure must not be mistaken for a storage failure and delete the object that the committed row now
+    // references.
+    await this.refreshLetterSearch(scope.tenantId, letterId);
+
+    return created;
   }
 
   /**
@@ -290,7 +328,7 @@ export class CorrespondenceAttachmentService {
           status: { in: ['DRAFT', 'READY_TO_SEND'] },
         },
       },
-      select: { id: true, storageKey: true },
+      select: { id: true, letterId: true, storageKey: true },
     });
 
     if (!attachment) {
@@ -298,6 +336,12 @@ export class CorrespondenceAttachmentService {
     }
 
     await this.prisma.letterAttachment.delete({ where: { id: attachment.id } });
+
+    // PHASE SEARCH-CORRESPONDENCE-3: the passage is named HERE, from the id this call held a moment before the
+    // row was deleted. It cannot be named afterwards — the row that carried the id is the thing that is gone —
+    // and it cannot be named by the adapter from the letter either, because the adapter reads no index. Runs
+    // after the authoritative delete, never throws, and repeats harmlessly.
+    await this.withdrawAttachmentSearch(attachment.letterId, attachment.id);
 
     try {
       await this.storage.delete(attachment.storageKey);
@@ -308,6 +352,38 @@ export class CorrespondenceAttachmentService {
     }
 
     return { deleted: true, id: attachment.id };
+  }
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-3: this service's ONE hook into Global Search, and the reasons it is shaped
+   * this way are the same three `CorrespondenceService.refreshLetterProjection` states — AFTER the
+   * authoritative write committed, NEVER throwing into the caller, and IDEMPOTENT — with one addition of its
+   * own: a tenant-less request context has no correspondence scope at all (`visibleLetterWhere` requires a
+   * tenant), so there is no projection to build and the hook returns instead of asking the adapter a question
+   * it would refuse.
+   *
+   * The failure mode this creates is a STALE projection, never a leak: `authorize` re-reads the attachment row
+   * on every search, so a passage for a file that was just deleted resolves to nothing.
+   */
+  private async refreshLetterSearch(tenantId: string | null, letterId: string): Promise<void> {
+    if (!tenantId || !this.letterSearch) return;
+
+    try {
+      await this.letterSearch.refresh(tenantId, letterId);
+    } catch (err) {
+      this.logger.warn({ err }, 'Failed refreshing the letter search projection after an upload');
+    }
+  }
+
+  /** The withdrawal half of `refreshLetterSearch`. Same three properties, same reason. */
+  private async withdrawAttachmentSearch(letterId: string, attachmentId: string): Promise<void> {
+    if (!this.letterSearch) return;
+
+    try {
+      await this.letterSearch.withdrawAttachmentPassages(letterId, [attachmentId]);
+    } catch (err) {
+      this.logger.warn({ err }, 'Failed withdrawing the attachment search projection');
+    }
   }
 
   /**

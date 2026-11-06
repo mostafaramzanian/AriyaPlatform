@@ -35,7 +35,7 @@ describe('CorrespondenceAttachmentService.listForLetter', () => {
     const service = new CorrespondenceAttachmentService(
       prisma as never,
       {} as never,
-      correspondence,
+      correspondence
     );
     return { service, findMany, findFirst, correspondence };
   }
@@ -131,5 +131,144 @@ describe('ALLOWED_ATTACHMENT_MIME_TYPES', () => {
     expect(ALLOWED_ATTACHMENT_MIME_TYPES.has('application/pdf')).toBe(true);
     expect(ALLOWED_ATTACHMENT_MIME_TYPES.has('image/png')).toBe(true);
     expect(ALLOWED_ATTACHMENT_MIME_TYPES.has('text/html')).toBe(false);
+  });
+});
+
+describe('CorrespondenceAttachmentService — the Global Search hooks', () => {
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-3: the attachment lifecycle's ONLY writes into the index, and the only place
+   * this service knows the index exists.
+   *
+   * THE PROPERTIES ASSERTED HERE, and why each one is a defect if it fails:
+   *   * the hook fires AFTER the authoritative write — a hook that ran first would project a row that the
+   *     transaction then rolled back;
+   *   * a hook failure NEVER fails the business operation — an index problem must not make an upload fail;
+   *   * the DETACH hook names exactly the deleted attachment's passage, because that id is not derivable once
+   *     the row is gone;
+   *   * a refused delete (no attachment found) withdraws nothing;
+   *   * a tenant-less context projects nothing, because correspondence has no scope without a tenant.
+   */
+  const TENANT = 'tenant-1';
+  const USER = 'user-1';
+  const LETTER = '11111111-1111-4111-8111-111111111111';
+  const ATTACHMENT = '5f4d3c2b-1a09-4b8c-9d7e-6f5a4b3c2d1e';
+
+  const PDF = {
+    originalname: 'report.pdf',
+    mimetype: 'application/pdf',
+    size: 1024,
+    buffer: Buffer.from('%PDF-1.4 synthetic'),
+  };
+
+  function makeService(options: { tenantId?: string | null } = {}) {
+    const letterFindFirst = jest.fn().mockResolvedValue({ id: LETTER });
+    const create = jest.fn().mockResolvedValue({
+      id: ATTACHMENT,
+      fileName: 'report.pdf',
+      mimeType: 'application/pdf',
+      size: 1024,
+    });
+    const attachFindFirst = jest.fn().mockResolvedValue({
+      id: ATTACHMENT,
+      letterId: LETTER,
+      storageKey: `correspondence/${LETTER}/${ATTACHMENT}/report.pdf`,
+    });
+    const deleteRow = jest.fn().mockResolvedValue({ id: ATTACHMENT });
+
+    const prisma = {
+      letter: { findFirst: letterFindFirst },
+      letterAttachment: { create, findFirst: attachFindFirst, delete: deleteRow },
+    };
+    const storage = {
+      upload: jest.fn().mockResolvedValue('ok'),
+      getUrl: jest.fn().mockResolvedValue('https://signed'),
+      delete: jest.fn().mockResolvedValue(true),
+    };
+    const correspondence = { visiblePredicateFor: jest.fn() } as unknown as CorrespondenceService;
+    const letterSearch = {
+      refresh: jest.fn().mockResolvedValue(undefined),
+      withdrawAttachmentPassages: jest.fn().mockResolvedValue(undefined),
+    };
+
+    RequestContextService.set({
+      requestId: 'req-hook',
+      correlationId: 'corr-hook',
+      startTime: Date.now(),
+      userId: USER,
+      tenantId: options.tenantId === undefined ? TENANT : options.tenantId,
+    });
+
+    const service = new CorrespondenceAttachmentService(
+      prisma as never,
+      storage as never,
+      correspondence,
+      letterSearch as never
+    );
+
+    return { service, letterSearch, storage, create, deleteRow, attachFindFirst };
+  }
+
+  it('refreshes the letter projection AFTER an upload commits, for the letter the file landed on', async () => {
+    const { service, letterSearch, create } = makeService();
+
+    const created = await service.upload(USER, LETTER, PDF);
+
+    expect(created.id).toBe(ATTACHMENT);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(letterSearch.refresh).toHaveBeenCalledTimes(1);
+    expect(letterSearch.refresh).toHaveBeenCalledWith(TENANT, LETTER);
+  });
+
+  it('returns the created row even when the projection fails, and does NOT delete the object', async () => {
+    // The row is committed; a search failure must not be mistaken for a storage failure and remove the object
+    // the committed row now references.
+    const { service, letterSearch, storage } = makeService();
+    letterSearch.refresh.mockRejectedValueOnce(new Error('index unavailable'));
+
+    const created = await service.upload(USER, LETTER, PDF);
+
+    expect(created.id).toBe(ATTACHMENT);
+    expect(storage.delete).not.toHaveBeenCalled();
+  });
+
+  it('withdraws EXACTLY the deleted attachment’s passage on detach', async () => {
+    const { service, letterSearch, deleteRow } = makeService();
+
+    const result = await service.remove(USER, ATTACHMENT);
+
+    expect(result).toEqual({ deleted: true, id: ATTACHMENT });
+    expect(deleteRow).toHaveBeenCalledWith({ where: { id: ATTACHMENT } });
+    // The id is passed in because it is not derivable after the delete — the row that carried it is gone.
+    expect(letterSearch.withdrawAttachmentPassages).toHaveBeenCalledTimes(1);
+    expect(letterSearch.withdrawAttachmentPassages).toHaveBeenCalledWith(LETTER, [ATTACHMENT]);
+  });
+
+  it('returns the deleted id even when the withdrawal fails', async () => {
+    const { service, letterSearch } = makeService();
+    letterSearch.withdrawAttachmentPassages.mockRejectedValueOnce(new Error('index unavailable'));
+
+    await expect(service.remove(USER, ATTACHMENT)).resolves.toEqual({
+      deleted: true,
+      id: ATTACHMENT,
+    });
+  });
+
+  it('withdraws NOTHING when the attachment is not there to delete', async () => {
+    const { service, letterSearch, deleteRow, attachFindFirst } = makeService();
+    attachFindFirst.mockResolvedValueOnce(null);
+
+    await expect(service.remove(USER, ATTACHMENT)).rejects.toThrow(NotFoundException);
+    expect(deleteRow).not.toHaveBeenCalled();
+    expect(letterSearch.withdrawAttachmentPassages).not.toHaveBeenCalled();
+  });
+
+  it('projects NOTHING for a tenant-less request context, and still uploads', async () => {
+    // Correspondence has no scope without a tenant, so there is no projection the adapter would accept.
+    const { service, letterSearch } = makeService({ tenantId: null });
+
+    const created = await service.upload(USER, LETTER, PDF);
+
+    expect(created.id).toBe(ATTACHMENT);
+    expect(letterSearch.refresh).not.toHaveBeenCalled();
   });
 });

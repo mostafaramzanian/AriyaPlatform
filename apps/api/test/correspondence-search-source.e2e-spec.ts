@@ -1,0 +1,2017 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import {
+  INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+  type CanActivate,
+  type ExecutionContext,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { Request } from 'express';
+import request from 'supertest';
+import { PrismaService as CorePrismaService } from '../src/database/prisma.service';
+import { RoleName } from '../src/generated/core-client';
+import { PrismaModule } from '../src/database/prisma.module';
+import { SearchModule } from '../src/search/search.module';
+import { EMBEDDING_DIMENSIONS } from '../src/search/search.constants';
+import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../src/auth/rbac/guards/roles.guard';
+import { RbacModule } from '../src/auth/rbac/rbac.module';
+import { Permissions } from '../src/auth/rbac/constants/permissions';
+import { TenantContextInterceptor } from '../src/tenant/tenant-context.interceptor';
+import { TenantModule } from '../src/tenant/tenant.module';
+import { TrashModule } from '../src/trash/trash.module';
+import { InboxSourceModule } from '../src/platform/home-inbox/inbox-source.module';
+import { CorrespondenceModule } from '../src/modules/correspondence/correspondence.module';
+import { CorrespondencePrismaService } from '../src/modules/correspondence/database/correspondence-prisma.service';
+import type { IStorageProvider } from '../src/storage/i-storage.provider';
+import {
+  CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY,
+  LetterSearchSourceService,
+} from '../src/modules/correspondence/letter-search-source.service';
+import {
+  letterAttachmentPassageId,
+  parseLetterPassageId,
+} from '../src/modules/correspondence/letter-search-passages';
+import { SearchSourceService } from '../src/platform/search-source/search-source.service';
+import type { SearchResponseDto, SearchResultDto } from '../src/search/search.types';
+import { normalizeForQuery, ZWNJ } from '../src/search/persian-normalize';
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-1: the Correspondence LETTER search source, end to end over REAL
+ * PostgreSQL + pgvector, REAL `correspondence_db` rows and the REAL `GET /search` route.
+ *
+ * THE ACCEPTANCE CHAIN THIS SUITE ASSERTS, IN ORDER
+ * ------------------------------------------------
+ *   1. real tenants and real Core users exist;
+ *   2. a real Letter is created, edited, given a recipient and SENT through the module's OWN HTTP
+ *      routes — so the projection is produced by the production lifecycle hooks, never by the test;
+ *   3. the projection lands in the real `core_db."SearchDocument"` row for
+ *      (`EXTERNAL`, `correspondence.letter`, letterId), tenant-scoped, with a real 1536-dimension
+ *      embedding;
+ *   4. the real Global Search endpoint retrieves it lexically, semantically, in hybrid mode and by its
+ *      exact official number;
+ *   5. the real authorization edge decides whether the caller sees it at all — participants and the
+ *      entitled manager yes, a same-tenant stranger and another tenancy no, even with the exact
+ *      number;
+ *   6. the projection carries NOTHING outside the allowlist: the letter body, the recipients, the
+ *      sender id, the send key and the raw provider error appear in no result, no snippet, no field
+ *      of the response JSON and no column of the index row.
+ *
+ * THE ONE DOUBLED SEAM IS THE EMBEDDING PROVIDER. `OPENAI_BASE_URL` points at a deterministic local
+ * server producing a 1536-dimension unit vector, exactly as the existing `persian-record-quality`
+ * and cross-source identity suites do. Everything else is production code: the module's own routes,
+ * its own service, its own adapter, the platform's own registry, projection writer, retrieval SQL,
+ * ranking, authorization, composition and response envelope. The results therefore prove
+ * REPRODUCIBLE RETRIEVAL THROUGH THE PRODUCTION PATH — and they are NOT evidence about the semantic
+ * quality of a commercial Persian embedding model.
+ *
+ * SAFETY: the harness's global setup attests the disposable cluster before any write, and this suite
+ * writes only synthetic tenants, users, letters and projections that it creates itself.
+ */
+// A PORT OF THIS SUITE OWN, chosen because nothing else on this machine listens on it: 4647 and 4648
+// belong to the persian-record-quality and cross-source identity suites, which run on the same host.
+const DETERMINISTIC_EMBEDDING_PORT = 4653;
+const DETERMINISTIC_EMBEDDING_MODEL = 'deterministic-correspondence-embedding-1536';
+
+/**
+ * Concept dimensions, so a paraphrase is provably reachable and an unrelated document is provably
+ * not. Without at least one concept dimension the double's token-hash part scores a short query
+ * against a longer document at almost exactly `MIN_SEMANTIC_RESULT_SIMILARITY`, which would turn the
+ * semantic arm's presence into a coin flip instead of a measurement.
+ */
+const CONCEPTS: ReadonlyArray<{ dim: number; patterns: readonly string[] }> = [
+  // «عوارض» is the SEMANTIC-ONLY probe: it sets the tax dimension but appears in no fixture letter.
+  { dim: 0, patterns: ['مالیات', 'ارزش افزوده', 'اظهارنامه', 'عوارض'] },
+  { dim: 1, patterns: ['اجاره', 'ساختمان اداری'] },
+  { dim: 2, patterns: ['پیمانکار', 'تسویه'] },
+  { dim: 3, patterns: ['مرخصی', 'استحقاقی'] },
+];
+const CONCEPT_DIMENSIONS = 64;
+
+/** The double: concept dimensions plus FNV-1a token hashes, L2-normalized exactly as a provider's. */
+function deterministicVector(text: string): number[] {
+  const vector = new Array<number>(EMBEDDING_DIMENSIONS).fill(0);
+  const lowered = text.toLowerCase();
+
+  for (const concept of CONCEPTS) {
+    if (concept.patterns.some((pattern) => lowered.includes(pattern))) vector[concept.dim] = 1;
+  }
+
+  for (const token of lowered.split(/[^\p{L}\p{N}-]+/u)) {
+    if (token.length === 0) continue;
+
+    let hash = 2166136261;
+    for (let index = 0; index < token.length; index += 1) {
+      hash ^= token.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+
+    vector[(Math.abs(hash) % (EMBEDDING_DIMENSIONS - CONCEPT_DIMENSIONS)) + CONCEPT_DIMENSIONS] +=
+      0.35;
+  }
+
+  let norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+  if (norm === 0) {
+    vector[EMBEDDING_DIMENSIONS - 1] = 1;
+    norm = 1;
+  }
+
+  return vector.map((value) => value / norm);
+}
+
+// Set BEFORE any Nest module is compiled, so the production provider adapter reads this
+// configuration and nothing else about it is faked: it still builds the request, still asserts the
+// response width, and still classifies failures. 4647/4648 belong to the other search suites.
+process.env.OPENAI_API_KEY = 'deterministic-correspondence-provider-key';
+process.env.OPENAI_BASE_URL = `http://127.0.0.1:${DETERMINISTIC_EMBEDDING_PORT}/v1`;
+
+const embeddingServer = createServer((req: IncomingMessage, res: ServerResponse) => {
+  let body = '';
+  req.on('data', (chunk) => {
+    body += String(chunk);
+  });
+
+  req.on('end', () => {
+    let inputs: string[] = [];
+    try {
+      const parsed = JSON.parse(body) as { input?: unknown };
+      inputs = Array.isArray(parsed.input)
+        ? (parsed.input as unknown[]).map(String)
+        : [String(parsed.input ?? '')];
+    } catch {
+      inputs = [''];
+    }
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        object: 'list',
+        model: DETERMINISTIC_EMBEDDING_MODEL,
+        data: inputs.map((text, index) => ({
+          object: 'embedding',
+          index,
+          embedding: deterministicVector(text),
+        })),
+      })
+    );
+  });
+});
+
+/** The test guard: identity by header, exactly as the module's own E2E suite supplies it. */
+class CorrSearchTestGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    if (context.getType() !== 'http') return true;
+
+    const req = context.switchToHttp().getRequest<Request>();
+    const userId = req.headers['x-user-id'] as string;
+    if (!userId) throw new UnauthorizedException();
+    (req as unknown as { user: { sub: string; userId: string } }).user = { sub: userId, userId };
+    return true;
+  }
+}
+
+/** The four subjects the fixtures use. Distinct enough that a query names one letter, not a family. */
+const SUBJECT_TAX = 'اظهارنامه مالیات بر ارزش افزوده دوره بهار';
+const SUBJECT_LEASE = 'قرارداد اجاره ساختمان اداری مرکزی';
+const SUBJECT_DRAFT = 'پیش‌نویس یادداشت درباره تسویه با پیمانکار';
+const SUBJECT_CONFIDENTIAL = 'گزارش محرمانه مالیات بر ارزش افزوده';
+
+/**
+ * THE BODY FIXTURES (PHASE SEARCH-CORRESPONDENCE-2).
+ *
+ * A phrase that occurs ONLY in a body is what proves body text is indexed at all, and a phrase that occurs
+ * only in the LAST paragraph of a long body is what proves the coverage is COMPLETE rather than a prefix.
+ * The payloads are the opposite case: content a reader never sees, which must be in neither the index nor
+ * any response.
+ */
+const BODY_PHRASE_TAX = 'مصوبه هیئت مدیره درباره بازنگری نرخ حمل و نقل';
+const BODY_PHRASE_LATE = 'بند پایانی درباره تجهیزات آزمایشگاه مرکزی';
+const BODY_SCRIPT_PAYLOAD = 'PAYLOADSCRIPTNEVERINDEXED';
+const BODY_STYLE_PAYLOAD = 'PAYLOADSTYLENEVERINDEXED';
+const BODY_COMMENT_PAYLOAD = 'PAYLOADCOMMENTNEVERINDEXED';
+const BODY_HIDDEN_PAYLOAD = 'PAYLOADHIDDENNEVERINDEXED';
+
+/** A body phrase unique to the editable draft, in both of its versions. */
+const BODY_PHRASE_DRAFT_OLD = 'نسخه نخست درباره تسویه با پیمانکار';
+const BODY_PHRASE_DRAFT_NEW = 'نسخه بازنگری‌شده درباره تسویه نهایی با پیمانکار';
+
+/** A body phrase unique to the confidential letter. */
+const BODY_PHRASE_CONFIDENTIAL = 'محتوای محرمانه درباره پرونده مالیاتی ویژه';
+
+/** The default body every letter gets unless its fixture says otherwise. */
+const BODY = '<p>متن نامه آزمون برای جست‌وجوی سراسری</p>';
+
+/**
+ * A body long enough to need SEVERAL passages, whose LAST paragraph carries the phrase to find.
+ *
+ * Each paragraph is a realistic administrative sentence, and there are enough of them to exceed one window
+ * of the platform projection bound - which is the whole point: a query for the final paragraph can only
+ * succeed if the index covers the body completely.
+ */
+const LONG_BODY =
+  Array.from(
+    { length: 60 },
+    (_, index) =>
+      `<p>بند ${index + 1}: صورت‌جلسه هیئت مدیره درباره برنامه عملیاتی سال آینده و پیش‌بینی بودجه ${index + 1}</p>`
+  ).join('') + `<p>${BODY_PHRASE_LATE}</p>`;
+
+/** The tax letter body: the phrase to find, next to the payloads that must never be indexed. */
+const BODY_TAX =
+  `<p>${BODY_PHRASE_TAX}</p>` +
+  `<script>var x='${BODY_SCRIPT_PAYLOAD}';</script>` +
+  `<style>.a{content:'${BODY_STYLE_PAYLOAD}'}</style>` +
+  `<!-- ${BODY_COMMENT_PAYLOAD} -->` +
+  `<div style="display:none">${BODY_HIDDEN_PAYLOAD}</div>`;
+
+/* =========================================================================================================
+ * PHASE SEARCH-CORRESPONDENCE-3: THE ATTACHMENT FIXTURES
+ *
+ * WHY THE PERSIAN NAMES ARE INSERTED AT THE STORAGE LAYER RATHER THAN UPLOADED, AND WHY THAT IS DISCLOSED
+ * ----------------------------------------------------------------------------------------------------
+ * The upload path's own `safeFileName` reduces a client name to `[A-Za-z0-9._-]` before storing it, so a
+ * Persian display name uploaded through `POST /correspondence/attachments` is stored as a run of underscores.
+ * That is the MODULE's storage policy, not Search's, and this phase is forbidden from changing upload
+ * validation — so the Persian-name fixtures are written as `LetterAttachment` rows directly, exactly as a
+ * Unicode-preserving upload path would store them, and then projected by the REAL lifecycle: each one is
+ * attached to a DRAFT that is then SENT through the module's own HTTP route, so the send hook builds the
+ * passages. Nothing about the projection, the index, the SQL or the authorization is faked.
+ *
+ * The ASCII name is uploaded for real — through the HTTP route, into the real MinIO configured by
+ * `.env.e2e` — precisely so the upload hook is exercised on its production path rather than only simulated.
+ *
+ * WHAT A FILE NAME IS TO THE INDEX — the fact every probe below relies on.
+ * The projection puts the stored basename through the platform's ONE normalizer, exactly as it does body
+ * text. That normalizer turns PUNCTUATION INTO A SPACE (deliberately: `پشتیبانی/فنی` must be two tokens),
+ * so `قرارداد-نگهداری-آسانسور.pdf` is indexed as four tokens — `قرارداد`, `نگهداری`, `آسانسور`, `pdf` —
+ * and `آسانسور` alone finds the letter. This is why a probe can name ONE word of a name and be sure it is
+ * the file name, and not the body, that answered.
+ * ====================================================================================================== */
+
+/** A Persian display name whose words appear NOWHERE else in this corpus. */
+const ATTACH_PERSIAN_NAME = 'قرارداد-نگهداری-آسانسور.pdf';
+/** The one word in that name that identifies the letter: a filename-only probe. */
+const ATTACH_PERSIAN_WORD = 'آسانسور';
+/** A Latin name that ALSO appears in the letter's body, so one query must match both passages. */
+const ATTACH_LATIN_NAME = 'maintenance-plan-final.xlsx';
+/** The shared Latin token in the body and in that name. */
+const ATTACH_SHARED_WORD = 'maintenance';
+/** The name uploaded through the real HTTP route. ASCII, so the module's `safeFileName` leaves it unchanged. */
+const ATTACH_UPLOAD_NAME = 'support-contract.pdf';
+/** A name carrying a ZWNJ and PERSIAN DIGITS, so one probe can prove BOTH folds on the file-name family. */
+const ATTACH_ZWNJ_NAME = `دستورکار-چهار${ZWNJ}ماهه-۱۴۰۵.pdf`;
+/** The same name typed the sloppy way: no ZWNJ, ASCII digits, no extension. Both spellings must agree. */
+const ATTACH_ZWNJ_QUERY = 'دستورکار-چهارماهه-1405';
+/** The subject of the attached letter — chosen to share NO token with any attachment name. */
+const SUBJECT_ATTACH = 'نامه اداری تجهیزات و تعمیرات';
+/** The attached letter's body: Persian prose plus the ONE Latin token its attachment also carries. */
+const BODY_ATTACH = `<p>برنامه ${ATTACH_SHARED_WORD} سالانه تجهیزات</p>`;
+/**
+ * Text that exists ONLY inside the uploaded file's BYTES.
+ *
+ * The whole point of this phase's boundary: it must never become searchable, because no extractor exists and
+ * none was added.
+ */
+const ATTACHMENT_INLINE_SENTINEL = 'CONTENTONLYNEVERINDEXED';
+/** A confidential letter's attachment, with a token that appears nowhere else. */
+const ATTACH_CONFIDENTIAL_NAME = 'confidential-xzqv-audit.pdf';
+/** The probe for it. `xzqv` occurs in no other fixture, body, subject or file name. */
+const ATTACH_CONFIDENTIAL_WORD = 'xzqv';
+/** Two attachments whose SHARED name token must still be ONE card, on one letter. */
+const ATTACH_TWIN_NAMES = ['schema-draft-alpha.csv', 'schema-draft-beta.csv'];
+/** The token both twins carry. */
+const ATTACH_TWIN_WORD = 'schema-draft';
+/** The token unique to the twin that is detached first, so its withdrawal is measurable on its own. */
+const ATTACH_TWIN_FIRST_WORD = 'alpha';
+/** The token unique to the twin whose ROW is deleted behind the module's back, for the stale-passage case. */
+const ATTACH_TWIN_SECOND_WORD = 'beta';
+/** The token of an index row planted for an attachment id that was NEVER attached to anything. */
+const ATTACH_ORPHAN_WORD = 'orphanfilexzqv';
+
+describe('Correspondence letter search source E2E (projection, authorization, tenancy, lifecycle)', () => {
+  const runId = Date.now().toString(36);
+
+  let app: INestApplication;
+  let core: CorePrismaService;
+  let corrDb: CorrespondencePrismaService;
+  let registry: SearchSourceService;
+  let adapter: LetterSearchSourceService;
+
+  const createdTenants: string[] = [];
+  const createdUsers: string[] = [];
+  const createdLetterIds: string[] = [];
+
+  let tenantAId: string;
+  let tenantBId: string;
+  let senderId: string;
+  let recipientId: string;
+  let strangerId: string;
+  let managerAId: string;
+  let managerBId: string;
+  let foreignId: string;
+  let foreignPeerId: string;
+  let managerRoleId: string;
+  let confidentialReadPermissionId: string;
+  let withheldRolePermissionId: string | null = null;
+
+  let taxLetterId: string;
+  let taxLetterNumber: string;
+  let leaseLetterId: string;
+  let draftLetterId: string;
+  let confidentialLetterId: string;
+  let confidentialLetterNumber: string;
+  let foreignLetterId: string;
+  let foreignLetterNumber: string;
+
+  /* ---- phase SEARCH-CORRESPONDENCE-3 fixtures ------------------------------------------------------------------ */
+
+  /** Tenant A, sender → recipient: one uploaded file, one Persian name, one Latin name that its body also carries. */
+  let attachedLetterId: string;
+  let attachedLetterNumber: string;
+  /** The row `POST /correspondence/attachments` created, i.e. the one that went through the real MinIO. */
+  let uploadedAttachmentId: string;
+  /** The Persian-named row, and the Latin-named row, inserted at the storage layer (see the constant block above). */
+  let persianAttachmentId: string;
+  let latinAttachmentId: string;
+  /** The row whose stored name carries a ZWNJ and Persian digits, so the folds are measurable on this family. */
+  let zwnjAttachmentId: string;
+  /** The storage keys of the objects this suite really uploaded, so the bytes can be removed in `afterAll`. */
+  const uploadedStorageKeys: string[] = [];
+
+  /** A CONFIDENTIAL tenant-A letter with its own uniquely-named attachment. */
+  let confidentialAttachedLetterId: string;
+
+  /** The other tenancy's letter, carrying the SAME Persian file name as tenant A's. */
+  let foreignAttachedLetterId: string;
+
+  /** A tenant-A letter with TWO attachments whose names share a token, for the collapse case. */
+  let twinAttachedLetterId: string;
+  const twinAttachmentIds: string[] = [];
+
+  /** An index row planted for an attachment id that was never attached, to measure the orphan case. */
+  const orphanPassageIds: string[] = [];
+
+  const get = (path: string, userId?: string) => {
+    const req = request(app.getHttpServer()).get(path);
+    return userId ? req.set('x-user-id', userId) : req;
+  };
+  const post = (path: string, userId?: string) => {
+    const req = request(app.getHttpServer()).post(path);
+    return userId ? req.set('x-user-id', userId) : req;
+  };
+  const patch = (path: string, userId?: string) => {
+    const req = request(app.getHttpServer()).patch(path);
+    return userId ? req.set('x-user-id', userId) : req;
+  };
+  const del = (path: string, userId?: string) => {
+    const req = request(app.getHttpServer()).delete(path);
+    return userId ? req.set('x-user-id', userId) : req;
+  };
+
+  const search = (q: string, userId: string, extra: Record<string, string | number> = {}) => {
+    const params = new URLSearchParams({ q });
+    for (const [key, value] of Object.entries(extra)) params.set(key, String(value));
+    return get(`/search?${params.toString()}`, userId);
+  };
+
+  /** Every result that came from THIS module source - never a platform source row. */
+  const letterResults = (body: SearchResponseDto): SearchResultDto[] =>
+    body.results.filter((result) => result.sourceKey === CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
+
+  const createDraft = async (callerId: string, overrides: Record<string, unknown> = {}) => {
+    const res = await post('/correspondence/drafts', callerId).send({
+      subject: SUBJECT_TAX,
+      body: BODY,
+      ...overrides,
+    });
+    expect(res.status).toBe(201);
+    createdLetterIds.push(res.body.id);
+    return res.body as { id: string; subject: string; status: string };
+  };
+
+  const sendDraft = (callerId: string, letterId: string, sendKey: string) =>
+    post(`/correspondence/drafts/${letterId}/send`, callerId).send({ sendKey });
+
+  const makeUser = async (tenantId: string, firstName: string) => {
+    const user = await core.user.create({
+      data: {
+        tenantId,
+        email: `corr-search-${Math.random().toString(36).slice(2)}-${runId}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        firstName,
+        lastName: 'آزمون',
+      },
+    });
+    createdUsers.push(user.id);
+    return user.id;
+  };
+  /**
+   * THE INDEXED PASSAGES OF ONE LETTER, read with raw SQL because `embedding` is an Unsupported column.
+   *
+   * A letter is indexed as `${letterId}#0`, `${letterId}#1`, and so on - one row per window of readable
+   * body text - so an assertion about the row of a letter has to say WHICH passage it means. Passage 0 is
+   * the one that carries the four metadata fields.
+   */
+  const indexRows = async (letterId: string) =>
+    core.$queryRaw<
+      Array<{
+        sourceType: string;
+        sourceKey: string;
+        sourceId: string;
+        tenantId: string | null;
+        searchText: string;
+        hasEmbedding: boolean;
+        embeddedAt: Date | null;
+        embeddingModel: string | null;
+      }>
+    >`
+      SELECT "sourceType"::text AS "sourceType", "sourceKey", "sourceId", "tenantId", "searchText",
+             ("embedding" IS NOT NULL) AS "hasEmbedding",
+             "embeddedAt", "embeddingModel"
+      FROM "SearchDocument"
+      WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+        AND "sourceId" LIKE ${`${letterId}#%`}
+      ORDER BY "sourceId"
+    `;
+
+  /** Passage 0: the metadata-bearing row of one letter. */
+  const indexRow = async (letterId: string) => (await indexRows(letterId))[0] ?? null;
+
+  /** How many passages one letter holds. */
+  const projectionCount = async (letterId: string) => (await indexRows(letterId)).length;
+
+  /* ============================================================================================
+   * PHASE SEARCH-CORRESPONDENCE-3 HELPERS
+   * ========================================================================================== */
+
+  /**
+   * Writes a `LetterAttachment` row the way the STORAGE LAYER would, bypassing the upload route.
+   *
+   * Used only for the names the upload path cannot currently store verbatim (see the constant block).
+   * Everything downstream is the real thing: the row is committed to `correspondence_db`, the letter is then
+   * SENT through the module's own route, and the send hook projects the passage.
+   */
+  const attachAtStorageLayer = async (letterId: string, uploaderId: string, fileName: string) => {
+    const attachment = await corrDb.letterAttachment.create({
+      data: {
+        letterId,
+        uploadedBy: uploaderId,
+        fileName,
+        mimeType: 'application/octet-stream',
+        size: 1024,
+        storageKey: `correspondence/${letterId}/fixture/${encodeURIComponent(fileName)}`,
+      },
+    });
+    return attachment.id;
+  };
+
+  /** The passage id of one attachment of one letter — the same arithmetic the adapter mints with. */
+  const attachmentPassage = (letterId: string, attachmentId: string) =>
+    letterAttachmentPassageId(letterId, attachmentId);
+
+  /** The index row of ONE attachment passage, read with raw SQL for the same reason `indexRows` is. */
+  const attachmentPassageRow = async (letterId: string, attachmentId: string) =>
+    (
+      await core.$queryRaw<
+        Array<{ sourceId: string; searchText: string; tenantId: string | null }>
+      >`
+        SELECT "sourceId", "searchText", "tenantId"
+        FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "sourceId" = ${attachmentPassage(letterId, attachmentId)}
+      `
+    )[0] ?? null;
+
+  /**
+   * THE OPPOSITE OF A PROJECTION: plants an index row for an id the module would never mint.
+   *
+   * A reconciliation script has to be able to SEE a stale or orphan passage, and the only way to create a
+   * representative one in a test is to write the row the platform's writer would have written if the letter's
+   * attachment had still existed — which is exactly what a detach that failed halfway leaves behind. `embedding`
+   * is deliberately left NULL: this row exists to prove it is UNREACHABLE, and giving it a vector would only
+   * make the unreachability harder to attribute.
+   */
+  const plantPassageRow = async (
+    sourceId: string,
+    tenantId: string,
+    searchText: string
+  ): Promise<void> => {
+    await core.$executeRaw`
+      INSERT INTO "SearchDocument"
+        ("id", "sourceType", "sourceId", "sourceKey", "tenantId", "searchText",
+         "sourceUpdatedAt", "createdAt", "updatedAt")
+      VALUES
+        (${randomUUID()}, 'EXTERNAL'::"SearchSourceType", ${sourceId},
+         ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}, ${tenantId}, ${searchText},
+         now(), now(), now())
+    `;
+    orphanPassageIds.push(sourceId);
+  };
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) =>
+      embeddingServer.listen(DETERMINISTIC_EMBEDDING_PORT, '127.0.0.1', resolve)
+    );
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        CorrespondenceModule,
+        SearchModule,
+        TrashModule,
+        PrismaModule,
+        RbacModule,
+        TenantModule,
+        // `CorrespondenceModule` registers an inbox source with the platform's home-inbox registry,
+        // which is a GLOBAL module in the application graph (`InboxSourceModule`). A trimmed test graph
+        // must import it once for the token to be resolvable, exactly as the composition root does.
+        InboxSourceModule,
+      ],
+      providers: [
+        TenantContextInterceptor,
+        { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },
+        { provide: APP_GUARD, useClass: CorrSearchTestGuard },
+        { provide: APP_GUARD, useClass: RolesGuard },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        forbidUnknownValues: true,
+        transform: true,
+        transformOptions: { enableImplicitConversion: true },
+      })
+    );
+    await app.init();
+
+    core = app.get(CorePrismaService);
+    corrDb = app.get(CorrespondencePrismaService);
+    registry = app.get(SearchSourceService);
+    adapter = app.get(LetterSearchSourceService);
+
+    const tenantA = await core.tenant.create({ data: { code: `corr-search-a-${runId}` } });
+    const tenantB = await core.tenant.create({ data: { code: `corr-search-b-${runId}` } });
+    createdTenants.push(tenantA.id, tenantB.id);
+    tenantAId = tenantA.id;
+    tenantBId = tenantB.id;
+
+    senderId = await makeUser(tenantAId, 'فرستنده');
+    recipientId = await makeUser(tenantAId, 'گیرنده');
+    strangerId = await makeUser(tenantAId, 'غریبه');
+    managerAId = await makeUser(tenantAId, 'مدیر الف');
+    managerBId = await makeUser(tenantAId, 'مدیر ب');
+    foreignId = await makeUser(tenantBId, 'کاربر سایر سازمان');
+    foreignPeerId = await makeUser(tenantBId, 'همکار سایر سازمان');
+
+    /**
+     * THE PERMISSION REPAIR, AND WHY IT IS NEEDED (the same defect `hr-provisioning.ts` documents).
+     *
+     * `20260912120600_seed_correspondence_permission_grants` grants `correspondence.*` to SUPER_ADMIN
+     * and ADMIN ONLY IF those roles already exist when it runs; `db:seed` creates the roles AFTER the
+     * migrations, so on a freshly migrated database the grants were never written. This suite is about
+     * the manager extension to letter visibility, so it repairs the grants the migration INTENDED —
+     * idempotently, and for exactly two of the three permissions.
+     *
+     * `correspondence.confidential.read` IS DELIBERATELY NOT GRANTED. Withholding it is what makes the
+     * confidential case measurable below: a manager here can read any ORDINARY letter in the tenant and
+     * still cannot read a محرمانه one they are not a participant of.
+     */
+    const adminRole = await core.role.findUnique({ where: { name: 'ADMIN' as RoleName } });
+    if (!adminRole) throw new Error('ADMIN role is not seeded');
+
+    for (const permissionName of [
+      Permissions.CORRESPONDENCE_MANAGE,
+      Permissions.CORRESPONDENCE_CONFIDENTIAL_MANAGE,
+    ]) {
+      const permission = await core.permission.findUnique({ where: { name: permissionName } });
+      if (!permission) throw new Error(`permission ${permissionName} is not seeded`);
+      await core.rolePermission.createMany({
+        data: [{ roleId: adminRole.id, permissionId: permission.id }],
+        skipDuplicates: true,
+      });
+    }
+
+    for (const managerId of [managerAId, managerBId]) {
+      await core.userRole.create({ data: { userId: managerId, roleId: adminRole.id } });
+    }
+    managerRoleId = adminRole.id;
+
+    /**
+     * `correspondence.confidential.read` IS WITHHELD FOR THIS RUN — AND RESTORED IN `afterAll`.
+     *
+     * The manager case below is only SHARP if the manager genuinely lacks this entitlement: with it,
+     * a tenant-wide manager may read محرمانه letters, which is the domain's documented behaviour and
+     * proves nothing about the asymmetry. On this shared cluster the grant may already exist (the
+     * migration that writes it is conditional on the roles existing at migration time), so the suite
+     * MEASURES that state, removes the grant if it is there, and puts it back afterwards. Nothing
+     * else about the seeded roles is touched.
+     */
+    const confidentialRead = await core.permission.findUnique({
+      where: { name: Permissions.CORRESPONDENCE_CONFIDENTIAL_READ },
+      select: { id: true },
+    });
+    if (!confidentialRead) throw new Error('correspondence.confidential.read is not seeded');
+    confidentialReadPermissionId = confidentialRead.id;
+
+    const existingGrant = await core.rolePermission.findFirst({
+      where: { roleId: adminRole.id, permissionId: confidentialRead.id },
+      select: { id: true },
+    });
+    if (existingGrant) {
+      await core.rolePermission.delete({ where: { id: existingGrant.id } });
+      withheldRolePermissionId = existingGrant.id;
+    }
+
+    // The tax letter: an ordinary, sent, tenant-A letter addressed to one recipient. Created, edited
+    // and sent through the module's OWN routes, so every projection below is a lifecycle hook's work.
+    const taxDraft = await createDraft(senderId, { category: 'مکاتبات اداری', body: BODY_TAX });
+    taxLetterId = taxDraft.id;
+    const taxUpdated = await patch(`/correspondence/drafts/${taxLetterId}`, senderId).send({
+      recipientIds: [recipientId],
+    });
+    expect(taxUpdated.status).toBe(200);
+    const taxSent = await sendDraft(senderId, taxLetterId, `corr-search-${runId}-tax`);
+    expect(taxSent.status).toBe(200);
+    taxLetterNumber = taxSent.body.letterNumber;
+    expect(taxLetterNumber).toMatch(/^AR-\d{4}-\d{5}$/);
+
+    // The lease letter: a second ordinary letter, so a query can have to choose.
+    const leaseDraft = await createDraft(senderId, {
+      subject: SUBJECT_LEASE,
+      category: 'قرارداد',
+      // LONG ON PURPOSE: enough paragraphs that the body needs several passages, with the phrase to find in
+      // the LAST of them - so a prefix-only index fails this fixture.
+      body: LONG_BODY,
+    });
+    leaseLetterId = leaseDraft.id;
+    const leaseUpdated = await patch(`/correspondence/drafts/${leaseLetterId}`, senderId).send({
+      recipientIds: [recipientId],
+    });
+    expect(leaseUpdated.status).toBe(200);
+    const leaseSent = await sendDraft(senderId, leaseLetterId, `corr-search-${runId}-lease`);
+    expect(leaseSent.status).toBe(200);
+
+    // The draft: owned by the sender, never sent, carries no number.
+    draftLetterId = (
+      await createDraft(senderId, {
+        subject: SUBJECT_DRAFT,
+        category: 'یادداشت',
+        body: `<p>${BODY_PHRASE_DRAFT_OLD}</p>`,
+      })
+    ).id;
+
+    // The confidential letter: authored by managerA (the only holder of
+    // `correspondence.confidential.manage` here) and addressed to the recipient.
+    const confidentialDraft = await createDraft(managerAId, {
+      subject: SUBJECT_CONFIDENTIAL,
+      classification: 'CONFIDENTIAL',
+      recipientIds: [recipientId],
+      category: 'مکاتبات اداری',
+      body: `<p>${BODY_PHRASE_CONFIDENTIAL}</p>`,
+    });
+    confidentialLetterId = confidentialDraft.id;
+    const confidentialSent = await sendDraft(
+      managerAId,
+      confidentialLetterId,
+      `corr-search-${runId}-conf`
+    );
+    expect(confidentialSent.status).toBe(200);
+    confidentialLetterNumber = confidentialSent.body.letterNumber;
+
+    // Another TENANCY's letter, with the SAME subject as tenant A's tax letter: the isolation case.
+    const foreignDraft = await createDraft(foreignId, { category: 'مکاتبات اداری' });
+    foreignLetterId = foreignDraft.id;
+    const foreignUpdated = await patch(`/correspondence/drafts/${foreignLetterId}`, foreignId).send(
+      {
+        recipientIds: [foreignPeerId],
+      }
+    );
+    expect(foreignUpdated.status).toBe(200);
+    const foreignSent = await sendDraft(foreignId, foreignLetterId, `corr-search-${runId}-b`);
+    expect(foreignSent.status).toBe(200);
+    foreignLetterNumber = foreignSent.body.letterNumber;
+
+    /* ====================================================================================================
+     * THE ATTACHMENT FIXTURES
+     * ================================================================================================== */
+
+    // ONE draft, THREE attachments of three different kinds — an uploaded file, a Persian name, a Latin name
+    // its own body repeats — so the aggregation cases below have something real to collapse.
+    const attachedDraft = await createDraft(senderId, {
+      subject: SUBJECT_ATTACH,
+      category: 'مکاتبات اداری',
+      body: BODY_ATTACH,
+    });
+    attachedLetterId = attachedDraft.id;
+
+    // (a) THE REAL UPLOAD. `POST /correspondence/attachments` on the DRAFT, through Multer and the module's
+    //     own service into the real MinIO of this environment, with bytes that contain the sentinel. The hook
+    //     under test fires inside this call, so the passage asserted below is the route's own work.
+    const uploaded = await post('/correspondence/attachments', senderId)
+      .field('letterId', attachedLetterId)
+      .attach(
+        'file',
+        Buffer.from(
+          `%PDF-1.4\n% ${ATTACHMENT_INLINE_SENTINEL}\nstream ${ATTACHMENT_INLINE_SENTINEL}\n`,
+          'utf8'
+        ),
+        { filename: ATTACH_UPLOAD_NAME, contentType: 'application/pdf' }
+      );
+    expect(uploaded.status).toBe(201);
+    uploadedAttachmentId = uploaded.body.id;
+    expect(uploaded.body.fileName).toBe(ATTACH_UPLOAD_NAME);
+
+    uploadedStorageKeys.push(
+      (
+        await corrDb.letterAttachment.findUniqueOrThrow({
+          where: { id: uploadedAttachmentId },
+          select: { storageKey: true },
+        })
+      ).storageKey
+    );
+
+    // (b/c) THE TWO UNICODE NAMES, written at the storage layer while the letter is STILL A DRAFT, so the send
+    //       below is what projects them — the module's own lifecycle, not a test-side refresh.
+    persianAttachmentId = await attachAtStorageLayer(
+      attachedLetterId,
+      senderId,
+      ATTACH_PERSIAN_NAME
+    );
+    latinAttachmentId = await attachAtStorageLayer(attachedLetterId, senderId, ATTACH_LATIN_NAME);
+    zwnjAttachmentId = await attachAtStorageLayer(attachedLetterId, senderId, ATTACH_ZWNJ_NAME);
+
+    const attachedRecipients = await patch(
+      `/correspondence/drafts/${attachedLetterId}`,
+      senderId
+    ).send({
+      recipientIds: [recipientId],
+    });
+    expect(attachedRecipients.status).toBe(200);
+    const attachedSent = await sendDraft(senderId, attachedLetterId, `corr-search-${runId}-attach`);
+    expect(attachedSent.status).toBe(200);
+    attachedLetterNumber = attachedSent.body.letterNumber;
+
+    // The CONFIDENTIAL letter, by the only holder of `correspondence.confidential.manage` in this run.
+    const confidentialAttachedDraft = await createDraft(managerAId, {
+      subject: `${SUBJECT_ATTACH} محرمانه`,
+      classification: 'CONFIDENTIAL',
+      category: 'مکاتبات اداری',
+    });
+    confidentialAttachedLetterId = confidentialAttachedDraft.id;
+    await attachAtStorageLayer(confidentialAttachedLetterId, managerAId, ATTACH_CONFIDENTIAL_NAME);
+    const confidentialAttachedRecipients = await patch(
+      `/correspondence/drafts/${confidentialAttachedLetterId}`,
+      managerAId
+    ).send({ recipientIds: [recipientId] });
+    expect(confidentialAttachedRecipients.status).toBe(200);
+    const confidentialAttachedSent = await sendDraft(
+      managerAId,
+      confidentialAttachedLetterId,
+      `corr-search-${runId}-conf-attach`
+    );
+    expect(confidentialAttachedSent.status).toBe(200);
+
+    // The OTHER TENANCY's letter, carrying the SAME Persian name. A file name is not a key, so this must be
+    // findable by tenant B and invisible to tenant A.
+    const foreignAttachedDraft = await createDraft(foreignId, {
+      subject: SUBJECT_ATTACH,
+      category: 'مکاتبات اداری',
+    });
+    foreignAttachedLetterId = foreignAttachedDraft.id;
+    await attachAtStorageLayer(foreignAttachedLetterId, foreignId, ATTACH_PERSIAN_NAME);
+    const foreignAttachedRecipients = await patch(
+      `/correspondence/drafts/${foreignAttachedLetterId}`,
+      foreignId
+    ).send({ recipientIds: [foreignPeerId] });
+    expect(foreignAttachedRecipients.status).toBe(200);
+    const foreignAttachedSent = await sendDraft(
+      foreignId,
+      foreignAttachedLetterId,
+      `corr-search-${runId}-b-attach`
+    );
+    expect(foreignAttachedSent.status).toBe(200);
+
+    // TWO attachments whose names share one token, uploaded through the REAL route onto a DRAFT. A draft is
+    // not an accident of the fixture: `remove` (below) only accepts a file on a DRAFT or READY_TO_SEND letter,
+    // so detaching — the lifecycle event this family has that the body family does not — needs a letter that is
+    // still editable. The upload hook is what projects these passages, so both exist before the test starts.
+    const twinDraft = await createDraft(senderId, {
+      subject: SUBJECT_ATTACH,
+      category: 'مکاتبات اداری',
+    });
+    twinAttachedLetterId = twinDraft.id;
+    for (const name of ATTACH_TWIN_NAMES) {
+      const twinUpload = await post('/correspondence/attachments', senderId)
+        .field('letterId', twinAttachedLetterId)
+        .attach('file', Buffer.from('col,val\n۱,۲\n', 'utf8'), {
+          filename: name,
+          contentType: 'text/csv',
+        });
+      expect(twinUpload.status).toBe(201);
+      expect(twinUpload.body.fileName).toBe(name);
+      twinAttachmentIds.push(twinUpload.body.id);
+      uploadedStorageKeys.push(
+        (
+          await corrDb.letterAttachment.findUniqueOrThrow({
+            where: { id: twinUpload.body.id },
+            select: { storageKey: true },
+          })
+        ).storageKey
+      );
+    }
+  });
+
+  afterAll(async () => {
+    // The entitlement this suite withheld for its manager case is put back exactly as it was found.
+    if (withheldRolePermissionId) {
+      await core.rolePermission.createMany({
+        data: [
+          {
+            id: withheldRolePermissionId,
+            roleId: managerRoleId,
+            permissionId: confidentialReadPermissionId,
+          },
+        ],
+        skipDuplicates: true,
+      });
+    }
+
+    // THE OBJECTS THIS SUITE WROTE TO MINIO ARE REMOVED EXPLICITLY. Deleting the `LetterAttachment` ROW (which
+    // the letter cascade below does) deliberately does NOT delete the byte — the module's own delete path is
+    // what normally pairs them — so a real upload left behind would accumulate in the shared DEV bucket for
+    // every run. Best-effort: the assertions this suite cares about are already finished by now.
+    if (uploadedStorageKeys.length > 0) {
+      const storage = app?.get<IStorageProvider>('IStorageProvider');
+      for (const storageKey of uploadedStorageKeys) {
+        try {
+          await storage?.delete(storageKey);
+        } catch {
+          // A missing object or an unreachable bucket must never fail the teardown of the suite.
+        }
+      }
+    }
+
+    // STRICTLY SCOPED CLEANUP: only rows this suite created. Letters cascade to their recipients,
+    // attachments, referrals and tracking events; the projections are removed by the id list the
+    // suite itself collected. Nothing shared is touched, and the trash rows created by the soft-delete
+    // scenario go with the letters they point at.
+    if (orphanPassageIds.length > 0) {
+      await core.$executeRaw`
+        DELETE FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "sourceId" = ANY(${orphanPassageIds})
+      `;
+    }
+    if (createdLetterIds.length > 0) {
+      await core.$executeRaw`
+        DELETE FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND split_part("sourceId", '#', 1) = ANY(${createdLetterIds})
+      `;
+      await core.trashItem.deleteMany({ where: { entityId: { in: createdLetterIds } } });
+      await corrDb.letter.deleteMany({ where: { id: { in: createdLetterIds } } });
+    }
+    if (createdUsers.length > 0) {
+      await core.userRole.deleteMany({ where: { userId: { in: createdUsers } } });
+      await core.user.deleteMany({ where: { id: { in: createdUsers } } });
+    }
+    if (createdTenants.length > 0) {
+      await core.tenant.deleteMany({ where: { id: { in: createdTenants } } });
+    }
+
+    await app?.close();
+    await new Promise<void>((resolve) => embeddingServer.close(() => resolve()));
+  });
+
+  it('registers the source and makes it available to a tenancy that holds NO module enrolment', async () => {
+    const descriptors = registry.list();
+
+    expect(descriptors.map((descriptor) => descriptor.key)).toContain(
+      CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY
+    );
+
+    // The availability gate, decided by the REAL registry. Neither fixture tenant has a single
+    // `ModuleRegistrationTenant` row — and the source is available anyway, which is the measured form
+    // of the descriptor's finding: correspondence has no module gate to fail.
+    const enrolments = await core.moduleRegistrationTenant.count({
+      where: { tenantId: tenantAId },
+    });
+    expect(enrolments).toBe(0);
+
+    const available = await registry.availableSourceKeys();
+    expect(available.has(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY)).toBe(true);
+  });
+
+  it('indexes the SENT letter as an EXTERNAL row of this source, in the right tenant, with a real vector', async () => {
+    const row = await indexRow(taxLetterId);
+
+    expect(row).not.toBeNull();
+    expect(row!.sourceType).toBe('EXTERNAL');
+    expect(row!.sourceKey).toBe(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
+    expect(row!.sourceId).toBe(`${taxLetterId}#0`);
+    expect(row!.tenantId).toBe(tenantAId);
+    expect(row!.hasEmbedding).toBe(true);
+    expect(row!.embeddedAt).toBeInstanceOf(Date);
+    // The model TAG is the gateway's own configured model (the env-bootstrap default here), not the
+    // name the test double echoes back: it describes which model the platform BELIEVED it was calling,
+    // and the vector itself came from the deterministic double behind `OPENAI_BASE_URL`.
+    expect(row!.embeddingModel).toBeTruthy();
+
+    // The four allowlisted fields, and the number which only EXISTS after the send.
+    expect(row!.searchText).toContain(SUBJECT_TAX);
+    expect(row!.searchText).toContain('مکاتبات اداری');
+    expect(row!.searchText).toContain('ارسال شده');
+    // The number reaches the index through the platform's normalization, so the assertion compares
+    // against the normalized form — the same string the query path searches with.
+    expect(row!.searchText).toContain(normalizeForQuery(taxLetterNumber));
+  });
+
+  it('indexes READABLE body text and never markup, script, style, comment or hidden content', async () => {
+    const rows = await indexRows(taxLetterId);
+
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+
+    // The write path sanitized the body before it was stored, so the script/style/comment payloads never
+    // reached the column; the extractor is what removes them when a body arrives unsanitized (proven in the
+    // unit spec, which bypasses the sanitizer). This asserts the OUTCOME at the index: none of it is there.
+    const stored = await corrDb.letter.findUnique({
+      where: { id: taxLetterId },
+      select: { bodyHtml: true },
+    });
+    const storedHtml = stored?.bodyHtml ?? '';
+
+    const indexed = rows.map((row) => row.searchText).join(' \n ');
+
+    // The body-only phrase is indexed, through the platform normalizer.
+    expect(indexed).toContain(normalizeForQuery(BODY_PHRASE_TAX).split(' ')[0]);
+    // No markup and none of the excluded payloads are.
+    expect(indexed).not.toContain('<p>');
+    expect(indexed).not.toContain('&lt;');
+    for (const payload of [BODY_SCRIPT_PAYLOAD, BODY_STYLE_PAYLOAD]) {
+      expect(indexed).not.toContain(payload.toLowerCase());
+      expect(storedHtml).not.toContain(payload);
+    }
+
+    // The hidden DIV is a DIFFERENT case, and the honest reading is worth stating: the write-path sanitizer
+    // strips the ATTRIBUTE and keeps the text, so that sentence is readable - and correctly indexed. Content
+    // hidden by markup the sanitizer cannot reach is covered by the legacy-row case below.
+
+    // And the excluded COLUMNS still cannot be reached: the row has no column for a participant, an
+    // attachment or a workflow internal, and the tenant id is a resident of the filter, not of the text.
+    expect(JSON.stringify(rows)).not.toContain(senderId);
+    expect(JSON.stringify(rows)).not.toContain(recipientId);
+    expect(indexed).not.toContain('SENT');
+    expect(Object.keys(rows[0]).sort()).toEqual([
+      'embeddedAt',
+      'embeddingModel',
+      'hasEmbedding',
+      'searchText',
+      'sourceId',
+      'sourceKey',
+      'sourceType',
+      'tenantId',
+    ]);
+  });
+
+  it('runs against a real pgvector column, a real operator and the configured dimension', async () => {
+    const extension = await core.$queryRaw<Array<{ version: string }>>`
+      SELECT extversion AS version FROM pg_extension WHERE extname = 'vector'
+    `;
+    expect(extension[0]?.version).toBeTruthy();
+
+    const column = await core.$queryRaw<Array<{ type: string }>>`
+      SELECT format_type(atttypid, atttypmod) AS type
+      FROM pg_attribute
+      WHERE attrelid = '"SearchDocument"'::regclass AND attname = 'embedding'
+    `;
+    expect(column[0]?.type).toBe(`vector(${EMBEDDING_DIMENSIONS})`);
+
+    // THE OPERATOR ITSELF, against the real column and the real row: the stored vector's nearest
+    // neighbours by cosine distance are the rows carrying that exact vector, at distance 0.
+    //
+    // MORE THAN ONE ROW CAN BE AT DISTANCE ZERO, and measurably is: numbering is per tenant, so tenant
+    // B's letter mints the same `AR-…` number as tenant A's, and two projections with the same
+    // number+subject+category+status label are the same text and therefore the same deterministic
+    // vector. The assertion is therefore "this letter is among the exact matches", which is what the
+    // operator can prove — not "it is the only one", which the fixture's own symmetry forbids.
+    const nearest = await core.$queryRaw<Array<{ sourceId: string; distance: number }>>`
+      SELECT "sourceId", (("embedding" <=> (SELECT "embedding" FROM "SearchDocument"
+              WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+                AND "sourceId" = ${taxLetterId + '#0'}))::float8) AS distance
+      FROM "SearchDocument"
+      WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY} AND "embedding" IS NOT NULL
+      ORDER BY "embedding" <=> (SELECT "embedding" FROM "SearchDocument"
+              WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+                AND "sourceId" = ${taxLetterId + '#0'})
+      LIMIT 5
+    `;
+    const exact = nearest.filter((row) => Math.abs(row.distance) < 1e-6);
+    expect(exact.map((row) => row.sourceId)).toContain(`${taxLetterId}#0`);
+    expect(nearest[0]?.distance).toBeCloseTo(0, 6);
+
+    // INDEX EVIDENCE, AS A SEPARATE FACT FROM OPERATOR EVIDENCE. The HNSW index on the vector column
+    // exists, with the operator class `<=>` uses, and so does the GIN index the lexical arm needs.
+    const indexes = await core.$queryRaw<Array<{ indexname: string; indexdef: string }>>`
+      SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'SearchDocument'
+    `;
+    const embeddingIndex = indexes.find((row) => row.indexname === 'SearchDocument_embedding_idx');
+    expect(embeddingIndex?.indexdef).toContain('hnsw');
+    expect(embeddingIndex?.indexdef).toContain('vector_cosine_ops');
+    expect(indexes.some((row) => row.indexname === 'SearchDocument_searchVector_idx')).toBe(true);
+
+    // The plan for the same statement, MEASURED rather than assumed: the report states whether the
+    // planner chose the index at this cluster's corpus size. Whether it did is data-volume dependent,
+    // so this assertion only proves the statement was really planned by PostgreSQL.
+    const plan = await core.$queryRaw<Array<Record<string, unknown>>>`
+      EXPLAIN (FORMAT JSON)
+      SELECT "sourceId" FROM "SearchDocument"
+      WHERE "embedding" IS NOT NULL
+      ORDER BY "embedding" <=> (SELECT "embedding" FROM "SearchDocument"
+              WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+                AND "sourceId" = ${taxLetterId + '#0'})
+      LIMIT 5
+    `;
+    expect(plan[0]).toBeDefined();
+    expect(JSON.stringify(plan[0])).toContain('Plan');
+  });
+
+  it('finds the sent letter by a Persian subject query through the real endpoint', async () => {
+    const res = await search('اظهارنامه مالیات بر ارزش افزوده', senderId);
+
+    expect(res.status).toBe(200);
+    expect(res.body.mode).toBe('HYBRID');
+    expect(res.body.degraded).toBe(false);
+
+    const found = letterResults(res.body);
+    expect(found).toHaveLength(1);
+    expect(found[0].sourceId).toBe(taxLetterId);
+    expect(found[0].sourceType).toBe('EXTERNAL');
+    expect(found[0].sourceKey).toBe(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
+    expect(found[0].title).toBe(`${taxLetterNumber} — ${SUBJECT_TAX}`);
+    expect(found[0].navigation.href).toBe(`/home/correspondence/${taxLetterId}`);
+    expect(found[0].matchedBy.lexical).toBe(true);
+    expect(found[0].snippet.length).toBeGreaterThan(0);
+  });
+
+  it('normalizes Persian spelling: a ZWNJ-free query still finds the document, and Persian digits find the number', async () => {
+    // The draft's subject contains a ZWNJ («پیش‌نویس»); the query does not. The platform's ONE
+    // normalizer deletes it on both sides, so the two are the same token.
+    const withoutZwnj = await search('پیشنویس یادداشت درباره تسویه با پیمانکار', senderId);
+    expect(letterResults(withoutZwnj.body).map((result) => result.sourceId)).toEqual([
+      draftLetterId,
+    ]);
+
+    // The official number typed with Persian digits, which the extractor folds before matching.
+    const persianDigits = taxLetterNumber.replace(/[0-9]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
+    const digits = await search(persianDigits, senderId);
+    expect(letterResults(digits.body).map((result) => result.sourceId)).toEqual([taxLetterId]);
+  });
+
+  it('finds the letter by its exact official number, through the identifier arm', async () => {
+    const res = await search(taxLetterNumber, senderId);
+
+    const found = letterResults(res.body);
+    expect(found.map((result) => result.sourceId)).toEqual([taxLetterId]);
+    expect(found[0].matchedBy.lexical).toBe(true);
+  });
+
+  it('does NOT answer a letter number that exists nowhere with somebody else’s letter', async () => {
+    const res = await search('AR-1405-99999', senderId);
+
+    // The identifier constraint: inside the namespace that declared `correspondence-letter-number`,
+    // only the identifier arm may retrieve a candidate. The number exists nowhere, so the arm returns
+    // nothing and every semantic neighbour the vector arm offered is dropped.
+    expect(letterResults(res.body)).toEqual([]);
+
+    const invented = await search('AR-1405-00001', strangerId);
+    expect(letterResults(invented.body)).toEqual([]);
+  });
+
+  it('finds a semantically related letter the lexical arm cannot see (deterministic provider)', async () => {
+    const res = await search('عوارض', senderId);
+
+    const found = letterResults(res.body);
+    expect(found.map((result) => result.sourceId)).toEqual([taxLetterId]);
+    expect(found[0].matchedBy.semantic).toBe(true);
+    expect(found[0].matchedBy.lexical).toBe(false);
+  });
+
+  it('returns the letter in HYBRID mode when both arms find it', async () => {
+    const res = await search('مالیات بر ارزش افزوده', senderId);
+
+    const found = letterResults(res.body);
+    expect(found.map((result) => result.sourceId)).toEqual([taxLetterId]);
+    expect(found[0].matchedBy).toEqual({ lexical: true, semantic: true });
+    expect(res.body.mode).toBe('HYBRID');
+  });
+
+  it('does not return a letter for a query about another domain (no generic vocabulary was indexed)', async () => {
+    const res = await search('مرخصی استحقاقی', senderId);
+
+    expect(letterResults(res.body)).toEqual([]);
+  });
+
+  it('gives a same-tenant stranger NOTHING: no result, no count, no source count', async () => {
+    const res = await search('اظهارنامه مالیات بر ارزش افزوده', strangerId);
+
+    expect(res.status).toBe(200);
+    expect(res.body.results).toEqual([]);
+    expect(res.body.count).toBe(0);
+    expect(res.body.hasMore).toBe(false);
+    expect(res.body.sourceCounts.EXTERNAL ?? 0).toBe(0);
+    expect(Array.isArray(res.body.intents)).toBe(true);
+  });
+
+  it('refuses a stranger the letter it knows the exact number of', async () => {
+    const res = await search(taxLetterNumber, strangerId);
+
+    expect(res.body.results).toEqual([]);
+    expect(JSON.stringify(res.body)).not.toContain(SUBJECT_TAX);
+    expect(JSON.stringify(res.body)).not.toContain(taxLetterId);
+  });
+
+  it('keeps another tenancy out: neither the shared subject nor the exact number crosses tenants', async () => {
+    // Tenant B holds its OWN letter with the SAME subject, so the only thing separating them is the
+    // platform's tenant predicate plus this source's own tenant-scoped read.
+    const theirs = await search(SUBJECT_TAX, foreignId);
+    const theirLetters = letterResults(theirs.body).map((result) => result.sourceId);
+    expect(theirLetters).toEqual([foreignLetterId]);
+
+    // NUMBERING IS PER TENANT (`@@unique([tenantId, letterNumber])`), so tenant B mints the SAME
+    // `AR-<year>-<seq>` strings as tenant A. That is exactly why the isolation assertion is about
+    // WHICH letters come back, not about an empty page: tenant B's own number must never resolve to
+    // tenant A's letter, and vice versa.
+    const crossTenant = await search(taxLetterNumber, foreignId);
+    expect(letterResults(crossTenant.body).map((result) => result.sourceId)).not.toContain(
+      taxLetterId
+    );
+    expect(JSON.stringify(crossTenant.body)).not.toContain(taxLetterId);
+
+    const otherWay = await search(foreignLetterNumber, senderId);
+    expect(letterResults(otherWay.body).map((result) => result.sourceId)).not.toContain(
+      foreignLetterId
+    );
+    expect(JSON.stringify(otherWay.body)).not.toContain(foreignLetterId);
+  });
+
+  it('follows the domain rule for the manager extension: tenant-wide ORDINARY letters only', async () => {
+    // A manager (holding `correspondence.manage`, WITHOUT `correspondence.confidential.read`) who is a
+    // participant of nothing: the ordinary sent letters are tenant-wide readable, and the محرمانه one
+    // is NOT — the same asymmetry the letter's own detail page applies.
+    const ordinary = await search('اظهارنامه مالیات بر ارزش افزوده', managerBId);
+    expect(letterResults(ordinary.body).map((result) => result.sourceId)).toEqual([taxLetterId]);
+
+    const confidential = await search(SUBJECT_CONFIDENTIAL, managerBId);
+    // The confidential SUBJECT also occurs in the ordinary tax letter, so this asserts the precise
+    // claim: the محرمانه letter itself is not among this manager's results.
+    expect(letterResults(confidential.body).map((result) => result.sourceId)).not.toContain(
+      confidentialLetterId
+    );
+
+    // The recipient IS a participant of the confidential letter, so no extra entitlement is needed —
+    // and the ordinary tax letter they also received is legitimately in the same result set, because
+    // the confidential subject shares its vocabulary with it.
+    const participant = await search(SUBJECT_CONFIDENTIAL, recipientId);
+    expect(letterResults(participant.body).map((result) => result.sourceId)).toContain(
+      confidentialLetterId
+    );
+
+    // And its author sees their own.
+    const author = await search(confidentialLetterNumber, managerAId);
+    expect(letterResults(author.body).map((result) => result.sourceId)).toEqual([
+      confidentialLetterId,
+    ]);
+  });
+
+  it('treats a projection as a CANDIDATE: an orphan or stale row authorizes nothing and leaks no signal', async () => {
+    // A projection for a letter id that does not exist at all — the shape a cross-database failure
+    // would leave behind. It is inserted directly, because no production path can create it.
+    const ghostId = `ghost-${runId}`;
+    await core.$executeRaw`
+      INSERT INTO "SearchDocument" ("id", "sourceType", "sourceKey", "sourceId", "tenantId",
+                                   "searchText", "sourceUpdatedAt", "createdAt", "updatedAt")
+      VALUES (gen_random_uuid(), 'EXTERNAL'::"SearchSourceType",
+              ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}, ${ghostId}, ${tenantAId},
+              ${'پیمانکار تسویه ghost'}, now(), now(), now())
+    `;
+
+    try {
+      const res = await search('پیمانکار تسویه', senderId);
+
+      // The candidate was retrieved by the index — and then authorized away, because the adapter
+      // re-reads the authoritative row and there is none.
+      expect(letterResults(res.body).map((result) => result.sourceId)).not.toContain(ghostId);
+      expect(JSON.stringify(res.body)).not.toContain(ghostId);
+    } finally {
+      await core.$executeRaw`DELETE FROM "SearchDocument" WHERE "sourceId" = ${ghostId}`;
+    }
+  });
+
+  it('reports counts, source counts and paging over the AUTHORIZED set only', async () => {
+    // «ارسال شده» is the status label projected into EVERY sent letter, so the sender's visible set is
+    // exactly the ORDINARY sent letters of this tenancy: the confidential ones are not theirs and the
+    // drafts are not sent. Phase SEARCH-CORRESPONDENCE-3 added one more ordinary sent letter (the letter
+    // with the four attachments), which is why the expected set is named rather than counted by hand — the
+    // CLAIM under test is that authorization runs BEFORE every number the caller can see, and it is
+    // measured against whatever the fixtures actually are.
+    const visibleSent = [taxLetterId, leaseLetterId, attachedLetterId];
+    const page = await search('ارسال شده', senderId, { limit: 1 });
+
+    expect(page.body.results).toHaveLength(1);
+    expect(page.body.count).toBe(1);
+    expect(page.body.hasMore).toBe(true);
+    expect(page.body.sourceCounts.EXTERNAL).toBe(visibleSent.length);
+
+    const full = await search('ارسال شده', senderId, { limit: 10 });
+    const ids = letterResults(full.body).map((result) => result.sourceId);
+    expect(ids.sort()).toEqual([...visibleSent].sort());
+    expect(full.body.count).toBe(visibleSent.length);
+    expect(full.body.hasMore).toBe(false);
+    expect(full.body.sourceCounts.EXTERNAL).toBe(visibleSent.length);
+  });
+
+  it('shows the draft to its sender, to a tenant manager (ordinary letters are tenant-wide), and to nobody else', async () => {
+    const mine = await search(SUBJECT_DRAFT, senderId);
+    expect(letterResults(mine.body).map((result) => result.sourceId)).toEqual([draftLetterId]);
+
+    // The recipient is an edge on OTHER letters; on this one they have none.
+    const recipient = await search(SUBJECT_DRAFT, recipientId);
+    expect(letterResults(recipient.body)).toEqual([]);
+
+    const stranger = await search(SUBJECT_DRAFT, strangerId);
+    expect(letterResults(stranger.body)).toEqual([]);
+
+    // `correspondence.manage` is tenant-wide read of ORDINARY letters, drafts included — the domain's
+    // own rule, applied by the adapter rather than reinterpreted by it.
+    const manager = await search(SUBJECT_DRAFT, managerBId);
+    expect(letterResults(manager.body).map((result) => result.sourceId)).toEqual([draftLetterId]);
+  });
+
+  it('re-projects when a searchable field changes, and stops answering the old value', async () => {
+    const revised = 'یادداشت بازنگری‌شده درباره تسویه با پیمانکار';
+    const updated = await patch(`/correspondence/drafts/${draftLetterId}`, senderId).send({
+      subject: revised,
+    });
+    expect(updated.status).toBe(200);
+
+    const row = await indexRow(draftLetterId);
+    // The index stores NORMALIZED text (the platform's ONE pipeline), so these assertions compare
+    // against the same normalization the query path applies: a raw literal carrying a ZWNJ never
+    // appears in it, which is also why the searches below still find the document.
+    expect(row!.searchText).toContain(normalizeForQuery(revised));
+    expect(row!.searchText).not.toContain(normalizeForQuery(SUBJECT_DRAFT));
+
+    const found = await search(revised, senderId);
+    expect(letterResults(found.body).map((result) => result.sourceId)).toEqual([draftLetterId]);
+
+    const stale = await search(SUBJECT_DRAFT, senderId);
+    // A probe that uses the OLD title can still reach the letter by MEANING (the deterministic double
+    // scores a near-identical sentence highly), so the assertion is not "nothing is found" — it is the
+    // one that matters: the value the projection no longer carries must not come back on any card.
+    for (const result of letterResults(stale.body)) {
+      expect(normalizeForQuery(result.title)).not.toContain(normalizeForQuery('پیش‌نویس'));
+    }
+  });
+
+  it('removes a soft-deleted letter from ordinary search, and re-projects it on restore', async () => {
+    const removed = await del(`/correspondence/drafts/${draftLetterId}`, senderId);
+    expect(removed.status).toBe(200);
+
+    // The authoritative state moved AND the projection was withdrawn by the lifecycle hook.
+    expect(await projectionCount(draftLetterId)).toBe(0);
+
+    const afterDelete = await search('یادداشت بازنگری‌شده درباره تسویه با پیمانکار', senderId);
+    expect(letterResults(afterDelete.body)).toEqual([]);
+
+    const trashItem = await core.trashItem.findFirst({
+      where: { entityId: draftLetterId, entityType: 'CORRESPONDENCE_DRAFT' },
+      select: { id: true },
+    });
+    expect(trashItem).not.toBeNull();
+
+    // The REAL trash route, so the owning module's registered restore handler is what runs.
+    const restored = await post(`/trash/${trashItem!.id}/restore`, senderId).send({});
+    expect(restored.status).toBe(200);
+
+    // The same probe, as the sender: the letter is searchable again, and its projection is back.
+    const restoredSearch = await search('یادداشت بازنگری‌شده درباره تسویه با پیمانکار', senderId);
+    expect(letterResults(restoredSearch.body).map((result) => result.sourceId)).toEqual([
+      draftLetterId,
+    ]);
+    expect(await projectionCount(draftLetterId)).toBe(1);
+  });
+
+  it('re-projects on a workflow transition, and the new status is what the index carries', async () => {
+    // The restored letter is a DRAFT again, which is what makes this transition legal: READY_TO_SEND →
+    // DRAFT is NOT in `LETTER_STATUS_TRANSITIONS` (only SENT and SCHEDULED are), which is why the
+    // soft-delete case above had to run while the letter was still a draft.
+    const transition = await patch(`/correspondence/drafts/${draftLetterId}/status`, senderId).send(
+      {
+        status: 'READY_TO_SEND',
+      }
+    );
+    expect(transition.status).toBe(200);
+    expect(transition.body.status).toBe('READY_TO_SEND');
+
+    const row = await indexRow(draftLetterId);
+    expect(row!.searchText).toContain(normalizeForQuery('آماده ارسال'));
+    expect(row!.searchText).not.toContain(normalizeForQuery('پیش‌نویس'));
+
+    const found = await search('یادداشت بازنگری‌شده درباره تسویه با پیمانکار', senderId);
+    expect(letterResults(found.body).map((result) => result.sourceId)).toEqual([draftLetterId]);
+  });
+
+  it('keeps ONE passage set per letter across every repeated lifecycle event, with no duplicates', async () => {
+    // The tax letter has been created, edited, sent and searched many times above, and the draft has been
+    // created, edited, transitioned twice, trashed and restored: every one of those events re-projects the
+    // WHOLE passage set, so a cumulative write would show up here as growth.
+    for (const letterId of [taxLetterId, draftLetterId, leaseLetterId, confidentialLetterId]) {
+      const ids = (await indexRows(letterId)).map((row) => row.sourceId);
+
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids.length).toBeGreaterThanOrEqual(1);
+      // Contiguous from 0: no gap, no stale tail.
+      ids.forEach((id, index) => expect(id).toBe(`${letterId}#${index}`));
+    }
+
+    // The LONG letter really does span several passages, so the invariant above is not vacuous.
+    expect(await projectionCount(leaseLetterId)).toBeGreaterThan(1);
+  });
+
+  it('never serializes the body, the participants, the send key or an internal identity token', async () => {
+    const responses = await Promise.all([
+      search('اظهارنامه مالیات بر ارزش افزوده', senderId, { limit: 50 }),
+      search(taxLetterNumber, senderId),
+      search('ارسال شده', senderId, { limit: 50 }),
+      search(SUBJECT_CONFIDENTIAL, recipientId),
+      search('مالیات', strangerId),
+    ]);
+
+    for (const res of responses) {
+      const serialized = JSON.stringify(res.body);
+
+      // NO FULL BODY AND NO EXCLUDED CONTENT. A SHORT, AUTHORIZED snippet excerpt is allowed by this
+      // phase`s contract and is asserted separately; what must never appear is the body itself, its markup,
+      // or content a reader cannot see.
+      expect(serialized).not.toContain(BODY_TAX);
+      expect(serialized).not.toContain('<p>');
+      expect(serialized).not.toContain('</p>');
+      expect(serialized).not.toContain(BODY_SCRIPT_PAYLOAD);
+      expect(serialized).not.toContain(BODY_STYLE_PAYLOAD);
+      expect(serialized).not.toContain(BODY_HIDDEN_PAYLOAD);
+      expect(serialized).not.toContain(senderId);
+      expect(serialized).not.toContain(recipientId);
+      expect(serialized).not.toContain(managerAId);
+      expect(serialized).not.toContain(managerBId);
+      expect(serialized).not.toContain('sendKey');
+      expect(serialized).not.toContain('lastSendError');
+      expect(serialized).not.toContain(tenantAId);
+      expect(serialized).not.toContain(tenantBId);
+      expect(serialized).not.toContain('tenantId');
+      // No identity token crosses the boundary in either direction.
+      expect(serialized).not.toContain('resultIdentity');
+      expect(serialized).not.toContain('person-account');
+      expect(serialized).not.toContain('identity');
+    }
+
+    // The body content exists in the authoritative row, so the assertion above is about a value that
+    // really is there — not about a string that could never have appeared anyway.
+    const body = await corrDb.letter.findUnique({
+      where: { id: taxLetterId },
+      select: { bodyHtml: true },
+    });
+    expect(body?.bodyHtml).toContain(BODY_PHRASE_TAX);
+  });
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-2: SECURE FULL-TEXT BODY SEARCH, through the real endpoint.
+   *
+   * Each case below is the SAME query asked twice where it matters: once by somebody who may read the letter
+   * and once by somebody who may not. A test that only proved the positive case would pass on an index that
+   * answered everybody.
+   */
+  it('finds the letter by a phrase that exists ONLY inside its body', async () => {
+    const asSender = await search(BODY_PHRASE_TAX, senderId);
+    const asRecipient = await search(BODY_PHRASE_TAX, recipientId);
+
+    for (const res of [asSender, asRecipient]) {
+      expect(res.status).toBe(200);
+      const results = letterResults(res.body);
+
+      // ONE CARD, ONE LETTER. A hybrid query may also return semantically similar letters, so the assertion
+      // is about the letter that MUST be there and about the shape of its card: exactly one card, the ENTITY
+      // as `sourceId`, the entity route, and no passage id anywhere in the response.
+      const cards = results.filter((result) => result.sourceId === taxLetterId);
+      expect(cards).toHaveLength(1);
+      expect(cards[0].navigation.href).toBe(`/home/correspondence/${taxLetterId}`);
+      expect(JSON.stringify(res.body)).not.toContain(`${taxLetterId}#`);
+      expect(res.body.count).toBe(res.body.results.length);
+    }
+  });
+
+  it('finds a phrase in the LAST paragraph of a long letter, which needs several passages', async () => {
+    expect(await projectionCount(leaseLetterId)).toBeGreaterThan(1);
+
+    // The phrase is in the FINAL paragraph, so a prefix-only index could not answer this.
+    const res = await search(BODY_PHRASE_LATE, senderId);
+
+    expect(letterResults(res.body).map((result) => result.sourceId)).toContain(leaseLetterId);
+  });
+
+  it('answers a body-only phrase for nobody outside the authoritative visibility policy', async () => {
+    const stranger = await search(BODY_PHRASE_TAX, strangerId);
+    const otherTenant = await search(BODY_PHRASE_TAX, foreignId);
+
+    expect(letterResults(stranger.body).map((result) => result.sourceId)).not.toContain(
+      taxLetterId
+    );
+    expect(letterResults(otherTenant.body).map((result) => result.sourceId)).not.toContain(
+      taxLetterId
+    );
+    // A stranger holds nothing at all, so even the counts say nothing about it.
+    expect(stranger.body.count).toBe(0);
+    expect(stranger.body.sourceCounts.EXTERNAL ?? 0).toBe(0);
+  });
+
+  it('follows the domain rule for confidential body content: participant yes, manager without the grant no', async () => {
+    const asRecipient = await search(BODY_PHRASE_CONFIDENTIAL, recipientId);
+    expect(letterResults(asRecipient.body).map((result) => result.sourceId)).toContain(
+      confidentialLetterId
+    );
+
+    // `managerB` holds `correspondence.manage` but NOT `correspondence.confidential.read` (withheld in
+    // `beforeAll`), and is not a participant: the body of a محرمانه letter must stay invisible.
+    const asManager = await search(BODY_PHRASE_CONFIDENTIAL, managerBId);
+    expect(letterResults(asManager.body).map((result) => result.sourceId)).not.toContain(
+      confidentialLetterId
+    );
+
+    // The SENDER is a participant and always sees their own letter.
+    const asSender = await search(BODY_PHRASE_CONFIDENTIAL, managerAId);
+    expect(letterResults(asSender.body).map((result) => result.sourceId)).toContain(
+      confidentialLetterId
+    );
+  });
+
+  it('replaces the searchable body when the body is edited, and keeps the metadata search working', async () => {
+    const updated = await patch(`/correspondence/drafts/${draftLetterId}`, senderId).send({
+      body: `<p>${BODY_PHRASE_DRAFT_NEW}</p>`,
+    });
+    expect(updated.status).toBe(200);
+
+    const oldPhrase = await search(BODY_PHRASE_DRAFT_OLD, senderId);
+    const newPhrase = await search(BODY_PHRASE_DRAFT_NEW, senderId);
+
+    // THE INDEX ITSELF: the old phrase is gone from every passage, the new one is there. This is the
+    // claim that matters, and it does not depend on the ranking arms.
+    const indexed = (await indexRows(draftLetterId)).map((row) => row.searchText).join(' ');
+    // One token unique to each version, in the form the normalizer stores: ZWNJ is stripped from the
+    // indexed text, so the probe is the ZWNJ-free spelling.
+    expect(indexed).not.toContain('نخست');
+    expect(indexed).toContain('بازنگریشده');
+
+    // ...and the old phrase no longer matches that letter LEXICALLY. The semantic arm may still return the
+    // letter, because it is genuinely about the same subject, and collapsing that would misreport recall.
+    expect(
+      letterResults(oldPhrase.body)
+        .filter((result) => result.sourceId === draftLetterId)
+        .every((result) => result.matchedBy.lexical === false)
+    ).toBe(true);
+    expect(letterResults(newPhrase.body).map((result) => result.sourceId)).toContain(draftLetterId);
+
+    // The SUBJECT was not touched, and it still finds the letter: a body edit neither drops nor corrupts it.
+    const bySubject = await search(SUBJECT_DRAFT, senderId);
+    expect(letterResults(bySubject.body).map((result) => result.sourceId)).toContain(draftLetterId);
+  });
+
+  it('hides a body phrase when the letter is trashed, and answers it again after restore', async () => {
+    // A LETTER OF ITS OWN, so this case does not depend on the order of the lifecycle tests above.
+    const phrase = 'بررسی نهایی درباره تمدید قرارداد پشتیبانی';
+    const own = await createDraft(senderId, { body: `<p>${phrase}</p>` });
+
+    expect(
+      letterResults((await search(phrase, senderId)).body).map((result) => result.sourceId)
+    ).toContain(own.id);
+
+    const removed = await del(`/correspondence/drafts/${own.id}`, senderId);
+    expect(removed.status).toBe(200);
+    expect(await projectionCount(own.id)).toBe(0);
+
+    // The AUTHORITATIVE state moved, and the phrase no longer answers for it.
+    expect(
+      letterResults((await search(phrase, senderId)).body).map((result) => result.sourceId)
+    ).not.toContain(own.id);
+
+    const trashItem = await core.trashItem.findFirst({
+      where: { entityId: own.id, entityType: 'CORRESPONDENCE_DRAFT' },
+      select: { id: true },
+    });
+    expect(trashItem).not.toBeNull();
+
+    const restored = await post(`/trash/${trashItem!.id}/restore`, senderId).send({});
+    expect(restored.status).toBe(200);
+
+    expect(
+      letterResults((await search(phrase, senderId)).body).map((result) => result.sourceId)
+    ).toContain(own.id);
+    expect(await projectionCount(own.id)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('counts a letter that matched several passages exactly ONCE', async () => {
+    // This sentence is in EVERY paragraph of the long body, so several passages match it.
+    const res = await search('صورت‌جلسه هیئت مدیره برنامه عملیاتی', senderId, { limit: 20 });
+    const results = letterResults(res.body);
+
+    const leaseCards = results.filter((result) => result.sourceId === leaseLetterId);
+    expect(leaseCards.map((card) => `${card.score}:${card.snippet}`)).toHaveLength(1);
+    expect(res.body.count).toBe(res.body.results.length);
+    // sourceCounts is keyed by SOURCE TYPE, so other external sources may add to it; the letters it counts
+    // must not exceed the cards.
+    expect(res.body.sourceCounts.EXTERNAL ?? 0).toBeGreaterThanOrEqual(results.length);
+    // The entity id appears EXACTLY TWICE for one card - sourceId and the href that opens it - so a second
+    // card, or a passage id, would show up here.
+    const serialized = JSON.stringify(res.body);
+    expect(serialized.split(leaseLetterId).length - 1).toBe(2);
+    expect(serialized).not.toContain(`${leaseLetterId}#`);
+  });
+
+  it('never indexes content the extractor excludes, even for a row that was stored unsanitized', async () => {
+    // A LEGACY ROW: written straight to the database, bypassing the sanitizer, so the markup the extractor has
+    // to reject is really present in the column. This is the case the unit spec cannot cover end to end.
+    const legacy = await corrDb.letter.create({
+      data: {
+        tenantId: tenantAId,
+        subject: 'سابقه قدیمی درباره تجهیزات',
+        bodyHtml:
+          `<p>${BODY_PHRASE_LATE}</p>` +
+          `<script>var x='${BODY_SCRIPT_PAYLOAD}';</script>` +
+          `<div hidden="hidden">${BODY_HIDDEN_PAYLOAD}</div>`,
+        senderId,
+        status: 'DRAFT',
+      },
+    });
+    createdLetterIds.push(legacy.id);
+
+    await adapter.refresh(tenantAId, legacy.id);
+
+    const rows = await indexRows(legacy.id);
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+
+    const indexed = rows.map((row) => row.searchText).join(' \\n ');
+    expect(indexed).not.toContain(BODY_SCRIPT_PAYLOAD.toLowerCase());
+    expect(indexed).not.toContain(BODY_HIDDEN_PAYLOAD.toLowerCase());
+    expect(indexed).not.toContain('var');
+  });
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-3: THE SECOND PASSAGE FAMILY — AUTHORIZED ATTACHMENT FILE NAMES.
+   *
+   * THE CLAIM, IN ONE SENTENCE. A letter becomes findable by the name of a file the CALLER may read on it;
+   * never by the bytes of that file, and never by a name on a letter the caller may not read.
+   *
+   * TWO THINGS MAKE THIS A DIFFERENT PROBLEM FROM BODY SEARCH, and each is measured below:
+   *   1. the passage id is derived from an ATTACHMENT'S ID rather than a position, so the family can be
+   *      withdrawn exactly when a file is detached — and a stale row for a file that is gone has to be
+   *      REFUSED rather than trusted;
+   *   2. a letter can have several matching passages of both families at once, so the collapse-to-one-card
+   *      property has to hold ACROSS the families, not only within one.
+   *
+   * The cases run in a deliberate ORDER: the twin-attachment letter is trashed and restored while both its
+   * files exist, then one file is detached through the real route, then the other file's row is deleted
+   * behind the module's back. Each step depends on the state the previous one left, so the order is part of
+   * the fixture rather than an accident of declaration.
+   */
+  describe('attachment file-name passages', () => {
+    it('pins its own ZWNJ fixture: the stored name carries a ZWNJ, the probe does not, and both normalize alike', () => {
+      // A GUARD FOR THE FIXTURE ITSELF. If the ZWNJ ever fell out of the constant, the search case below
+      // would still pass for the wrong reason — both sides would be the plain spelling — and the probe would
+      // stop proving anything. Asserting the shape first makes that failure loud instead of silent.
+      expect(ATTACH_ZWNJ_NAME).toContain(ZWNJ);
+      expect(ATTACH_ZWNJ_QUERY).not.toContain(ZWNJ);
+
+      // The probe's tokens are the stored name's tokens minus the one the extension contributes: ONE
+      // normalizer, applied to a file name exactly as to a body, with punctuation split into tokens.
+      const stored = normalizeForQuery(ATTACH_ZWNJ_NAME);
+      expect(stored.startsWith(normalizeForQuery(ATTACH_ZWNJ_QUERY))).toBe(true);
+      expect(stored).not.toContain(ZWNJ);
+      expect(stored).toContain('1405');
+    });
+
+    it('projects ONE extra passage per attachment, carrying the file name and nothing from storage', async () => {
+      const rows = await indexRows(attachedLetterId);
+      const bodyRows = rows.filter((row) => parseLetterPassageId(row.sourceId)?.kind === 'BODY');
+      const attachmentRows = rows.filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'ATTACHMENT'
+      );
+
+      // FOUR files, FOUR passages — one each — and the body family is untouched beside them.
+      expect(attachmentRows.map((row) => row.sourceId).sort()).toEqual(
+        [persianAttachmentId, latinAttachmentId, uploadedAttachmentId, zwnjAttachmentId]
+          .map((attachmentId) => attachmentPassage(attachedLetterId, attachmentId))
+          .sort()
+      );
+      expect(rows).toHaveLength(bodyRows.length + 4);
+
+      // Every one of them is a real indexed row of this tenancy with a real vector, exactly like a body
+      // passage: the second family is a second SET OF ROWS, not a second KIND of row.
+      for (const row of attachmentRows) {
+        expect(row.sourceType).toBe('EXTERNAL');
+        expect(row.sourceKey).toBe(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
+        expect(row.tenantId).toBe(tenantAId);
+        expect(row.hasEmbedding).toBe(true);
+        expect(row.embeddedAt).toBeInstanceOf(Date);
+      }
+
+      // The name is stored in the platform's NORMAL form: punctuation became spaces, so every word of the
+      // name is its own token — including the extension.
+      const persianRow = await attachmentPassageRow(attachedLetterId, persianAttachmentId);
+      expect(persianRow!.searchText).toContain(ATTACH_PERSIAN_WORD);
+      expect(persianRow!.searchText).toContain('pdf');
+      expect(persianRow!.searchText).not.toContain(ATTACH_PERSIAN_NAME);
+
+      // NOTHING FROM STORAGE AND NOTHING FROM THE FILE'S BYTES. The object key is a server-side value that
+      // must never reach the index, and the sentinel is content: it exists in the uploaded object and in no
+      // passage of this letter.
+      const everyPassage = rows.map((row) => row.searchText).join(' \n ');
+      expect(everyPassage).not.toContain('correspondence/');
+      expect(everyPassage).not.toContain(ATTACHMENT_INLINE_SENTINEL.toLowerCase());
+      expect(everyPassage).not.toContain(uploadedStorageKeys[0]);
+      expect(everyPassage).not.toContain(uploadedAttachmentId);
+    });
+
+    it('finds the parent letter by an attachment file name: whole, by one word, and without its extension', async () => {
+      // THE WHOLE NAME, as a user pasting a file name would type it.
+      const whole = await search(ATTACH_PERSIAN_NAME, senderId);
+      expect(letterResults(whole.body).map((result) => result.sourceId)).toEqual([
+        attachedLetterId,
+      ]);
+      // The CARD is composed from the LETTER, not from the passage: an attachment passage carries no title,
+      // no number and no route, so the number appearing here is the entity's own metadata.
+      expect(letterResults(whole.body)[0].title).toBe(
+        `${attachedLetterNumber} — ${SUBJECT_ATTACH}`
+      );
+
+      // ONE WORD OF THE NAME, which occurs in no subject, body or other file name of this corpus — so the
+      // passage that answered it can only have been this file's.
+      const word = await search(ATTACH_PERSIAN_WORD, senderId);
+      expect(letterResults(word.body).map((result) => result.sourceId)).toEqual([attachedLetterId]);
+
+      // WITHOUT THE EXTENSION, because the extension is indexed as its own token rather than glued onto a
+      // single long filename token.
+      const withoutExtension = await search(ATTACH_PERSIAN_NAME.replace('.pdf', ''), senderId);
+      expect(letterResults(withoutExtension.body).map((result) => result.sourceId)).toEqual([
+        attachedLetterId,
+      ]);
+
+      // AND THE NAME THE TEST NEVER TOUCHED: the one `POST /correspondence/attachments` stored into MinIO.
+      const uploaded = await search(ATTACH_UPLOAD_NAME, senderId);
+      expect(letterResults(uploaded.body).map((result) => result.sourceId)).toEqual([
+        attachedLetterId,
+      ]);
+
+      const uploadedWords = await search('support-contract', senderId);
+      expect(letterResults(uploadedWords.body).map((result) => result.sourceId)).toEqual([
+        attachedLetterId,
+      ]);
+    });
+
+    it('normalizes a file name exactly as it normalizes a body: Persian digits and a ZWNJ both fold', async () => {
+      const row = await attachmentPassageRow(attachedLetterId, zwnjAttachmentId);
+      expect(row).not.toBeNull();
+
+      // The STORED projection is the folded form: no ZWNJ survives, and ۱۴۰۵ is indexed as 1405.
+      expect(row!.searchText).not.toContain(ZWNJ);
+      expect(row!.searchText).toContain('1405');
+      expect(row!.searchText).toContain('pdf');
+
+      // The sloppy spelling in the query therefore finds the careful spelling in the name.
+      const sloppy = await search(ATTACH_ZWNJ_QUERY, senderId);
+      expect(letterResults(sloppy.body).map((result) => result.sourceId)).toEqual([
+        attachedLetterId,
+      ]);
+    });
+
+    it('collapses a matching BODY and a matching FILE NAME into one card, counted once', async () => {
+      // `maintenance` is in this letter's body AND in one of its file names: two matching passages of the
+      // same letter. The INDEX really holds both — which is what makes "one card" a measurement of the
+      // collapse rather than evidence that only one passage was ever written.
+      const rows = await indexRows(attachedLetterId);
+      const matching = rows.filter((row) => row.searchText.includes(ATTACH_SHARED_WORD));
+      expect(matching.length).toBeGreaterThan(1);
+      expect(new Set(matching.map((row) => parseLetterPassageId(row.sourceId)?.kind)).size).toBe(2);
+
+      const res = await search(ATTACH_SHARED_WORD, senderId);
+      const cards = letterResults(res.body).filter(
+        (result) => result.sourceId === attachedLetterId
+      );
+      expect(cards).toHaveLength(1);
+      expect(cards[0].navigation.href).toBe(`/home/correspondence/${attachedLetterId}`);
+      expect(res.body.count).toBe(res.body.results.length);
+
+      // The entity id appears exactly twice for one card — `sourceId` and the href that opens it — so a
+      // second card, or a passage id, would show up here.
+      const serialized = JSON.stringify(res.body);
+      expect(serialized.split(attachedLetterId).length - 1).toBe(2);
+      expect(serialized).not.toContain(`${attachedLetterId}#`);
+    });
+
+    it('collapses TWO attachments of one letter that share a token into the same ONE card', async () => {
+      const passages = (await indexRows(twinAttachedLetterId)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'ATTACHMENT'
+      );
+      expect(passages.map((row) => row.sourceId).sort()).toEqual(
+        twinAttachmentIds.map((id) => attachmentPassage(twinAttachedLetterId, id)).sort()
+      );
+      expect(passages).toHaveLength(2);
+
+      const res = await search(ATTACH_TWIN_WORD, senderId);
+      const cards = letterResults(res.body).filter(
+        (result) => result.sourceId === twinAttachedLetterId
+      );
+      expect(cards).toHaveLength(1);
+
+      const serialized = JSON.stringify(res.body);
+      expect(serialized.split(twinAttachedLetterId).length - 1).toBe(2);
+      expect(serialized).not.toContain(`${twinAttachedLetterId}#`);
+    });
+
+    it('never indexes the BYTES of a file: content that exists only inside the object stays unsearchable', async () => {
+      const res = await search(ATTACHMENT_INLINE_SENTINEL, senderId);
+      expect(res.body.results).toEqual([]);
+
+      // The bytes really are there, so the assertion above is about content that EXISTS and was still not
+      // indexed — not about a string that could never have been written anyway.
+      const uploadedRow = await corrDb.letterAttachment.findUniqueOrThrow({
+        where: { id: uploadedAttachmentId },
+        select: { size: true, mimeType: true, fileName: true },
+      });
+      expect(uploadedRow.mimeType).toBe('application/pdf');
+      expect(uploadedRow.size).toBeGreaterThan(0);
+      expect(uploadedRow.fileName).toBe(ATTACH_UPLOAD_NAME);
+
+      // And the sentinel is in NO passage of ANY letter this suite projected, read straight from the index.
+      const sentinelInIndex = await core.$queryRaw<Array<{ count: bigint }>>`
+        SELECT count(*) AS "count" FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "searchText" ILIKE ${`%${ATTACHMENT_INLINE_SENTINEL.toLowerCase()}%`}
+      `;
+      expect(Number(sentinelInIndex[0].count)).toBe(0);
+    });
+
+    it('keeps a file name inside its letter’s own visibility: a stranger gets nothing, and tenancies do not cross', async () => {
+      // A same-tenant stranger holds no edge on the letter, so the name answers nothing at all: the adapter
+      // re-reads the LETTER and refuses before the file name is ever considered.
+      const stranger = await search(ATTACH_PERSIAN_WORD, strangerId);
+      expect(stranger.body.results).toEqual([]);
+      expect(stranger.body.count).toBe(0);
+      expect(stranger.body.sourceCounts.EXTERNAL ?? 0).toBe(0);
+
+      // THE SAME FILE NAME EXISTS ON TWO LETTERS IN TWO TENANCIES. A name is content, not a key, so each
+      // caller reaches exactly their own and the other tenancy's letter appears in no field of the response.
+      const mine = await search(ATTACH_PERSIAN_WORD, senderId);
+      expect(letterResults(mine.body).map((result) => result.sourceId)).toEqual([attachedLetterId]);
+      expect(JSON.stringify(mine.body)).not.toContain(foreignAttachedLetterId);
+
+      const participant = await search(ATTACH_PERSIAN_WORD, recipientId);
+      expect(letterResults(participant.body).map((result) => result.sourceId)).toEqual([
+        attachedLetterId,
+      ]);
+
+      const theirs = await search(ATTACH_PERSIAN_WORD, foreignId);
+      expect(letterResults(theirs.body).map((result) => result.sourceId)).toEqual([
+        foreignAttachedLetterId,
+      ]);
+      expect(JSON.stringify(theirs.body)).not.toContain(attachedLetterId);
+
+      const theirPeer = await search(ATTACH_PERSIAN_WORD, foreignPeerId);
+      expect(letterResults(theirPeer.body).map((result) => result.sourceId)).toEqual([
+        foreignAttachedLetterId,
+      ]);
+
+      // `correspondence.manage` is tenant-wide read of ORDINARY letters, and this file name rides the letter:
+      // the manager reaches tenant A's and still not tenant B's.
+      const manager = await search(ATTACH_PERSIAN_WORD, managerBId);
+      expect(letterResults(manager.body).map((result) => result.sourceId)).toEqual([
+        attachedLetterId,
+      ]);
+    });
+
+    it('applies the letter’s own classification to a file name: participant yes, manager without the grant no', async () => {
+      const author = await search(ATTACH_CONFIDENTIAL_WORD, managerAId);
+      expect(letterResults(author.body).map((result) => result.sourceId)).toEqual([
+        confidentialAttachedLetterId,
+      ]);
+
+      const participant = await search(ATTACH_CONFIDENTIAL_WORD, recipientId);
+      expect(letterResults(participant.body).map((result) => result.sourceId)).toEqual([
+        confidentialAttachedLetterId,
+      ]);
+
+      // `managerB` holds `correspondence.manage` but NOT `correspondence.confidential.read` (withheld in
+      // `beforeAll`) and is not a participant: the محرمانه letter is not tenant-wide for them — and neither
+      // is its file name.
+      const manager = await search(ATTACH_CONFIDENTIAL_WORD, managerBId);
+      expect(letterResults(manager.body)).toEqual([]);
+      expect(manager.body.count).toBe(0);
+
+      // As does the ordinary attached letter's own file name, which the same manager CAN read — the
+      // asymmetric pair, in one assertion, is what makes the refusal above a decision rather than a default.
+      const ordinary = await search(ATTACH_PERSIAN_WORD, managerBId);
+      expect(letterResults(ordinary.body).map((result) => result.sourceId)).toEqual([
+        attachedLetterId,
+      ]);
+
+      const stranger = await search(ATTACH_CONFIDENTIAL_WORD, strangerId);
+      expect(stranger.body.results).toEqual([]);
+    });
+
+    it('hides a file name when the letter is trashed, and re-projects it on restore', async () => {
+      // Both files are still attached here, so the withdrawal measured below is the whole family going with
+      // the letter — body passages and attachment passages by the same rule, in one operation.
+      const removed = await del(`/correspondence/drafts/${twinAttachedLetterId}`, senderId);
+      expect(removed.status).toBe(200);
+      expect(await projectionCount(twinAttachedLetterId)).toBe(0);
+
+      const afterDelete = await search(ATTACH_TWIN_WORD, senderId);
+      expect(letterResults(afterDelete.body)).toEqual([]);
+
+      const trashItem = await core.trashItem.findFirst({
+        where: { entityId: twinAttachedLetterId, entityType: 'CORRESPONDENCE_DRAFT' },
+        select: { id: true },
+      });
+      expect(trashItem).not.toBeNull();
+
+      // The REAL trash route, so the owning module's registered restore handler is what runs.
+      const restored = await post(`/trash/${trashItem!.id}/restore`, senderId).send({});
+      expect(restored.status).toBe(200);
+
+      const afterRestore = await search(ATTACH_TWIN_WORD, senderId);
+      expect(letterResults(afterRestore.body).map((result) => result.sourceId)).toEqual([
+        twinAttachedLetterId,
+      ]);
+      expect(await projectionCount(twinAttachedLetterId)).toBeGreaterThan(0);
+      expect(await attachmentPassageRow(twinAttachedLetterId, twinAttachmentIds[0])).not.toBeNull();
+      expect(await attachmentPassageRow(twinAttachedLetterId, twinAttachmentIds[1])).not.toBeNull();
+    });
+
+    it('withdraws the passage when a file is detached, and the family shrinks by EXACTLY one', async () => {
+      const [detachedId, remainingId] = twinAttachmentIds;
+      const before = await projectionCount(twinAttachedLetterId);
+
+      const detached = await del(`/correspondence/attachments/${detachedId}`, senderId);
+      expect(detached.status).toBe(200);
+
+      // The row is gone AND its passage is gone — the withdrawal runs AFTER the authoritative delete, from
+      // the id the service still held, because the id is the only thing that can name the passage.
+      expect(await corrDb.letterAttachment.findUnique({ where: { id: detachedId } })).toBeNull();
+      expect(await attachmentPassageRow(twinAttachedLetterId, detachedId)).toBeNull();
+
+      // The other file's passage, and every body passage, are untouched: one withdrawal is not a rebuild.
+      expect(await attachmentPassageRow(twinAttachedLetterId, remainingId)).not.toBeNull();
+      expect(await projectionCount(twinAttachedLetterId)).toBe(before - 1);
+
+      // The detached name no longer answers, while the token the twins SHARE still answers — through the file
+      // that is still attached. Both probes are needed: the first could pass simply because the letter had
+      // stopped matching at all.
+      const gone = await search(ATTACH_TWIN_FIRST_WORD, senderId);
+      expect(letterResults(gone.body).map((result) => result.sourceId)).not.toContain(
+        twinAttachedLetterId
+      );
+
+      const stillThere = await search(ATTACH_TWIN_WORD, senderId);
+      expect(letterResults(stillThere.body).map((result) => result.sourceId)).toEqual([
+        twinAttachedLetterId,
+      ]);
+    });
+
+    it('REFUSES a stale passage: the letter is visible and the file it names is gone', async () => {
+      const staleId = twinAttachmentIds[1];
+
+      // The row is deleted WITHOUT the module's own route, so no hook runs and the passage stays in the
+      // index — exactly the state an aborted detach, a restored dump or a direct database edit leaves.
+      await corrDb.letterAttachment.delete({ where: { id: staleId } });
+
+      // The index row is still physically there: this case measures AUTHORIZATION, not withdrawal.
+      expect(await attachmentPassageRow(twinAttachedLetterId, staleId)).not.toBeNull();
+
+      // The caller can still read the LETTER — it is their own draft, and the platform's own predicates
+      // return it for its subject.
+      const bySubject = await search(SUBJECT_ATTACH, senderId);
+      expect(letterResults(bySubject.body).map((result) => result.sourceId)).toContain(
+        twinAttachedLetterId
+      );
+
+      // The stale passage, however, authorizes NOTHING: the adapter's second, attachment-row read finds no
+      // file and refuses, so the candidate never becomes a result, a count or a snippet.
+      const byStaleName = await search(ATTACH_TWIN_SECOND_WORD, senderId);
+      expect(letterResults(byStaleName.body)).toEqual([]);
+      expect(byStaleName.body.count).toBe(0);
+      expect(JSON.stringify(byStaleName.body)).not.toContain(twinAttachedLetterId);
+      // The response echoes the QUERY back by contract, so the occurrence count is what is pinned here: the
+      // token appears exactly twice — `query` and `normalizedQuery` — and nowhere else. A snippet, a title or
+      // a highlighted fragment carrying it would show up as a third occurrence.
+      expect(JSON.stringify(byStaleName.body).split(ATTACH_TWIN_SECOND_WORD).length - 1).toBe(2);
+
+      // A stale row is a REPORTED condition rather than a trusted one; the adapter can still be told to
+      // withdraw the exact passage, which is how an operator repairs what reconciliation finds.
+      await adapter.withdrawAttachmentPassages(twinAttachedLetterId, [staleId]);
+      expect(await attachmentPassageRow(twinAttachedLetterId, staleId)).toBeNull();
+    });
+
+    it('authorizes NOTHING for an orphan passage: a planted row for a never-attached id leaks no signal', async () => {
+      const ghostAttachmentId = randomUUID();
+      const ghostPassageId = attachmentPassage(attachedLetterId, ghostAttachmentId);
+      await plantPassageRow(
+        ghostPassageId,
+        tenantAId,
+        `${ATTACH_ORPHAN_WORD} ${ATTACH_ORPHAN_WORD}`
+      );
+
+      try {
+        // The candidate IS retrieved — lexically, from the planted row — and then authorized away, because
+        // the adapter re-reads the attachment row and there is none. An index row is a CANDIDATE.
+        const res = await search(ATTACH_ORPHAN_WORD, senderId);
+        expect(res.body.results).toEqual([]);
+        expect(res.body.count).toBe(0);
+        expect(JSON.stringify(res.body)).not.toContain(attachedLetterId);
+        expect(JSON.stringify(res.body)).not.toContain(ghostPassageId);
+
+        // The letter is still perfectly reachable: only the passage about the missing file is dead.
+        const reachable = await search(ATTACH_PERSIAN_WORD, senderId);
+        expect(letterResults(reachable.body).map((result) => result.sourceId)).toEqual([
+          attachedLetterId,
+        ]);
+      } finally {
+        await core.$executeRaw`DELETE FROM "SearchDocument" WHERE "sourceId" = ${ghostPassageId}`;
+      }
+    });
+
+    it('re-indexes idempotently: repeated refreshes and a real backfill write ONE passage per attachment', async () => {
+      const before = (await indexRows(attachedLetterId)).map((row) => row.sourceId);
+      expect(new Set(before).size).toBe(before.length);
+
+      // THE SAME LETTER, INDEXED AGAIN AND AGAIN. Every one of these is a full re-projection, so a
+      // cumulative writer would show up here as growth — the failure mode an attachment ID (rather than an
+      // array ordinal) exists to prevent.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await adapter.refresh(tenantAId, attachedLetterId);
+      }
+      expect((await indexRows(attachedLetterId)).map((row) => row.sourceId).sort()).toEqual(
+        [...before].sort()
+      );
+
+      // The operator's bulk path is the SAME mapper, so a real backfill over this tenancy writes the same
+      // set and does not disturb the attachment family. `batchSize` is small on purpose: the keyset paging
+      // is exercised rather than assumed.
+      const backfill = await adapter.backfill({ tenantId: tenantAId, batchSize: 3 });
+      expect(backfill.letters).toBeGreaterThan(3);
+      expect(backfill.completed).toBe(true);
+      expect(backfill.passages).toBeGreaterThan(backfill.letters);
+
+      const after = (await indexRows(attachedLetterId)).map((row) => row.sourceId);
+      expect(after.sort()).toEqual([...before].sort());
+      expect(after.filter((id) => parseLetterPassageId(id)?.kind === 'ATTACHMENT')).toHaveLength(4);
+    });
+
+    it('never serializes a passage id, or a file name its caller may not read', async () => {
+      // Asked by somebody who may read NONE of these letters: no file name, no letter id and no passage id
+      // may appear anywhere in the response, in a count or in a source count.
+      const refusals = await Promise.all([
+        search(ATTACH_PERSIAN_WORD, strangerId),
+        search(ATTACH_CONFIDENTIAL_WORD, strangerId),
+        search(ATTACH_TWIN_WORD, strangerId),
+        search(ATTACH_UPLOAD_NAME, strangerId),
+      ]);
+
+      for (const res of refusals) {
+        const serialized = JSON.stringify(res.body);
+        expect(res.body.results).toEqual([]);
+        expect(serialized).not.toContain(attachedLetterId);
+        expect(serialized).not.toContain(confidentialAttachedLetterId);
+        expect(serialized).not.toContain(twinAttachedLetterId);
+        expect(serialized).not.toContain(uploadedAttachmentId);
+        expect(serialized).not.toContain(persianAttachmentId);
+        // Not one passage id of either family, for any letter, and no storage path.
+        expect(serialized).not.toContain('#a');
+        expect(serialized).not.toContain('correspondence/');
+      }
+
+      // And for a caller who CAN read the letter the payload says WHICH LETTER and nothing about how the
+      // letter is stored: the file name is index-side text, never a response field.
+      const allowed = await search(ATTACH_PERSIAN_WORD, senderId);
+      const serialized = JSON.stringify(allowed.body);
+      expect(serialized).toContain(attachedLetterId);
+      expect(serialized).not.toContain(uploadedStorageKeys[0]);
+      expect(serialized).not.toContain(uploadedAttachmentId);
+      expect(serialized).not.toContain('#a');
+      expect(serialized).not.toContain(ATTACHMENT_INLINE_SENTINEL);
+      expect(allowed.body.count).toBe(allowed.body.results.length);
+    });
+  });
+});

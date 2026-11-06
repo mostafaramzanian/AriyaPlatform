@@ -1,0 +1,1323 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { LetterStatus } from '../../generated/correspondence-client';
+import {
+  MAX_SEARCH_CONTENT_FIELD_LENGTH,
+  MAX_SEARCH_PROJECTION_BATCH,
+  MAX_SEARCH_RESULT_TITLE_LENGTH,
+  MAX_SEARCH_SNIPPET_FIELDS,
+  MAX_SEARCH_SNIPPET_FIELD_LENGTH,
+  validateSearchProjectionRecord,
+  validateSearchSourceAuthorizationResult,
+  validateSearchSourceDescriptor,
+  validateSearchSourceRouteTemplate,
+  type RegisteredSearchSource,
+  type SearchSourceActorContext,
+  type SearchSourceAdapter,
+} from '../../platform/search-source/search-source.contract';
+import { QUERY_IDENTIFIER_FORMATS } from '../../search/identifier-domains';
+import { extractQueryIdentifiers } from '../../search/query-identifiers';
+import { SEARCH_WEIGHT_CLASSES } from '../../search/search.constants';
+import { Permissions } from '../../auth/rbac/constants/permissions';
+import { RequestContextService } from '../../common/request-context.service';
+import {
+  activeVisibleLetterWhere,
+  visibleLetterWhere,
+  type CorrScope,
+} from './correspondence-visibility';
+import {
+  CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY,
+  CORRESPONDENCE_LETTER_SEARCH_SOURCE_ROUTE_TEMPLATE,
+  CORRESPONDENCE_LETTER_SEARCH_SOURCE_WEIGHT_CLASS,
+  CORRESPONDENCE_SEARCH_OWNER_MODULE_ID,
+  LetterSearchSourceService,
+  letterSearchProjections,
+  letterBodyPassages,
+  letterBodyProjectionCount,
+  letterSearchSnippetFields,
+  letterSearchStatusLabel,
+  letterSearchTimestamp,
+  letterSearchTitle,
+  type LetterAttachmentSearchRow,
+  type LetterSearchRow,
+} from './letter-search-source.service';
+import {
+  letterAttachmentPassageId,
+  letterChunkEntityId,
+  letterChunkRemovalIds,
+} from './letter-search-passages';
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-1: the Letter search source, pinned item by item against the
+ * P-SEARCH-SOURCE contract it consumes.
+ *
+ * WHAT THESE TESTS ARE FOR. The adapter is the ONE surface where Correspondence talks to Global
+ * Search, so every claim it makes is asserted against the PLATFORM'S OWN validators and grammars —
+ * never against a re-typed expectation. A descriptor the platform would refuse, a route template it
+ * would reject, a projection that grew a fifth field, a title over the bound, an authorization answer
+ * that mentions an id the platform never asked about, a tenant that came from anywhere but the request
+ * context: each fails here, before it can reach a running search.
+ *
+ * THE PRIVACY ASSERTION IS THE CENTRE OF THIS FILE, AND IT IS ASSERTED IN THE DIRECTION THAT MATTERS.
+ * The fixtures below are passed an OBJECT THAT CARRIES THE EXCLUDED COLUMNS — the sanitized body, a
+ * BCC recipient id, a referral instruction, an idempotency key, a raw provider error — and the
+ * projection is then asserted, as SERIALIZED TEXT, never to contain any of them. That is stronger than
+ * checking that the row type has no such field: it proves the mapper does not spread, so a future
+ * `select` that fetched one of them still could not put it in the index.
+ *
+ * THE PORT IS A DOUBLE, THE CONTRACT IS REAL. The port double records what the adapter registers and
+ * what it pushes; every shape crossing it is run through the platform's `validate*` functions, so the
+ * fake cannot agree with an adapter that production would refuse.
+ *
+ * WHAT IS *NOT* PROVEN HERE: that a row reaches `SearchDocument`, that the platform's lexical,
+ * identifier or vector retrieval finds it, that the composition and paging stages keep their counts
+ * straight, or that a real `correspondence_db` respects the predicate — those belong to
+ * `test/correspondence-search-source.e2e-spec.ts`, against real PostgreSQL + pgvector and real HTTP.
+ */
+
+/** The sentence a reader of the letter actually sees, and therefore the one the index must carry. */
+const READABLE_BODY_SENTENCE = 'جلسه فوق‌العاده هیئت مدیره درباره بودجه سال آینده';
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-3: the attachment fixtures.
+ *
+ * UUID-shaped ids on purpose: passage identity embeds them, and the parser's rules (alphabet, bound) are the
+ * ones a real `randomUUID()` produces, so a test id that is too exotic would prove the wrong thing.
+ */
+const ATTACHMENT_ID = '3b7e5c9d-1f2a-4b6c-8d0e-9f1a2b3c4d5e';
+const ATTACHMENT_ID_2 = '7d1c3e5f-9a8b-4c2d-8e0f-1a2b3c4d5e6f';
+const ATTACHMENT_NAME = 'گزارش-مالی-۱۴۰۵.pdf';
+
+/**
+ * The columns the projection must never carry. Each value is distinctive enough to be FOUND in a
+ * serialized projection if it ever leaked, which is what makes the assertion meaningful.
+ */
+const EXCLUDED = {
+  scriptPayload: 'محرمانه-اسکریپت-۹۹',
+  hiddenPayload: 'محرمانه-پنهان-۹۹',
+  senderId: 'user-sender-9f21',
+  bccRecipientId: 'user-bcc-77aa',
+  referralInstruction: 'دستور ارجاع محرمانه',
+  sendKey: 'send-key-4d1c',
+  lastSendError: 'PRISMA_P1001_CONNECTION_REFUSED',
+  signatureStorageKey: 'correspondence/signatures/u-1/sig-1/secret.png',
+  attachmentFileName: 'قرارداد-محرمانه.pdf',
+} as const;
+
+/** The row a search read returns, built from the TYPE so a field it does not declare cannot appear. */
+function letterRow(over: Partial<LetterSearchRow> = {}): LetterSearchRow {
+  return {
+    id: 'letter-1',
+    tenantId: 'tenant-a',
+    letterNumber: 'AR-1405-00042',
+    subject: 'مکاتبه با سازمان امور مالیاتی درباره مالیات بر ارزش افزوده',
+    category: 'مکاتبات اداری',
+    status: 'SENT',
+    letterDate: new Date('2026-07-01T00:00:00.000Z'),
+    sentAt: new Date('2026-06-28T09:30:00.000Z'),
+    createdAt: new Date('2026-06-20T07:00:00.000Z'),
+    bodyHtml: '<p>' + READABLE_BODY_SENTENCE + '</p>',
+    updatedAt: new Date('2026-06-28T09:30:00.000Z'),
+    ...over,
+  };
+}
+
+/** The excluded columns, ATTACHED to a real row shape — see the header for why. */
+function leakyRow(over: Partial<LetterSearchRow> = {}): LetterSearchRow {
+  return {
+    ...letterRow({
+      // The readable sentence AND the payloads that must never be indexed, in one real body.
+      bodyHtml:
+        `<p>${READABLE_BODY_SENTENCE}</p>` +
+        `<script>var leak='${EXCLUDED.scriptPayload}';</script>` +
+        `<div style="display:none">${EXCLUDED.hiddenPayload}</div>`,
+      ...over,
+    }),
+    ...EXCLUDED,
+  } as unknown as LetterSearchRow;
+}
+
+/** The scope the three permission answers produce. */
+/**
+ * PHASE SEARCH-CORRESPONDENCE-3: the fields an attachment's OWN row must never contribute.
+ *
+ * Each value is distinctive enough to be FOUND in a serialized projection if it ever leaked — the object path
+ * (a server secret), the uploader (an identity that must never decide access) and the file's own metadata.
+ * `mimeType` and `size` are shown by the module's attachment endpoint, so they are not secrets; they are
+ * excluded because indexing them would append `application` + `pdf` + a byte count to every document that has
+ * a PDF attached, which is vocabulary the user never typed.
+ */
+const ATTACHMENT_EXCLUDED = {
+  storageKey: 'correspondence/letter-1/att-1/SECRET-OBJECT-KEY.pdf',
+  uploadedBy: 'user-uploader-5b7c',
+  mimeType: 'application/vnd.secret-excluded-mime',
+  size: 987654321,
+} as const;
+
+/** An authoritative attachment row, built from the TYPE so a field it does not declare cannot appear. */
+function attachmentRow(over: Partial<LetterAttachmentSearchRow> = {}): LetterAttachmentSearchRow {
+  return {
+    id: ATTACHMENT_ID,
+    letterId: 'letter-1',
+    fileName: 'گزارش-مالی-۱۴۰۵.pdf',
+    ...over,
+  };
+}
+
+/** The same row CARRYING the excluded columns — see `leakyRow` for why the shape is not the proof. */
+function leakyAttachmentRow(
+  over: Partial<LetterAttachmentSearchRow> = {}
+): LetterAttachmentSearchRow {
+  return { ...attachmentRow(over), ...ATTACHMENT_EXCLUDED } as unknown as LetterAttachmentSearchRow;
+}
+
+function scopeOf(over: Partial<CorrScope> = {}): CorrScope {
+  return {
+    userId: 'user-a',
+    tenantId: 'tenant-a',
+    canManage: false,
+    canReadConfidential: false,
+    canWriteConfidential: false,
+    ...over,
+  };
+}
+
+/** The default actor: an ordinary participant in tenant A. */
+function actorOf(over: Partial<SearchSourceActorContext> = {}): SearchSourceActorContext {
+  return { userId: 'user-a', tenantId: 'tenant-a', permissions: [], ...over };
+}
+
+type PortDouble = ConstructorParameters<typeof LetterSearchSourceService>[0];
+
+interface Built {
+  readonly service: LetterSearchSourceService;
+  readonly register: jest.Mock;
+  readonly project: jest.Mock;
+  readonly remove: jest.Mock;
+  readonly prisma: {
+    letter: { findMany: jest.Mock };
+    letterAttachment: { findMany: jest.Mock };
+  };
+  readonly permissions: { userHasPermission: jest.Mock };
+  /** The adapter the port received, for direct assertions. */
+  readonly adapter: () => SearchSourceAdapter;
+}
+
+/**
+ * The harness. `rows` is what the adapter's own read returns; `permissionAnswers` maps a permission
+ * name to the holder's answer, defaulting to `false` for all three — the honest default for a fixture
+ * that is not about the manager extension.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-3 added `attachmentRows`, and the double FILTERS them by the `where` clause
+ * instead of returning the whole list. That is not decoration: the adapter asks the same table two different
+ * questions — "the attachments of these letters" (projection, withdrawal) and "the attachments with these
+ * ids" (authorization) — and a double that ignored the difference would let a broken query pass, which is
+ * exactly the class of defect an authorization read must not have.
+ */
+function build(
+  rows: readonly LetterSearchRow[] = [],
+  permissionAnswers: Partial<Record<string, boolean>> = {},
+  contextTenant: string | null = 'tenant-a',
+  contextUserId = 'user-a',
+  attachmentRows: readonly LetterAttachmentSearchRow[] = []
+): Built {
+  let registered: SearchSourceAdapter | undefined;
+
+  const project = jest.fn().mockResolvedValue({
+    status: 'indexed',
+    indexed: rows.length,
+    embedded: rows.length,
+    skipped: [],
+  });
+  const remove = jest.fn().mockResolvedValue({ status: 'removed', removed: rows.length });
+
+  const register = jest.fn((adapter: SearchSourceAdapter): RegisteredSearchSource => {
+    registered = adapter;
+    // The handle the REAL binding returns: BOUND to the registered key — `project` takes no source
+    // key, which is exactly why the adapter cannot write into another namespace.
+    return { descriptor: adapter.descriptor, project, remove };
+  });
+
+  const port = { register } as unknown as PortDouble;
+
+  const prisma = {
+    letter: { findMany: jest.fn().mockResolvedValue([...rows]) },
+    letterAttachment: {
+      findMany: jest.fn(async (args: { where?: Record<string, { in?: string[] }> }) => {
+        const byLetter = args?.where?.letterId?.in;
+        const byId = args?.where?.id?.in;
+
+        return attachmentRows.filter((attachment) => {
+          if (byLetter) return byLetter.includes(attachment.letterId);
+          if (byId) return byId.includes(attachment.id);
+          return false;
+        });
+      }),
+    },
+  };
+  const permissions = {
+    userHasPermission: jest.fn(async (_userId: string, permission: string) =>
+      Boolean(permissionAnswers[permission])
+    ),
+  };
+
+  jest
+    .spyOn(RequestContextService, 'get')
+    .mockReturnValue({ userId: contextUserId, tenantId: contextTenant } as never);
+
+  const service = new LetterSearchSourceService(port, prisma as never, permissions as never);
+
+  return {
+    service,
+    register,
+    project,
+    remove,
+    prisma,
+    permissions,
+    adapter: () => registered as SearchSourceAdapter,
+  };
+}
+
+afterEach(() => jest.restoreAllMocks());
+
+describe('LetterSearchSourceService — the descriptor the platform will accept', () => {
+  it('registers exactly once, under the source key this phase names', () => {
+    const { register, service } = build();
+
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY).toBe('correspondence.letter');
+    expect(service.descriptor.key).toBe('correspondence.letter');
+  });
+
+  it("satisfies the platform's own descriptor and route validators", () => {
+    const { adapter } = build();
+
+    expect(validateSearchSourceDescriptor(adapter().descriptor)).toEqual({ ok: true });
+    expect(validateSearchSourceRouteTemplate(adapter().descriptor.routeTemplate)).toEqual({
+      ok: true,
+    });
+    expect(CORRESPONDENCE_LETTER_SEARCH_SOURCE_ROUTE_TEMPLATE).toBe('/home/correspondence/:id');
+  });
+
+  it('owns its rows as the correspondence module and leads with the authored-content class', () => {
+    const { service } = build();
+
+    expect(service.descriptor.ownerModuleId).toBe(CORRESPONDENCE_SEARCH_OWNER_MODULE_ID);
+    expect(service.descriptor.ownerModuleId).toBe('correspondence');
+    expect(SEARCH_WEIGHT_CLASSES).toContain(service.descriptor.weightClass);
+    expect(service.descriptor.weightClass).toBe('PRIMARY');
+    expect(CORRESPONDENCE_LETTER_SEARCH_SOURCE_WEIGHT_CLASS).toBe('PRIMARY');
+  });
+
+  it('declares NO entitlement requirement, because correspondence has no module gate to declare', () => {
+    const { service } = build();
+
+    // The measured fact behind this assertion: the module's own controller carries no
+    // `@RequiresModule`/`@RequiresFeature`, so a declaration here would make the source permanently
+    // invisible rather than gate it. Asserted on the FILE, so the day a gate is added the missing
+    // declaration is visible in one place.
+    expect(service.descriptor.requiredModuleId).toBeUndefined();
+    expect(service.descriptor.requiredFeatureId).toBeUndefined();
+
+    const controller = readFileSync(join(__dirname, 'correspondence.controller.ts'), 'utf8');
+    expect(controller).not.toMatch(/@RequiresModule|@RequiresFeature/);
+  });
+
+  it('declares the letter-number format the extractor actually produces, and nothing else', () => {
+    const { service } = build();
+
+    expect(service.descriptor.identifierFormats).toEqual(['correspondence-letter-number']);
+    for (const format of service.descriptor.identifierFormats ?? []) {
+      // A format the extractor never emits is a STARTUP REFUSAL on the platform, so this is the
+      // assertion that keeps the declaration and the closed set in step.
+      expect(QUERY_IDENTIFIER_FORMATS).toContain(format);
+    }
+  });
+
+  it('declares no representative role, because a letter represents no person', () => {
+    const { service } = build();
+
+    expect(service.descriptor.identityRepresentation).toBeUndefined();
+  });
+});
+
+describe('LetterSearchSourceService — the projection allowlist', () => {
+  it('keeps the four metadata fields on PASSAGE 0, in a constant shape', () => {
+    const [passage] = letterSearchProjections(letterRow({ bodyHtml: '' }));
+
+    expect(passage.entityId).toBe('letter-1#0');
+    expect(passage.tenantId).toBe('tenant-a');
+    expect(passage.searchContent).toEqual([
+      'AR-1405-00042',
+      'مکاتبه با سازمان امور مالیاتی درباره مالیات بر ارزش افزوده',
+      'مکاتبات اداری',
+      'ارسال شده',
+    ]);
+    expect(validateSearchProjectionRecord(passage)).toEqual({ ok: true });
+  });
+
+  it('keeps the same SHAPE when the optional fields are absent (a draft with no number, no category)', () => {
+    const [passage] = letterSearchProjections(
+      letterRow({ letterNumber: null, category: null, status: 'DRAFT', bodyHtml: '' })
+    );
+
+    expect(passage.searchContent).toHaveLength(4);
+    expect(passage.searchContent).toEqual(['', letterRow().subject, '', 'پیش‌نویس']);
+    expect(validateSearchProjectionRecord(passage)).toEqual({ ok: true });
+  });
+
+  it('indexes the status DISPLAY LABEL, never the enum member', () => {
+    const [passage] = letterSearchProjections(letterRow({ status: 'READY_TO_SEND', bodyHtml: '' }));
+    const text = (passage.searchContent as readonly string[]).join(' ');
+
+    expect(text).toContain('آماده ارسال');
+    expect(text).not.toContain('READY_TO_SEND');
+  });
+
+  it('has a display label for EVERY member of the real enum', () => {
+    for (const status of Object.values(LetterStatus)) {
+      expect(typeof letterSearchStatusLabel(status)).toBe('string');
+      expect(letterSearchStatusLabel(status).length).toBeGreaterThan(0);
+    }
+    expect(Object.values(LetterStatus)).toHaveLength(5);
+  });
+
+  it('indexes READABLE body text on passage 0, and never the markup that carried it', () => {
+    const [passage] = letterSearchProjections(
+      letterRow({ bodyHtml: '<p>جلسه فوق‌العاده هیئت مدیره</p>' })
+    );
+
+    expect(passage.searchContent).toHaveLength(5);
+    expect(passage.searchContent[4]).toBe('جلسه فوق‌العاده هیئت مدیره');
+
+    const serialized = JSON.stringify(passage);
+    expect(serialized).not.toContain('<p>');
+    expect(serialized).not.toContain('&lt;');
+  });
+
+  it('carries the script payload, the hidden content, the participants, the referral text, the send key and the raw error NOWHERE', () => {
+    const projections = letterSearchProjections(leakyRow());
+    const serialized = JSON.stringify(projections);
+
+    for (const secret of Object.values(EXCLUDED)) {
+      expect(serialized).not.toContain(secret);
+    }
+    for (const column of Object.keys(EXCLUDED)) {
+      expect(serialized).not.toContain(column);
+    }
+    // The readable sentence that shared the document with the excluded payloads IS indexed: extraction keeps
+    // content and drops policy-bearing markup, which is the whole point of the two passes.
+    expect(serialized).toContain(READABLE_BODY_SENTENCE);
+  });
+
+  it('splits a long body into one passage per window, and only passage 0 carries metadata', () => {
+    const long = Array.from(
+      { length: 400 },
+      (_, index) => `<p>بند ${index} صورت‌جلسه هیئت مدیره شرکت نمونه</p>`
+    ).join('');
+    const projections = letterSearchProjections(letterRow({ bodyHtml: long }));
+
+    expect(projections.length).toBeGreaterThan(1);
+    expect(projections[0].entityId).toBe('letter-1#0');
+
+    for (const [index, projection] of projections.entries()) {
+      expect(projection.entityId).toBe(`letter-1#${index}`);
+      expect(validateSearchProjectionRecord(projection)).toEqual({ ok: true });
+
+      const parts = projection.searchContent as readonly string[];
+      expect(parts.length).toBe(index === 0 ? 5 : 1);
+      for (const part of parts)
+        expect(part.length).toBeLessThanOrEqual(MAX_SEARCH_CONTENT_FIELD_LENGTH);
+    }
+
+    // The LAST paragraph is in the index: lexical coverage is complete, not a prefix.
+    expect(projections[projections.length - 1].searchContent.join(' ')).toContain('بند 399');
+  });
+
+  it('never lets an excluded column reach the title, the snippet or the timestamp either', () => {
+    const row = leakyRow();
+    const shown = JSON.stringify({
+      title: letterSearchTitle(row),
+      snippet: letterSearchSnippetFields(row, 0),
+      timestamp: letterSearchTimestamp(row).toISOString(),
+    });
+
+    for (const secret of Object.values(EXCLUDED)) {
+      expect(shown).not.toContain(secret);
+    }
+  });
+});
+
+describe('LetterSearchSourceService — the attachment file-name passages', () => {
+  it('adds ONE passage per attachment, AFTER the body passages, and it carries only the name', () => {
+    const row = letterRow();
+    const records = letterSearchProjections(row, [attachmentRow()]);
+
+    const bodyCount = letterBodyProjectionCount(row);
+    expect(records).toHaveLength(bodyCount + 1);
+
+    const attachmentRecord = records[records.length - 1];
+    expect(attachmentRecord.entityId).toBe(letterAttachmentPassageId(row.id, ATTACHMENT_ID));
+    // THE NAME ALONE. No subject, no number, no status: repeating the letter's metadata into an attachment
+    // passage would make the letter answerable through its attachment by a query about its subject.
+    expect(attachmentRecord.searchContent).toEqual([ATTACHMENT_NAME]);
+  });
+
+  it('mints a STABLE identity from the attachment id, never an array index', () => {
+    const row = letterRow();
+    const two = [
+      attachmentRow({ id: ATTACHMENT_ID, fileName: 'alpha.pdf' }),
+      attachmentRow({ id: ATTACHMENT_ID_2, fileName: 'beta.pdf' }),
+    ];
+
+    const forwards = letterSearchProjections(row, two).map((record) => record.entityId);
+    const backwards = letterSearchProjections(row, [...two].reverse()).map(
+      (record) => record.entityId
+    );
+
+    // The same SET of ids either way: identity is a function of the attachment, so a reordered relation can
+    // never overwrite one attachment's text with another's.
+    expect(new Set(forwards)).toEqual(new Set(backwards));
+    expect(forwards).toContain(letterAttachmentPassageId(row.id, ATTACHMENT_ID));
+    expect(forwards).toContain(letterAttachmentPassageId(row.id, ATTACHMENT_ID_2));
+  });
+
+  it('is IDEMPOTENT: re-projecting the same letter and attachments yields the same records', () => {
+    const row = letterRow();
+    const attachments = [attachmentRow()];
+
+    expect(letterSearchProjections(row, attachments)).toEqual(
+      letterSearchProjections(row, attachments)
+    );
+  });
+
+  it('puts the PARENT letter’s tenant on the attachment passage, because the attachment has none', () => {
+    const records = letterSearchProjections(letterRow({ tenantId: 'tenant-a' }), [attachmentRow()]);
+    const attachmentRecord = records[records.length - 1];
+
+    expect(attachmentRecord.tenantId).toBe('tenant-a');
+    // A tenant-less letter stays tenant-less: the projection passes the column through and never invents one.
+    const orphan = letterSearchProjections(letterRow({ tenantId: null }), [attachmentRow()]);
+    expect(orphan[orphan.length - 1].tenantId).toBeNull();
+  });
+
+  it('stamps the LETTER’s version, not a version the letter never had', () => {
+    const updatedAt = new Date('2026-06-28T09:30:00.000Z');
+    const records = letterSearchProjections(letterRow({ updatedAt }), [attachmentRow()]);
+
+    expect(records[records.length - 1].sourceUpdatedAt).toBe(updatedAt);
+  });
+
+  it('mints NO passage for a name that yields no searchable text', () => {
+    const row = letterRow();
+    const records = letterSearchProjections(row, [
+      attachmentRow({ fileName: '   ' }),
+      attachmentRow({ id: ATTACHMENT_ID_2, fileName: '' }),
+    ]);
+
+    // A blank `searchText` is refused by the database CHECK, so refusing to mint the record is what keeps the
+    // platform's "indexed" answer honest.
+    expect(records).toHaveLength(letterBodyProjectionCount(row));
+  });
+
+  it('keeps the storage key, the uploader and the file metadata OFF every record', () => {
+    // The attachment row CARRIES them, and the projection is asserted as SERIALIZED TEXT — stronger than
+    // checking the select, because a future mapper that spread the row would fail here.
+    const records = letterSearchProjections(letterRow(), [leakyAttachmentRow()]);
+    const serialized = JSON.stringify(records);
+
+    for (const secret of Object.values(ATTACHMENT_EXCLUDED)) {
+      expect(serialized).not.toContain(String(secret));
+    }
+    // ...and the passage text is still exactly the name, not the name plus a type or a byte count.
+    expect(records[records.length - 1].searchContent).toEqual([ATTACHMENT_NAME]);
+  });
+
+  it('never lets the ATTACHMENT fields of a letter row reach the projection either', () => {
+    const row = leakyRow();
+    const records = letterSearchProjections(row, [attachmentRow()]);
+
+    // `EXCLUDED.attachmentFileName` is a value on the LETTER row in this fixture. It is not a name this phase
+    // could index — names come from the attachment table — so it must appear nowhere.
+    expect(JSON.stringify(records)).not.toContain(EXCLUDED.attachmentFileName);
+  });
+
+  it('keeps a letter WITH attachments indistinguishable by shape from one without', () => {
+    const row = letterRow();
+
+    // The body family is untouched by the presence of attachments: same ids, same content, same order.
+    const without = letterSearchProjections(row);
+    const withAttachments = letterSearchProjections(row, [attachmentRow()]);
+
+    expect(withAttachments.slice(0, without.length)).toEqual(without);
+  });
+
+  it('passes the platform’s OWN projection validator for every record it mints', () => {
+    const records = letterSearchProjections(letterRow(), [
+      attachmentRow(),
+      attachmentRow({ id: ATTACHMENT_ID_2 }),
+    ]);
+
+    for (const record of records) {
+      expect(validateSearchProjectionRecord(record)).toEqual({ ok: true });
+    }
+  });
+});
+
+describe('LetterSearchSourceService — the presentation built from the authoritative row', () => {
+  it('titles a sent letter with its official number and its subject', () => {
+    expect(letterSearchTitle(letterRow())).toBe(
+      'AR-1405-00042 — مکاتبه با سازمان امور مالیاتی درباره مالیات بر ارزش افزوده'
+    );
+  });
+
+  it('titles a draft with its subject alone, because a draft carries no number', () => {
+    expect(letterSearchTitle(letterRow({ letterNumber: null }))).toBe(letterRow().subject);
+  });
+
+  it('clamps the composed title to the platform bound, and falls back to the id when there is no text', () => {
+    const long = letterSearchTitle(letterRow({ subject: 'م'.repeat(500) }));
+    expect(long.length).toBe(MAX_SEARCH_RESULT_TITLE_LENGTH);
+
+    // An empty subject cannot happen (the column is non-blank by CHECK and by DTO), and it is still
+    // handled: the platform REFUSES a blank title outright, so the id is the honest last resort.
+    expect(letterSearchTitle(letterRow({ subject: '   ', letterNumber: null }))).toBe('letter-1');
+  });
+
+  it('builds bounded snippet fields: status, category and number first, then the passage that matched', () => {
+    const fields = letterSearchSnippetFields(letterRow());
+
+    // Passage 0: the metadata FIRST (it distinguishes two letters about the same thing), then the body text
+    // the snippet may highlight.
+    expect(fields).toEqual(['ارسال شده', 'مکاتبات اداری', 'AR-1405-00042', READABLE_BODY_SENTENCE]);
+
+    // Any LATER passage leads with its own text: the snippet must show the region that matched, not a line
+    // from the beginning of the letter.
+    const longRow = letterRow({
+      bodyHtml: Array.from({ length: 200 }, (_, index) => `<p>بند ${index} گزارش</p>`).join(''),
+    });
+    const passages = letterBodyPassages(longRow);
+    expect(passages.length).toBeGreaterThan(1);
+    expect(letterSearchSnippetFields(longRow, 1)).toEqual([
+      passages[1].slice(0, MAX_SEARCH_SNIPPET_FIELD_LENGTH),
+    ]);
+
+    // A passage index the letter no longer has (a stale index row) falls back to the metadata, so the answer
+    // is never empty and never invented.
+    expect(letterSearchSnippetFields(longRow, passages.length + 5)).toEqual([
+      'ارسال شده',
+      'مکاتبات اداری',
+      'AR-1405-00042',
+    ]);
+    expect(fields.length).toBeLessThanOrEqual(MAX_SEARCH_SNIPPET_FIELDS);
+    for (const field of fields) {
+      expect(field.length).toBeLessThanOrEqual(MAX_SEARCH_SNIPPET_FIELD_LENGTH);
+    }
+    for (const field of letterSearchSnippetFields(
+      letterRow({ category: 'x'.repeat(MAX_SEARCH_CONTENT_FIELD_LENGTH + 50) })
+    )) {
+      expect(field.length).toBeLessThanOrEqual(MAX_SEARCH_CONTENT_FIELD_LENGTH);
+    }
+  });
+
+  it('shows the official letter date first, then the send instant, then the creation instant', () => {
+    expect(letterSearchTimestamp(letterRow()).toISOString()).toBe('2026-07-01T00:00:00.000Z');
+    expect(letterSearchTimestamp(letterRow({ letterDate: null })).toISOString()).toBe(
+      '2026-06-28T09:30:00.000Z'
+    );
+    expect(letterSearchTimestamp(letterRow({ letterDate: null, sentAt: null })).toISOString()).toBe(
+      '2026-06-20T07:00:00.000Z'
+    );
+  });
+});
+
+describe('LetterSearchSourceService — authorization', () => {
+  it('asks nothing when the platform has no ids for it', async () => {
+    const { adapter, prisma } = build([letterRow()]);
+
+    await expect(adapter().authorize!({ actor: actorOf(), entityIds: [] })).resolves.toEqual({
+      entries: [],
+    });
+    expect(prisma.letter.findMany).not.toHaveBeenCalled();
+  });
+
+  it('fails closed for a tenant-less actor, without reading anything', async () => {
+    const { adapter, prisma } = build([letterRow()]);
+
+    await expect(
+      adapter().authorize!({ actor: actorOf({ tenantId: null }), entityIds: ['letter-1'] })
+    ).resolves.toEqual({ entries: [] });
+    expect(prisma.letter.findMany).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the actor is not the request context subject', async () => {
+    const { adapter, prisma } = build([letterRow()], {}, 'tenant-a', 'user-other');
+
+    await expect(
+      adapter().authorize!({ actor: actorOf(), entityIds: [letterChunkEntityId('letter-1', 0)] })
+    ).resolves.toEqual({ entries: [] });
+    expect(prisma.letter.findMany).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the platform tenant disagrees with the context tenant', async () => {
+    const { adapter, prisma } = build([letterRow()], {}, 'tenant-a');
+
+    await expect(
+      adapter().authorize!({ actor: actorOf({ tenantId: 'tenant-b' }), entityIds: ['letter-1'] })
+    ).resolves.toEqual({ entries: [] });
+    expect(prisma.letter.findMany).not.toHaveBeenCalled();
+  });
+
+  it("reads ONCE, under the module's own predicate plus the trashed-row exclusion", async () => {
+    const { adapter, prisma, permissions } = build([letterRow()]);
+
+    await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [
+        letterChunkEntityId('letter-1', 0),
+        letterChunkEntityId('letter-1', 0),
+        letterChunkEntityId('letter-2', 3),
+      ],
+    });
+
+    expect(prisma.letter.findMany).toHaveBeenCalledTimes(1);
+    const call = prisma.letter.findMany.mock.calls[0][0];
+    expect(call.where).toEqual({
+      AND: [activeVisibleLetterWhere(scopeOf()), { id: { in: ['letter-1', 'letter-2'] } }],
+    });
+    // The duplicate id cost one id, not two; the trashed-row exclusion is asked of the database.
+    expect(call.where.AND[1].id.in).toHaveLength(2);
+    expect(call.where.AND[0].AND[1]).toEqual({ deletedAt: null });
+    expect(permissions.userHasPermission).toHaveBeenCalledWith(
+      'user-a',
+      Permissions.CORRESPONDENCE_MANAGE
+    );
+    expect(permissions.userHasPermission).toHaveBeenCalledWith(
+      'user-a',
+      Permissions.CORRESPONDENCE_CONFIDENTIAL_READ
+    );
+  });
+
+  it('returns an entry only for a row the database actually returned', async () => {
+    const { adapter } = build([letterRow()]);
+
+    const result = await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [
+        letterChunkEntityId('letter-1', 0),
+        letterChunkEntityId('letter-unauthorized', 0),
+      ],
+    });
+
+    expect(
+      validateSearchSourceAuthorizationResult(result, [
+        letterChunkEntityId('letter-1', 0),
+        letterChunkEntityId('letter-unauthorized', 0),
+      ])
+    ).toEqual({ ok: true });
+    expect(result.entries.map((entry) => entry.entityId)).toEqual([
+      letterChunkEntityId('letter-1', 0),
+    ]);
+    // ONE CARD PER LETTER: the entry states the entity its passage presents.
+    expect(result.entries.map((entry) => entry.aggregateEntityId)).toEqual(['letter-1']);
+    expect(result.entries[0].title).toBe(
+      'AR-1405-00042 — مکاتبه با سازمان امور مالیاتی درباره مالیات بر ارزش افزوده'
+    );
+    // Passage 0 answers with the metadata fields AND its own readable text, so the snippet can show the
+    // region that actually matched.
+    expect(result.entries[0].snippetFields).toEqual([
+      'ارسال شده',
+      'مکاتبات اداری',
+      'AR-1405-00042',
+      READABLE_BODY_SENTENCE,
+    ]);
+  });
+
+  it('answers an empty entry list when the predicate matches nothing', async () => {
+    const { adapter } = build([]);
+
+    await expect(
+      adapter().authorize!({ actor: actorOf(), entityIds: [letterChunkEntityId('letter-1', 0)] })
+    ).resolves.toEqual({ entries: [] });
+  });
+
+  it('lets a genuine read failure propagate, so the platform records it as an error', async () => {
+    const { adapter, prisma } = build([letterRow()]);
+    prisma.letter.findMany.mockRejectedValueOnce(new Error('correspondence_db down'));
+
+    await expect(
+      adapter().authorize!({ actor: actorOf(), entityIds: [letterChunkEntityId('letter-1', 0)] })
+    ).rejects.toThrow('correspondence_db down');
+  });
+
+  it('resolves the manager and confidential entitlements exactly as the HTTP path does', async () => {
+    const { adapter, permissions } = build([letterRow()], {
+      [Permissions.CORRESPONDENCE_CONFIDENTIAL_READ]: true,
+    });
+
+    await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [letterChunkEntityId('letter-1', 0)],
+    });
+
+    expect(permissions.userHasPermission).toHaveBeenCalledTimes(3);
+    expect(permissions.userHasPermission).toHaveBeenCalledWith(
+      'user-a',
+      Permissions.CORRESPONDENCE_CONFIDENTIAL_MANAGE
+    );
+  });
+});
+
+describe('LetterSearchSourceService — attachment authorization, which is NOT the letter’s', () => {
+  /**
+   * THE POINT OF THIS BLOCK, IN ONE SENTENCE: a caller who can read the LETTER and a passage that names one of
+   * its attachments is not yet an answer — the attachment's own row is re-read, and the relation it states must
+   * match the parent the passage claims.
+   *
+   * The measured domain rule (see `correspondence-attachment.service.ts`) is that attachment METADATA visibility
+   * IS the letter's own predicate — there is no narrower attachment permission anywhere in this module. That
+   * makes the second read the ONLY thing standing between a stale or forged passage and a disclosure, which is
+   * exactly why it is a separate statement here and a separate assertion below.
+   */
+  const passageOf = (letterId = 'letter-1', attachmentId = ATTACHMENT_ID) =>
+    letterAttachmentPassageId(letterId, attachmentId);
+
+  it('answers BOTH families for a visible letter and a live attachment of it, and presents the letter', async () => {
+    const { adapter, prisma } = build([letterRow()], {}, 'tenant-a', 'user-a', [attachmentRow()]);
+
+    const result = await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [letterChunkEntityId('letter-1', 0), passageOf()],
+    });
+
+    expect(
+      validateSearchSourceAuthorizationResult(result, [
+        letterChunkEntityId('letter-1', 0),
+        passageOf(),
+      ])
+    ).toEqual({ ok: true });
+    expect(result.entries.map((entry) => entry.entityId)).toEqual([
+      letterChunkEntityId('letter-1', 0),
+      passageOf(),
+    ]);
+    // ONE CARD: both passages present the LETTER, so the platform collapses them.
+    expect(result.entries.map((entry) => entry.aggregateEntityId)).toEqual([
+      'letter-1',
+      'letter-1',
+    ]);
+    // The attachment entry's snippet is the authorized NAME — the region that actually matched.
+    expect(result.entries[1].snippetFields).toEqual([ATTACHMENT_NAME]);
+    // TWO statements for the whole batch, whatever the number of passages: no N+1 on either side.
+    expect(prisma.letter.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.letterAttachment.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('REFUSES a passage whose attachment no longer exists — the letter is visible, the file is gone', async () => {
+    // THE SHARPEST CASE IN THIS FILE. The parent letter is fully visible to this actor and its body passage
+    // WOULD be answered. The attachment was detached (hard-deleted) and its passage is stale. If authorization
+    // were derived from the letter alone, this actor would be told the letter matched — through a file they can
+    // no longer see. It is not.
+    const { adapter } = build([letterRow()], {}, 'tenant-a', 'user-a', []);
+
+    const result = await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [letterChunkEntityId('letter-1', 0), passageOf()],
+    });
+
+    expect(result.entries.map((entry) => entry.entityId)).toEqual([
+      letterChunkEntityId('letter-1', 0),
+    ]);
+    expect(result.entries.some((entry) => entry.entityId === passageOf())).toBe(false);
+  });
+
+  it('REFUSES a passage that pins an attachment to a letter it is NOT attached to', async () => {
+    // A forged (or corrupted) passage id: the parent segment says `letter-1`, the attachment says `letter-2`.
+    // Answering it would repair the forgery by trusting the attacker's parent choice, so it fails closed.
+    const { adapter } = build(
+      [letterRow(), letterRow({ id: 'letter-2' })],
+      {},
+      'tenant-a',
+      'user-a',
+      [attachmentRow({ letterId: 'letter-2' })]
+    );
+
+    const result = await adapter().authorize!({ actor: actorOf(), entityIds: [passageOf()] });
+
+    expect(result.entries).toEqual([]);
+  });
+
+  it('REFUSES an attachment passage when the PARENT letter is not visible to the actor', async () => {
+    const { adapter } = build([], {}, 'tenant-a', 'user-a', [attachmentRow()]);
+
+    const result = await adapter().authorize!({ actor: actorOf(), entityIds: [passageOf()] });
+
+    expect(result.entries).toEqual([]);
+  });
+
+  it('REFUSES an attachment whose name no longer yields searchable text', async () => {
+    const { adapter } = build([letterRow()], {}, 'tenant-a', 'user-a', [
+      attachmentRow({ fileName: '   ' }),
+    ]);
+
+    const result = await adapter().authorize!({ actor: actorOf(), entityIds: [passageOf()] });
+
+    expect(result.entries).toEqual([]);
+  });
+
+  it('REFUSES an id it never minted, without inventing a parent from it', async () => {
+    const { adapter } = build([letterRow()], {}, 'tenant-a', 'user-a', [attachmentRow()]);
+
+    const result = await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: ['letter-1#a', `letter-1#a${ATTACHMENT_ID}!`, 'letter-1', ''],
+    });
+
+    expect(result.entries).toEqual([]);
+  });
+
+  it('reads the attachment side ONCE and DEDUPLICATED, however many passages name the same file', async () => {
+    const { adapter, prisma } = build([letterRow()], {}, 'tenant-a', 'user-a', [attachmentRow()]);
+
+    await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [passageOf(), passageOf(), passageOf('letter-1', ATTACHMENT_ID_2)],
+    });
+
+    expect(prisma.letterAttachment.findMany).toHaveBeenCalledTimes(1);
+    const call = prisma.letterAttachment.findMany.mock.calls[0][0];
+    expect(call.where).toEqual({ id: { in: [ATTACHMENT_ID, ATTACHMENT_ID_2] } });
+    expect(call.where.id.in).toHaveLength(2);
+  });
+
+  it('never answers an attachment id it was not asked about', async () => {
+    const { adapter } = build([letterRow()], {}, 'tenant-a', 'user-a', [
+      attachmentRow(),
+      attachmentRow({ id: ATTACHMENT_ID_2 }),
+    ]);
+
+    const result = await adapter().authorize!({ actor: actorOf(), entityIds: [passageOf()] });
+
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0].entityId).toBe(passageOf());
+  });
+
+  it('selects ONLY the three attachment columns — the storage key and the uploader are never fetched', async () => {
+    const { adapter, prisma } = build([letterRow()], {}, 'tenant-a', 'user-a', [attachmentRow()]);
+
+    await adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [passageOf(), letterChunkEntityId('letter-1', 0)],
+    });
+
+    const select = prisma.letterAttachment.findMany.mock.calls[0][0].select as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(select).sort()).toEqual(['fileName', 'id', 'letterId']);
+  });
+
+  it('lets a genuine ATTACHMENT read failure propagate, so the platform records an error', async () => {
+    // A failure is NOT "no such attachment": that would be a silent deny dressed up as an answer, and the
+    // platform would treat a wrong decision as if it were a decision.
+    const { adapter, prisma } = build([letterRow()], {}, 'tenant-a', 'user-a', [attachmentRow()]);
+    prisma.letterAttachment.findMany.mockRejectedValueOnce(new Error('attachment read failed'));
+
+    await expect(
+      adapter().authorize!({ actor: actorOf(), entityIds: [passageOf()] })
+    ).rejects.toThrow('attachment read failed');
+  });
+});
+
+describe('the shared predicate the adapter and the HTTP pages both evaluate', () => {
+  it('stays tenant-scoped and participant-based for an ordinary caller', () => {
+    expect(visibleLetterWhere(scopeOf())).toEqual({
+      tenantId: 'tenant-a',
+      OR: [
+        { senderId: 'user-a' },
+        { recipients: { some: { userId: 'user-a' } } },
+        { referrals: { some: { toUserId: 'user-a' } } },
+      ],
+    });
+  });
+
+  it('extends a manager to tenant-wide ORDINARY letters only', () => {
+    const where = visibleLetterWhere(scopeOf({ canManage: true }));
+    const branches = (where as { OR: Array<Record<string, unknown>> }).OR;
+
+    expect(branches[branches.length - 1]).toEqual({ classification: { in: ['NORMAL'] } });
+  });
+
+  it('opens confidential letters to a manager only WITH the confidential.read entitlement', () => {
+    const where = visibleLetterWhere(scopeOf({ canManage: true, canReadConfidential: true }));
+    const branches = (where as { OR: Array<Record<string, unknown>> }).OR;
+
+    expect(branches[branches.length - 1]).toEqual({
+      classification: { in: ['NORMAL', 'CONFIDENTIAL', 'SECRET'] },
+    });
+  });
+
+  it('is the SAME predicate the HTTP path uses, with only the trash exclusion added', () => {
+    const scope = scopeOf({ canManage: true });
+
+    expect(activeVisibleLetterWhere(scope)).toEqual({
+      AND: [visibleLetterWhere(scope), { deletedAt: null }],
+    });
+  });
+});
+
+describe('LetterSearchSourceService — the projection lifecycle', () => {
+  it('re-reads the authoritative row and pushes its PASSAGE records', async () => {
+    const { service, project, prisma } = build([letterRow()]);
+
+    await service.refresh('tenant-a', 'letter-1');
+
+    expect(prisma.letter.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['letter-1'] }, tenantId: 'tenant-a', deletedAt: null },
+      select: expect.any(Object),
+    });
+    expect(project).toHaveBeenCalledTimes(1);
+    expect(project.mock.calls[0][0]).toEqual(letterSearchProjections(letterRow()));
+  });
+
+  it('re-projects the SAME id onto the same record — repeated events are idempotent by identity', async () => {
+    const { service, project } = build([letterRow()]);
+
+    await service.refresh('tenant-a', 'letter-1');
+    await service.refresh('tenant-a', 'letter-1');
+    await service.refresh('tenant-a', 'letter-1');
+
+    expect(project).toHaveBeenCalledTimes(3);
+    for (const call of project.mock.calls) {
+      expect(call[0]).toHaveLength(1);
+      expect(call[0][0].entityId).toBe(letterChunkEntityId('letter-1', 0));
+    }
+  });
+
+  it('de-duplicates ids and chunks a bulk refresh by the platform projection bound', async () => {
+    const many = Array.from({ length: MAX_SEARCH_PROJECTION_BATCH + 5 }, (_, index) =>
+      letterRow({ id: `letter-${index}` })
+    );
+    const { service, project, prisma } = build(many);
+    prisma.letter.findMany.mockImplementation(async ({ where }: never) => {
+      const ids = (where as { id: { in: string[] } }).id.in;
+      return many.filter((row) => ids.includes(row.id));
+    });
+
+    await service.refreshMany('tenant-a', [
+      ...many.map((row) => row.id),
+      ...many.map((row) => row.id),
+    ]);
+
+    expect(prisma.letter.findMany).toHaveBeenCalledTimes(2);
+    expect(prisma.letter.findMany.mock.calls[0][0].where.id.in).toHaveLength(
+      MAX_SEARCH_PROJECTION_BATCH
+    );
+    expect(prisma.letter.findMany.mock.calls[1][0].where.id.in).toHaveLength(5);
+    expect(project).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips a row that is not there (another tenant, or already trashed) and says so', async () => {
+    const { service, project } = build([]);
+
+    await service.refresh('tenant-a', 'letter-elsewhere');
+
+    expect(project).not.toHaveBeenCalled();
+  });
+
+  it('never throws when the projection is refused, and reports the refusal', async () => {
+    const { service, project } = build([letterRow()]);
+    project.mockResolvedValueOnce({ status: 'rejected', code: 'PROJECTION_SHAPE_INVALID' });
+
+    await expect(service.refresh('tenant-a', 'letter-1')).resolves.toBeUndefined();
+  });
+
+  it('never throws when the read itself fails', async () => {
+    const { service, prisma } = build([letterRow()]);
+    prisma.letter.findMany.mockRejectedValueOnce(new Error('connection reset'));
+
+    await expect(service.refreshMany('tenant-a', ['letter-1'])).resolves.toBeUndefined();
+  });
+
+  it('withdraws a projection on soft delete, and a failed withdrawal is not a thrown failure', async () => {
+    const { service, remove } = build([letterRow()]);
+    remove.mockResolvedValueOnce({ status: 'rejected', code: 'PROJECTION_BATCH_INVALID' });
+
+    await expect(service.discard(['letter-1', 'letter-1'])).resolves.toBeUndefined();
+    // EVERY possible passage id, in one platform-sized call: the adapter cannot see the index, so it names
+    // the whole range and lets the idempotent delete prune.
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove.mock.calls[0][0]).toEqual(letterChunkRemovalIds('letter-1'));
+  });
+});
+
+describe('LetterSearchSourceService — the attachment lifecycle', () => {
+  it('projects the attachment passages on a refresh, from the authoritative rows it re-reads', async () => {
+    const { service, project, prisma } = build([letterRow()], {}, 'tenant-a', 'user-a', [
+      attachmentRow(),
+    ]);
+
+    await service.refresh('tenant-a', 'letter-1');
+
+    // ONE attachment statement for the whole letter batch — the projection path never reads a relation per row.
+    expect(prisma.letterAttachment.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.letterAttachment.findMany.mock.calls[0][0].where).toEqual({
+      letterId: { in: ['letter-1'] },
+    });
+    expect(project.mock.calls[0][0]).toEqual(
+      letterSearchProjections(letterRow(), [attachmentRow()])
+    );
+  });
+
+  it('leaves a letter with NO attachments projecting exactly what it did before this phase', async () => {
+    const { service, project } = build([letterRow()]);
+
+    await service.refresh('tenant-a', 'letter-1');
+
+    expect(project.mock.calls[0][0]).toEqual(letterSearchProjections(letterRow()));
+  });
+
+  it('withdraws the letter’s CURRENT attachment passages alongside the body range on soft delete', async () => {
+    const { service, remove } = build([letterRow()], {}, 'tenant-a', 'user-a', [
+      attachmentRow(),
+      attachmentRow({ id: ATTACHMENT_ID_2 }),
+    ]);
+
+    await service.discard(['letter-1']);
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove.mock.calls[0][0]).toEqual([
+      ...letterChunkRemovalIds('letter-1'),
+      letterAttachmentPassageId('letter-1', ATTACHMENT_ID),
+      letterAttachmentPassageId('letter-1', ATTACHMENT_ID_2),
+    ]);
+  });
+
+  it('still withdraws the BODY range when the attachment read fails — a soft delete must not fail', async () => {
+    const { service, remove, prisma } = build([letterRow()], {}, 'tenant-a', 'user-a', [
+      attachmentRow(),
+    ]);
+    prisma.letterAttachment.findMany.mockRejectedValueOnce(new Error('attachment read failed'));
+
+    await expect(service.discard(['letter-1'])).resolves.toBeUndefined();
+    expect(remove.mock.calls[0][0]).toEqual(letterChunkRemovalIds('letter-1'));
+  });
+
+  it('withdraws ONE attachment passage on detach, naming exactly that id', async () => {
+    const { service, remove } = build([letterRow()]);
+
+    await service.withdrawAttachmentPassages('letter-1', [ATTACHMENT_ID]);
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove.mock.calls[0][0]).toEqual([letterAttachmentPassageId('letter-1', ATTACHMENT_ID)]);
+  });
+
+  it('is a no-op for detach with nothing to withdraw, and repeats harmlessly', async () => {
+    const { service, remove } = build([letterRow()]);
+
+    await service.withdrawAttachmentPassages('letter-1', []);
+    await service.withdrawAttachmentPassages('', [ATTACHMENT_ID]);
+    expect(remove).not.toHaveBeenCalled();
+
+    // Twice with the same id: the platform delete is idempotent, so the second call is inert by identity.
+    await service.withdrawAttachmentPassages('letter-1', [ATTACHMENT_ID]);
+    await service.withdrawAttachmentPassages('letter-1', [ATTACHMENT_ID]);
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(remove.mock.calls[0][0]).toEqual(remove.mock.calls[1][0]);
+  });
+
+  it('never throws when the detach withdrawal is refused', async () => {
+    const { service, remove } = build([letterRow()]);
+    remove.mockResolvedValueOnce({ status: 'rejected', code: 'PROJECTION_BATCH_INVALID' });
+
+    await expect(
+      service.withdrawAttachmentPassages('letter-1', [ATTACHMENT_ID])
+    ).resolves.toBeUndefined();
+  });
+
+  it('PRUNES only the body tail after a projection — never a live attachment passage', async () => {
+    const { service, project, remove } = build([letterRow()], {}, 'tenant-a', 'user-a', [
+      attachmentRow(),
+    ]);
+
+    await service.refresh('tenant-a', 'letter-1');
+
+    // The projection succeeded, so the tail of the BODY range is pruned (a body that shrank cannot leave a
+    // stale passage). A prune by PREFIX would delete the live attachment passage in the same namespace, which
+    // is the mistake this assertion exists to catch.
+    expect(project).toHaveBeenCalled();
+    const pruned = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    expect(pruned.length).toBeGreaterThan(0);
+    expect(pruned.some((id) => id.includes('#a'))).toBe(false);
+  });
+
+  it('counts ATTACHMENT passages in the backfill dry run, and writes none of them', async () => {
+    const { service, project } = build([letterRow()], {}, 'tenant-a', 'user-a', [attachmentRow()]);
+
+    const result = await service.backfill({ dryRun: true });
+
+    expect(project).not.toHaveBeenCalled();
+    expect(result.letters).toBe(1);
+    expect(result.passages).toBe(letterBodyProjectionCount(letterRow()) + 1);
+  });
+
+  it('projects the attachment passages in a real backfill, through the same mapper', async () => {
+    const { service, project } = build([letterRow()], {}, 'tenant-a', 'user-a', [attachmentRow()]);
+
+    const result = await service.backfill({});
+
+    expect(project).toHaveBeenCalledTimes(1);
+    expect(project.mock.calls[0][0]).toEqual(
+      letterSearchProjections(letterRow(), [attachmentRow()])
+    );
+    expect(result.passages).toBe(letterBodyProjectionCount(letterRow()) + 1);
+  });
+
+  it('does not lose the BODY projection when the attachment read fails during a projection', async () => {
+    const { service, project, prisma } = build([letterRow()], {}, 'tenant-a', 'user-a', [
+      attachmentRow(),
+    ]);
+    prisma.letterAttachment.findMany.mockRejectedValueOnce(new Error('attachment read failed'));
+
+    await service.refresh('tenant-a', 'letter-1');
+
+    // Exactly the pre-phase projection: the letter is still findable by its own text.
+    expect(project.mock.calls[0][0]).toEqual(letterSearchProjections(letterRow()));
+  });
+});
+
+describe('the letter-number format the platform extracts', () => {
+  const formatsOf = (query: string) =>
+    extractQueryIdentifiers(query).map((identifier) => identifier.format);
+
+  it('recognises the exact official number of this module', () => {
+    expect(extractQueryIdentifiers('AR-1405-00042')).toEqual([
+      {
+        format: 'correspondence-letter-number',
+        canonical: 'AR-1405-00042',
+        normalizedPhrase: 'ar 1405 00042',
+      },
+    ]);
+  });
+
+  it('finds the number even when a human wraps it in the words for it', () => {
+    expect(formatsOf('نامه شماره AR-1405-00042')).toEqual(['correspondence-letter-number']);
+    expect(formatsOf('letter number AR-1405-00042')).toEqual(['correspondence-letter-number']);
+    expect(formatsOf('AR-1405-00042 وارده')).toEqual(['correspondence-letter-number']);
+  });
+
+  it('folds Persian digits and the separator spellings the contract admits', () => {
+    expect(extractQueryIdentifiers('AR-۱۴۰۵-۰۰۰۴۲').map((id) => id.canonical)).toEqual([
+      'AR-1405-00042',
+    ]);
+    expect(extractQueryIdentifiers('AR.1405.00042').map((id) => id.canonical)).toEqual([
+      'AR-1405-00042',
+    ]);
+  });
+
+  it('is NEVER read as an HR code, which its shape also satisfies', () => {
+    // Before this phase `AR-1405-00042` matched `HR_CODE_PATTERN` and was extracted as `hr-code`, which
+    // is a claim about HR's rows: a letter-number query silently constrained HR's namespaces.
+    expect(formatsOf('AR-1405-00042')).not.toContain('hr-code');
+    expect(formatsOf('AR-1405-00042')).not.toContain('ticket-tracking-number');
+  });
+
+  it('leaves the other two formats exactly as they were', () => {
+    expect(formatsOf('E-1042')).toEqual(['hr-code']);
+    expect(formatsOf('کد پرسنلی E-1042')).toEqual(['hr-code']);
+    expect(formatsOf('TK-ABCDEFGHJK')).toEqual(['ticket-tracking-number']);
+    expect(formatsOf('1042')).toEqual([]);
+    expect(formatsOf('annual')).toEqual([]);
+  });
+
+  it('does NOT invent an identifier out of a partial or near-miss value', () => {
+    for (const nearMiss of [
+      'AR-1405',
+      'AR-1405-0042',
+      'AR-1405-000421',
+      'AR-01405-00042',
+      '1405-00042',
+      'AR140500042',
+    ]) {
+      expect(formatsOf(nearMiss)).not.toContain('correspondence-letter-number');
+    }
+  });
+
+  it('recognises a number that exists nowhere, which is what lets the constraint suppress neighbours', () => {
+    expect(formatsOf('AR-1405-99999')).toEqual(['correspondence-letter-number']);
+  });
+});
+
+describe('LetterSearchSourceService — the lifecycle wiring', () => {
+  const moduleSource = readFileSync(join(__dirname, 'correspondence.module.ts'), 'utf8');
+  const serviceSource = readFileSync(join(__dirname, 'correspondence.service.ts'), 'utf8');
+  const attachmentSource = readFileSync(
+    join(__dirname, 'correspondence-attachment.service.ts'),
+    'utf8'
+  );
+
+  it('provides the source exactly once and never exports it', () => {
+    expect(moduleSource.match(/^\s{4}LetterSearchSourceService,$/gm) ?? []).toHaveLength(1);
+    expect(moduleSource).toContain(
+      "import { LetterSearchSourceService } from './letter-search-source.service';"
+    );
+    expect(moduleSource).not.toContain('exports: [\n    LetterSearchSourceService');
+  });
+
+  it("imports ONLY the platform's search-source seam, never the search capability", () => {
+    expect(moduleSource.match(/^\s{4}PlatformSearchSourceModule,$/gm) ?? []).toHaveLength(1);
+    expect(moduleSource).toContain(
+      "import { PlatformSearchSourceModule } from '../../platform/search-source/platform-search-source.module';"
+    );
+    expect(moduleSource).not.toContain("from '../../search/");
+  });
+
+  it('pushes a projection from every lifecycle event that changes a projected field', () => {
+    // create, update, workflow transition, send, restore — five refresh CALL sites, plus the one
+    // helper that defines them, plus the single withdrawal site on soft delete. A missing call site is
+    // a letter that silently stops being findable.
+    expect(serviceSource.match(/this\.refreshLetterProjection\(/g) ?? []).toHaveLength(5);
+    expect(serviceSource.match(/this\.discardLetterProjection\(/g) ?? []).toHaveLength(1);
+    expect(serviceSource.match(/private async refreshLetterProjection\(/g) ?? []).toHaveLength(1);
+    expect(serviceSource.match(/private async discardLetterProjection\(/g) ?? []).toHaveLength(1);
+  });
+
+  it('injects the source OPTIONALLY, so a composition without the index still boots', () => {
+    expect(serviceSource).toContain(
+      '@Optional() private readonly letterSearch?: LetterSearchSourceService'
+    );
+  });
+
+  it('hooks the ATTACHMENT lifecycle too, because an attachment is not always a letter event', () => {
+    // Two call sites (upload → refresh, detach → withdraw) and the two helpers that define them. A missing
+    // site is either a file the caller can see but cannot find, or a passage for a file that is gone.
+    expect(attachmentSource.match(/this\.refreshLetterSearch\(/g) ?? []).toHaveLength(1);
+    expect(attachmentSource.match(/this\.withdrawAttachmentSearch\(/g) ?? []).toHaveLength(1);
+    expect(attachmentSource.match(/private async refreshLetterSearch\(/g) ?? []).toHaveLength(1);
+    expect(attachmentSource.match(/private async withdrawAttachmentSearch\(/g) ?? []).toHaveLength(
+      1
+    );
+    // ...and the source is injected the same OPTIONAL way, so the service still boots without an index.
+    expect(attachmentSource).toContain(
+      '@Optional() private readonly letterSearch?: LetterSearchSourceService'
+    );
+    // A TEMPORARY upload has no parent letter, so it must never be projected by this hook.
+    expect(attachmentSource).not.toContain('letterTempAttachment.findMany');
+  });
+
+  it('never lets the attachment service reach for an index of its own', () => {
+    // The service pushes lifecycle events; the source owns the projection. A Core/SearchDocument reference here
+    // would be a second writer into the platform's namespace.
+    expect(attachmentSource).not.toContain('SearchDocument');
+    expect(attachmentSource).not.toContain('PrismaService from');
+    expect(attachmentSource).not.toContain("from '../../search/");
+  });
+
+  it('shares ONE access predicate with the HTTP path — the rule is imported, never re-typed', () => {
+    const visibility = readFileSync(join(__dirname, 'correspondence-visibility.ts'), 'utf8');
+
+    expect(serviceSource).toContain('return letterVisibilityWhere(scope);');
+    expect(visibility).toContain('export function activeVisibleLetterWhere');
+    // The predicate itself is defined EXACTLY once in the module.
+    expect(visibility.match(/senderId: scope\.userId/g) ?? []).toHaveLength(1);
+  });
+});

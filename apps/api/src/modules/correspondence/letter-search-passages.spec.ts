@@ -1,0 +1,164 @@
+import {
+  letterAttachmentPassageId,
+  letterAttachmentPassageIds,
+  letterChunkEntityId,
+  letterChunkRemovalIds,
+  parseLetterAttachmentPassageId,
+  parseLetterChunkEntityId,
+  parseLetterPassageId,
+  MAX_LETTER_SEARCH_CHUNKS,
+} from './letter-search-passages';
+import { MAX_SEARCH_ENTITY_ID_LENGTH } from '../../platform/search-source/search-source.contract';
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-3 — PASSAGE IDENTITY, BOTH FAMILIES, INCLUDING THE MALFORMED ONES.
+ *
+ * WHY THIS FILE EXISTS AT ALL. Passage identity used to be pinned only through the adapter's own suite, and
+ * this phase makes the id space TWO-FAMILIED. An id is now the thing that decides three separate questions —
+ * which letter is re-read for authorization, which attachment row must also exist, and which row a DELETE
+ * names — so a parse that is merely "usually right" fails in three different ways at once: an authorization
+ * answered about the wrong entity, a stale passage that cannot be withdrawn, or a live passage deleted by
+ * mistake.
+ *
+ * WHAT IT PINS
+ *   1. the id a body passage has is UNCHANGED, so no row minted by phases 1 and 2 is orphaned by this phase;
+ *   2. the two families are DISJOINT IN BOTH DIRECTIONS, by alphabet rather than by length;
+ *   3. every malformed shape is `null` — never a partially-trusted id, and never a "best effort" parent.
+ *
+ * WHAT IT DOES NOT PIN: that a row reaches `SearchDocument`, that authorization consults the attachment, or
+ * that real PostgreSQL retrieval finds a file name. Those are the adapter suite's and the HTTP E2E suite's.
+ */
+describe('letter search passage identity', () => {
+  const LETTER = '2f9d3a1c-6b4e-4f1a-9a2b-7c8d9e0f1a2b';
+  const ATTACHMENT = '8c1f0d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
+
+  describe('the body family — unchanged by this phase', () => {
+    it('mints `${letterId}#${index}` and reads it back', () => {
+      expect(letterChunkEntityId(LETTER, 0)).toBe(`${LETTER}#0`);
+      expect(letterChunkEntityId(LETTER, 7)).toBe(`${LETTER}#7`);
+      expect(parseLetterChunkEntityId(`${LETTER}#7`)).toEqual({ letterId: LETTER, chunkIndex: 7 });
+    });
+
+    it('names every passage a letter could have, so a shrinking body cannot leave a tail behind', () => {
+      const ids = letterChunkRemovalIds(LETTER);
+
+      expect(ids).toHaveLength(MAX_LETTER_SEARCH_CHUNKS);
+      expect(ids[0]).toBe(`${LETTER}#0`);
+      expect(ids[ids.length - 1]).toBe(`${LETTER}#${MAX_LETTER_SEARCH_CHUNKS - 1}`);
+      // The whole range round-trips, so `discard` can always name what `project` could have written.
+      for (const id of ids) expect(parseLetterChunkEntityId(id)).not.toBeNull();
+    });
+
+    it('refuses an index at or beyond the ceiling, and anything that is not a small index', () => {
+      expect(parseLetterChunkEntityId(`${LETTER}#${MAX_LETTER_SEARCH_CHUNKS}`)).toBeNull();
+      expect(parseLetterChunkEntityId(`${LETTER}#999`)).toBeNull();
+      expect(parseLetterChunkEntityId(`${LETTER}#0001`)).toBeNull();
+      expect(parseLetterChunkEntityId(`${LETTER}#-1`)).toBeNull();
+      expect(parseLetterChunkEntityId(`${LETTER}#1a`)).toBeNull();
+    });
+  });
+
+  describe('the attachment family', () => {
+    it('mints `${letterId}#a${attachmentId}` and reads it back', () => {
+      const id = letterAttachmentPassageId(LETTER, ATTACHMENT);
+
+      expect(id).toBe(`${LETTER}#a${ATTACHMENT}`);
+      expect(parseLetterAttachmentPassageId(id)).toEqual({
+        letterId: LETTER,
+        attachmentId: ATTACHMENT,
+      });
+    });
+
+    it('is DISJOINT from the body family in BOTH directions', () => {
+      // A body id is never an attachment id...
+      expect(parseLetterAttachmentPassageId(`${LETTER}#0`)).toBeNull();
+      expect(parseLetterAttachmentPassageId(`${LETTER}#119`)).toBeNull();
+      // ...and an attachment id is never a body id, EVEN WHEN its selector is all digits, which is the case a
+      // length check would get wrong and the `a` marker gets right.
+      expect(parseLetterChunkEntityId(`${LETTER}#a12`)).toBeNull();
+      expect(parseLetterChunkEntityId(`${LETTER}#a${ATTACHMENT}`)).toBeNull();
+    });
+
+    it('carries the attachment id UNCHANGED, so the passage maps back to the authoritative row', () => {
+      // Hyphens and hexadecimal both survive; nothing is lower-cased, trimmed or interpreted.
+      const mixed = 'A1b2-C3d4-E5f6-7890-1234567890ab';
+
+      expect(parseLetterAttachmentPassageId(letterAttachmentPassageId(LETTER, mixed))).toEqual({
+        letterId: LETTER,
+        attachmentId: mixed,
+      });
+    });
+
+    it('is STABLE across re-indexing — the same pair always mints the same id', () => {
+      expect(letterAttachmentPassageId(LETTER, ATTACHMENT)).toBe(
+        letterAttachmentPassageId(LETTER, ATTACHMENT)
+      );
+      // ...and an id is determined by the PAIR, so two attachments cannot collide...
+      expect(letterAttachmentPassageId(LETTER, ATTACHMENT)).not.toBe(
+        letterAttachmentPassageId(LETTER, `${ATTACHMENT}x`)
+      );
+      // ...nor can one attachment on two letters.
+      expect(letterAttachmentPassageId(LETTER, ATTACHMENT)).not.toBe(
+        letterAttachmentPassageId(`${LETTER}x`, ATTACHMENT)
+      );
+    });
+
+    it('builds one passage per attachment, in the caller order, skipping empty ids', () => {
+      expect(letterAttachmentPassageIds(LETTER, [ATTACHMENT, '', 'b2'])).toEqual([
+        `${LETTER}#a${ATTACHMENT}`,
+        `${LETTER}#ab2`,
+      ]);
+      expect(letterAttachmentPassageIds(LETTER, [])).toEqual([]);
+    });
+  });
+
+  describe('the union parser, and every malformed shape it must refuse', () => {
+    it('classifies each family and echoes the owner', () => {
+      expect(parseLetterPassageId(`${LETTER}#3`)).toEqual({
+        kind: 'BODY',
+        letterId: LETTER,
+        chunkIndex: 3,
+      });
+      expect(parseLetterPassageId(`${LETTER}#a${ATTACHMENT}`)).toEqual({
+        kind: 'ATTACHMENT',
+        letterId: LETTER,
+        attachmentId: ATTACHMENT,
+      });
+    });
+
+    it.each([
+      ['empty', ''],
+      ['no separator', LETTER],
+      ['empty selector', `${LETTER}#`],
+      ['leading separator', `#${ATTACHMENT}`],
+      ['bare letter id and marker', `${LETTER}#a`],
+      ['unknown kind letter', `${LETTER}#b${ATTACHMENT}`],
+      ['unknown kind symbol', `${LETTER}#:${ATTACHMENT}`],
+      ['selector with punctuation', `${LETTER}#a${ATTACHMENT}!`],
+      ['selector with a space', `${LETTER}#a${ATTACHMENT} x`],
+      ['selector with a second separator', `${LETTER}#a#${ATTACHMENT}`],
+      ['selector past its bound', `${LETTER}#a${'x'.repeat(65)}`],
+      ['control character in the owner', `${LETTER}\u0007#a${ATTACHMENT}`],
+      ['whitespace in the owner', `two words#a${ATTACHMENT}`],
+      ['tab in the owner', `\t${LETTER}#a${ATTACHMENT}`],
+      ['a second separator in the owner', `a#b#a${ATTACHMENT}`],
+      ['owner past the platform entity bound', `${'L'.repeat(129)}#a${ATTACHMENT}`],
+    ])('refuses a malformed id: %s', (_label, entityId) => {
+      expect(parseLetterPassageId(entityId)).toBeNull();
+      expect(parseLetterAttachmentPassageId(entityId)).toBeNull();
+    });
+
+    it('mints an id the real domain always fits inside the platform bound', () => {
+      // The SHAPE this module actually mints: a UUID letter and a UUID attachment — 36 + 1 + 1 + 36 = 74,
+      // comfortably inside the platform's 128-character row bound, so the bound is headroom and not a design
+      // limit. The over-long synthetic ids the case table above exercises are REFUSED by the parser rather than
+      // truncated to fit, which is the fail-closed direction.
+      const real = letterAttachmentPassageId(LETTER, ATTACHMENT);
+
+      expect(real).toHaveLength(74);
+      expect(real.length).toBeLessThanOrEqual(MAX_SEARCH_ENTITY_ID_LENGTH);
+      expect(parseLetterAttachmentPassageId(real)).not.toBeNull();
+      expect(parseLetterAttachmentPassageId(`${'L'.repeat(120)}#a${'A'.repeat(64)}`)).toBeNull();
+    });
+  });
+});
