@@ -177,3 +177,110 @@ describe('CorrespondenceService.deleteDraft — Phase B trash wiring', () => {
     expect(logError).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-3B: the FIFTH refresh integration point, asserted as BEHAVIOUR
+ * rather than as an occurrence count in the source text.
+ *
+ * A restore is the one lifecycle event that has to bring back a whole letter — metadata, every body
+ * passage and every eligible attachment file name — after the projection was withdrawn. The owner's
+ * deletion must therefore be answered by a re-projection of the SAME stable identity, under the
+ * letter's own tenant, and a restore the database REFUSED must project nothing at all.
+ */
+describe('CorrespondenceService.onModuleInit — the restore refresh', () => {
+  const prisma = {
+    letter: { findMany: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
+  };
+  const handlers = { register: jest.fn() };
+  const refresh = jest.fn();
+  const discard = jest.fn();
+
+  const service = new CorrespondenceService(
+    prisma as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    undefined,
+    undefined,
+    undefined,
+    handlers as never,
+    { refresh, discard } as never
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    refresh.mockResolvedValue(undefined);
+    prisma.letter.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('registers the Letter handler for CORRESPONDENCE_DRAFT exactly once per init', () => {
+    service.onModuleInit();
+    service.onModuleInit();
+
+    expect(handlers.register).toHaveBeenCalledTimes(2);
+    expect(handlers.register.mock.calls.map(([type]) => type)).toEqual([
+      'CORRESPONDENCE_DRAFT',
+      'CORRESPONDENCE_DRAFT',
+    ]);
+    const [handler] = handlers.register.mock.calls[0].slice(1);
+    expect(typeof handler.restore).toBe('function');
+    expect(typeof handler.preview).toBe('function');
+    expect(typeof handler.listTrashed).toBe('function');
+  });
+
+  it('re-projects the whole letter after a successful restore, under its own tenant', async () => {
+    service.onModuleInit();
+    const handler = handlers.register.mock.calls[0][1];
+
+    await handler.restore({ userId: USER, tenantId: TENANT }, 'letter-restored');
+
+    // ONE call, the SAME id, the letter's OWN tenant: the source re-reads the row and rebuilds
+    // every passage family from current authoritative state (never from the trash snapshot).
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith(TENANT, 'letter-restored');
+    // A restore must never withdraw anything.
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('projects nothing when the database refused the restore', async () => {
+    service.onModuleInit();
+    prisma.letter.updateMany.mockResolvedValue({ count: 0 });
+    const handler = handlers.register.mock.calls[0][1];
+
+    await expect(
+      handler.restore({ userId: USER, tenantId: TENANT }, 'letter-gone')
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('scopes the restore to the actor’s tenant and sender, and to a row that is still trashed', async () => {
+    service.onModuleInit();
+    const handler = handlers.register.mock.calls[0][1];
+
+    await handler.restore({ userId: USER, tenantId: TENANT }, 'letter-restored');
+
+    expect(prisma.letter.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'letter-restored',
+        deletedAt: { not: null },
+        senderId: USER,
+        tenantId: TENANT,
+      },
+      data: { deletedAt: null },
+    });
+  });
+
+  it('lets the database failure of a restore propagate so the TrashItem is kept for a retry', async () => {
+    service.onModuleInit();
+    const failure = new Error('correspondence_db unavailable');
+    prisma.letter.updateMany.mockRejectedValueOnce(failure);
+    const handler = handlers.register.mock.calls[0][1];
+
+    await expect(
+      handler.restore({ userId: USER, tenantId: TENANT }, 'letter-restored')
+    ).rejects.toBe(failure);
+
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});

@@ -4,11 +4,14 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { LetterStatus, Prisma } from '../../generated/correspondence-client';
 import { CorrespondencePrismaService } from './database/correspondence-prisma.service';
+import { TrashService } from '../../trash/trash.service';
+import { TRASH_HANDLERS } from '../../trash/trash-handler.contract';
 import { RequestContextService } from '../../common/request-context.service';
 import { AuditService } from '../../common/audit.service';
 import { NotificationService } from '../../notifications/notification.service';
@@ -424,6 +427,19 @@ export function buildRecipientPlan(
 
 @Injectable()
 export class CorrespondenceService {
+  private readonly logger = new Logger(CorrespondenceService.name);
+
+  private trashErrorDetails(error: unknown) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+    return {
+      type: error instanceof Error ? 'Error' : typeof error,
+      code:
+        typeof code === 'string' && /^(P\d{4}|ECONNREFUSED|ECONNRESET|ETIMEDOUT)$/.test(code)
+          ? code
+          : 'UNCLASSIFIED',
+    };
+  }
+
   constructor(
     private readonly prisma: CorrespondencePrismaService,
     /**
@@ -435,6 +451,12 @@ export class CorrespondenceService {
     private readonly numbers: LetterNumberService,
     @Optional() private readonly notifications?: NotificationService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly trash?: TrashService,
+    @Optional()
+    @Inject(TRASH_HANDLERS)
+    private readonly trashHandlers?: {
+      register(t: string, h: import('../../trash/trash-handler.contract').TrashHandler): void;
+    },
     /**
      * PHASE SEARCH-CORRESPONDENCE-1: this module's Global Search source, injected OPTIONALLY so a
      * process that composes Correspondence without the platform search seam (a unit spec, or a worker
@@ -447,6 +469,77 @@ export class CorrespondenceService {
      */
     @Optional() private readonly letterSearch?: LetterSearchSourceService
   ) {}
+
+  /**
+   * PHASE 4 / SEARCH-CORRESPONDENCE-3B: the module registers its OWN Trash handler at init, through
+   * the platform's `TRASH_HANDLERS` registry — the same inversion the inbox-source registry uses, so
+   * `TrashService` never imports this module and there is no cycle. Registration is a `Map.set` on the
+   * shared token, so a second import of this module cannot create a second handler and the type is
+   * resolved to exactly one implementation.
+   *
+   * The handler is the ONLY place a trashed letter is brought back, and it does three things in the
+   * order the cross-database failure model requires: clear `deletedAt` under the OWNER's tenant
+   * (the authoritative state moves first), re-project the WHOLE letter, and only then let
+   * `TrashService` delete the card. A restore the database refused (count 0) projects nothing and
+   * throws, so a failed restore leaves the trash card exactly where it was for a retry.
+   */
+  onModuleInit() {
+    this.trashHandlers?.register('CORRESPONDENCE_DRAFT', {
+      listTrashed: async (limit) => {
+        const rows = await this.prisma.letter.findMany({
+          where: { deletedAt: { not: null } },
+          orderBy: { deletedAt: 'asc' },
+          take: limit,
+          select: { id: true, tenantId: true, senderId: true, subject: true },
+        });
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: r.tenantId,
+          deletedById: r.senderId ?? null,
+          title: r.subject,
+        }));
+      },
+      restore: async (actor, id) => {
+        const restored = await this.prisma.letter.updateMany({
+          where: { id, deletedAt: { not: null }, senderId: actor.userId, tenantId: actor.tenantId },
+          data: { deletedAt: null },
+        });
+
+        // PHASE SEARCH-CORRESPONDENCE-1: a RESTORED draft becomes searchable again for its own sender.
+        // The re-projection re-reads the row, so a restore that changed nothing visible is still a
+        // fresh, correct projection; a restore the database REFUSED (count 0) projects nothing, which
+        // is why the refresh is guarded on the count and runs BEFORE the refusal is thrown. The refresh
+        // rebuilds the WHOLE current passage set — metadata, every body passage and every eligible
+        // attachment file name — from authoritative rows, never from the trash snapshot.
+        if (restored.count === 1 && actor.tenantId) {
+          await this.refreshLetterProjection(actor.tenantId, id);
+        }
+        if (restored.count === 0) throw new NotFoundException('پیش‌نویس دیگر قابل بازیابی نیست.');
+      },
+      preview: async (actor, id) => {
+        const letter = await this.prisma.letter.findFirst({
+          where: { id, deletedAt: { not: null }, senderId: actor.userId, tenantId: actor.tenantId },
+          select: {
+            subject: true,
+            bodyHtml: true,
+            category: true,
+            urgency: true,
+            letterDate: true,
+            createdAt: true,
+          },
+        });
+        if (!letter) throw new NotFoundException('پیش‌نویس دیگر قابل مشاهده نیست.');
+        return {
+          subject: letter.subject,
+          bodyHtml: letter.bodyHtml,
+          category: letter.category,
+          urgency: letter.urgency,
+          letterDate: letter.letterDate,
+          createdAt: letter.createdAt,
+        };
+      },
+    });
+  }
 
   /**
    * PHASE SEARCH-CORRESPONDENCE-1: the ONE lifecycle hook into Global Search.
@@ -466,11 +559,11 @@ export class CorrespondenceService {
   }
 
   /**
-   * PHASE SEARCH-CORRESPONDENCE-1: withdraws a letter's projection after a delete.
+   * PHASE SEARCH-CORRESPONDENCE-1: withdraws a letter's projection after a soft delete.
    *
    * Same three properties as `refreshLetterProjection` — after the authoritative state moved, never
    * throwing, and idempotent. A removal that fails is a stale cache entry the authorization re-read
-   * already neutralizes, which is why a deleted letter cannot become discoverable because of it.
+   * already neutralizes, which is why the trashed letter cannot become discoverable because of it.
    */
   private async discardLetterProjection(letterId: string): Promise<void> {
     await this.letterSearch?.discard([letterId]);
@@ -805,6 +898,9 @@ export class CorrespondenceService {
         id: letterId,
         senderId: scope.userId,
         tenantId: scope.tenantId,
+        // Phase 4: a draft that sits in the Trash is not editable — the trash card is
+        // the only handle on it until it is restored.
+        deletedAt: null,
       },
       select: { id: true, status: true, classification: true },
     });
@@ -910,30 +1006,103 @@ export class CorrespondenceService {
   }
 
   /**
-   * Deletes a draft — HARD delete, but only of a DRAFT or CANCELLED draft the
-   * caller owns. A SENT letter is never deleted by this route; "حذف از لیست" for
-   * sent letters is `removeSentFromList` (a soft, per-sender flag) and never
-   * destroys the canonical business record.
+   * Deletes a draft — a SOFT delete into the centralized Trash, and only of a DRAFT or
+   * CANCELLED draft the caller owns. The row persists with `deletedAt` set, so every
+   * list/detail/search read hides it and the Trash holds the only handle on it until it is
+   * restored. A SENT letter is never touched by this route; "حذف از لیست" for sent letters is
+   * `removeSentFromList` (a soft, per-sender flag) and never destroys the canonical business
+   * record.
    */
   async deleteDraft(userId: string, letterId: string): Promise<{ deleted: true; id: string }> {
     const scope = await this.scope(userId);
 
-    const result = await this.prisma.letter.deleteMany({
+    // Phase 4: soft delete into the centralized Trash — draft rows persist
+    // hidden (deletedAt != null filters every normal list/detail read) until
+    // restored; nothing is physically removed here.
+    const letter = await this.prisma.letter.findFirst({
       where: {
         id: letterId,
         senderId: scope.userId,
         tenantId: scope.tenantId,
         status: { in: ['DRAFT', 'CANCELLED'] },
+        deletedAt: null,
       },
+      select: { subject: true },
+    });
+    const deletedAt = new Date();
+    const result = await this.prisma.letter.updateMany({
+      where: {
+        id: letterId,
+        senderId: scope.userId,
+        tenantId: scope.tenantId,
+        status: { in: ['DRAFT', 'CANCELLED'] },
+        deletedAt: null,
+      },
+      data: { deletedAt },
     });
 
     if (result.count === 0) {
       throw new NotFoundException('پیش‌نویس یافت نشد یا قابل حذف نیست.');
     }
 
-    // PHASE SEARCH-CORRESPONDENCE-1: the projection is withdrawn only AFTER the authoritative delete
-    // has committed. If this removal cannot be performed the deleted letter is STILL invisible to
-    // Search, because `authorize` re-reads the row; the projection is a cache, not an access path.
+    // Cross-DB honesty: Letter lives in correspondence_db, TrashItem in core_db —
+    // NO single transaction can span both. Order matters: letter first, card
+    // second; if card creation fails the soft delete is compensated so the draft
+    // never vanishes without a trash record. Documented failure semantics, not
+    // claimed atomicity.
+    try {
+      await this.trash?.registerDeleted(
+        { userId: scope.userId, tenantId: scope.tenantId },
+        {
+          entityType: 'CORRESPONDENCE_DRAFT',
+          entityId: letterId,
+          title: letter?.subject ?? 'پیش‌نویس',
+        }
+      );
+    } catch (err) {
+      const context = {
+        entityType: 'CORRESPONDENCE_DRAFT',
+        entityId: letterId,
+        tenantId: scope.tenantId,
+      };
+      this.logger.error(
+        { ...context, stage: 'trash_registration', error: this.trashErrorDetails(err) },
+        'Trash registration failed; attempting soft-delete compensation'
+      );
+      try {
+        const compensated = await this.prisma.letter.updateMany({
+          where: {
+            id: letterId,
+            senderId: scope.userId,
+            tenantId: scope.tenantId,
+            deletedAt,
+          },
+          data: { deletedAt: null },
+        });
+        if (compensated.count !== 1) {
+          this.logger.error(
+            { ...context, stage: 'soft_delete_compensation', affectedRows: compensated.count },
+            'Soft-delete compensation did not match source; reconciliation required'
+          );
+        }
+      } catch (compensationError) {
+        this.logger.error(
+          {
+            ...context,
+            stage: 'soft_delete_compensation',
+            error: this.trashErrorDetails(compensationError),
+          },
+          'Soft-delete compensation failed; reconciliation required'
+        );
+      }
+      throw err;
+    }
+
+    // PHASE SEARCH-CORRESPONDENCE-1: the projection is withdrawn only AFTER the authoritative state has
+    // moved — `deletedAt` is committed AND the TrashItem exists (a failed registration compensates the
+    // soft delete and throws above, so control never reaches this line). If this removal cannot be
+    // performed the trashed letter is STILL invisible to Search, because `authorize` re-reads
+    // `deletedAt`; the projection is a cache, not an access path.
     await this.discardLetterProjection(letterId);
 
     return { deleted: true, id: letterId };
@@ -958,6 +1127,8 @@ export class CorrespondenceService {
           id: letterId,
           senderId: scope.userId,
           tenantId: scope.tenantId,
+          // Phase 4: a trashed draft cannot change status; TRASHED is not a source state.
+          deletedAt: null,
         },
         select: { id: true, status: true },
       });
@@ -1059,6 +1230,8 @@ export class CorrespondenceService {
         //
         // It also makes a manual "send now" of a scheduled letter possible for its
         // sender, which is the same legal transition reached earlier than the clock.
+        // Phase 4: a trashed draft is not sendable — restoring it is the only way back.
+        deletedAt: null,
         status: { in: ['DRAFT', 'READY_TO_SEND', 'SCHEDULED'] },
       },
       select: {
@@ -1273,6 +1446,7 @@ export class CorrespondenceService {
     const where: Prisma.LetterWhereInput = {
       tenantId: scope.tenantId,
       senderId: scope.userId,
+      deletedAt: null,
       status: { in: query.status ? [query.status] : ['DRAFT', 'READY_TO_SEND'] },
     };
     if (query.q) {
@@ -1321,7 +1495,8 @@ export class CorrespondenceService {
    */
   async draftsSummary(userId: string) {
     const scope = await this.scope(userId);
-    const base = { tenantId: scope.tenantId, senderId: scope.userId };
+    // deletedAt IS NULL: trashed drafts never appear in sender-facing lists.
+    const base = { tenantId: scope.tenantId, senderId: scope.userId, deletedAt: null };
 
     const [total, urgent, readyToSend, lastEdited] = await Promise.all([
       this.prisma.letter.count({
@@ -1884,7 +2059,10 @@ export class CorrespondenceService {
     myRecipient: { id: string; kind: string; state: string } | null;
   } | null> {
     const letter = await this.prisma.letter.findFirst({
-      where: { id: letterId, tenantId: scope.tenantId },
+      // Phase 4: a TRASHED letter has no readable edge. Soft delete is part of the
+      // authoritative state, so the detail, attachment, signature and tracking readers all
+      // refuse it — a stale search passage can never outlive the letter's own page.
+      where: { id: letterId, tenantId: scope.tenantId, deletedAt: null },
       select: LETTER_BASE_SELECT,
     });
 

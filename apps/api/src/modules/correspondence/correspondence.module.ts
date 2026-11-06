@@ -6,6 +6,7 @@ import { UserDirectoryModule } from '../../platform/user-directory/user-director
 import { PlatformSearchSourceModule } from '../../platform/search-source/platform-search-source.module';
 import { CorrespondencePrismaModule } from './database/correspondence-prisma.module';
 import { CorrespondenceService } from './correspondence.service';
+import { TrashModule } from '../../trash/trash.module';
 import { CorrespondenceInboxSource } from './correspondence-inbox.source';
 import { CorrespondenceController } from './correspondence.controller';
 import { CorrespondenceAttachmentService } from './correspondence-attachment.service';
@@ -62,7 +63,7 @@ import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher
  * --------------------------------------------
  * `LetterSearchSourceService` is a provider HERE and imports ONLY `PlatformSearchSourceModule`
  * (the `SEARCH_SOURCE_PORT` seam). It registers ONE source (`correspondence.letter`) covering the
- * authoritative `Letter` entity, pushes that projection from this module's own lifecycle hooks, and
+ * authoritative `Letter` entity, pushes that projection from this service's own lifecycle hooks, and
  * answers the platform's batched authorization question by re-reading the rows under the SHARED
  * predicate in `correspondence-visibility.ts` — so the index and the letters' own pages cannot drift.
  * It is not a second search API, it holds no entitlement decision, and it is not exported.
@@ -80,6 +81,7 @@ import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher
     RbacModule,
     NotificationModule,
     StorageModule,
+    TrashModule,
     // PHASE SEARCH-CORRESPONDENCE-1: the platform's search-source SEAM, and nothing else from
     // `src/search/**`. It exports exactly `SEARCH_SOURCE_PORT` (register a source, push projections,
     // remove them) — so this module acquires the ability to CONTRIBUTE searchable rows without
