@@ -1846,12 +1846,22 @@ export const CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY = 'correspondence.letter';
 export const CORRESPONDENCE_SEARCH_OWNER_MODULE_ID = 'correspondence';
 
 /**
- * `/home/correspondence/:id` — the letter detail page, which EXISTS
- * (`apps/web/src/app/home/correspondence/[id]/page.tsx`) and is the page the module's own
- * notifications already link to. The platform composes the href and URL-encodes the id; this module
- * never builds a URL.
+ * `/admin/correspondence/:id` — the letter detail page, which EXISTS in the web app this release is
+ * deployed with (`apps/web/src/app/admin/correspondence/[id]/page.tsx`) and is the page this module's
+ * own inbox results already link to (`correspondence-inbox.source.ts`). The platform composes the href
+ * and URL-encodes the id; this module never builds a URL.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-10A — WHY THIS IS `/admin` AND NOT `/home`. The web app's authenticated
+ * route tree moves to `/home/**` only in an UNCOMMITTED working-tree change (the ui-redesign), so at
+ * this commit — and in every deployed web image (`erp-web`, `aria864-web:rc4`, `aria85-web:8.5.0`) —
+ * `/admin/correspondence/<id>` is the only page that answers: `/home/correspondence/<id>` is a 404, and
+ * the deployed API's own `SEARCH_ROUTES` still compose `/admin/**` for every platform source. A card
+ * that navigates to a 404 is worse than no card, and a single response that mixes `/admin/**` and
+ * `/home/**` destinations is broken whichever web image is deployed. This constant therefore states
+ * the page that exists; when the `/home` tree lands as a COMMITTED web change together with
+ * `src/search/search-routes.ts`, it flips to `/home/correspondence/:id` in that same commit.
  */
-export const CORRESPONDENCE_LETTER_SEARCH_SOURCE_ROUTE_TEMPLATE = '/home/correspondence/:id';
+export const CORRESPONDENCE_LETTER_SEARCH_SOURCE_ROUTE_TEMPLATE = '/admin/correspondence/:id';
 
 /**
  * `PRIMARY` — authored, intentional content, which is the platform's own stated meaning of the class

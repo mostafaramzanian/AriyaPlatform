@@ -434,7 +434,7 @@ describe('LetterSearchSourceService — the descriptor the platform will accept'
     expect(validateSearchSourceRouteTemplate(adapter().descriptor.routeTemplate)).toEqual({
       ok: true,
     });
-    expect(CORRESPONDENCE_LETTER_SEARCH_SOURCE_ROUTE_TEMPLATE).toBe('/home/correspondence/:id');
+    expect(CORRESPONDENCE_LETTER_SEARCH_SOURCE_ROUTE_TEMPLATE).toBe('/admin/correspondence/:id');
   });
 
   it('owns its rows as the correspondence module and leads with the authored-content class', () => {

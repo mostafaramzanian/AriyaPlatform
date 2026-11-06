@@ -1059,7 +1059,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
     expect(found[0].sourceType).toBe('EXTERNAL');
     expect(found[0].sourceKey).toBe(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
     expect(found[0].title).toBe(`${taxLetterNumber} — ${SUBJECT_TAX}`);
-    expect(found[0].navigation.href).toBe(`/home/correspondence/${taxLetterId}`);
+    expect(found[0].navigation.href).toBe(`/admin/correspondence/${taxLetterId}`);
     expect(found[0].matchedBy.lexical).toBe(true);
     expect(found[0].snippet.length).toBeGreaterThan(0);
   });
@@ -1414,7 +1414,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       // as `sourceId`, the entity route, and no passage id anywhere in the response.
       const cards = results.filter((result) => result.sourceId === taxLetterId);
       expect(cards).toHaveLength(1);
-      expect(cards[0].navigation.href).toBe(`/home/correspondence/${taxLetterId}`);
+      expect(cards[0].navigation.href).toBe(`/admin/correspondence/${taxLetterId}`);
       expect(JSON.stringify(res.body)).not.toContain(`${taxLetterId}#`);
       expect(res.body.count).toBe(res.body.results.length);
     }
@@ -1715,7 +1715,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         (result) => result.sourceId === attachedLetterId
       );
       expect(cards).toHaveLength(1);
-      expect(cards[0].navigation.href).toBe(`/home/correspondence/${attachedLetterId}`);
+      expect(cards[0].navigation.href).toBe(`/admin/correspondence/${attachedLetterId}`);
       expect(res.body.count).toBe(res.body.results.length);
 
       // The entity id appears exactly twice for one card — `sourceId` and the href that opens it — so a
@@ -2286,7 +2286,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         navigation: { href: string };
       };
       expect(result.sourceKey).toBe(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
-      expect(result.navigation.href).toBe(`/home/correspondence/${contentLetterId}`);
+      expect(result.navigation.href).toBe(`/admin/correspondence/${contentLetterId}`);
     });
 
     it('collapses a match on the body, the file name AND the file content into ONE card, counted once', async () => {
@@ -2849,7 +2849,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       // No passage id of the content family, and no file text beyond what the caller typed.
       expect(serialized).not.toMatch(/#c[0-9a-f-]+_\d/);
       expect(serialized).not.toContain('صورتجلسه انبار مرکزی');
-      // No OBJECT PATH. The letter's own route legitimately contains `/home/correspondence/`, so the assertion
+      // No OBJECT PATH. The letter's own route legitimately contains `/admin/correspondence/`, so the assertion
       // is about the storage prefix — the one string that would mean a key escaped — rather than the word.
       expect(serialized).not.toContain(`correspondence/${contentLetterId}/`);
     });
