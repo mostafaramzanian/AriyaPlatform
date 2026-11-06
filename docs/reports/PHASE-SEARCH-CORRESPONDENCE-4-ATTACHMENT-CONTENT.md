@@ -71,7 +71,7 @@ matrix would have made it describe a system that no longer existed when it was w
 |---|---|---|---|---|---|---|
 | `text/plain` | yes | yes | **yes** | **yes** | **yes** | no |
 | `text/csv` | yes | yes | **yes** | **yes** | **yes** | no |
-| `application/pdf` | yes | yes | no | **yes — as a negative**: name searchable, content not | no | no |
+| `application/pdf` | yes | yes | **yes — text layer, since PHASE SEARCH-CORRESPONDENCE-5** | **yes** | **yes** | no |
 | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (`.docx`) | yes | yes | no | no | no | no |
 | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (`.xlsx`) | yes | yes | no | no | no | no |
 | `application/msword` (`.doc`) | yes | yes | no | no | no | no |
@@ -83,15 +83,18 @@ matrix would have made it describe a system that no longer existed when it was w
 | `image/webp` | yes | yes | no | no | no | no |
 
 **Read the "Filename indexed" column as the thing it is**: every type the route accepts is findable by its file
-name, and only the two text types are findable by what is inside them. The **tested** column for PDF is not a
-formality — the E2E attaches a real PDF to a readable letter, finds the letter by the PDF's name, and proves the
-PDF's bytes are unreachable by every search arm.
+name, and — since the next phase — the two text types **and a PDF's text layer** are findable by what is inside
+them. The **tested** column for PDF was, at the time of this report, a negative: the E2E attached a real PDF, found
+the letter by the PDF's name, and proved the PDF's bytes were unreachable by every search arm. That assertion is still
+in the suite and still passes — the fixture it uses is a bare header with no object graph, which is exactly the "not a
+readable PDF" path — but it is no longer a statement about PDFs in general. See
+`PHASE-SEARCH-CORRESPONDENCE-5-PDF-TEXT-LAYER.md`.
 
 ### 2.5 Formats intentionally left unsupported, with the reason each was refused
 
 | Format | Decision | Reason |
 |---|---|---|
-| `application/pdf` | not extracted | No parser installed. A text-layer extractor is a hostile-input surface (object graphs, embedded JavaScript, decompression bombs) that this phase will not improvise, and a **scanned** PDF has no text layer, so the feature would be silently partial. The E2E proves a PDF's name is searchable and its content is not. |
+| `application/pdf` | **extracted since PHASE SEARCH-CORRESPONDENCE-5** | This report's verdict — "no parser installed" — was true when it was written and stopped being true in the next phase. `pdfjs-dist` 6.5.438 (Apache-2.0, zero runtime dependencies) now reads the TEXT LAYER inside a terminable worker thread with declared byte, page, item, character, heap and wall-clock ceilings. A **scanned** PDF still has no text layer and contributes nothing (`pdf_no_text_layer`) — that half of the original reasoning was right, and it is why OCR is still explicitly out of scope. See `PHASE-SEARCH-CORRESPONDENCE-5-PDF-TEXT-LAYER.md`. |
 | `.docx`, `.xlsx` | not extracted | Both need a ZIP container reader plus XML parsing with entity hardening. `exceljs` exists here as a writer; reading untrusted uploads with it is a new security surface taken on for convenience. |
 ---
 

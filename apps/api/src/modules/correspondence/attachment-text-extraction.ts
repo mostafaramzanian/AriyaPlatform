@@ -37,9 +37,11 @@
  *     reader sees and what the bytes contain.
  *
  * WHAT IS DELIBERATELY NOT EXTRACTED, AND WHY
- *   * `application/pdf` — no parser is installed; a text-layer extractor is a hostile-input surface (object
- *     graphs, embedded JavaScript, decompression bombs) this phase will not improvise, and a SCANNED PDF has
- *     no text layer, so the feature would be silently partial.
+ *   * `application/pdf` — EXTRACTED, since PHASE SEARCH-CORRESPONDENCE-5, by a real parser (`pdfjs-dist`) running in
+ *     a terminable worker thread with a declared byte, page, item, character, heap and wall-clock ceiling. Its text
+ *     layer only: a SCANNED PDF has none, and is reported as `pdf_no_text_layer` rather than OCR'd. The parser
+ *     lives in `pdf-text-extraction.ts`; this file dispatches to it and keeps the shared normalizer, so text from a
+ *     PDF and text from a `.txt` file are prepared identically.
  *   * `.docx` / `.xlsx` — both need a ZIP container reader plus XML parsing with entity hardening. `exceljs`
  *     exists here as a WRITER; reading untrusted uploads with a writer stack is a new security surface taken
  *     on for convenience, and neither is required to prove the vertical slice.
@@ -61,6 +63,14 @@
  * randomness, no network. Identical bytes always produce identical text — which is what lets the projection
  * be compared, the index be rebuilt idempotently, and reconciliation detect drift.
  */
+import {
+  MAX_PDF_CONTENT_BYTES,
+  PDF_EXTRACTION_FAILURES,
+  PDF_MIME_TYPE,
+  extractPdfTextLayer,
+  isPdfMimeType,
+  type PdfExtractionFailure,
+} from './pdf-text-extraction';
 
 /**
  * The accepted MIME types, and they are the ROUTE'S OWN strings.
@@ -72,6 +82,11 @@
 export const SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES: ReadonlySet<string> = new Set([
   'text/plain',
   'text/csv',
+  // PHASE SEARCH-CORRESPONDENCE-5. The route already accepts it; what changed is that this phase can now READ it —
+  // its text layer, through the isolated parser in `pdf-text-extraction.ts`. It is in the SAME set rather than in a
+  // second one because the pipeline must agree with itself: "may this be attempted" and "is this still eligible at
+  // authorization time" are one question with one answer.
+  PDF_MIME_TYPE,
 ]);
 
 /**
@@ -87,6 +102,25 @@ export const SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES: ReadonlySet<string> = new 
  * it is still a stream and never becomes a buffer in this process.
  */
 export const MAX_ATTACHMENT_CONTENT_BYTES = 512 * 1024;
+
+/**
+ * The byte ceiling that applies to ONE attachment, decided by its declared type.
+ *
+ * WHY THE CEILING IS PER FORMAT AND NOT ONE NUMBER. The 512 KiB above is measured for TEXT: UTF-8 Persian costs two
+ * bytes a character, the character ceiling implies at most ~160 KB, and 512 KiB therefore refuses nothing the
+ * passage ceiling would have accepted. A PDF carrying the same characters is bigger by construction — object
+ * tables, compressed content streams, an embedded font subset — so applying the text ceiling to PDFs would refuse
+ * ordinary correspondence for a reason that has nothing to do with its content.
+ *
+ * THE RULE IS STILL ONE RULE, evaluated the same way at projection time and at authorization time: `mimeType`
+ * decides the ceiling and `size` is compared against it, and both are columns that never change for a row. That is
+ * what keeps the two answers identical months apart. And both ceilings stay below `MAX_OBJECT_READ_BYTES` (4 MiB),
+ * the storage abstraction's own hard bound on any single server-side read, so neither can be the value that makes a
+ * process hold an object the storage contract forbids.
+ */
+export function attachmentContentByteCeiling(mimeType: string | null | undefined): number {
+  return isPdfMimeType(mimeType) ? MAX_PDF_CONTENT_BYTES : MAX_ATTACHMENT_CONTENT_BYTES;
+}
 
 /**
  * The largest number of CHARACTERS this phase will extract — `MAX_ATTACHMENT_CONTENT_CHUNKS` windows of
@@ -134,7 +168,76 @@ export const ATTACHMENT_CONTENT_SKIP_REASONS = {
    * apart from "we could not read it".
    */
   empty_document: 'empty_document',
+  /*
+   * PHASE SEARCH-CORRESPONDENCE-5: the PDF family's own states.
+   *
+   * THEY ARE MEMBERS OF THIS VOCABULARY RATHER THAN A PRIVATE ONE, because an operator reading the backfill's
+   * counters and a maintainer reading reconciliation must not have to learn two vocabularies for one attachment. The
+   * parser reports these as machine codes (`PDF_EXTRACTION_FAILURES`) and `PDF_FAILURE_SKIP_REASONS` below is the
+   * single place they are translated — so the operator's reason and the projection's prune decision cannot drift
+   * apart.
+   */
+  /** The document is encrypted; its text cannot be read without a key this phase does not hold. */
+  pdf_encrypted: 'pdf_encrypted',
+  /** The bytes announce a PDF and are not one: broken cross-reference table, no object graph, malformed body. */
+  pdf_structural_invalid: 'pdf_structural_invalid',
+  /** The document opened and carries NO selectable text — a scan, an image-only export, an empty page set. */
+  pdf_no_text_layer: 'pdf_no_text_layer',
+  /** More pages than the parser is allowed to walk. */
+  pdf_page_limit_exceeded: 'pdf_page_limit_exceeded',
+  /** One page with more text items than the parser is allowed to read. */
+  pdf_text_item_limit_exceeded: 'pdf_text_item_limit_exceeded',
+  /** More characters than `MAX_ATTACHMENT_CONTENT_CHARS`. */
+  pdf_text_limit_exceeded: 'pdf_text_limit_exceeded',
+  /** The parse did not finish inside its budget; the thread was terminated. */
+  pdf_parser_timeout: 'pdf_parser_timeout',
+  /** The parser thread died under its declared heap or stack before it answered. */
+  pdf_parser_resource_limit: 'pdf_parser_resource_limit',
+  /** A feature of the document's own content that this parser cannot process. */
+  pdf_unsupported_feature: 'pdf_unsupported_feature',
+  /** The parser could not be started, or answered with a shape the extractor does not accept. */
+  pdf_parser_internal_error: 'pdf_parser_internal_error',
+  /** The row's own NAME contradicts its declared PDF type. */
+  pdf_type_conflict: 'pdf_type_conflict',
+  /** The row is declared `application/pdf` and the bytes carry no PDF header at all. */
+  pdf_signature_missing: 'pdf_signature_missing',
+  /** The object is larger than the ceiling that applies to its type. */
+  pdf_size_limit_exceeded: 'pdf_size_limit_exceeded',
 } as const;
+
+/**
+ * THE ONE TRANSLATION FROM PARSER CODES TO OPERATOR REASONS — a total map, so adding a failure code without deciding
+ * what an operator should see is a compile error rather than a silent `undefined` in a log line.
+ *
+ * THE MAPPINGS THAT ARE NOT ONE-TO-ONE ARE THE INTERESTING ONES, and each is deliberate:
+ *
+ *   * `pdf_parser_timeout` and `pdf_parser_resource_limit` describe the ATTEMPT, not the file, so they map onto
+ *     reasons the projection treats as TRANSIENT — see `DEFINITIVE_EXTRACTION_FAILURES` in
+ *     `letter-search-source.service.ts`. A budget that expired on a loaded machine must not delete a projection that
+ *     is still correct.
+ *   * `pdf_type_conflict` maps onto `mime_mismatch` and `pdf_signature_missing` onto `invalid_signature`, because
+ *     those are the two facts the existing vocabulary already names: the declaration and the bytes disagree.
+ *   * `pdf_size_limit_exceeded` maps onto the shared `size_limit_exceeded`, so an operator sees ONE reason for "too
+ *     big", whatever the format.
+ */
+export const PDF_FAILURE_SKIP_REASONS: Readonly<Record<PdfExtractionFailure, AttachmentContentSkipReason>> = {
+  [PDF_EXTRACTION_FAILURES.pdf_encrypted]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_encrypted,
+  [PDF_EXTRACTION_FAILURES.pdf_structural_invalid]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_structural_invalid,
+  [PDF_EXTRACTION_FAILURES.pdf_no_text_layer]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_no_text_layer,
+  [PDF_EXTRACTION_FAILURES.pdf_page_limit_exceeded]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_page_limit_exceeded,
+  [PDF_EXTRACTION_FAILURES.pdf_text_item_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_item_limit_exceeded,
+  [PDF_EXTRACTION_FAILURES.pdf_text_limit_exceeded]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_limit_exceeded,
+  [PDF_EXTRACTION_FAILURES.pdf_parser_timeout]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_timeout,
+  [PDF_EXTRACTION_FAILURES.pdf_parser_resource_limit]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_resource_limit,
+  [PDF_EXTRACTION_FAILURES.pdf_unsupported_feature]: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_unsupported_feature,
+  [PDF_EXTRACTION_FAILURES.pdf_parser_internal_error]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_internal_error,
+  [PDF_EXTRACTION_FAILURES.pdf_type_conflict]: ATTACHMENT_CONTENT_SKIP_REASONS.mime_mismatch,
+  [PDF_EXTRACTION_FAILURES.pdf_signature_missing]: ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature,
+  [PDF_EXTRACTION_FAILURES.pdf_size_limit_exceeded]: ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded,
+};
 
 export type AttachmentContentSkipReason =
   (typeof ATTACHMENT_CONTENT_SKIP_REASONS)[keyof typeof ATTACHMENT_CONTENT_SKIP_REASONS];
@@ -203,7 +306,9 @@ export function attachmentContentEligibility(
   // AN UNKNOWN SIZE IS NOT A REFUSAL: the extractor is handed the bytes and measures them itself, so the
   // ceiling is enforced again on the real length. Refusing here would make a row whose `size` column was
   // never written permanently unindexable for a reason that has nothing to do with the file.
-  if (size !== null && size > MAX_ATTACHMENT_CONTENT_BYTES) {
+  // PHASE SEARCH-CORRESPONDENCE-5: the ceiling is the one that applies to THIS declared type, resolved by the same
+  // function the extraction path uses for its storage read. One rule, two callers, one answer.
+  if (size !== null && size > attachmentContentByteCeiling(mimeType)) {
     return { eligible: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded };
   }
 
@@ -430,12 +535,21 @@ export function normalizeExtractedAttachmentText(text: string): string {
  * THE EXTRACTION ENTRY POINT
  * ------------------------------------------------------------------------------------------------------ */
 
-/** What the extractor is handed: the declared type AND the bytes. Both are required. */
+/** What the extractor is handed: the declared type, the stored name, and the bytes. */
 export interface AttachmentContentExtractionRequest {
   /** The type the upload route stored — client-supplied, and therefore an INPUT, never a conclusion. */
   mimeType: string | null | undefined;
   /** The bytes, already bounded by the caller's own storage read. */
   bytes: Buffer;
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-5: the row's own stored display name.
+   *
+   * READ FOR EXACTLY ONE COMPARISON, on the PDF path: a name whose extension contradicts the declared PDF type is a
+   * file whose provenance nobody can vouch for, and it is refused (`mime_mismatch`) rather than guessed at. It is
+   * never a path, never a hint about content, and it is optional so that a caller which has only bytes and a type —
+   * reconciliation's deep check, for one — keeps the behaviour it had.
+   */
+  fileName?: string | null;
 }
 
 /**
@@ -446,17 +560,23 @@ export interface AttachmentContentExtractionRequest {
  * returns `{ extracted: false, reason }` and NO text at all.
  *
  * WHAT IT NEVER DOES: truncate. There is no path in this function that returns a prefix of a document along
- * with a claim of success — exceeding the character ceiling is `passage_limit_exceeded`, and the caller mints
- * no passage for such a file. That is the difference between "we could not index this" (visible, reportable,
- * retryable) and "we indexed the first part of this" (invisible, and wrong for exactly the query that mattered).
+ * with a claim of success — exceeding the character ceiling is `passage_limit_exceeded` (or, for a PDF,
+ * `pdf_text_limit_exceeded`), and the caller mints no passage for such a file. That is the difference between
+ * "we could not index this" (visible, reportable, retryable) and "we indexed the first part of this"
+ * (invisible, and wrong for exactly the query that mattered).
  *
  * THE SIZE IT APPLIES IS THE MEASURED ONE. `attachmentContentEligibility` is called with `bytes.length`, not
  * with whatever the `size` column claims: by the time this runs, the authoritative byte count is in hand, so a
  * row whose metadata and object disagreed is judged on the object.
+ *
+ * WHY IT IS `async` SINCE PHASE SEARCH-CORRESPONDENCE-5. A text file is decoded synchronously and always was; a PDF
+ * cannot be, because its parser runs in a separate thread that has to be awaited and can be terminated. One entry
+ * point that returns a promise covers both, so no caller can pick the "cheap" branch and silently lose the other —
+ * and the text path is still synchronous inside, with no behaviour change at all.
  */
-export function extractAttachmentContent(
+export async function extractAttachmentContent(
   request: AttachmentContentExtractionRequest
-): AttachmentContentExtraction {
+): Promise<AttachmentContentExtraction> {
   const eligibility = attachmentContentEligibility({
     mimeType: request.mimeType,
     size: request.bytes.length,
@@ -464,7 +584,24 @@ export function extractAttachmentContent(
 
   if (!eligibility.eligible) return { extracted: false, reason: eligibility.reason };
 
-  const decoded = decodeAttachmentBytes(request.bytes);
+  // THE DECLARED TYPE PICKS THE PIPELINE, AND IT PICKS EXACTLY ONE. `eligibility.mimeType` is the normalized
+  // lowercase type the set above accepted, so this is a comparison of two constants and not a second classification
+  // of client input.
+  if (eligibility.mimeType === PDF_MIME_TYPE) {
+    return extractPdfAttachmentContent(request);
+  }
+
+  return extractTextAttachmentContent(request.bytes);
+}
+
+/**
+ * The text family, unchanged in behaviour by this phase.
+ *
+ * Extracted into its own function so that the dispatch above reads as one decision rather than a branch in the middle
+ * of a decode, and so that "what a text file does" is still reviewable as the single straight line it was.
+ */
+function extractTextAttachmentContent(bytes: Buffer): AttachmentContentExtraction {
+  const decoded = decodeAttachmentBytes(bytes);
   if ('reason' in decoded) return { extracted: false, reason: decoded.reason };
 
   const text = normalizeExtractedAttachmentText(decoded.text);
@@ -475,6 +612,45 @@ export function extractAttachmentContent(
 
   if (text.length > MAX_ATTACHMENT_CONTENT_CHARS) {
     return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded };
+  }
+
+  return { extracted: true, text };
+}
+
+/**
+ * The PDF family, through the isolated parser — and through the SAME normalizer and the SAME ceilings.
+ *
+ * THE ORDER OF OPERATIONS IS THE POINT. The parser returns the document's own characters; this function then hands
+ * them to `normalizeExtractedAttachmentText`, exactly as the text path does, so a phrase reads the same way whether
+ * it came from a `.txt` upload, a letter body or a PDF. A second normalizer on the PDF path would be a second answer
+ * to "what is a word", and the symptom would be indexed text nobody can find.
+ *
+ * THE EMPTY AND OVERSIZED CASES ARE RE-CHECKED HERE AND NOT ASSUMED FROM THE PARSER. The parser already refuses a
+ * document with no text and one over the character ceiling, so these two branches are defence in depth: they exist
+ * so that a change to the parser cannot make this function return `extracted: true` with nothing, or with more than
+ * the passage family can represent. The reasons differ from the text path on purpose — `pdf_no_text_layer` tells an
+ * operator "this is a scan", which `empty_document` would not.
+ */
+async function extractPdfAttachmentContent(
+  request: AttachmentContentExtractionRequest
+): Promise<AttachmentContentExtraction> {
+  const result = await extractPdfTextLayer({
+    bytes: request.bytes,
+    declaredFileName: request.fileName,
+  });
+
+  if (!result.extracted) {
+    return { extracted: false, reason: PDF_FAILURE_SKIP_REASONS[result.failure] };
+  }
+
+  const text = normalizeExtractedAttachmentText(result.text);
+
+  if (text.length === 0) {
+    return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_no_text_layer };
+  }
+
+  if (text.length > MAX_ATTACHMENT_CONTENT_CHARS) {
+    return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_limit_exceeded };
   }
 
   return { extracted: true, text };

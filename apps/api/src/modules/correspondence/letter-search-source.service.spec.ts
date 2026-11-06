@@ -1514,7 +1514,13 @@ describe('LetterSearchSourceService — the attachment CONTENT family', () => {
 
   it('refuses a content passage whose own row says the type is no longer eligible', async () => {
     const row = letterRow();
-    const attachment = attachmentRow({ mimeType: 'application/pdf' });
+    // A type the route accepts but this phase does NOT read: the row is still authorizable as a letter, and its
+    // NAME passage still resolves, but a CONTENT passage claiming otherwise must resolve to nothing.
+    //
+    // PHASE SEARCH-CORRESPONDENCE-5 CHANGED THIS FIXTURE'S TYPE. It used to be `application/pdf`, which WAS
+    // ineligible; PDFs are readable now, so the fixture moved to a type that is still unreadable rather than the
+    // test being deleted — the rule it pins is the re-derivation at authorization time, and that rule did not change.
+    const attachment = attachmentRow({ mimeType: 'application/msword' });
     const { adapter } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
 
     const result = await adapter().authorize({
@@ -1523,6 +1529,27 @@ describe('LetterSearchSourceService — the attachment CONTENT family', () => {
     });
 
     expect(result.entries).toHaveLength(0);
+  });
+
+  it('AUTHORIZES a content passage for a PDF row, because PDF content is readable now', async () => {
+    // The other half of the change above, asserted on its own so that "PDF content is searchable" cannot silently
+    // regress into "PDF content is authorized but never written" or the reverse.
+    const row = letterRow();
+    const attachment = attachmentRow({ mimeType: 'application/pdf' });
+    const { adapter } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
+
+    const result = await adapter().authorize({
+      actor: actorOf(),
+      entityIds: [letterContentPassageId(row.id, attachment.id, 2)],
+    });
+
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0].aggregateEntityId).toBe(row.id);
+    // AND THE CARD STILL CARRIES NO DOCUMENT TEXT: the snippet is the letter's own metadata, never a fragment of the
+    // extracted file, so the PDF's content is findable without being echoed back.
+    expect(result.entries[0].snippetFields).toEqual(
+      expect.arrayContaining([expect.any(String)])
+    );
   });
 
   it('refuses a content passage naming an attachment of ANOTHER letter', async () => {

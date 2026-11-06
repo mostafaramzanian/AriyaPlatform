@@ -2,16 +2,25 @@ import {
   ATTACHMENT_CONTENT_SKIP_REASONS,
   MAX_ATTACHMENT_CONTENT_BYTES,
   MAX_ATTACHMENT_CONTENT_CHARS,
+  PDF_FAILURE_SKIP_REASONS,
   SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES,
   UTF16BE_BOM,
   UTF16LE_BOM,
   UTF8_BOM,
+  attachmentContentByteCeiling,
   attachmentContentEligibility,
   decodeAttachmentBytes,
   extractAttachmentContent,
   looksLikeBinary,
   normalizeExtractedAttachmentText,
 } from './attachment-text-extraction';
+import { MAX_PDF_CONTENT_BYTES, PDF_EXTRACTION_FAILURES } from './pdf-text-extraction';
+import { isDefinitiveExtractionFailure } from './letter-search-source.service';
+import {
+  buildEncryptedPdf,
+  buildImageOnlyPdf,
+  buildTextPdf,
+} from '../../../test/pdf-fixtures';
 import { LETTER_SEARCH_CHUNK_CHARS, planLetterSearchChunks } from './letter-body-text';
 import { MAX_ATTACHMENT_CONTENT_CHUNKS } from './letter-search-passages';
 
@@ -32,11 +41,18 @@ import { MAX_ATTACHMENT_CONTENT_CHUNKS } from './letter-search-passages';
 const PERSIAN_SENTENCE = `صورت‌جلسه دربارهٔ قرارداد MAINT-1405 و مبلغ ۱۲۵۰۰۰ ریال است`;
 
 describe('attachment-text-extraction — the declared type decides only whether to try', () => {
-  it('accepts exactly the two types this phase reads, and they are the route’s own strings', () => {
-    expect([...SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES].sort()).toEqual(['text/csv', 'text/plain']);
+  it('accepts exactly the types this phase reads, and they are the route’s own strings', async () => {
+    // PHASE SEARCH-CORRESPONDENCE-5 added `application/pdf`: the route already accepted it, and it is now READ — its
+    // text layer, through the isolated parser. The set is asserted exactly, so adding or losing a type is a test
+    // failure rather than a quiet widening of what untrusted bytes this process will open.
+    expect([...SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES].sort()).toEqual([
+      'application/pdf',
+      'text/csv',
+      'text/plain',
+    ]);
   });
 
-  it('refuses every other accepted upload type by NAME, without looking at the bytes', () => {
+  it('refuses every other accepted upload type by NAME, without looking at the bytes', async () => {
     // Every remaining member of the route's allowlist: images, an archive, a PDF, the two Office container
     // formats and the legacy binary one. None is extractable here, and each must say so.
     for (const mimeType of [
@@ -44,7 +60,6 @@ describe('attachment-text-extraction — the declared type decides only whether 
       'image/jpeg',
       'image/gif',
       'image/webp',
-      'application/pdf',
       'application/zip',
       'application/msword',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -58,14 +73,14 @@ describe('attachment-text-extraction — the declared type decides only whether 
     }
   });
 
-  it('is case- and space-insensitive about the type, because the header is client text', () => {
+  it('is case- and space-insensitive about the type, because the header is client text', async () => {
     expect(attachmentContentEligibility({ mimeType: ' TEXT/Plain ', size: 10 })).toEqual({
       eligible: true,
       mimeType: 'text/plain',
     });
   });
 
-  it('refuses a PARAMETERISED type rather than guessing what it means', () => {
+  it('refuses a PARAMETERISED type rather than guessing what it means', async () => {
     // `text/plain; charset=utf-8` is legal and common. It is refused because the stored column holds the raw
     // header, this phase does not own that contract, and inferring a charset from it would be exactly the
     // assumption the decoder exists to avoid. The bytes themselves still decide the encoding.
@@ -74,7 +89,7 @@ describe('attachment-text-extraction — the declared type decides only whether 
     ).toEqual({ eligible: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.unsupported_format });
   });
 
-  it('refuses a declared size over the byte ceiling, and treats an unknown size as eligible', () => {
+  it('refuses a declared size over the byte ceiling, and treats an unknown size as eligible', async () => {
     expect(
       attachmentContentEligibility({
         mimeType: 'text/plain',
@@ -88,17 +103,17 @@ describe('attachment-text-extraction — the declared type decides only whether 
     });
   });
 
-  it('judges the MEASURED byte count when the extractor actually runs, not the declared one', () => {
+  it('judges the MEASURED byte count when the extractor actually runs, not the declared one', async () => {
     const oversized = Buffer.alloc(MAX_ATTACHMENT_CONTENT_BYTES + 1, 0x61);
 
-    expect(extractAttachmentContent({ mimeType: 'text/plain', bytes: oversized })).toEqual({
+    expect(await extractAttachmentContent({ mimeType: 'text/plain', bytes: oversized })).toEqual({
       extracted: false,
       reason: ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded,
     });
   });
 });
 describe('attachment-text-extraction — decoding, and the four checks in order', () => {
-  it('decodes UTF-8 Persian with ZWNJ, Persian digits and a Latin token INTACT', () => {
+  it('decodes UTF-8 Persian with ZWNJ, Persian digits and a Latin token INTACT', async () => {
     const result = decodeAttachmentBytes(Buffer.from(PERSIAN_SENTENCE, 'utf8'));
 
     expect('text' in result).toBe(true);
@@ -112,7 +127,7 @@ describe('attachment-text-extraction — decoding, and the four checks in order'
     expect(result.text).toContain('MAINT-1405');
   });
 
-  it('keeps Arabic and Persian orthographic variants distinct: the QUERY path is what equates them', () => {
+  it('keeps Arabic and Persian orthographic variants distinct: the QUERY path is what equates them', async () => {
     // Arabic yeh (ي) vs Persian yeh (ی), Arabic kaf (ك) vs Persian kaf (ک). Both spellings survive extraction
     // unchanged, because the normalizer equates them — on one side only.
     const mixed = 'كتاب عربي / کتاب فارسی';
@@ -125,7 +140,7 @@ describe('attachment-text-extraction — decoding, and the four checks in order'
     expect(result.text).toContain('کتاب');
   });
 
-  it('strips a UTF-8 byte-order mark and honours a UTF-16 one, in both byte orders', () => {
+  it('strips a UTF-8 byte-order mark and honours a UTF-16 one, in both byte orders', async () => {
     expect(decodeAttachmentBytes(Buffer.concat([UTF8_BOM, Buffer.from('سلام', 'utf8')]))).toEqual({
       text: 'سلام',
     });
@@ -139,19 +154,19 @@ describe('attachment-text-extraction — decoding, and the four checks in order'
     ).toEqual({ text: 'سلام' });
   });
 
-  it('refuses a payload wearing a text label, and calls it invalid_signature', () => {
+  it('refuses a payload wearing a text label, and calls it invalid_signature', async () => {
     // The classic shape: an ASCII magic header followed by NUL bytes. The upload route accepted it as
     // `text/plain` because the client said so.
     const payload = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(64, 0x00)]);
 
     expect(looksLikeBinary(payload)).toBe(true);
-    expect(extractAttachmentContent({ mimeType: 'text/plain', bytes: payload })).toEqual({
+    expect(await extractAttachmentContent({ mimeType: 'text/plain', bytes: payload })).toEqual({
       extracted: false,
       reason: ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature,
     });
   });
 
-  it('refuses a control-heavy payload that contains no NUL at all', () => {
+  it('refuses a control-heavy payload that contains no NUL at all', async () => {
     const controlHeavy = Buffer.from([0x47, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0e]);
 
     expect(looksLikeBinary(controlHeavy)).toBe(true);
@@ -160,7 +175,7 @@ describe('attachment-text-extraction — decoding, and the four checks in order'
     });
   });
 
-  it('refuses bytes that are neither UTF-8 nor UTF-16, and never indexes replacement characters', () => {
+  it('refuses bytes that are neither UTF-8 nor UTF-16, and never indexes replacement characters', async () => {
     // 0xFF is not a legal UTF-8 lead byte, and a cp1256 Persian export is full of such bytes. Decoding it "best
     // effort" would put mojibake into the index; refusing is the honest answer.
     const cp1256 = Buffer.from([0x2f, 0xed, 0xe1, 0xed, 0x20, 0xff]);
@@ -171,7 +186,7 @@ describe('attachment-text-extraction — decoding, and the four checks in order'
     });
   });
 
-  it('treats a truncated multi-byte sequence as malformed rather than as a shorter document', () => {
+  it('treats a truncated multi-byte sequence as malformed rather than as a shorter document', async () => {
     const full = Buffer.from('نامه', 'utf8');
     const truncated = full.subarray(0, full.length - 1);
 
@@ -180,28 +195,28 @@ describe('attachment-text-extraction — decoding, and the four checks in order'
     });
   });
 
-  it('treats an empty buffer as an EMPTY DOCUMENT, which is a state and not a failure', () => {
+  it('treats an empty buffer as an EMPTY DOCUMENT, which is a state and not a failure', async () => {
     expect(decodeAttachmentBytes(Buffer.alloc(0))).toEqual({ text: '' });
-    expect(extractAttachmentContent({ mimeType: 'text/plain', bytes: Buffer.alloc(0) })).toEqual({
+    expect(await extractAttachmentContent({ mimeType: 'text/plain', bytes: Buffer.alloc(0) })).toEqual({
       extracted: false,
       reason: ATTACHMENT_CONTENT_SKIP_REASONS.empty_document,
     });
   });
 });
 describe('attachment-text-extraction — structure, meaning and the limits', () => {
-  it('keeps line boundaries: paragraphs and CSV rows never run together', () => {
+  it('keeps line boundaries: paragraphs and CSV rows never run together', async () => {
     const text = normalizeExtractedAttachmentText('بند یک\r\nبند دو\n\nبند سه');
 
     expect(text).toBe('بند یک\nبند دو\nبند سه');
   });
 
-  it('reads a CSV as its own cells and rows, with no delimiter interpretation and no formula evaluation', () => {
+  it('reads a CSV as its own cells and rows, with no delimiter interpretation and no formula evaluation', async () => {
     // The delimiters ARE the document's own data. Nothing here evaluates `=SUM(...)`, parses quotes or infers a
     // schema: the file is text, the cells are separated by commas, and the search normalizer turns punctuation
     // into token boundaries — so `حمل` is findable inside the third cell without this module pretending to be a
     // spreadsheet reader.
     const csv = 'کد,شرح,مبلغ\n۱,کرایه حمل,۲۵۰۰۰۰\n۲,تجهیزات آزمایشگاه,۹۰۰۰۰۰\n';
-    const result = extractAttachmentContent({
+    const result = await extractAttachmentContent({
       mimeType: 'text/csv',
       bytes: Buffer.from(csv, 'utf8'),
     });
@@ -217,7 +232,7 @@ describe('attachment-text-extraction — structure, meaning and the limits', () 
     expect(result.text).toContain('تجهیزات آزمایشگاه');
   });
 
-  it('collapses non-breaking whitespace and DROPS control characters and BOMs', () => {
+  it('collapses non-breaking whitespace and DROPS control characters and BOMs', async () => {
     const messy = `الف\u00a0\u00a0\u2009ب\u0007\u0000ج\uFEFFد`;
 
     // The runs of non-breaking space become ONE space; the control characters and the BOM are removed rather
@@ -226,18 +241,18 @@ describe('attachment-text-extraction — structure, meaning and the limits', () 
     expect(normalizeExtractedAttachmentText(messy)).toBe('الف بجد');
   });
 
-  it('is DETERMINISTIC: the same bytes yield byte-identical text on every call', () => {
+  it('is DETERMINISTIC: the same bytes yield byte-identical text on every call', async () => {
     const bytes = Buffer.from(`${PERSIAN_SENTENCE}\n${PERSIAN_SENTENCE}`, 'utf8');
-    const first = extractAttachmentContent({ mimeType: 'text/plain', bytes });
-    const second = extractAttachmentContent({ mimeType: 'text/plain', bytes });
+    const first = await extractAttachmentContent({ mimeType: 'text/plain', bytes });
+    const second = await extractAttachmentContent({ mimeType: 'text/plain', bytes });
 
     expect(second).toEqual(first);
   });
 
-  it('proves COMPLETE COVERAGE: the phrase in the LAST line is inside the planned passage set', () => {
+  it('proves COMPLETE COVERAGE: the phrase in the LAST line is inside the planned passage set', async () => {
     const last = 'بند پایانی درباره تجهیزات آزمایشگاه مرکزی';
     const text = Array.from({ length: 300 }, (_, index) => `ردیف ${index + 1} صورتجلسه`).join('\n');
-    const result = extractAttachmentContent({
+    const result = await extractAttachmentContent({
       mimeType: 'text/plain',
       bytes: Buffer.from(`${text}\n${last}`, 'utf8'),
     });
@@ -253,26 +268,26 @@ describe('attachment-text-extraction — structure, meaning and the limits', () 
       expect(passage.length).toBeLessThanOrEqual(LETTER_SEARCH_CHUNK_CHARS);
   });
 
-  it('refuses a document over the CHARACTER ceiling instead of truncating it and claiming success', () => {
+  it('refuses a document over the CHARACTER ceiling instead of truncating it and claiming success', async () => {
     const tooLong = Buffer.from('ا'.repeat(MAX_ATTACHMENT_CONTENT_CHARS + 1), 'utf8');
     expect(tooLong.length).toBeLessThanOrEqual(MAX_ATTACHMENT_CONTENT_BYTES);
 
-    expect(extractAttachmentContent({ mimeType: 'text/plain', bytes: tooLong })).toEqual({
+    expect(await extractAttachmentContent({ mimeType: 'text/plain', bytes: tooLong })).toEqual({
       extracted: false,
       reason: ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded,
     });
   });
 
-  it('accepts a document exactly at the character ceiling', () => {
+  it('accepts a document exactly at the character ceiling', async () => {
     const exact = Buffer.from('ا'.repeat(MAX_ATTACHMENT_CONTENT_CHARS), 'utf8');
-    const result = extractAttachmentContent({ mimeType: 'text/plain', bytes: exact });
+    const result = await extractAttachmentContent({ mimeType: 'text/plain', bytes: exact });
 
     expect(result.extracted).toBe(true);
     if (!result.extracted) return;
     expect(result.text.length).toBe(MAX_ATTACHMENT_CONTENT_CHARS);
   });
 
-  it('pins the three bounds together, so a drift between them is a test failure', () => {
+  it('pins the three bounds together, so a drift between them is a test failure', async () => {
     // The character ceiling is what the passage ceiling can actually hold. If one moves without the other, a
     // document that passes extraction could still need more windows than the family can name — and the claim
     // of complete coverage would be false in a way nothing else would catch.
@@ -281,17 +296,169 @@ describe('attachment-text-extraction — structure, meaning and the limits', () 
     );
   });
 
-  it('decodes the largest document it accepts fast enough to run inside a request', () => {
+  it('decodes the largest document it accepts fast enough to run inside a request', async () => {
     // The measurement the design rests on: a full-ceiling decode is milliseconds, not seconds, which is what
     // makes a bounded post-commit extraction defensible on the upload path. The bound asserted here is
     // deliberately loose (CI machines vary); the measured value is recorded in the phase report.
     const bytes = Buffer.from('ا'.repeat(MAX_ATTACHMENT_CONTENT_CHARS), 'utf8');
 
     const started = process.hrtime.bigint();
-    const result = extractAttachmentContent({ mimeType: 'text/plain', bytes });
+    const result = await extractAttachmentContent({ mimeType: 'text/plain', bytes });
     const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
 
     expect(result.extracted).toBe(true);
     expect(elapsedMs).toBeLessThan(250);
+  });
+});
+
+/* =========================================================================================================
+ * PHASE SEARCH-CORRESPONDENCE-5: THE PDF FAMILY, THROUGH THE SHARED ENTRY POINT
+ *
+ * These tests are about the SEAM rather than about the parser: that a declared `application/pdf` reaches the PDF
+ * pipeline, that its failures arrive as members of the shared vocabulary, that its byte ceiling is its own, and that
+ * the text it produces is normalized by the SAME function as a `.txt` file's. The parser's own behaviour is pinned in
+ * `pdf-text-extraction.spec.ts`, against real PDF bytes.
+ * ====================================================================================================== */
+describe('attachment-text-extraction — the PDF family at the shared entry point', () => {
+  it('gives a PDF its own byte ceiling and leaves the text ceiling untouched', () => {
+    expect(attachmentContentByteCeiling('application/pdf')).toBe(MAX_PDF_CONTENT_BYTES);
+    expect(attachmentContentByteCeiling(' APPLICATION/PDF ')).toBe(MAX_PDF_CONTENT_BYTES);
+    expect(attachmentContentByteCeiling('text/plain')).toBe(MAX_ATTACHMENT_CONTENT_BYTES);
+    expect(attachmentContentByteCeiling('text/csv')).toBe(MAX_ATTACHMENT_CONTENT_BYTES);
+
+    // A file between the two ceilings is eligible as a PDF and ineligible as text — the boundary, from both sides.
+    const between = MAX_ATTACHMENT_CONTENT_BYTES + 1;
+
+    expect(attachmentContentEligibility({ mimeType: 'application/pdf', size: between })).toEqual({
+      eligible: true,
+      mimeType: 'application/pdf',
+    });
+    expect(attachmentContentEligibility({ mimeType: 'text/plain', size: between })).toEqual({
+      eligible: false,
+      reason: ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded,
+    });
+
+    // Above the PDF ceiling, the PDF is refused too.
+    expect(
+      attachmentContentEligibility({
+        mimeType: 'application/pdf',
+        size: MAX_PDF_CONTENT_BYTES + 1,
+      })
+    ).toEqual({ eligible: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded });
+  });
+
+  it('extracts a real text-layer PDF through the same normalizer a text file uses', async () => {
+    const document = 'صورتجلسه قرارداد MAINT-1405 بایگانی مرکزی PDFT7K';
+
+    const result = await extractAttachmentContent({
+      mimeType: 'application/pdf',
+      bytes: buildTextPdf([[document]]),
+      fileName: 'minute.pdf',
+    });
+
+    expect(result.extracted).toBe(true);
+    if (!result.extracted) return;
+
+    // The extracted text is the document's own characters, normalized by the shared function: no control
+    // characters, single spaces, and NFKC — which is exactly what the text path produces for the same words.
+    expect(result.text).toBe(normalizeExtractedAttachmentText(document));
+    expect(result.text).toContain('PDFT7K');
+    expect(result.text).toContain('MAINT-1405');
+  });
+
+  it('reports a scan as pdf_no_text_layer — a member of the SHARED vocabulary', async () => {
+    const result = await extractAttachmentContent({
+      mimeType: 'application/pdf',
+      bytes: buildImageOnlyPdf(1),
+      fileName: 'scan.pdf',
+    });
+
+    expect(result).toEqual({
+      extracted: false,
+      reason: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_no_text_layer,
+    });
+  });
+
+  it('reports a protected document as pdf_encrypted', async () => {
+    const result = await extractAttachmentContent({
+      mimeType: 'application/pdf',
+      bytes: buildEncryptedPdf(),
+      fileName: 'protected.pdf',
+    });
+
+    expect(result).toEqual({
+      extracted: false,
+      reason: ATTACHMENT_CONTENT_SKIP_REASONS.pdf_encrypted,
+    });
+  });
+
+  it('maps bytes that are not a PDF at all onto the EXISTING declaration-and-bytes reasons', async () => {
+    // No PDF header: the bytes contradict the declaration.
+    expect(
+      await extractAttachmentContent({
+        mimeType: 'application/pdf',
+        bytes: Buffer.from('plain prose, not a PDF', 'utf8'),
+        fileName: 'notes.pdf',
+      })
+    ).toEqual({ extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature });
+
+    // A PDF whose stored NAME says it is something else: the same conflict, from the other side.
+    expect(
+      await extractAttachmentContent({
+        mimeType: 'application/pdf',
+        bytes: buildTextPdf([['IGNORED']]),
+        fileName: 'minutes.docx',
+      })
+    ).toEqual({ extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.mime_mismatch });
+  });
+
+  it('refuses a PDF the route labelled as text, instead of indexing mojibake', async () => {
+    // The declared type decides only whether extraction is ATTEMPTED; the bytes decide whether it succeeds. A PDF
+    // wearing `text/plain` is binary, and the text decoder refuses it rather than indexing its structure.
+    const result = await extractAttachmentContent({
+      mimeType: 'text/plain',
+      bytes: buildTextPdf([['PDF-AS-TEXT']]),
+      fileName: 'mislabeled.txt',
+    });
+
+    expect(result.extracted).toBe(false);
+  });
+
+  it('keeps the parser vocabulary and the operator vocabulary in step, exhaustively', () => {
+    // A TOTAL map, asserted rather than assumed: every machine code has an operator reason, and every one of those
+    // reasons is a member of the shared vocabulary the backfill and reconciliation print.
+    const reasons = Object.values(ATTACHMENT_CONTENT_SKIP_REASONS) as readonly string[];
+
+    for (const failure of Object.values(PDF_EXTRACTION_FAILURES)) {
+      const reason = PDF_FAILURE_SKIP_REASONS[failure];
+
+      expect(typeof reason).toBe('string');
+      expect(reasons).toContain(reason);
+    }
+  });
+
+  it('treats a file-level PDF refusal as DEFINITIVE and an attempt-level one as TRANSIENT', () => {
+    // The split decides whether an existing projection is withdrawn, so it is asserted next to the vocabulary: this
+    // is the one place a wrong answer deletes evidence that was still correct.
+    for (const reason of [
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_encrypted,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_structural_invalid,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_no_text_layer,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_page_limit_exceeded,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_item_limit_exceeded,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_limit_exceeded,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_unsupported_feature,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_size_limit_exceeded,
+    ]) {
+      expect(isDefinitiveExtractionFailure(reason)).toBe(true);
+    }
+
+    for (const reason of [
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_timeout,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_resource_limit,
+      ATTACHMENT_CONTENT_SKIP_REASONS.pdf_parser_internal_error,
+    ]) {
+      expect(isDefinitiveExtractionFailure(reason)).toBe(false);
+    }
   });
 });

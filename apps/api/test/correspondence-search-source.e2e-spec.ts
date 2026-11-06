@@ -38,6 +38,7 @@ import {
 import { SearchSourceService } from '../src/platform/search-source/search-source.service';
 import type { SearchResponseDto, SearchResultDto } from '../src/search/search.types';
 import { normalizeForQuery, ZWNJ } from '../src/search/persian-normalize';
+import { buildImageOnlyPdf, buildTextPdf } from './pdf-fixtures';
 
 /**
  * PHASE SEARCH-CORRESPONDENCE-1: the Correspondence LETTER search source, end to end over REAL
@@ -2354,7 +2355,81 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         );
       }
     });
-    it('withdraws the content family when the letter is trashed, and rebuilds it on restore', async () => {
+    it('FINDS a Persian phrase on the LAST PAGE of a real PDF, and refuses a scan', async () => {
+      /*
+       * PHASE SEARCH-CORRESPONDENCE-5: THE HEADLINE ACCEPTANCE, THROUGH THE PRODUCTION PATH.
+       *
+       * The PDF is built by the same fixture writer the unit specs use, uploaded through the module's OWN route into
+       * the REAL MinIO, extracted by the REAL parser in its worker thread, projected by the REAL lifecycle hook, and
+       * retrieved by the REAL `GET /search`. `PDFL8N` appears on the LAST page of a three-page document and in no
+       * subject, body, category or file name — so finding it is only possible if the file's own bytes were parsed
+       * COMPLETELY, past the first page.
+       *
+       * The scan is the negative half: a real PDF whose page carries an image and no text. Its NAME is searchable
+       * (the previous phase's family, unchanged), its content contributes NOTHING, and no CONTENT row exists for it —
+       * the stronger statement, because there is nothing for a future authorization bug to authorize.
+       */
+      const pdfToken = 'PDFL8N';
+      const textDraft = await createDraft(senderId, {
+        subject: `${SUBJECT_ATTACH} — صورتجلسه`,
+        category: 'مکاتبات اداری',
+      });
+      createdLetterIds.push(textDraft.id);
+
+      await uploadFile(
+        textDraft.id,
+        senderId,
+        'minute-with-text-layer.pdf',
+        buildTextPdf([
+          ['کاربرگ نخست PDFH4K'],
+          ['صفحه دوم گزارش'],
+          [`پایان گزارش ${pdfToken}`],
+        ]),
+        'application/pdf'
+      );
+      await sendWithRecipient(textDraft.id, senderId, 'pdf-text-layer');
+
+      const scannedDraft = await createDraft(senderId, {
+        subject: `${SUBJECT_ATTACH} — تصویر`,
+        category: 'مکاتبات اداری',
+      });
+      createdLetterIds.push(scannedDraft.id);
+
+      const scanned = await uploadFile(
+        scannedDraft.id,
+        senderId,
+        'image-only-scan.pdf',
+        buildImageOnlyPdf(2),
+        'application/pdf'
+      );
+      await sendWithRecipient(scannedDraft.id, senderId, 'pdf-scan');
+
+      // THE LAST PAGE IS REACHABLE BY THE REAL ENDPOINT.
+      const found = await search(pdfToken, senderId);
+      expect(letterResults(found.body).map((result) => result.sourceId)).toContain(textDraft.id);
+
+      // AND THE CONTENT FAMILY EXISTS FOR IT, while the scan has none at all.
+      const textRows = (await indexRows(textDraft.id)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
+      expect(textRows.length).toBeGreaterThan(0);
+
+      const scanRows = (await indexRows(scannedDraft.id)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
+      expect(scanRows).toHaveLength(0);
+
+      // THE SCAN IS STILL FINDABLE BY ITS NAME — the feature that must not regress.
+      const scanByName = await search('image-only-scan', senderId);
+      expect(letterResults(scanByName.body).map((result) => result.sourceId)).toEqual([
+        scannedDraft.id,
+      ]);
+      expect(
+        (await indexRows(scannedDraft.id)).map((row) => row.sourceId)
+      ).toContain(letterAttachmentPassageId(scannedDraft.id, scanned.id));
+    });
+
+  it('withdraws the content family when the letter is trashed, and rebuilds it on restore', async () => {
       // A DRAFT, because the module's own soft-delete route is the draft route — this is the real lifecycle an
       // attachment-bearing letter goes through, and the RESTORE path is the same for every letter.
       const before = (await indexRows(draftWithContentId))

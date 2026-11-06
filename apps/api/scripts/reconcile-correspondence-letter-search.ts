@@ -52,8 +52,8 @@ import {
 } from '../src/modules/correspondence/letter-search-passages';
 import { attachmentContentEligibility } from '../src/modules/correspondence/attachment-text-extraction';
 import {
-  MAX_ATTACHMENT_CONTENT_BYTES,
   SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES,
+  attachmentContentByteCeiling,
   extractAttachmentContent,
 } from '../src/modules/correspondence/attachment-text-extraction';
 import { isDefinitiveExtractionFailure } from '../src/modules/correspondence/letter-search-source.service';
@@ -499,9 +499,15 @@ async function reconcileContentDrift(
 
       try {
         const bytes = await storage.readObject(attachment.storageKey, {
-          maxBytes: MAX_ATTACHMENT_CONTENT_BYTES,
+          // PHASE SEARCH-CORRESPONDENCE-5: the same per-format ceiling the projection uses, so the deep check reads
+          // what the write path would have read — a PDF is not judged by the text family's byte bound.
+          maxBytes: attachmentContentByteCeiling(attachment.mimeType),
         });
-        const extraction = extractAttachmentContent({ mimeType: attachment.mimeType, bytes });
+        const extraction = await extractAttachmentContent({
+          mimeType: attachment.mimeType,
+          bytes,
+          fileName: attachment.fileName,
+        });
 
         if (!extraction.extracted) {
           // A definitive no-text outcome with rows in the index is a DRIFT the projection cannot produce; an

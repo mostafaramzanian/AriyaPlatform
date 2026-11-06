@@ -24,7 +24,7 @@ import { letterAttachmentSearchText } from './letter-attachment-name';
 import {
   ATTACHMENT_CONTENT_READ_TIMEOUT_MS,
   ATTACHMENT_CONTENT_SKIP_REASONS,
-  MAX_ATTACHMENT_CONTENT_BYTES,
+  attachmentContentByteCeiling,
   attachmentContentEligibility,
   extractAttachmentContent,
   type AttachmentContentSkipReason,
@@ -928,11 +928,20 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
   ): Promise<LetterAttachmentContentState> {
     try {
       const bytes = await this.storage!.readObject(attachment.storageKey, {
-        maxBytes: MAX_ATTACHMENT_CONTENT_BYTES,
+        // THE CEILING FOLLOWS THE DECLARED TYPE, from the same function the eligibility rule uses, so a PDF is
+        // allowed the byte budget its structure needs and a text file keeps the one measured for text. An object
+        // above its ceiling is refused by the STORE, while it is still a stream, and never becomes a buffer here.
+        maxBytes: attachmentContentByteCeiling(attachment.mimeType),
         timeoutMs: ATTACHMENT_CONTENT_READ_TIMEOUT_MS,
       });
 
-      const extraction = extractAttachmentContent({ mimeType: attachment.mimeType, bytes });
+      // AWAITED, because a PDF's parser runs in its own thread; a text file still decodes synchronously inside. The
+      // stored display name travels with the request for exactly one comparison — the PDF extension-consistency rule.
+      const extraction = await extractAttachmentContent({
+        mimeType: attachment.mimeType,
+        bytes,
+        fileName: attachment.fileName,
+      });
 
       if (!extraction.extracted) {
         return {
@@ -1554,6 +1563,12 @@ export type LetterAttachmentSearchRow = Prisma.LetterAttachmentGetPayload<{
 const LETTER_ATTACHMENT_CONTENT_SELECT = {
   id: true,
   letterId: true,
+  // PHASE SEARCH-CORRESPONDENCE-5 adds `fileName` — the display name the row already stores, read here for ONE
+  // comparison and never indexed from this path: a PDF whose name says `.docx` while its row says `application/pdf`
+  // is refused rather than guessed at. It is not a secret and it is not returned by this path either: the projections
+  // built from the extraction carry the document's TEXT, and the name family already indexes this same value through
+  // its own allowlist.
+  fileName: true,
   mimeType: true,
   size: true,
   storageKey: true,
@@ -1609,6 +1624,30 @@ const DEFINITIVE_EXTRACTION_FAILURES: ReadonlySet<AttachmentContentSkipReason> =
     ATTACHMENT_CONTENT_SKIP_REASONS.malformed_document,
     ATTACHMENT_CONTENT_SKIP_REASONS.encrypted_or_password_protected,
     ATTACHMENT_CONTENT_SKIP_REASONS.empty_document,
+    /*
+     * PHASE SEARCH-CORRESPONDENCE-5: the PDF states, split by the SAME question — does this say something about the
+     * FILE, or about the ATTEMPT?
+     *
+     * DEFINITIVE: the document is protected, is not really a PDF, has no selectable text, has more pages or more
+     * characters than this repository will ever read, or uses a feature this parser cannot process. Every one of
+     * those is a property of the file, so a passage claiming otherwise is stale and must go.
+     */
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_encrypted,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_structural_invalid,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_no_text_layer,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_page_limit_exceeded,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_item_limit_exceeded,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_text_limit_exceeded,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_unsupported_feature,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_type_conflict,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_signature_missing,
+    ATTACHMENT_CONTENT_SKIP_REASONS.pdf_size_limit_exceeded,
+    // NOT DEFINITIVE, and deliberately absent above: `pdf_parser_timeout` and `pdf_parser_resource_limit` describe
+    // the ATTEMPT — a budget that expired on a loaded machine, a thread that died under a heap bound — and say
+    // nothing about the file. They take the transient path, exactly as a storage timeout does, so an earlier,
+    // complete projection survives and reconciliation reports the divergence instead of the write deleting evidence
+    // it cannot replace. `pdf_parser_internal_error` is here for the same reason: it is this process failing, not
+    // this document.
   ]);
 
 /** True when the file itself cannot be content-searchable, so its passage range must be withdrawn. */
