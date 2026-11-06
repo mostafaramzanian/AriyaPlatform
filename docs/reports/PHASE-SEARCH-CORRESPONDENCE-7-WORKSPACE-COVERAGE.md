@@ -6,7 +6,7 @@
 | --- | --- |
 | Baseline branch | `ui-redesign` |
 | Baseline commit | `ecf3463f0d3170c104792bd7b07f35c09e3cf04e` (PHASE SEARCH-CORRESPONDENCE-6) |
-| Phase commit | see §18 |
+| Phase commit | **`d2e96cd`** — `feat(correspondence): complete Global Search coverage of the workspace (PHASE SEARCH-CORRESPONDENCE-7)`, 9 files, +2205 / −28 |
 | Module | `apps/api/src/modules/correspondence` + `apps/api/prisma/correspondence/schema.prisma` |
 | Search source | `correspondence.letter` (UNCHANGED key, route, weight class, entitlement declaration) |
 | New passage family | `${letterId}#f${archiveEntryId}` — the PERSONAL ARCHIVE (family 4 of 4) |
@@ -591,11 +591,16 @@ destructive git command (`reset --hard`, `clean -fd`, `stash`, `add .`, `checkou
 lines in it; the file was then rebuilt from `HEAD` plus this phase's five edits, restoring the intended `99 insertions /
 0 deletions` diff.
 
-Commit: see `git log -1` on `ui-redesign` — message
-`feat(correspondence): complete Global Search coverage of the workspace (PHASE SEARCH-CORRESPONDENCE-7)`.
+Commit: **`d2e96cd`** on `ui-redesign` —
+`feat(correspondence): complete Global Search coverage of the workspace (PHASE SEARCH-CORRESPONDENCE-7)`
+(9 files, +2205 / −28). Verified after the fact with `git show --stat` and `git status --short` scoped to every path this
+phase touched: nothing outside the nine files is in the commit, and every one of the nine is clean afterwards.
 
 Remaining pre-existing workspace state: unchanged and reported in §2 — hundreds of modified/untracked paths across the
-repository, plus a set of `.tmp-*` scratch files from earlier phases, all deliberately left untouched.
+repository, plus a set of `.tmp-*` scratch files from earlier phases, all deliberately left untouched. Within the
+correspondence module specifically, four files remain modified and **were not touched, staged or reverted** by this
+phase: `correspondence.controller.ts`, `correspondence-signature.service.ts`, `correspondence-inbox.source.ts`,
+`dto/letter.dto.ts`. They are read-only inputs to this phase's analysis and belong to whatever work produced them.
 ---
 
 ## 19. Operational rollout instructions
