@@ -12,7 +12,7 @@ import { Request } from 'express';
 import request from 'supertest';
 import { ValidationError } from 'class-validator';
 import { PrismaService } from '../src/database/prisma.service';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../src/generated/core-client';
 import { PrismaModule } from '../src/database/prisma.module';
 // Phase 50-MOD-CORR: the module moved out of Core, owns its own database and its own
 // scheduler. Users/tenants stay in CORE (the spec seeds them through PrismaService);
@@ -30,6 +30,7 @@ import { RolesGuard } from '../src/auth/rbac/guards/roles.guard';
 import { RbacModule } from '../src/auth/rbac/rbac.module';
 import { TenantContextInterceptor } from '../src/tenant/tenant-context.interceptor';
 import { TenantModule } from '../src/tenant/tenant.module';
+import { InboxSourceModule } from '../src/platform/home-inbox/inbox-source.module';
 
 /**
  * Phase 50 — Official Correspondence E2E against the real Core database, real
@@ -158,7 +159,13 @@ describe('Correspondence E2E (draft lifecycle, idempotency, numbering, tenant is
       // module that binds it has to be in this trimmed graph. `TenantModule` binds
       // `CoreTenantResolver` — the same Core-database resolution this suite has always
       // described; the seam changed who owns the query, not what it answers.
-      imports: [CorrespondenceModule, PrismaModule, RbacModule, TenantModule],
+      imports: [
+        CorrespondenceModule,
+        InboxSourceModule,
+        PrismaModule,
+        RbacModule,
+        TenantModule,
+      ],
       providers: [
         TenantContextInterceptor,
         { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },
