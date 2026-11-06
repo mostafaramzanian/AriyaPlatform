@@ -767,7 +767,7 @@ exit code         : 2 (divergence, as designed)
 | branch / HEAD before | `ui-redesign` / `49d0b16` |
 | code changed by 8A | `apps/api/test/correspondence-search-source.e2e-spec.ts` — the only file with a real change |
 | docs changed by 8A | `docs/reports/PHASE-SEARCH-CORRESPONDENCE-8-XLSX-EXTRACTION.md` |
-| commit | **recorded in the follow-up docs commit**, exactly as phase 8's hashes were |
+| commit | **`0e84447`** — `fix(correspondence): make the phase-8 XLSX macro probe unique (PHASE SEARCH-CORRESPONDENCE-8A)`, 2 files, **+276 / −7** (`git show --stat`) |
 | worktree | only those two paths staged and committed; **no** pre-existing dirty file staged; no `add .`, `reset`, `clean`, `stash`, `amend` or history rewrite |
 | temp artefacts | `tsconfig.phase8a-typecheck.json` created for §18.6.1 and **deleted**; the diagnostic print removed before the commit |
 
