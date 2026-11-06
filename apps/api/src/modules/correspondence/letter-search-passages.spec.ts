@@ -1,4 +1,6 @@
 import {
+  letterArchivePassageId,
+  letterArchivePassageIds,
   letterAttachmentPassageId,
   letterAttachmentPassageIds,
   letterChunkEntityId,
@@ -6,6 +8,7 @@ import {
   letterContentPassageId,
   letterContentPassageIds,
   letterContentRemovalIds,
+  parseLetterArchivePassageId,
   parseLetterAttachmentPassageId,
   parseLetterChunkEntityId,
   parseLetterContentPassageId,
@@ -252,5 +255,70 @@ describe('letter search passage identity — the attachment CONTENT family', () 
     const id = letterContentPassageId(LETTER, ATTACHMENT, MAX_ATTACHMENT_CONTENT_CHUNKS - 1);
 
     expect(id.length).toBeLessThanOrEqual(MAX_SEARCH_ENTITY_ID_LENGTH);
+  });
+  describe('the PERSONAL-ARCHIVE family (PHASE SEARCH-CORRESPONDENCE-7)', () => {
+    const LETTER = '3f4b0e8a-0f0f-4c3a-9d6f-0c2a8c1d2e3f';
+    const ENTRY = 'b1c2d3e4-5f60-4a7b-8c9d-0e1f2a3b4c5d';
+
+    it('mints `${letterId}#f${entryId}` and parses it back unchanged', () => {
+      const id = letterArchivePassageId(LETTER, ENTRY);
+
+      expect(id).toBe(`${LETTER}#f${ENTRY}`);
+      expect(parseLetterArchivePassageId(id)).toEqual({ letterId: LETTER, archiveEntryId: ENTRY });
+    });
+
+    it('is parsed by the ONE dispatcher as its OWN kind, never as an attachment or a content passage', () => {
+      // The four families are disjoint by ALPHABET — digits, `a`, `c`, `f` — so this is a property rather than a
+      // length check a future constant could invalidate.
+      expect(parseLetterPassageId(letterArchivePassageId(LETTER, ENTRY))).toEqual({
+        kind: 'ARCHIVE',
+        letterId: LETTER,
+        archiveEntryId: ENTRY,
+      });
+
+      expect(parseLetterPassageId(`${LETTER}#a${ENTRY}`)?.kind).toBe('ATTACHMENT');
+      expect(parseLetterPassageId(`${LETTER}#0`)?.kind).toBe('BODY');
+      expect(parseLetterAttachmentPassageId(letterArchivePassageId(LETTER, ENTRY))).toBeNull();
+      expect(parseLetterArchivePassageId(`${LETTER}#a${ENTRY}`)).toBeNull();
+    });
+
+    it('REFUSES every malformed selector this module could not have minted', () => {
+      for (const id of [
+        `${LETTER}#f`,
+        `${LETTER}#f${ENTRY}!`,
+        `${LETTER}#f${ENTRY}${ENTRY}${ENTRY}`, // over the selector bound
+        `#f${ENTRY}`,
+        `has space#f${ENTRY}`,
+        `${LETTER}#`,
+        LETTER,
+        '',
+        `${LETTER}#f${ENTRY}#f${ENTRY}`,
+      ]) {
+        expect(parseLetterArchivePassageId(id)).toBeNull();
+      }
+
+      // THE GRAMMAR IS A SHAPE, NOT A UUID CHECK — exactly as it is for the attachment family. `fx-<uuid>` is a legal
+      // selector to the parser and names an entry that does not exist to `authorize`, which looks it up and finds
+      // nothing. That is a refusal by the authoritative row, not by string matching, and it is the only refusal that
+      // cannot be talked around by a well-shaped forgery.
+      expect(parseLetterArchivePassageId(`${LETTER}#fx-${ENTRY}`)).toEqual({
+        letterId: LETTER,
+        archiveEntryId: `x-${ENTRY}`,
+      });
+    });
+
+    it('stays inside the platform entity-id bound, for the longest legal pair', () => {
+      const id = letterArchivePassageId('l'.repeat(36), 'e'.repeat(36));
+      expect(id.length).toBeLessThanOrEqual(MAX_SEARCH_ENTITY_ID_LENGTH);
+      expect(parseLetterArchivePassageId(id)).not.toBeNull();
+    });
+
+    it('builds the ids of many entries in the caller’s order, and drops blanks', () => {
+      expect(letterArchivePassageIds(LETTER, [ENTRY, '', ENTRY])).toEqual([
+        `${LETTER}#f${ENTRY}`,
+        `${LETTER}#f${ENTRY}`,
+      ]);
+      expect(letterArchivePassageIds(LETTER, [])).toEqual([]);
+    });
   });
 });

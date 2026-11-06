@@ -2698,4 +2698,260 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       expect(serialized).not.toContain(`correspondence/${contentLetterId}/`);
     });
   });
+/* ==========================================================================================================
+   * PHASE SEARCH-CORRESPONDENCE-7 — THE TOKENS THE WORKSPACE ITSELF SHOWS
+   *
+   * Every test here answers ONE question the previous phases did not: can a user find a Correspondence record by
+   * something THEY SEE in the workspace — the sender's name on an incoming card, the «فوری» badge, the folder they
+   * filed the letter in — and is every one of those tokens withheld from a caller the workspace withholds it from?
+   *
+   * It runs against the SAME real graph: PostgreSQL, pgvector, the module's own routes, the platform's registry and
+   * the deterministic embedding provider. The fixtures are created HERE rather than reused from the phases above, so
+   * a failure names its own cause.
+   * ======================================================================================================== */
+  describe('workspace coverage: people, states and the personal archive', () => {
+    const FOLDER_NAME = 'قراردادهای نگهداری آسانسور آزمون';
+    const OTHER_FOLDER_NAME = 'پوشه همکار آزمون';
+    const RENAMED_FOLDER = 'پوشه بازنام‌گذاری‌شده آزمون';
+
+    const URGENT_SUBJECT = 'اطلاعیه قطعی برنامه‌ریزی‌شده آب ساختمان مرکزی آزمون';
+    const BCC_SUBJECT = 'پیگیری قرارداد پشتیبانی آزمون';
+    const REFERRAL_SUBJECT = 'بررسی پیشنهاد پیمانکار تجهیزات آزمون';
+    const REFERRAL_INSTRUCTION = 'دستور ارجاع ویژه درباره پرونده محرمانه آزمون';
+
+    let urgentLetterId: string;
+    let bccLetterId: string;
+    let referralLetterId: string;
+    let bccUserId: string;
+    let archiveFolderId: string;
+
+    beforeAll(async () => {
+      /* --- the «فوری» letter ------------------------------------------------------------------------ */
+      const urgentDraft = await createDraft(senderId, {
+        subject: URGENT_SUBJECT,
+        category: 'مکاتبات اداری',
+        urgency: 'URGENT',
+        body: '<p>متن اطلاعیه بدون واژه وضعیت</p>',
+      });
+      urgentLetterId = urgentDraft.id;
+      await patch(`/correspondence/drafts/${urgentLetterId}`, senderId).send({
+        recipientIds: [recipientId],
+      });
+      expect((await sendDraft(senderId, urgentLetterId, `corr-search-${runId}-urgent`)).status).toBe(
+        200
+      );
+
+      /* --- the letter with a BCC addressee, whose NAME must stay out of the index --------------------- */
+      bccUserId = await makeUser(tenantAId, 'بهنامکامرانی');
+      const bccDraft = await createDraft(senderId, {
+        subject: BCC_SUBJECT,
+        category: 'مکاتبات اداری',
+        body: '<p>متن پیگیری قرارداد پشتیبانی</p>',
+      });
+      bccLetterId = bccDraft.id;
+      const bccRecipients = await patch(`/correspondence/drafts/${bccLetterId}`, senderId).send({
+        recipientIds: [recipientId],
+        bccIds: [bccUserId],
+      });
+      expect(bccRecipients.status).toBe(200);
+      expect((await sendDraft(senderId, bccLetterId, `corr-search-${runId}-bcc`)).status).toBe(200);
+
+      /* --- the referral letter, whose INSTRUCTION must stay out of the index ------------------------ */
+      const referralDraft = await createDraft(senderId, {
+        subject: REFERRAL_SUBJECT,
+        category: 'مکاتبات اداری',
+        body: '<p>متن بررسی پیشنهاد پیمانکار</p>',
+      });
+      referralLetterId = referralDraft.id;
+      await patch(`/correspondence/drafts/${referralLetterId}`, senderId).send({
+        recipientIds: [recipientId],
+      });
+      expect(
+        (await sendDraft(senderId, referralLetterId, `corr-search-${runId}-referral`)).status
+      ).toBe(200);
+
+      const referral = await post(`/correspondence/${referralLetterId}/referrals`, senderId).send({
+        toUserId: managerBId,
+        level: 'REVIEW',
+        instruction: REFERRAL_INSTRUCTION,
+      });
+      expect(referral.status).toBe(201);
+    });
+it('finds an INCOMING letter by the SENDER’s display name, and only for somebody who may read it', async () => {
+      // The recipient's inbox card names the sender, so the sender's name is a word the recipient can type.
+      const byRecipient = await search('فرستنده آزمون', recipientId);
+      expect(letterResults(byRecipient.body).map((result) => result.sourceId)).toContain(taxLetterId);
+
+      // The sender's OWN sent list shows the recipients' names, so the reverse direction works too.
+      const bySender = await search('گیرنده آزمون', senderId);
+      expect(letterResults(bySender.body).map((result) => result.sourceId)).toContain(taxLetterId);
+
+      // ...and a same-tenant stranger still gets nothing at all: a name in the index is not an access grant.
+      const stranger = await search('فرستنده آزمون', strangerId);
+      expect(letterResults(stranger.body)).toEqual([]);
+      expect(stranger.body.count).toBe(0);
+    });
+
+    it('NEVER indexes a BCC addressee’s name, so a TO recipient cannot learn who else was addressed', async () => {
+      // The module's own detail page masks BCC identities from every viewer but the sender. If the index carried the
+      // name anyway, this search — made by the TO recipient, who MAY read the letter — would answer it.
+      const byRecipient = await search('بهنامکامرانی', recipientId);
+      // The passage simply does not exist, so the letter id can never appear — whatever else the semantic arm offers
+      // for a query it does not recognize (the deterministic provider is honest about being noisy).
+      expect(letterResults(byRecipient.body).map((result) => result.sourceId)).not.toContain(
+        bccLetterId
+      );
+
+      // The BCC addressee IS a participant and may read the letter: the positive control is that the letter is
+      // findable by its own subject, so the negative above is not the sound of a broken fixture.
+      const bccBySubject = await search(BCC_SUBJECT, bccUserId);
+      expect(letterResults(bccBySubject.body).map((result) => result.sourceId)).toContain(bccLetterId);
+    });
+
+    it('finds a letter by the «فوری» badge, and adds no such token to an ordinary letter', async () => {
+      const urgent = await search('فوری', recipientId);
+      expect(letterResults(urgent.body).map((result) => result.sourceId)).toContain(urgentLetterId);
+
+      // A NORMAL letter carries no urgency token at all, so the same query must not retrieve it. This is what keeps
+      // «عادی» out of the corpus: a default state is not a searchable fact.
+      expect(letterResults(urgent.body).map((result) => result.sourceId)).not.toContain(taxLetterId);
+    });
+
+    it('finds a letter by its CLASSIFICATION label, and still refuses it to a manager without the grant', async () => {
+      // The recipient was addressed on the محرمانه letter, so the badge is on their card and the word finds it.
+      const participant = await search('محرمانه', recipientId);
+      expect(letterResults(participant.body).map((result) => result.sourceId)).toContain(
+        confidentialLetterId
+      );
+
+      // managerB holds `correspondence.manage` but NOT `correspondence.confidential.read` on this cluster (the suite
+      // withholds it for the run), so the LABEL being in the index cannot hand them the letter.
+      const manager = await search('محرمانه', managerBId);
+      expect(letterResults(manager.body).map((result) => result.sourceId)).not.toContain(
+        confidentialLetterId
+      );
+    });
+it('finds a letter by the PERSONAL FOLDER it was filed in, and by nobody else’s folder', async () => {
+      const folder = await post('/correspondence/archive/folders', recipientId).send({
+        name: FOLDER_NAME,
+      });
+      expect(folder.status).toBe(201);
+      archiveFolderId = folder.body.id;
+
+      const archived = await post(`/correspondence/${taxLetterId}/archive`, recipientId).send({
+        folderId: archiveFolderId,
+      });
+      // The archive route is explicitly `@HttpCode(200)`; folder creation is 201.
+      expect(archived.status).toBe(200);
+
+      // THE OWNER finds it BY THE FOLDER NAME — the gap this phase closes.
+      const mine = await search(FOLDER_NAME, recipientId);
+      const mineHits = letterResults(mine.body);
+      // THE OWNER finds it BY THE FOLDER NAME — the gap this phase closes — and matches LEXICALLY, which is the
+      // precise claim: the folder name is in this letter's indexed text, not merely that a search returned it.
+      const mineHit = mineHits.find((result) => result.sourceId === taxLetterId);
+      expect(mineHit).toBeDefined();
+      expect(mineHit?.matchedBy.lexical).toBe(true);
+
+      // THE SENDER of the very same letter may read it and still has no business knowing which folder a colleague
+      // filed it under: the entry is not theirs, so the passage is not theirs.
+      const sender = await search(FOLDER_NAME, senderId);
+      expect(letterResults(sender.body).map((result) => result.sourceId)).not.toContain(taxLetterId);
+
+      // A SECOND user filing the SAME letter elsewhere must not answer the first user's query.
+      const otherFolder = await post('/correspondence/archive/folders', senderId).send({
+        name: OTHER_FOLDER_NAME,
+      });
+      expect(otherFolder.status).toBe(201);
+      const otherArchive = await post(`/correspondence/${taxLetterId}/archive`, senderId).send({
+        folderId: otherFolder.body.id,
+      });
+      expect(otherArchive.status).toBe(200);
+
+      const notMine = await search(OTHER_FOLDER_NAME, recipientId);
+      expect(letterResults(notMine.body).map((result) => result.sourceId)).not.toContain(taxLetterId);
+
+      // ...while the colleague's own query DOES answer, which is what proves the family is indexed at all rather than
+      // silently dropped for everybody.
+      const theirOwn = await search(OTHER_FOLDER_NAME, senderId);
+      const theirHit = letterResults(theirOwn.body).find((result) => result.sourceId === taxLetterId);
+      expect(theirHit?.matchedBy.lexical).toBe(true);
+    });
+
+    it('withdraws the folder token on unarchive, follows a RENAME, and restores it on re-archive', async () => {
+      const removed = await del(`/correspondence/${taxLetterId}/archive`, recipientId);
+      expect(removed.status).toBe(200);
+
+      const afterRemoval = await search(FOLDER_NAME, recipientId);
+      expect(letterResults(afterRemoval.body).map((result) => result.sourceId)).not.toContain(
+        taxLetterId
+      );
+
+      // A RENAME must move the token: the folder's NAME is the searchable text, so the old name has to stop matching
+      // without the letter being touched at all.
+      const renamed = await patch(
+        `/correspondence/archive/folders/${archiveFolderId}`,
+        recipientId
+      ).send({ name: RENAMED_FOLDER });
+      expect(renamed.status).toBe(200);
+
+      const reArchived = await post(`/correspondence/${taxLetterId}/archive`, recipientId).send({
+        folderId: archiveFolderId,
+      });
+      expect(reArchived.status).toBe(200);
+
+      const byNewName = await search(RENAMED_FOLDER, recipientId);
+      expect(
+        letterResults(byNewName.body).find((result) => result.sourceId === taxLetterId)?.matchedBy
+          .lexical
+      ).toBe(true);
+
+      const byOldName = await search(FOLDER_NAME, recipientId);
+      expect(letterResults(byOldName.body).map((result) => result.sourceId)).not.toContain(
+        taxLetterId
+      );
+    });
+
+    it('never indexes a REFERRAL instruction: the target may read the letter, not the note', async () => {
+      // The referral target can already find the parent letter through its own metadata — that is the existing
+      // coverage, asserted first so the negatives below cannot pass vacuously.
+      const target = await search(REFERRAL_SUBJECT, managerBId);
+      expect(letterResults(target.body).map((result) => result.sourceId)).toContain(referralLetterId);
+
+      // The INSTRUCTION is private: `listReferrals` shows a participant only their OWN referral rows, and the note is
+      // visible to the referrer and the target alone. If it had been indexed, every viewer of the letter could find it.
+      const instruction = await search(REFERRAL_INSTRUCTION, recipientId);
+      expect(letterResults(instruction.body).map((result) => result.sourceId)).not.toContain(
+        referralLetterId
+      );
+
+      const targetCannotFindTheNote = await search('دستور ارجاع ویژه', managerBId);
+      expect(
+        letterResults(targetCannotFindTheNote.body).map((result) => result.sourceId)
+      ).not.toContain(referralLetterId);
+    });
+
+    it('re-indexes the new families idempotently, without duplicating a single passage', async () => {
+      const before = await indexRows(taxLetterId);
+      const archiveBefore = before.filter((row) => /#f[0-9a-f-]{36}$/.test(row.sourceId));
+
+      await adapter.refresh(tenantAId, taxLetterId);
+      await adapter.refresh(tenantAId, taxLetterId);
+
+      const after = await indexRows(taxLetterId);
+      const archiveAfter = after.filter((row) => /#f[0-9a-f-]{36}$/.test(row.sourceId));
+
+      // ONE row per family member, before and after: identity is the entry id, so a second upsert overwrites rather
+      // than appends. The letter was re-archived above, so at least one entry is expected by now.
+      expect(archiveAfter).toHaveLength(archiveBefore.length);
+      expect(archiveAfter.length).toBeGreaterThanOrEqual(1);
+      expect(after).toHaveLength(before.length);
+
+      // The passage carries the FOLDER NAME and nothing else — no subject, no letter number.
+      for (const row of archiveAfter) {
+        expect(row.searchText).not.toContain(SUBJECT_TAX);
+        expect(row.searchText).not.toContain(taxLetterNumber);
+      }
+    });
+  });
 });

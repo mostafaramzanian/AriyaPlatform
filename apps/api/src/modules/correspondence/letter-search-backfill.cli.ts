@@ -43,6 +43,7 @@ import { NestFactory } from '@nestjs/core';
 import { RbacModule } from '../../auth/rbac/rbac.module';
 import { PlatformSearchSourceModule } from '../../platform/search-source/platform-search-source.module';
 import { StorageModule } from '../../storage/storage.module';
+import { UserDirectoryModule } from '../../platform/user-directory/user-directory.module';
 import { CorrespondencePrismaModule } from './database/correspondence-prisma.module';
 import { LetterSearchSourceService } from './letter-search-source.service';
 
@@ -54,9 +55,22 @@ import { LetterSearchSourceService } from './letter-search-source.service';
  * `StorageModule` is imported because the content family cannot be rebuilt without it — and because the
  * adapter treats it as OPTIONAL, leaving it out would silently produce a run that projects three families and
  * reports nothing about the fourth.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-7 adds `UserDirectoryModule`, for the same "leaving it out would silently produce a
+ * run that projects every family EXCEPT one" reason: the sender's and the recipients' display names are resolved
+ * through the platform identity port, and a backfill run without that port would rebuild every other token of every
+ * letter while quietly DROPPING the names a lifecycle write had already written — an index that is worse than the
+ * one it replaced. The module pulls Core's Prisma client, which `RbacModule` already pulls for the permission
+ * checks this adapter has always made, so no new dependency class enters the graph.
  */
 @Module({
-  imports: [CorrespondencePrismaModule, PlatformSearchSourceModule, RbacModule, StorageModule],
+  imports: [
+    CorrespondencePrismaModule,
+    PlatformSearchSourceModule,
+    RbacModule,
+    StorageModule,
+    UserDirectoryModule,
+  ],
   providers: [LetterSearchSourceService],
 })
 class LetterSearchBackfillModule {}

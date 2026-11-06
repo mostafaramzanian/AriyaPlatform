@@ -45,6 +45,7 @@ import {
 } from '../src/modules/correspondence/letter-body-text';
 import { letterAttachmentSearchText } from '../src/modules/correspondence/letter-attachment-name';
 import {
+  letterArchivePassageId,
   letterAttachmentPassageId,
   letterChunkEntityId,
   parseLetterContentPassageId,
@@ -141,6 +142,36 @@ function expectedAttachmentPassageIds(
   return attachments
     .filter((attachment) => letterAttachmentSearchText(attachment.fileName) !== null)
     .map((attachment) => letterAttachmentPassageId(letterId, attachment.id));
+}
+
+/**
+ * What one letter SHOULD have in the PERSONAL-ARCHIVE family — one passage per entry that still names a folder.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-7. TWO REASONS FOR `null`, and both are states this domain reaches on purpose rather
+ * than defensive branches: an entry that was UNARCHIVED keeps its row with `removedAt` stamped ("a visible state,
+ * not a forgotten history"), and an entry filed at the ROOT has no folder name at all. Neither can be projected, so
+ * expecting a passage for one would report a permanent false finding.
+ *
+ * NOTHING IS PRINTED FROM THIS FUNCTION: the folder name decides an answer and never reaches a log line.
+ */
+interface ArchiveRow {
+  id: string;
+  letterId: string;
+  folderId: string | null;
+  removedAt: Date | null;
+  folder: { name: string } | null;
+}
+
+function archiveEntryIsProjected(entry: ArchiveRow): boolean {
+  if (entry.removedAt !== null) return false;
+  if (entry.folderId === null) return false;
+  return (entry.folder?.name.trim() ?? '').length > 0;
+}
+
+function expectedArchivePassageIds(letterId: string, entries: readonly ArchiveRow[]): string[] {
+  return entries
+    .filter((entry) => archiveEntryIsProjected(entry))
+    .map((entry) => letterArchivePassageId(letterId, entry.id));
 }
 
 /** Counts plus a bounded sample of ids per finding. */
@@ -259,6 +290,36 @@ async function reconcileLetters(
       ])
     );
 
+    // PHASE SEARCH-CORRESPONDENCE-7: the PERSONAL-ARCHIVE side, in the SAME statement-per-page shape. Every user's
+    // entry is read, because the projection writes a passage for every entry that names a folder — the narrowing to
+    // "only my own" happens at authorization, not here, and a diagnostic that read only one user's entries would
+    // report a colleague's correct passage as an orphan.
+    const archives = await correspondence.letterArchive.findMany({
+      where: { letterId: { in: page.map((letter) => letter.id) } },
+      select: {
+        id: true,
+        letterId: true,
+        folderId: true,
+        removedAt: true,
+        folder: { select: { name: true } },
+      },
+      orderBy: { id: 'asc' },
+    });
+
+    const archivesByLetter = new Map<string, ArchiveRow[]>();
+    for (const entry of archives) {
+      const bucket = archivesByLetter.get(entry.letterId);
+      if (bucket) bucket.push(entry as ArchiveRow);
+      else archivesByLetter.set(entry.letterId, [entry as ArchiveRow]);
+    }
+
+    const expectedArchives = new Map(
+      page.map((letter) => [
+        letter.id,
+        expectedArchivePassageIds(letter.id, archivesByLetter.get(letter.id) ?? []),
+      ])
+    );
+
     // EVERY ROW OF THESE LETTERS, of BOTH families — not just the expected ids. A stale attachment passage is
     // one whose id is NOT expected any more, so it can only be found by looking at what is actually there and
     // comparing, never by asking for the ids we already know about.
@@ -283,7 +344,8 @@ async function reconcileLetters(
 
       const bodyIds = expectedBody.get(letter.id) ?? [];
       const attachmentIds = expectedAttachments.get(letter.id) ?? [];
-      const ids = [...bodyIds, ...attachmentIds];
+      const archiveIds = expectedArchives.get(letter.id) ?? [];
+      const ids = [...bodyIds, ...attachmentIds, ...archiveIds];
       expected += ids.length;
 
       const present = ids.filter((id) => indexed.has(id));
@@ -329,6 +391,10 @@ async function reconcileLetters(
         note(findings, 'missing body passage', letter.id, args.examples);
       if (attachmentIds.some((id) => !indexed.has(id)))
         note(findings, 'missing attachment passage', letter.id, args.examples);
+      // PHASE SEARCH-CORRESPONDENCE-7: the fourth family, with its own label for the same reason — a missing folder
+      // passage is repaired by re-projecting THIS letter, and an operator needs to know that is what is wrong.
+      if (archiveIds.some((id) => !indexed.has(id)))
+        note(findings, 'missing archive passage', letter.id, args.examples);
 
       // ---- the CONTENT family (PHASE SEARCH-CORRESPONDENCE-4) -------------------------------------------------
       //
@@ -478,7 +544,19 @@ async function reconcileContentDrift(
         ...(cursor ? { id: { gt: cursor } } : {}),
         mimeType: { in: [...SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES] },
       },
-      select: { id: true, letterId: true, mimeType: true, size: true, storageKey: true },
+      // PHASE SEARCH-CORRESPONDENCE-7: `fileName` is SELECTED here, and its absence was a real defect rather than a
+      // stylistic gap: the deep check passes the name to `extractAttachmentContent`, which uses it to refuse a file
+      // whose declared type and extension disagree, and the column was never read — so the check ran with
+      // `undefined` and silently skipped that comparison. No tsconfig includes `scripts/`, which is why the type
+      // error never surfaced. One column, and the check now compares what the projection compared.
+      select: {
+        id: true,
+        letterId: true,
+        fileName: true,
+        mimeType: true,
+        size: true,
+        storageKey: true,
+      },
       orderBy: { id: 'asc' },
       take: Math.min(args.batchSize, args.maxAttachments - checked),
     });

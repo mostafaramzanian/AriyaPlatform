@@ -1,9 +1,20 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { LetterStatus, Prisma } from '../../generated/correspondence-client';
+import {
+  LetterClassification,
+  LetterStatus,
+  LetterUrgency,
+  Prisma,
+} from '../../generated/correspondence-client';
 import { PermissionService } from '../../auth/rbac/services/permission.service';
 import { Permissions } from '../../auth/rbac/constants/permissions';
 import { RequestContextService } from '../../common/request-context.service';
 import {
+  MAX_DIRECTORY_IDS,
+  USER_DIRECTORY,
+  type UserDirectoryContract,
+} from '../../platform/user-directory/user-directory.contract';
+import {
+  MAX_SEARCH_CONTENT_FIELD_LENGTH,
   MAX_SEARCH_PROJECTION_BATCH,
   MAX_SEARCH_RESULT_TITLE_LENGTH,
   MAX_SEARCH_SNIPPET_FIELD_LENGTH,
@@ -31,6 +42,8 @@ import {
 } from './attachment-text-extraction';
 import {
   MAX_ATTACHMENT_CONTENT_CHUNKS,
+  letterArchivePassageId,
+  letterArchivePassageIds,
   letterAttachmentPassageId,
   letterAttachmentPassageIds,
   letterChunkEntityId,
@@ -180,7 +193,29 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
      */
     @Optional()
     @Inject('IStorageProvider')
-    private readonly storage?: IStorageProvider
+    private readonly storage?: IStorageProvider,
+
+    /**
+     * PHASE SEARCH-CORRESPONDENCE-7: the platform's identity port, injected OPTIONALLY, for ONE question —
+     * "what is this person called?" — asked when the projection names the letter's sender and its TO/CC
+     * recipients.
+     *
+     * WHY IT IS THE PLATFORM PORT AND NOT A RELATION. The correspondence schema deliberately holds identity
+     * as a plain stable identifier (DC-CORR-01: no cross-database FK, no relation), so a display name can only
+     * be resolved through this port — which is exactly what `CorrespondenceService.profilesById` already does
+     * for every list, detail and timeline it renders. The search adapter asks the same service with the same
+     * batched call, so a name in the index and a name on the card cannot disagree about who wrote the letter.
+     *
+     * WHY OPTIONAL. A graph that composes this adapter without identity — an operator backfill run on a host
+     * that can reach `correspondence_db` and the object store but not the identity database — must still boot,
+     * still register the source and still project every other family. With no directory bound, the projection
+     * carries NO names at all rather than half a name, and `refresh` after a later run with identity restores
+     * them: the projection is derived, so an incomplete derivation is repairable, and the alternative (a boot
+     * failure) would take the whole module down over a display concern.
+     */
+    @Optional()
+    @Inject(USER_DIRECTORY)
+    private readonly users?: UserDirectoryContract
   ) {
     this.handle = port.register(this);
   }
@@ -261,7 +296,21 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
     // still hold) and for one more (a content passage must still be eligible). A BODY passage needs neither.
     const attachments = await this.attachmentsByIds(
       asked.flatMap((entry) =>
-        entry.passage && entry.passage.kind !== 'BODY' ? [entry.passage.attachmentId] : []
+        entry.passage?.kind === 'ATTACHMENT' || entry.passage?.kind === 'CONTENT'
+          ? [entry.passage.attachmentId]
+          : []
+      )
+    );
+
+    // ...AND ONE MORE FOR THE PERSONAL ARCHIVE, for the same "never inferred from the parent" reason.
+    //
+    // PHASE SEARCH-CORRESPONDENCE-7: an archive passage is authorized by the parent letter AND by the entry's OWN
+    // row, because بایگانی is personal — the entry belongs to exactly one user and there may be several for one
+    // letter. The question this read answers is not "does the letter have an archive" but "is this entry MINE",
+    // which can only be asked of the entry.
+    const archives = await this.archivesByIds(
+      asked.flatMap((entry) =>
+        entry.passage && entry.passage.kind === 'ARCHIVE' ? [entry.passage.archiveEntryId] : []
       )
     );
 
@@ -338,6 +387,40 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
           // THE NAME THE CALLER MATCHED, and only that: it is the same string the module's own attachment list
           // returns to the same audience, it is plain text, and it carries no storage fact.
           snippetFields: [name],
+          timestamp: letterSearchTimestamp(row),
+        });
+        continue;
+      }
+
+      if (passage.kind === 'ARCHIVE') {
+        const entry = archives.get(passage.archiveEntryId);
+
+        // THE STRICTEST BRANCH IN THIS ADAPTER, AND IT HAS TO BE, because it is the only family whose passage is
+        // PERSONAL. The parent letter was already proved visible above; that is NOT enough here:
+        //
+        //   * no entry, or an entry for another letter — stale or forged, refused;
+        //   * `entry.userId !== scope.userId`             — ANOTHER PERSON'S ARCHIVE. The caller may read the
+        //     letter and still has no business knowing which folder a colleague filed it under, so this passage is
+        //     dropped for everyone but its owner. This single comparison is why no separate source, no second
+        //     registry and no new permission were needed;
+        //   * `letterArchiveSearchText` returns null       — the entry was unarchived (removedAt) or sits at the
+        //     root (no folder), so the projection could not have produced this passage.
+        //
+        // `scope.userId` is the identity the CONTEXT resolved (see `scopeFor`), never an argument of the request.
+        if (!entry || entry.letterId !== passage.letterId) continue;
+        if (entry.userId !== scope.userId) continue;
+
+        const folderName = letterArchiveSearchText(entry);
+        if (folderName === null) continue;
+
+        entries.push({
+          entityId,
+          // The card is the LETTER: the archive entry has no page of its own, and its owner reaches it through the
+          // letter's own archive view. Same aggregate id, so ten folder matches of one letter collapse to one card.
+          aggregateEntityId: row.id,
+          title: letterSearchTitle(row),
+          // The folder name the caller matched — the caller's OWN data, exactly like an attachment's file name.
+          snippetFields: [folderName],
           timestamp: letterSearchTimestamp(row),
         });
         continue;
@@ -503,6 +586,22 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
       );
     }
 
+    // PHASE SEARCH-CORRESPONDENCE-7: the PERSONAL ARCHIVE entries are named the same way and for the same reason —
+    // the ids are derivable only while the rows exist, and no route in this module archives a DRAFT (a trashed
+    // letter is a draft), so this range is normally empty. It is read anyway: a letter can be archived by one user
+    // and trashed by its sender only if it is a draft, and "normally empty" is not a guarantee this adapter may
+    // build a lifecycle on.
+    let archives = new Map<string, LetterArchiveSearchRow[]>();
+    try {
+      archives = await this.archivesForLetters(unique);
+    } catch (error) {
+      this.logger.error(
+        `Archive passages not withdrawn for ${unique.length} letter(s): ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`
+      );
+    }
+
     const ids = unique.flatMap((letterId) => [
       ...letterChunkRemovalIds(letterId),
       ...letterAttachmentPassageIds(
@@ -515,6 +614,12 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
       ...letterContentRemovalIdsFor(
         letterId,
         (attachments.get(letterId) ?? []).map((attachment) => attachment.id)
+      ),
+      // PHASE SEARCH-CORRESPONDENCE-7: and the fourth family — every archive entry of the letter, whoever owns it.
+      // A trashed letter must leave no folder name of anybody's behind, not only the trashing caller's.
+      ...letterArchivePassageIds(
+        letterId,
+        (archives.get(letterId) ?? []).map((entry) => entry.id)
       ),
     ]);
 
@@ -769,6 +874,185 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
     }
 
     return byLetter;
+  }
+
+  /**
+   * Every user's PERSONAL ARCHIVE ENTRY for a batch of letters, keyed by letter — the projection's read.
+   *
+   * IT IS DELIBERATELY NOT SCOPED TO ONE USER. The projection of a letter is a single set of rows in one tenant,
+   * so it must describe the letter as EVERY user's workspace holds it; the narrowing to "only the caller's own
+   * entry" happens at authorization time, on every search, against the live row. Reading only the projecting
+   * caller's entries would make the index depend on WHO ran the lifecycle hook — a manager's edit would silently
+   * erase a colleague's folder passage.
+   *
+   * CHUNKED to the platform's projection bound, ordered by id so a re-run produces the same order, and batched
+   * into ONE statement per chunk: no N+1.
+   */
+  private async archivesForLetters(
+    letterIds: readonly string[]
+  ): Promise<Map<string, LetterArchiveSearchRow[]>> {
+    const unique = [
+      ...new Set(letterIds.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+    ];
+    const byLetter = new Map<string, LetterArchiveSearchRow[]>();
+    if (unique.length === 0) return byLetter;
+
+    for (let at = 0; at < unique.length; at += MAX_SEARCH_PROJECTION_BATCH) {
+      const slice = unique.slice(at, at + MAX_SEARCH_PROJECTION_BATCH);
+
+      const rows = await this.prisma.letterArchive.findMany({
+        where: { letterId: { in: slice } },
+        select: LETTER_ARCHIVE_SEARCH_SELECT,
+        orderBy: { id: 'asc' },
+      });
+
+      for (const row of rows) {
+        const bucket = byLetter.get(row.letterId);
+        if (bucket) bucket.push(row);
+        else byLetter.set(row.letterId, [row]);
+      }
+    }
+
+    return byLetter;
+  }
+
+  /**
+   * The archive entries named by a list of entry ids — the AUTHORIZATION read, and the exact counterpart of
+   * `attachmentsByIds`.
+   *
+   * Keyed by the ENTRY id, with the parent deliberately not part of the lookup: the passage id states which letter
+   * it belongs to, and comparing that claim with the row's own `letterId` is what refuses a re-pinned entry.
+   */
+  private async archivesByIds(
+    ids: readonly string[]
+  ): Promise<Map<string, LetterArchiveSearchRow>> {
+    const unique = [
+      ...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+    ];
+    const byId = new Map<string, LetterArchiveSearchRow>();
+    if (unique.length === 0) return byId;
+
+    for (let at = 0; at < unique.length; at += MAX_SEARCH_PROJECTION_BATCH) {
+      const slice = unique.slice(at, at + MAX_SEARCH_PROJECTION_BATCH);
+
+      const rows = await this.prisma.letterArchive.findMany({
+        where: { id: { in: slice } },
+        select: LETTER_ARCHIVE_SEARCH_SELECT,
+      });
+
+      for (const row of rows) byId.set(row.id, row);
+    }
+
+    return byId;
+  }
+
+  /**
+   * The display names of a letter's author and of the recipients whose identity the letter's own detail page shows
+   * to EVERY viewer, keyed by letter.
+   *
+   * TWO FILTERS, AND BOTH ARE AUTHORIZATION RATHER THAN TASTE:
+   *
+   *   * `kind: { in: ['TO', 'CC'] }` is applied IN THE DATABASE. `getLetterFor` masks BCC identities from every
+   *     viewer except the sender and an entitled manager, so a BCC name must never be READ into a shared
+   *     projection — filtering in the query means a mapper bug cannot leak one.
+   *   * the directory is consulted through the platform PORT, batched over the whole page and chunked by
+   *     `MAX_DIRECTORY_IDS`. An id the directory no longer knows is normal (D2: letters survive their author)
+   *     and simply resolves to no name.
+   *
+   * A DIRECTORY FAILURE IS NOT A PROJECTION FAILURE. If identity cannot be read, the names are omitted and every
+   * other family is still projected — the same fail-soft rule the attachment and content reads follow, and the
+   * same reason the projection never claims a fact it could not verify.
+   */
+  private async peopleForLetters(
+    rows: readonly LetterSearchRow[]
+  ): Promise<Map<string, LetterSearchPeople>> {
+    const byLetter = new Map<string, LetterSearchPeople>();
+    if (rows.length === 0) return byLetter;
+
+    const recipientIds = new Map<string, string[]>();
+    const userIds = new Set<string>(rows.map((row) => row.senderId));
+
+    try {
+      for (let at = 0; at < rows.length; at += MAX_SEARCH_PROJECTION_BATCH) {
+        const slice = rows.slice(at, at + MAX_SEARCH_PROJECTION_BATCH);
+
+        const edges = await this.prisma.letterRecipient.findMany({
+          where: {
+            letterId: { in: slice.map((row) => row.id) },
+            // THE BCC EXCLUSION IS HERE, in the query, and it is the whole privacy argument of this read.
+            kind: { in: ['TO', 'CC'] },
+          },
+          select: LETTER_RECIPIENT_SEARCH_SELECT,
+          orderBy: [{ kind: 'asc' }, { userId: 'asc' }],
+        });
+
+        for (const edge of edges) {
+          userIds.add(edge.userId);
+          const bucket = recipientIds.get(edge.letterId);
+          if (bucket) bucket.push(edge.userId);
+          else recipientIds.set(edge.letterId, [edge.userId]);
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        `Recipient names not projected for ${rows.length} letter(s): ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`
+      );
+    }
+
+    const names = await this.displayNames([...userIds]);
+
+    for (const row of rows) {
+      byLetter.set(row.id, {
+        senderName: names.get(row.senderId) ?? '',
+        // The ids keep the database's order (kind, then id), so re-projecting the same letter writes the same
+        // string: the passage is idempotent rather than merely equivalent.
+        recipientNames: (recipientIds.get(row.id) ?? [])
+          .map((userId) => names.get(userId) ?? '')
+          .filter((name) => name.length > 0),
+      });
+    }
+
+    return byLetter;
+  }
+
+  /**
+   * Display names for a set of user ids, through the platform identity port.
+   *
+   * An empty map when the port is not bound (see the constructor) or when the lookup fails: a projection without
+   * names is incomplete but sound, and `refresh` repairs it on the next run.
+   */
+  private async displayNames(userIds: readonly string[]): Promise<Map<string, string>> {
+    const byId = new Map<string, string>();
+    if (!this.users) return byId;
+
+    const unique = [...new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0))];
+    if (unique.length === 0) return byId;
+
+    try {
+      for (let at = 0; at < unique.length; at += MAX_DIRECTORY_IDS) {
+        const slice = unique.slice(at, at + MAX_DIRECTORY_IDS);
+        const profiles = await this.users.findProfiles(slice);
+
+        for (const profile of profiles) {
+          const name = [profile.firstName ?? '', profile.lastName ?? '']
+            .map((part) => part.trim())
+            .filter((part) => part.length > 0)
+            .join(' ');
+
+          if (name.length > 0) byId.set(profile.id, name);
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        `Display names not projected for ${unique.length} identities: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`
+      );
+    }
+
+    return byId;
   }
 
   /**
@@ -1052,8 +1336,28 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
     const contents =
       options.extractContent === false ? NO_CONTENT_STATES : await this.extractContents(rows);
 
+    // PHASE SEARCH-CORRESPONDENCE-7: the two relation reads behind the metadata passage and the archive family,
+    // each ONE statement for the whole letter batch and each FAIL-SOFT for the same reason the attachment read is:
+    // a letter whose archive entries or names cannot be read is still projected as everything else it is, and a
+    // stale passage it leaves behind is refused by `authorize` on the next search and reported by reconciliation.
+    let archives = new Map<string, LetterArchiveSearchRow[]>();
+    try {
+      archives = await this.archivesForLetters(rows.map((row) => row.id));
+    } catch (error) {
+      this.logger.error(
+        `Archive passages not projected for ${rows.length} letter(s): ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`
+      );
+    }
+
+    const people = await this.peopleForLetters(rows);
+
     const records = rows.flatMap((row) =>
-      letterSearchProjections(row, attachments.get(row.id) ?? [], contents)
+      letterSearchProjections(row, attachments.get(row.id) ?? [], contents, {
+        people: people.get(row.id),
+        archives: archives.get(row.id) ?? [],
+      })
     );
     let failed = false;
 
@@ -1112,6 +1416,13 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
 
           return letterContentRemovalIds(row.id, attachment.id).slice(state.passages.length);
         }),
+        // PHASE SEARCH-CORRESPONDENCE-7: the ARCHIVE family IS prunable here, and unlike the name family it is
+        // prunable EXACTLY — the entries were read for this very batch, so every entry that no longer carries a
+        // folder name (unarchived, or filed at the root) names its own passage id and nothing else. No prefix, no
+        // range, no guessing: one id per entry the authoritative rows just proved should not be indexed.
+        ...(archives.get(row.id) ?? []).flatMap((entry) =>
+          letterArchiveSearchText(entry) === null ? [letterArchivePassageId(row.id, entry.id)] : []
+        ),
       ]);
 
       if (stale.length > 0) await this.removeInBatches(stale);
@@ -1160,6 +1471,86 @@ export function letterBodyProjectionCount(row: LetterSearchRow): number {
 }
 
 /**
+ * The metadata fields of passage 0, and the ONE place they are decided.
+ *
+ * SIX FACTS OF THE LETTER, and each one is something the workspace itself shows: the official number, the
+ * subject, the category the composer offers, and the three display terms the cards render as badges (status,
+ * urgency, classification) — plus, since PHASE SEARCH-CORRESPONDENCE-7, the PEOPLE the letter's own detail page
+ * names for every viewer of it.
+ *
+ * THE PEOPLE ARE ONE FIELD, NOT MANY. The platform bounds a record at `MAX_SEARCH_CONTENT_FIELDS` (eight), and
+ * splitting an unbounded recipient list into fields would refuse the whole projection the moment a letter was
+ * addressed to enough people — a silent, data-dependent failure. Joined into one bounded field the list is
+ * indexed identically (the writer joins the fields into one `searchText` anyway) and the bound is arithmetic
+ * rather than a hope.
+ *
+ * BLANK PARTS ARE DROPPED RATHER THAN PROJECTED. An absent number, an absent category and a default
+ * urgency/classification contribute nothing, so a document carries no empty slots and the field COUNT stays well
+ * below the platform's ceiling. The subject is never blank (a DB CHECK guarantees it), so the result is never
+ * empty.
+ */
+export function letterSearchMetadataFields(
+  row: LetterSearchRow,
+  people: LetterSearchPeople = {}
+): string[] {
+  const names = [people.senderName ?? '', ...(people.recipientNames ?? [])]
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0)
+    // Deduplicated, because a letter addressed to its own author would otherwise index their name twice.
+    .filter((name, index, all) => all.indexOf(name) === index)
+    .join(' ')
+    .slice(0, MAX_SEARCH_CONTENT_FIELD_LENGTH);
+
+  return [
+    row.letterNumber ?? '',
+    row.subject,
+    row.category ?? '',
+    letterSearchStatusLabel(row.status),
+    letterSearchUrgencyLabel(row.urgency),
+    letterSearchClassificationLabel(row.classification),
+    names,
+  ].filter((field) => field.length > 0);
+}
+
+/**
+ * The searchable text of ONE personal archive entry, or `null` when it has none.
+ *
+ * THREE REASONS FOR `null`, and all three are real states this domain reaches rather than defensive branches:
+ *
+ *   * `removedAt` is set — the user took the letter out of their archive (خروج از بایگانی). The row survives on
+ *     purpose ("a visible state, not a forgotten history"), so it must project as NOTHING;
+ *   * `folderId` is null — the letter is in the archive but at the ROOT, so there is no folder name and the
+ *     archive page shows it under «همه پوشهها». Indexing a placeholder would invent a folder;
+ *   * the folder name is blank after trimming — the column is bounded by a DB CHECK but not proven non-blank, so
+ *     the same refusal `letterAttachmentSearchText` applies to a file name applies here.
+ *
+ * ANOTHER USER'S ENTRY IS NOT FILTERED HERE. That is authorization's job, not the mapper's: the projection is a
+ * system operation over the tenant's rows, and the fact that stops a stranger reading someone else's folder name
+ * is the `userId` comparison in `authorize` — one place, on every search, against the live row.
+ */
+export function letterArchiveSearchText(entry: LetterArchiveSearchRow): string | null {
+  if (entry.removedAt !== null) return null;
+  if (entry.folderId === null) return null;
+
+  const name = entry.folder?.name?.trim() ?? '';
+  return name.length > 0 ? name : null;
+}
+
+/**
+ * THE RELATED FACTS A LETTER'S PROJECTION NEEDS, read by the caller and passed IN.
+ *
+ * Passed in rather than read here for the reason the attachment list already is: the mapper stays a PURE
+ * function of its arguments — so a unit test needs no database, no directory and no Nest — and the batched reads
+ * that produce these values stay in ONE place, where an N+1 cannot appear.
+ */
+export interface LetterSearchRelatedFacts {
+  /** The sender's and the TO/CC recipients' display names, resolved through the platform identity port. */
+  readonly people?: LetterSearchPeople;
+  /** Every user's PERSONAL archive entry for this letter. Authorization admits only the caller's own. */
+  readonly archives?: readonly LetterArchiveSearchRow[];
+}
+
+/**
  * ONE letter -> the projection RECORDS its text needs: one per PASSAGE.
  *
  * TWO FAMILIES, IN A FIXED ORDER. The body passages first (passage 0 carrying the four metadata fields), then
@@ -1198,19 +1589,15 @@ export function letterBodyProjectionCount(row: LetterSearchRow): number {
 export function letterSearchProjections(
   row: LetterSearchRow,
   attachments: readonly LetterAttachmentSearchRow[] = [],
-  contents?: ReadonlyMap<string, LetterAttachmentContentState>
+  contents?: ReadonlyMap<string, LetterAttachmentContentState>,
+  related: LetterSearchRelatedFacts = {}
 ): SearchProjectionRecord[] {
   // Resolved inside the body rather than as a default parameter, so the shared empty map is read at CALL time
   // and not while the module is still initializing.
   const contentStates = contents ?? NO_CONTENT_STATES;
   const passages = letterBodyPassages(row);
 
-  const metadata = [
-    row.letterNumber ?? '',
-    row.subject,
-    row.category ?? '',
-    letterSearchStatusLabel(row.status),
-  ];
+  const metadata = letterSearchMetadataFields(row, related.people);
 
   const bodyRecords: SearchProjectionRecord[] =
     passages.length === 0
@@ -1279,7 +1666,34 @@ export function letterSearchProjections(
     }));
   });
 
-  return [...bodyRecords, ...attachmentRecords, ...contentRecords];
+  // THE FOURTH FAMILY: the PERSONAL ARCHIVE, one passage per entry that actually carries a folder name.
+  //
+  // THE TEXT IS THE FOLDER NAME ALONE — the one value the user typed and the one value the archive page shows —
+  // and nothing else: no «بایگانی» prefix (which would make a generic word retrieve every archived letter in the
+  // tenant), no letter subject (which would let a subject query match through a folder), and no other user's
+  // folder (the entries are read per USER, and authorization only ever hands this passage to the user whose
+  // entry it is).
+  //
+  // AN ENTRY WITH NO FOLDER MINTS NOTHING AND IS PRUNED, exactly as an attachment whose name yields no text:
+  // an unarchived entry (`removedAt` stamped) and an entry filed at the root have no name to index, and a passage
+  // claiming one would be a stale row that `authorize` then has to refuse on every search.
+  const archiveRecords: SearchProjectionRecord[] = (related.archives ?? []).flatMap((entry) => {
+    const name = letterArchiveSearchText(entry);
+    if (name === null) return [];
+
+    return [
+      {
+        entityId: letterArchivePassageId(row.id, entry.id),
+        // THE PARENT'S TENANT, taken from the parent row: `LetterArchive` has no tenant column of its own — its
+        // tenancy IS the letter's — so there is nothing to reconcile and nothing to guess.
+        tenantId: row.tenantId,
+        searchContent: [name],
+        sourceUpdatedAt: row.updatedAt,
+      },
+    ];
+  });
+
+  return [...bodyRecords, ...attachmentRecords, ...contentRecords, ...archiveRecords];
 }
 
 /**
@@ -1480,6 +1894,17 @@ const LETTER_SEARCH_SELECT = {
   subject: true,
   category: true,
   status: true,
+  // PHASE SEARCH-CORRESPONDENCE-7: the two OPERATIONAL STATES the workspace itself filters by and renders as
+  // badges on every card (`URGENCY_LABELS` / `CLASSIFICATION_LABELS` in `apps/web/src/lib/correspondence-api.ts`).
+  // They are projected as their display terms, never as enum members, for the same reason the status is: nobody
+  // types `CRITICAL`. Both are read here and nowhere else on this row.
+  urgency: true,
+  classification: true,
+  // PHASE SEARCH-CORRESPONDENCE-7: the sender's IDENTITY, not their identity's CONTENT. It is never indexed and
+  // never returned: it is the key this adapter resolves a display NAME with, through the same platform port the
+  // module's own lists use. Without the column the projection could not name the author of a letter at all, and
+  // "find the letter X sent me" — the most common thing an inbox is searched for — would stay impossible.
+  senderId: true,
   // PHASE SEARCH-CORRESPONDENCE-2: the ONE column this phase adds, and the only reason the body is read
   // here at all. It is read to be EXTRACTED to readable text (never indexed as markup) and, at
   // authorization time, to slice the passage the caller matched so the snippet comes from the region that
@@ -1560,6 +1985,69 @@ export type LetterAttachmentSearchRow = Prisma.LetterAttachmentGetPayload<{
  * to eligibility, never a conclusion) and the bytes' own length, checked against the object rather than
  * trusted from the column.
  */
+/**
+ * THE PERSONAL-ARCHIVE ALLOWLIST (PHASE SEARCH-CORRESPONDENCE-7), and every column is load-bearing.
+ *
+ *   id        — the passage identity (`#f<id>`), never indexed as text.
+ *   letterId  — the RELATION. The passage id states which letter it belongs to, and comparing that claim with
+ *               the row's own `letterId` is what refuses a forged or re-pinned entry.
+ *   userId    — THE AUTHORIZATION FACT, and the reason this family can exist at all: بایگانی is personal, so
+ *               the only caller who may receive this passage is the user whose entry it is.
+ *   folderId, removedAt — the two columns that decide whether the passage SHOULD exist: an entry that was
+ *               unarchived (`removedAt`) or that sits at the root (`folderId === null`) has no folder name,
+ *               so it must be projected as nothing and pruned.
+ *   folder.name — the ONE searchable value this family contributes.
+ *
+ * WHAT IS ABSENT: `archivedAt` (a date nobody searches for — the card already shows the letter's own date),
+ * and every other user's entry is never *returned* by this adapter (authorization drops it); it is only read
+ * here, in the projection, which is a system operation over the tenant's own rows.
+ */
+const LETTER_ARCHIVE_SEARCH_SELECT = {
+  id: true,
+  letterId: true,
+  userId: true,
+  folderId: true,
+  removedAt: true,
+  folder: { select: { name: true } },
+} satisfies Prisma.LetterArchiveSelect;
+
+/** The authoritative archive entry shape the projection and the authorization answer are built from. */
+export type LetterArchiveSearchRow = Prisma.LetterArchiveGetPayload<{
+  select: typeof LETTER_ARCHIVE_SEARCH_SELECT;
+}>;
+
+/**
+ * THE RECIPIENT-NAME ALLOWLIST (PHASE SEARCH-CORRESPONDENCE-7) — three columns, and the filter is the point.
+ *
+ * `kind` is read because it is an AUTHORIZATION INPUT, not a display value: `CorrespondenceService.getLetterFor`
+ * hides BCC identities from everyone except the sender (and an entitled manager over an ordinary letter), so a
+ * BCC recipient's name must never reach the shared projection — a TO recipient would then be able to find the
+ * letter by the name of somebody whose existence the module deliberately does not tell them. The query below
+ * filters to `TO` and `CC` IN THE DATABASE, so a BCC name is not merely dropped by the mapper: it is never read.
+ */
+const LETTER_RECIPIENT_SEARCH_SELECT = {
+  letterId: true,
+  userId: true,
+  kind: true,
+} satisfies Prisma.LetterRecipientSelect;
+
+/** One recipient edge, as the name projection reads it. */
+export type LetterRecipientSearchRow = Prisma.LetterRecipientGetPayload<{
+  select: typeof LETTER_RECIPIENT_SEARCH_SELECT;
+}>;
+
+/**
+ * The display names that belong to a letter's metadata passage: the author, and the recipients the letter's own
+ * detail page shows to EVERY viewer of it.
+ *
+ * `recipientNames` is empty rather than absent, so a caller never has to distinguish "no recipients" from
+ * "recipients could not be resolved".
+ */
+export interface LetterSearchPeople {
+  readonly senderName?: string;
+  readonly recipientNames?: readonly string[];
+}
+
 const LETTER_ATTACHMENT_CONTENT_SELECT = {
   id: true,
   letterId: true,
@@ -1597,6 +2085,47 @@ const LETTER_STATUS_SEARCH_LABELS: Record<LetterStatus, string> = {
 /** The display term for one status. Total, because the record above is total. */
 export function letterSearchStatusLabel(status: LetterStatus): string {
   return LETTER_STATUS_SEARCH_LABELS[status];
+}
+
+/**
+ * The urgency display vocabulary — `URGENCY_LABELS` in `apps/web/src/lib/correspondence-api.ts`, verbatim.
+ *
+ * THE DEFAULT CARRIES NO TOKEN, DELIBERATELY. `NORMAL` is the absence of a state, not a state: appending «عادی»
+ * to every letter in the tenant would add one word to the whole corpus, make «عادی» a query that returns
+ * everything, and change no result for anybody. The three non-default members are exactly the words the composer
+ * offers and the badge renders, so a person who read «فوری» on a card and types it finds that letter.
+ */
+const LETTER_URGENCY_SEARCH_LABELS: Record<LetterUrgency, string> = {
+  NORMAL: '',
+  IMPORTANT: 'مهم',
+  URGENT: 'فوری',
+  CRITICAL: 'خیلی فوری',
+};
+
+/** The display term for one urgency, or `''` for the default. Total, because the record above is total. */
+export function letterSearchUrgencyLabel(urgency: LetterUrgency): string {
+  return LETTER_URGENCY_SEARCH_LABELS[urgency];
+}
+
+/**
+ * The classification display vocabulary — `CLASSIFICATION_LABELS` in the same client module, verbatim, and with
+ * the same "the default carries no token" rule as the urgency map.
+ *
+ * INDEXING «محرمانه» DOES NOT WIDEN ANYTHING. The label is a property of the LETTER, shown as a badge to every
+ * caller the letter's own detail page admits (participants, and a manager only when `visibleLetterWhere` and the
+ * confidential grant already admit them), so this token is only ever retrievable by somebody already looking at
+ * the classified letter. It is NOT an entitlement: a manager without `correspondence.confidential.read` cannot
+ * reach the row at all, whatever the index says about it.
+ */
+const LETTER_CLASSIFICATION_SEARCH_LABELS: Record<LetterClassification, string> = {
+  NORMAL: '',
+  CONFIDENTIAL: 'محرمانه',
+  SECRET: 'سری',
+};
+
+/** The display term for one classification, or `''` for the default. */
+export function letterSearchClassificationLabel(classification: LetterClassification): string {
+  return LETTER_CLASSIFICATION_SEARCH_LABELS[classification];
 }
 /* ---------------------------------------------------------------------------------------------------------
  * THE TWO OUTCOME CLASSIFIERS (PHASE SEARCH-CORRESPONDENCE-4)

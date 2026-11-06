@@ -1,7 +1,12 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { LetterStatus } from '../../generated/correspondence-client';
 import {
+  LetterClassification,
+  LetterStatus,
+  LetterUrgency,
+} from '../../generated/correspondence-client';
+import {
+  MAX_SEARCH_CONTENT_FIELDS,
   MAX_SEARCH_CONTENT_FIELD_LENGTH,
   MAX_SEARCH_PROJECTION_BATCH,
   MAX_SEARCH_RESULT_TITLE_LENGTH,
@@ -12,6 +17,7 @@ import {
   validateSearchSourceDescriptor,
   validateSearchSourceRouteTemplate,
   type RegisteredSearchSource,
+  type SearchProjectionRecord,
   type SearchSourceActorContext,
   type SearchSourceAdapter,
 } from '../../platform/search-source/search-source.contract';
@@ -31,6 +37,8 @@ import {
   CORRESPONDENCE_LETTER_SEARCH_SOURCE_WEIGHT_CLASS,
   CORRESPONDENCE_SEARCH_OWNER_MODULE_ID,
   LetterSearchSourceService,
+  letterSearchClassificationLabel,
+  letterSearchMetadataFields,
   letterSearchProjections,
   letterBodyPassages,
   letterBodyProjectionCount,
@@ -38,11 +46,15 @@ import {
   letterSearchStatusLabel,
   letterSearchTimestamp,
   letterSearchTitle,
+  letterSearchUrgencyLabel,
+  type LetterArchiveSearchRow,
   type LetterAttachmentSearchRow,
+  type LetterRecipientSearchRow,
   type LetterSearchRow,
 } from './letter-search-source.service';
 import {
   MAX_ATTACHMENT_CONTENT_CHUNKS,
+  letterArchivePassageId,
   letterAttachmentPassageId,
   letterChunkEntityId,
   letterChunkRemovalIds,
@@ -54,6 +66,7 @@ import {
   StorageReadTimeoutError,
   type IStorageProvider,
 } from '../../storage/i-storage.provider';
+import type { UserDirectoryContract } from '../../platform/user-directory/user-directory.contract';
 
 /**
  * PHASE SEARCH-CORRESPONDENCE-1: the Letter search source, pinned item by item against the
@@ -121,6 +134,12 @@ function letterRow(over: Partial<LetterSearchRow> = {}): LetterSearchRow {
     subject: 'مکاتبه با سازمان امور مالیاتی درباره مالیات بر ارزش افزوده',
     category: 'مکاتبات اداری',
     status: 'SENT',
+    // PHASE SEARCH-CORRESPONDENCE-7: the two operational states are part of the allowlist now. The DEFAULT members
+    // are used here on purpose: the fixture is an ordinary letter, and an ordinary letter must project no urgency
+    // and no classification token at all (see `letterSearchUrgencyLabel`).
+    urgency: 'NORMAL',
+    classification: 'NORMAL',
+    senderId: 'user-sender-9f21',
     letterDate: new Date('2026-07-01T00:00:00.000Z'),
     sentAt: new Date('2026-06-28T09:30:00.000Z'),
     createdAt: new Date('2026-06-20T07:00:00.000Z'),
@@ -181,6 +200,48 @@ function attachmentRow(over: Partial<LetterAttachmentSearchRow> = {}): LetterAtt
   };
 }
 
+/**
+ * PHASE SEARCH-CORRESPONDENCE-7: one PERSONAL ARCHIVE ENTRY, as the projection and the authorization read it.
+ *
+ * The default is the interesting one — entry `archive-1` of letter-1, owned by `user-a` (the default actor), filed in
+ * a folder whose name is the searchable text. Every variant a test needs (another owner, an unarchived entry, a root
+ * entry) is an override.
+ */
+function archiveRow(over: Partial<LetterArchiveSearchRow> = {}): LetterArchiveSearchRow {
+  return {
+    id: 'archive-1',
+    letterId: 'letter-1',
+    userId: 'user-a',
+    folderId: 'folder-1',
+    removedAt: null,
+    folder: { name: 'قراردادها و پیمان‌ها' },
+    ...over,
+  };
+}
+
+/** One recipient EDGE, as the name projection reads it. `kind` is an authorization input, not a label. */
+function recipientEdge(over: Partial<LetterRecipientSearchRow> = {}): LetterRecipientSearchRow {
+  return { letterId: 'letter-1', userId: 'user-recipient', kind: 'TO', ...over };
+}
+
+/** The identity double: a fixed directory of ids to names, and nothing else. */
+function directoryOf(names: Record<string, { firstName: string; lastName: string }>) {
+  return {
+    findProfiles: jest.fn(async (ids: readonly string[]) =>
+      ids
+        .filter((id) => names[id])
+        .map((id) => ({
+          id,
+          firstName: names[id].firstName,
+          lastName: names[id].lastName,
+          avatarUrl: null,
+          jobTitle: null,
+          department: null,
+        }))
+    ),
+  } as unknown as UserDirectoryContract;
+}
+
 /** The same row CARRYING the excluded columns — see `leakyRow` for why the shape is not the proof. */
 function leakyAttachmentRow(
   over: Partial<LetterAttachmentSearchRow> = {}
@@ -214,6 +275,8 @@ interface Built {
   readonly prisma: {
     letter: { findMany: jest.Mock };
     letterAttachment: { findMany: jest.Mock };
+    letterArchive: { findMany: jest.Mock };
+    letterRecipient: { findMany: jest.Mock };
   };
   readonly permissions: { userHasPermission: jest.Mock };
   /** The adapter the port received, for direct assertions. */
@@ -242,7 +305,19 @@ function build(
    * is. Omitting it is itself a case worth testing — a process with no object store must project the other three
    * families and prune nothing — so `undefined` here is meaningful rather than an oversight.
    */
-  storage?: IStorageProvider
+  storage?: IStorageProvider,
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-7: the PERSONAL-ARCHIVE rows of these letters, and the TO/CC recipient edges.
+   * Both default to empty, which is the state of a letter nobody has filed and that has no addressees — so every
+   * pre-existing case in this file keeps describing the same letter it always described.
+   */
+  archiveRows: readonly LetterArchiveSearchRow[] = [],
+  recipientRows: readonly LetterRecipientSearchRow[] = [],
+  /**
+   * The identity double. Absent means "this process cannot resolve people", which is a real composition (the
+   * operator backfill without the identity database) and must leave the projection sound but nameless.
+   */
+  directory?: UserDirectoryContract
 ): Built {
   let registered: SearchSourceAdapter | undefined;
 
@@ -277,6 +352,40 @@ function build(
         });
       }),
     },
+    // PHASE SEARCH-CORRESPONDENCE-7: the same "filter by the relation or by the id" shape the attachment double
+    // uses, so a test cannot accidentally see a row the real query would not have returned.
+    letterArchive: {
+      findMany: jest.fn(async (args: { where?: Record<string, { in?: string[] }> }) => {
+        const byLetter = args?.where?.letterId?.in;
+        const byId = args?.where?.id?.in;
+
+        return archiveRows.filter((entry) => {
+          if (byLetter) return byLetter.includes(entry.letterId);
+          if (byId) return byId.includes(entry.id);
+          return false;
+        });
+      }),
+    },
+    /**
+     * THE BCC FILTER IS PART OF THE DOUBLE, not merely of the service: the real query carries
+     * `kind: { in: ['TO', 'CC'] }`, so a fixture row typed BCC must be filtered out HERE for the unit test to mean
+     * what the E2E proves. The double reads the filter from the call's own arguments, so a future edit that dropped
+     * it from the service would make these rows appear and fail the name assertions.
+     */
+    letterRecipient: {
+      findMany: jest.fn(
+        async (args: { where?: { letterId?: { in?: string[] }; kind?: { in?: string[] } } }) => {
+          const byLetter = args?.where?.letterId?.in;
+          const kinds = args?.where?.kind?.in;
+
+          return recipientRows.filter((edge) => {
+            if (byLetter && !byLetter.includes(edge.letterId)) return false;
+            if (kinds && !kinds.includes(edge.kind)) return false;
+            return true;
+          });
+        }
+      ),
+    },
   };
   const permissions = {
     userHasPermission: jest.fn(async (_userId: string, permission: string) =>
@@ -292,7 +401,8 @@ function build(
     port,
     prisma as never,
     permissions as never,
-    storage
+    storage,
+    directory
   );
 
   return {
@@ -389,8 +499,8 @@ describe('LetterSearchSourceService — the projection allowlist', () => {
       letterRow({ letterNumber: null, category: null, status: 'DRAFT', bodyHtml: '' })
     );
 
-    expect(passage.searchContent).toHaveLength(4);
-    expect(passage.searchContent).toEqual(['', letterRow().subject, '', 'پیش‌نویس']);
+    expect(passage.searchContent).toHaveLength(2);
+    expect(passage.searchContent).toEqual([letterRow().subject, letterSearchStatusLabel('DRAFT')]);
     expect(validateSearchProjectionRecord(passage)).toEqual({ ok: true });
   });
 
@@ -408,6 +518,92 @@ describe('LetterSearchSourceService — the projection allowlist', () => {
       expect(letterSearchStatusLabel(status).length).toBeGreaterThan(0);
     }
     expect(Object.values(LetterStatus)).toHaveLength(5);
+  });
+
+  it('indexes the urgency and classification DISPLAY LABELS, never the enum members', () => {
+    const [passage] = letterSearchProjections(
+      letterRow({ urgency: 'URGENT', classification: 'CONFIDENTIAL', bodyHtml: '' })
+    );
+    const text = (passage.searchContent as readonly string[]).join(' ');
+
+    expect(text).toContain(letterSearchUrgencyLabel('URGENT'));
+    expect(text).toContain(letterSearchClassificationLabel('CONFIDENTIAL'));
+    expect(text).not.toContain('URGENT');
+    expect(text).not.toContain('CONFIDENTIAL');
+  });
+
+  it('adds NO token for the DEFAULT urgency and classification: the corpus gains no universal word', () => {
+    const normal = letterSearchProjections(letterRow({ bodyHtml: '' }))[0].searchContent.join(' ');
+    const urgent = letterSearchProjections(letterRow({ urgency: 'URGENT', bodyHtml: '' }))[0]
+      .searchContent;
+
+    // The default projects nothing at all...
+    expect(letterSearchUrgencyLabel('NORMAL')).toBe('');
+    expect(letterSearchClassificationLabel('NORMAL')).toBe('');
+    // ...so the ordinary letter's metadata is exactly what it was before this phase, and adding a state is what
+    // makes the document longer. Without this, «عادی» would be a word in every letter of the tenant.
+    expect(normal).not.toContain('عادی');
+    expect(urgent.length).toBe(
+      letterSearchProjections(letterRow({ bodyHtml: '' }))[0].searchContent.length + 1
+    );
+  });
+
+  it('has a total label map for BOTH real enums, and the maps match the client’s own label literals', () => {
+    for (const urgency of Object.values(LetterUrgency)) {
+      expect(typeof letterSearchUrgencyLabel(urgency)).toBe('string');
+    }
+    for (const classification of Object.values(LetterClassification)) {
+      expect(typeof letterSearchClassificationLabel(classification)).toBe('string');
+    }
+
+    expect(Object.values(LetterUrgency)).toHaveLength(4);
+    expect(Object.values(LetterClassification)).toHaveLength(3);
+
+    // THE CLIENT IS THE VOCABULARY'S SOURCE OF TRUTH, and these two maps must not drift from it: a badge that says
+    // one word while the index holds another is a search that cannot find what the user is looking at.
+    const clientSource = readFileSync(
+      join(__dirname, '../../../../web/src/lib/correspondence-api.ts'),
+      'utf8'
+    );
+
+    for (const urgency of Object.values(LetterUrgency)) {
+      const label = letterSearchUrgencyLabel(urgency);
+      if (label.length === 0) continue;
+      expect(clientSource).toContain(label);
+    }
+    for (const classification of Object.values(LetterClassification)) {
+      const label = letterSearchClassificationLabel(classification);
+      if (label.length === 0) continue;
+      expect(clientSource).toContain(label);
+    }
+  });
+
+  it('names the SENDER and the TO/CC recipients in ONE bounded metadata field', () => {
+    const fields = letterSearchMetadataFields(letterRow({ bodyHtml: '' }), {
+      senderName: 'فرستنده آزمون',
+      recipientNames: ['گیرنده آزمون', 'رونوشت آزمون'],
+    });
+
+    const people = fields[fields.length - 1];
+    expect(people).toContain('فرستنده آزمون');
+    expect(people).toContain('گیرنده آزمون');
+    expect(people).toContain('رونوشت آزمون');
+
+    // ONE field, never one per person: the platform bounds a record at eight fields, and an unbounded recipient list
+    // spread across fields would refuse the WHOLE projection for a letter with enough addressees.
+    expect(fields.filter((field) => field.includes('آزمون'))).toHaveLength(1);
+    expect(fields.length).toBeLessThanOrEqual(MAX_SEARCH_CONTENT_FIELDS);
+  });
+
+  it('de-duplicates a name that appears twice and never projects a blank name field', () => {
+    const deduped = letterSearchMetadataFields(letterRow({ bodyHtml: '' }), {
+      senderName: 'مهدی رضایی',
+      recipientNames: ['مهدی رضایی'],
+    });
+    expect(deduped.filter((field) => field.includes('مهدی رضایی'))).toHaveLength(1);
+
+    const none = letterSearchMetadataFields(letterRow({ bodyHtml: '' }), {});
+    expect(none.every((field) => field.length > 0)).toBe(true);
   });
 
   it('indexes READABLE body text on passage 0, and never the markup that carried it', () => {
@@ -1323,13 +1519,26 @@ describe('LetterSearchSourceService — the lifecycle wiring', () => {
   });
 
   it('pushes a projection from every lifecycle event that changes a projected field', () => {
-    // create, update, workflow transition, send, restore — five refresh CALL sites, plus the one
-    // helper that defines them, plus the single withdrawal site on soft delete. A missing call site is
-    // a letter that silently stops being findable.
-    expect(serviceSource.match(/this\.refreshLetterProjection\(/g) ?? []).toHaveLength(5);
+    // create, update, workflow transition, send, restore — five refresh CALL sites — plus, since PHASE
+    // SEARCH-CORRESPONDENCE-7, archive, unarchive and the classification change, which are the three mutations whose
+    // facts this source now indexes. Plus the one helper that defines them, and the single withdrawal site on soft
+    // delete. A missing call site is a letter that silently stops being findable — or, for the classification case,
+    // a letter that keeps answering a state it no longer has.
+    expect(serviceSource.match(/this\.refreshLetterProjection\(/g) ?? []).toHaveLength(8);
     expect(serviceSource.match(/this\.discardLetterProjection\(/g) ?? []).toHaveLength(1);
     expect(serviceSource.match(/private async refreshLetterProjection\(/g) ?? []).toHaveLength(1);
     expect(serviceSource.match(/private async discardLetterProjection\(/g) ?? []).toHaveLength(1);
+  });
+
+  it('re-projects the letters of ONE archive folder from BOTH folder mutations', () => {
+    // The folder's NAME is the searchable text, so a rename and a delete each invalidate the projection of every
+    // letter filed inside. Two mutations, one helper pair: a missing call site leaves the OLD folder name findable
+    // for letters the user has since renamed the folder for, which is the one archive divergence a user can see.
+    expect(serviceSource.match(/this\.archiveFolderLetterIds\(/g) ?? []).toHaveLength(2);
+    expect(serviceSource.match(/this\.reprojectFolderLetters\(/g) ?? []).toHaveLength(2);
+    expect(serviceSource.match(/private async archiveFolderLetterIds\(/g) ?? []).toHaveLength(1);
+    expect(serviceSource.match(/private async reprojectFolderLetters\(/g) ?? []).toHaveLength(1);
+    expect(serviceSource).toContain('export const MAX_ARCHIVE_FOLDER_REPROJECTION');
   });
 
   it('injects the source OPTIONALLY, so a composition without the index still boots', () => {
@@ -1547,9 +1756,7 @@ describe('LetterSearchSourceService — the attachment CONTENT family', () => {
     expect(result.entries[0].aggregateEntityId).toBe(row.id);
     // AND THE CARD STILL CARRIES NO DOCUMENT TEXT: the snippet is the letter's own metadata, never a fragment of the
     // extracted file, so the PDF's content is findable without being echoed back.
-    expect(result.entries[0].snippetFields).toEqual(
-      expect.arrayContaining([expect.any(String)])
-    );
+    expect(result.entries[0].snippetFields).toEqual(expect.arrayContaining([expect.any(String)]));
   });
 
   it('refuses a content passage naming an attachment of ANOTHER letter', async () => {
@@ -1725,5 +1932,198 @@ describe('LetterSearchSourceService — the attachment CONTENT family', () => {
       expect(submitted).not.toContain(id);
     }
     expect(project).toHaveBeenCalled();
+  });
+});
+describe('LetterSearchSourceService — the personal archive family', () => {
+  const archivePassage = (letterId: string, entryId: string) =>
+    letterArchivePassageId(letterId, entryId);
+
+  it('mints ONE passage per FILED entry, carrying the folder name and nothing else', async () => {
+    const { service, project } = build([letterRow()], {}, 'tenant-a', 'user-a', [], undefined, [
+      archiveRow(),
+    ]);
+
+    await service.project(letterRow());
+
+    const records = project.mock.calls.flatMap((call) => call[0] as SearchProjectionRecord[]);
+    const archive = records.filter(
+      (record) => record.entityId === archivePassage('letter-1', 'archive-1')
+    );
+
+    expect(archive).toHaveLength(1);
+    // THE FOLDER NAME ALONE — no letter subject, no «بایگانی» prefix, no entry id in the text.
+    expect(archive[0].searchContent).toEqual(['قراردادها و پیمان‌ها']);
+    expect(archive[0].tenantId).toBe('tenant-a');
+    expect(archive[0].sourceUpdatedAt).toEqual(letterRow().updatedAt);
+  });
+
+  it('mints NOTHING for an unarchived entry or a root entry, and PRUNES the ids they own', async () => {
+    const { service, project, remove } = build(
+      [letterRow()],
+      {},
+      'tenant-a',
+      'user-a',
+      [],
+      undefined,
+      [
+        archiveRow({ id: 'archive-removed', removedAt: new Date('2026-07-02T00:00:00.000Z') }),
+        archiveRow({ id: 'archive-root', folderId: null, folder: null }),
+      ]
+    );
+
+    await service.project(letterRow());
+
+    const records = project.mock.calls.flatMap((call) => call[0] as SearchProjectionRecord[]);
+    expect(records.some((record) => record.entityId.includes('#farchive'))).toBe(false);
+
+    const removed = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    expect(removed).toContain(archivePassage('letter-1', 'archive-removed'));
+    expect(removed).toContain(archivePassage('letter-1', 'archive-root'));
+  });
+
+  it('answers the passage to the user whose entry it is, and REFUSES it to everybody else', async () => {
+    const mine = build([letterRow()], {}, 'tenant-a', 'user-a', [], undefined, [archiveRow()]);
+    const answered = await mine.adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [archivePassage('letter-1', 'archive-1')],
+    });
+
+    expect(answered.entries).toHaveLength(1);
+    expect(answered.entries[0].aggregateEntityId).toBe('letter-1');
+    expect(answered.entries[0].snippetFields).toEqual(['قراردادها و پیمان‌ها']);
+
+    // THE SAME LETTER, THE SAME CALLER, SOMEBODY ELSE'S FOLDER. The parent letter is visible (the double returns it),
+    // so only the entry's own `userId` can refuse this — which is exactly the fact under test.
+    const theirs = build([letterRow()], {}, 'tenant-a', 'user-a', [], undefined, [
+      archiveRow({ userId: 'user-b' }),
+    ]);
+    const refused = await theirs.adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [archivePassage('letter-1', 'archive-1')],
+    });
+
+    expect(refused.entries).toEqual([]);
+  });
+});
+describe('LetterSearchSourceService — archive refusals, withdrawal and the people field', () => {
+  const archivePassage = (letterId: string, entryId: string) =>
+    letterArchivePassageId(letterId, entryId);
+
+  it('REFUSES an archive passage pinned to another letter, and one for an unarchived entry', async () => {
+    const forged = build([letterRow()], {}, 'tenant-a', 'user-a', [], undefined, [
+      archiveRow({ letterId: 'letter-2' }),
+    ]);
+    const forgedResult = await forged.adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [archivePassage('letter-1', 'archive-1')],
+    });
+    expect(forgedResult.entries).toEqual([]);
+
+    const removed = build([letterRow()], {}, 'tenant-a', 'user-a', [], undefined, [
+      archiveRow({ removedAt: new Date('2026-07-02T00:00:00.000Z') }),
+    ]);
+    const removedResult = await removed.adapter().authorize!({
+      actor: actorOf(),
+      entityIds: [archivePassage('letter-1', 'archive-1')],
+    });
+    expect(removedResult.entries).toEqual([]);
+  });
+
+  it('withdraws the archive passage of EVERY owner when the letter is trashed', async () => {
+    const { service, remove } = build([letterRow()], {}, 'tenant-a', 'user-a', [], undefined, [
+      archiveRow({ id: 'archive-a', userId: 'user-a' }),
+      archiveRow({ id: 'archive-b', userId: 'user-b' }),
+    ]);
+
+    await service.discard(['letter-1']);
+
+    const removed = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    expect(removed).toContain(archivePassage('letter-1', 'archive-a'));
+    expect(removed).toContain(archivePassage('letter-1', 'archive-b'));
+  });
+
+  it('asks the directory ONCE per batch, deduplicated, for the whole page of letters', async () => {
+    const directory = directoryOf({
+      'user-sender-9f21': { firstName: 'سارا', lastName: 'فرستنده' },
+    });
+    const { service } = build(
+      [letterRow(), letterRow({ id: 'letter-2' })],
+      {},
+      'tenant-a',
+      'user-a',
+      [],
+      undefined,
+      [],
+      [recipientEdge({ userId: 'user-sender-9f21' })],
+      directory
+    );
+
+    await service.refreshMany('tenant-a', ['letter-1', 'letter-2']);
+
+    const findProfiles = (directory as unknown as { findProfiles: jest.Mock }).findProfiles;
+    expect(findProfiles).toHaveBeenCalledTimes(1);
+    // ONE id for two letters written by the same person and addressed back to them.
+    expect(findProfiles.mock.calls[0][0]).toEqual(['user-sender-9f21']);
+  });
+
+  it('projects the sender and the TO/CC names, and NEVER a BCC name', async () => {
+    const { service, project } = build(
+      [letterRow()],
+      {},
+      'tenant-a',
+      'user-a',
+      [],
+      undefined,
+      [],
+      [
+        recipientEdge({ userId: 'user-to', kind: 'TO' }),
+        recipientEdge({ userId: 'user-cc', kind: 'CC' }),
+        recipientEdge({ userId: 'user-bcc', kind: 'BCC' }),
+      ],
+      directoryOf({
+        'user-sender-9f21': { firstName: 'سارا', lastName: 'فرستنده' },
+        'user-to': { firstName: 'تارا', lastName: 'گیرنده' },
+        'user-cc': { firstName: 'روناک', lastName: 'رونوشت' },
+        'user-bcc': { firstName: 'بهنام', lastName: 'مخفی' },
+      })
+    );
+
+    await service.project(letterRow());
+
+    const records = project.mock.calls.flatMap((call) => call[0] as SearchProjectionRecord[]);
+    const metadata = records.find((record) => record.entityId === 'letter-1#0');
+    const text = (metadata?.searchContent ?? []).join(' ');
+
+    expect(text).toContain('سارا فرستنده');
+    expect(text).toContain('تارا گیرنده');
+    expect(text).toContain('روناک رونوشت');
+    // THE BCC NAME IS ABSENT, and the reason is the QUERY's `kind` filter rather than a mapper convention: the double
+    // applies the same filter the real Prisma call carries, because `getLetterFor` masks BCC identities from every
+    // viewer except the sender. Indexing one would tell a TO recipient who else was addressed.
+    expect(text).not.toContain('بهنام');
+    expect(text).not.toContain('مخفی');
+  });
+
+  it('projects NO names at all when the identity port is not bound, and keeps every other family', async () => {
+    const { service, project } = build(
+      [letterRow()],
+      {},
+      'tenant-a',
+      'user-a',
+      [],
+      undefined,
+      [],
+      [recipientEdge({ kind: 'TO' })]
+    );
+
+    await service.project(letterRow());
+
+    const records = project.mock.calls.flatMap((call) => call[0] as SearchProjectionRecord[]);
+    const metadata = records.find((record) => record.entityId === 'letter-1#0');
+
+    // The letter is still fully projected: number, subject, category and status.
+    expect(metadata?.searchContent).toContain(letterRow().letterNumber);
+    expect(metadata?.searchContent).toContain(letterRow().subject);
+    expect(records.length).toBeGreaterThan(0);
   });
 });

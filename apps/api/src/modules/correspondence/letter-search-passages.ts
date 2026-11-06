@@ -209,7 +209,8 @@ export type LetterSearchPassage =
       readonly letterId: string;
       readonly attachmentId: string;
       readonly chunkIndex: number;
-    };
+    }
+  | { readonly kind: 'ARCHIVE'; readonly letterId: string; readonly archiveEntryId: string };
 
 export function parseLetterPassageId(entityId: string): LetterSearchPassage | null {
   const body = parseLetterChunkEntityId(entityId);
@@ -233,6 +234,17 @@ export function parseLetterPassageId(entityId: string): LetterSearchPassage | nu
       letterId: content.letterId,
       attachmentId: content.attachmentId,
       chunkIndex: content.chunkIndex,
+    };
+  }
+
+  // PHASE SEARCH-CORRESPONDENCE-7: the fourth family — one passage per PERSONAL ARCHIVE ENTRY, carrying the
+  // folder name the archiving user filed the letter under.
+  const archive = parseLetterArchivePassageId(entityId);
+  if (archive) {
+    return {
+      kind: 'ARCHIVE',
+      letterId: archive.letterId,
+      archiveEntryId: archive.archiveEntryId,
     };
   }
 
@@ -405,4 +417,83 @@ export function parseLetterContentPassageId(
   if (!isPlausiblePassageOwner(letterId)) return null;
 
   return { letterId, attachmentId, chunkIndex };
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+ * THE PERSONAL-ARCHIVE FAMILY (PHASE SEARCH-CORRESPONDENCE-7)
+ * ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * The selector marker of the archive family.
+ *
+ * `f` — "filing" — and the alphabet argument keeps the four families provably disjoint in BOTH directions: a
+ * body selector is 1–3 digits, a name selector starts with `a`, a content selector starts with `c`, and this one
+ * starts with `f`. No parser can accept another family's id, so a misparse — which every caller must treat as
+ * "refuse" — cannot happen by accident.
+ */
+const ARCHIVE_PASSAGE_MARKER = 'f';
+
+/** Idle headroom, exactly as `MAX_ATTACHMENT_SELECTOR_LENGTH` is: the entry id is a 36-character UUID. */
+const MAX_ARCHIVE_SELECTOR_LENGTH = 64;
+
+/**
+ * The entity id of ONE personal archive entry: `${letterId}#f${archiveEntryId}`.
+ *
+ * WHY THE ENTRY, AND NOT THE FOLDER. `LetterArchive` is UNIQUE per (letter, user): re-archiving MOVES the entry
+ * to another folder instead of creating a second row, so the entry id is the stable identity of "this letter, in
+ * this person's archive". The FOLDER's name is the searchable TEXT and it changes when the user renames the
+ * folder — which is why it must not be part of the id: an id derived from the name would make a rename a
+ * withdrawal plus a re-creation, and any failure between the two would leave a passage for a folder name the
+ * user no longer has. With the entry id, a rename is an ordinary idempotent upsert of the same row.
+ *
+ * WHY THE PASSAGE IS PER-USER AT ALL, WHEN NO OTHER FAMILY IS. بایگانی is PERSONAL in this domain: the archive
+ * entry belongs to exactly one user (`LetterArchive.userId`), the module's own archive list reads
+ * `userId: scope.userId`, and two colleagues may file the same letter under unrelated folder names. A single
+ * shared passage per letter could therefore only carry a name that some viewers of the letter are not allowed to
+ * see. Naming the entry makes the authorizing fact expressible — "is this entry YOURS?" — which is the same
+ * shape the attachment families use for "is this file still attached?".
+ */
+export function letterArchivePassageId(letterId: string, archiveEntryId: string): string {
+  return `${letterId}${LETTER_CHUNK_SEPARATOR}${ARCHIVE_PASSAGE_MARKER}${archiveEntryId}`;
+}
+
+/** One archive passage id, parsed. `null` for anything this module did not mint. */
+export function parseLetterArchivePassageId(
+  entityId: string
+): { letterId: string; archiveEntryId: string } | null {
+  if (typeof entityId !== 'string' || entityId.length === 0) return null;
+  if (entityId.length > MAX_ENTITY_ID_LENGTH) return null;
+
+  const at = entityId.lastIndexOf(LETTER_CHUNK_SEPARATOR);
+  if (at <= 0 || at === entityId.length - 1) return null;
+
+  const letterId = entityId.slice(0, at);
+  const selector = entityId.slice(at + 1);
+
+  // The marker, then quoted-id characters only, and at least one of them: an id this module mints always names
+  // an entry, so `#f` alone is a malformed row rather than "the letter's archive in general".
+  if (!selector.startsWith(ARCHIVE_PASSAGE_MARKER)) return null;
+  if (selector.length > MAX_ARCHIVE_SELECTOR_LENGTH) return null;
+  if (!/^f[0-9A-Za-z-]+$/.test(selector)) return null;
+
+  if (!isPlausiblePassageOwner(letterId)) return null;
+
+  return { letterId, archiveEntryId: selector.slice(ARCHIVE_PASSAGE_MARKER.length) };
+}
+
+/**
+ * The archive passage ids of the entries a caller has just read, in the caller's order.
+ *
+ * ONE PASSAGE PER ENTRY, so this is the whole of a letter's archive projection — and it is why "remove this
+ * letter's archive passages" is expressible without reading the index: the adapter names the ids it can DERIVE
+ * from the authoritative rows, and a passage whose entry no longer exists is not derivable, so it is reported by
+ * `reconcile-correspondence-letter-search.ts` instead of guessed at.
+ */
+export function letterArchivePassageIds(
+  letterId: string,
+  archiveEntryIds: readonly string[]
+): string[] {
+  return archiveEntryIds
+    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    .map((archiveEntryId) => letterArchivePassageId(letterId, archiveEntryId));
 }

@@ -99,6 +99,22 @@ export const DEFAULT_CORRESPONDENCE_LIMIT = 20;
 export const MAX_CORRESPONDENCE_LIMIT = 100;
 export const MAX_TRACKING_EVENTS = 200;
 
+/**
+ * PHASE SEARCH-CORRESPONDENCE-7: how many letters ONE folder mutation re-projects.
+ *
+ * A FOLDER OPERATION IS THE ONE ARCHIVE MUTATION THAT FANS OUT. Archiving, unarchiving and trashing touch exactly
+ * one letter, but renaming or deleting a folder changes the folder NAME that every letter filed in it carries, so
+ * every one of those letters needs a fresh projection — otherwise the old folder name stays findable through
+ * Global Search for letters the user has since renamed the folder for.
+ *
+ * BOUNDED, because a personal archive is not bounded by anything else: a user with a deep folder and years of
+ * correspondence could otherwise make one rename a corpus-wide rewrite with no ceiling. At the ceiling the
+ * operation still SUCCEEDS — the rename is the business fact, and a search projection is a derived cache — and the
+ * remainder is left to the operator's `search:backfill:correspondence` run, which the log line names. The
+ * alternative (refusing the rename) would let a search bookkeeping limit block a real user action.
+ */
+export const MAX_ARCHIVE_FOLDER_REPROJECTION = 500;
+
 /** Every letter must live in a tenant: personal letters across tenants have no directory to address. */
 export class TenantContextRequiredError extends ForbiddenException {
   constructor() {
@@ -567,6 +583,54 @@ export class CorrespondenceService {
    */
   private async discardLetterProjection(letterId: string): Promise<void> {
     await this.letterSearch?.discard([letterId]);
+  }
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-7: the letters filed in ONE personal folder, read BEFORE the folder changes.
+   *
+   * READ, NOT GUESSED. The folder passage's text IS the folder's name, so a rename or a delete invalidates the
+   * projection of every letter in it — and the only place that can enumerate them is the archive table itself. The
+   * two callers therefore read the ids FIRST (a delete removes the folder row, and `LetterArchive.folderId` goes
+   * NULL, so afterwards there is nothing left to ask).
+   *
+   * BOUNDED at `MAX_ARCHIVE_FOLDER_REPROJECTION`, ordered deterministically so two runs of the same operation
+   * repair the same prefix rather than a random subset.
+   */
+  private async archiveFolderLetterIds(folderId: string, ownerId: string): Promise<string[]> {
+    const rows = await this.prisma.letterArchive.findMany({
+      where: { folderId, userId: ownerId },
+      select: { letterId: true },
+      orderBy: { letterId: 'asc' },
+      take: MAX_ARCHIVE_FOLDER_REPROJECTION,
+    });
+
+    return rows.map((row) => row.letterId);
+  }
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-7: re-projects the letters affected by ONE folder mutation.
+   *
+   * AFTER THE COMMIT, NEVER THROWING, IDEMPOTENT — the three properties `refreshLetterProjection` states once, here
+   * applied to a batch. `refreshMany` re-reads every letter under its own tenant and rebuilds the WHOLE passage set,
+   * so a rename cannot leave the old folder name behind and a delete cannot leave a passage for a folder that no
+   * longer exists.
+   *
+   * A ceiling log line, not a failure: at `MAX_ARCHIVE_FOLDER_REPROJECTION` the remaining letters stay stale until
+   * the operator's backfill, which is the documented repair for exactly this.
+   */
+  private async reprojectFolderLetters(tenantId: string, letterIds: readonly string[]): Promise<void> {
+    if (!this.letterSearch) return;
+
+    const unique = [...new Set(letterIds.filter((id) => typeof id === 'string' && id.length > 0))];
+    if (unique.length === 0) return;
+
+    if (unique.length >= MAX_ARCHIVE_FOLDER_REPROJECTION) {
+      this.logger.warn(
+        `Search projection refreshed for ${MAX_ARCHIVE_FOLDER_REPROJECTION} letter(s) of one archive folder; run search:backfill:correspondence to finish the rest`,
+      );
+    }
+
+    await this.letterSearch.refreshMany(tenantId, unique);
   }
 
   /**
@@ -2784,6 +2848,13 @@ export class CorrespondenceService {
 
     await this.prisma.archiveFolder.update({ where: { id: folder.id }, data: { name } });
 
+    // PHASE SEARCH-CORRESPONDENCE-7: THE FOLDER NAME IS SEARCHABLE TEXT, so renaming it invalidates the projection of
+    // every letter filed inside. The ids are read AFTER the update here (the folder row is still there and a rename
+    // touches no entry), and BEFORE the delete in `deleteArchiveFolder` (where deleting the folder sets the entries'
+    // `folderId` to NULL). Both paths use the same two helpers, so the two orders cannot diverge by accident.
+    const filedLetters = await this.archiveFolderLetterIds(folder.id, scope.userId);
+    await this.reprojectFolderLetters(scope.tenantId, filedLetters);
+
     return {
       id: folder.id,
       name,
@@ -2809,6 +2880,12 @@ export class CorrespondenceService {
       throw new ConflictException('ابتدا زیرپوشه‌ها را حذف کنید.');
     }
 
+    // PHASE SEARCH-CORRESPONDENCE-7: read the filed letters BEFORE the folder goes. The delete nulls
+    // `LetterArchive.folderId` (the schema's `SetNull`), so afterwards these entries carry no folder name and their
+    // passages must be withdrawn — which is exactly what re-projecting each letter does, since `project` prunes the
+    // archive family for every entry that no longer names a folder.
+    const filedLetters = await this.archiveFolderLetterIds(folderId, scope.userId);
+
     const result = await this.prisma.archiveFolder.deleteMany({
       where: { id: folderId, ownerId: scope.userId, tenantId: scope.tenantId },
     });
@@ -2816,6 +2893,8 @@ export class CorrespondenceService {
     if (result.count === 0) {
       throw new NotFoundException('پوشه یافت نشد.');
     }
+
+    await this.reprojectFolderLetters(scope.tenantId, filedLetters);
 
     return { deleted: true, id: folderId };
   }
@@ -2865,6 +2944,11 @@ export class CorrespondenceService {
       data: { letterId, type: 'ARCHIVED', actorId: scope.userId, metadata: { folderId } },
     });
 
+    // PHASE SEARCH-CORRESPONDENCE-7: the ENTRY is now part of the letter's searchable representation FOR THIS USER
+    // — filing a letter into «قراردادها» is what makes a later query for that folder find it. After the commit, never
+    // throwing, idempotent: `refresh` re-reads the letter and rebuilds every family, including the archive one.
+    await this.refreshLetterProjection(scope.tenantId, letterId);
+
     return {
       id: entry.id,
       letterId,
@@ -2900,6 +2984,11 @@ export class CorrespondenceService {
         data: { letterId, type: 'UNARCHIVED', actorId: scope.userId },
       });
     });
+
+    // PHASE SEARCH-CORRESPONDENCE-7: خروج از بایگانی REMOVES A SEARCHABLE FACT. The entry survives (a visible state,
+    // not a forgotten history) but it no longer names a folder, so `refresh` projects no archive passage for it and
+    // PRUNES the one that was there — which is why the withdrawal needed no id of its own and no second code path.
+    await this.refreshLetterProjection(scope.tenantId, letterId);
 
     return { removed: true, id: letterId };
   }
@@ -3253,6 +3342,16 @@ export class CorrespondenceService {
       success: true,
       reason: `from=${letter.classification} to=${classification}`,
     });
+
+    // PHASE SEARCH-CORRESPONDENCE-7: CLASSIFICATION IS A PROJECTED FIELD NOW — its display term («محرمانه»، «سری»)
+    // is one of the words the card shows, so the projection must follow the badge. This hook is not optional
+    // bookkeeping: without it the index would keep answering «محرمانه» for a letter that was just DECLASSIFIED, and
+    // would never answer it for one that was just classified.
+    //
+    // IT DOES NOT WIDEN ACCESS. `visibleLetterWhere` is re-read on every search and is what refuses a manager
+    // without `correspondence.confidential.read`; the label only ever reaches a caller who could already open the
+    // letter and read the badge on it.
+    await this.refreshLetterProjection(scope.tenantId, letterId);
 
     return this.getLetterFor(scope, letterId);
   }
