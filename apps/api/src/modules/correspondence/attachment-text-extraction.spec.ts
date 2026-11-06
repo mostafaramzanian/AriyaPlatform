@@ -8,6 +8,7 @@ import {
   UTF16BE_BOM,
   UTF16LE_BOM,
   UTF8_BOM,
+  XLSX_FAILURE_SKIP_REASONS,
   attachmentContentByteCeiling,
   attachmentContentEligibility,
   decodeAttachmentBytes,
@@ -19,11 +20,17 @@ import { MAX_PDF_CONTENT_BYTES, PDF_EXTRACTION_FAILURES } from './pdf-text-extra
 import { isDefinitiveExtractionFailure } from './letter-search-source.service';
 import { buildEncryptedPdf, buildImageOnlyPdf, buildTextPdf } from '../../../test/pdf-fixtures';
 import { DOCX_SENTINELS, buildCanonicalDocx } from '../../../test/docx-fixtures';
+import { XLSX_SENTINELS, buildCanonicalXlsx } from '../../../test/xlsx-fixtures';
 import {
   DOCX_EXTRACTION_FAILURES,
   DOCX_MIME_TYPE,
   MAX_DOCX_CONTENT_BYTES,
 } from './docx-extraction-contract';
+import {
+  XLSX_EXTRACTION_FAILURES,
+  XLSX_MIME_TYPE,
+  MAX_XLSX_CONTENT_BYTES,
+} from './xlsx-extraction-contract';
 import { LETTER_SEARCH_CHUNK_CHARS, planLetterSearchChunks } from './letter-body-text';
 import { MAX_ATTACHMENT_CONTENT_CHUNKS } from './letter-search-passages';
 
@@ -51,6 +58,7 @@ describe('attachment-text-extraction — the declared type decides only whether 
     // bytes this process will open.
     expect([...SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES].sort()).toEqual([
       'application/pdf',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       'text/csv',
       'text/plain',
@@ -58,8 +66,8 @@ describe('attachment-text-extraction — the declared type decides only whether 
   });
 
   it('refuses every other accepted upload type by NAME, without looking at the bytes', async () => {
-    // Every remaining member of the route's allowlist: images, an archive, the legacy binary Office format, a
-    // spreadsheet and the macro-enabled Word type. None is extractable here, and each must say so.
+    // Every remaining member of the route's allowlist: images, an archive, the legacy binary Office format and the
+    // macro-enabled Word type. None is extractable here, and each must say so.
     for (const mimeType of [
       'image/png',
       'image/jpeg',
@@ -69,7 +77,6 @@ describe('attachment-text-extraction — the declared type decides only whether 
       'application/msword',
       'application/vnd.ms-word.document.macroEnabled.12',
       'application/vnd.ms-excel',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ]) {
       expect(attachmentContentEligibility({ mimeType, size: 100 })).toEqual({
         eligible: false,
@@ -567,4 +574,120 @@ describe('attachment-text-extraction — the DOCX family at the shared entry poi
 
     expect(result.extracted).toBe(false);
   }, 30_000);
+});
+
+describe('attachment-text-extraction — the XLSX family at the shared entry point', () => {
+  it('applies the XLSX ceiling by declared type, through the same one function', () => {
+    expect(attachmentContentByteCeiling(XLSX_MIME_TYPE)).toBe(MAX_XLSX_CONTENT_BYTES);
+    expect(attachmentContentByteCeiling(` ${XLSX_MIME_TYPE.toUpperCase()} `)).toBe(
+      MAX_XLSX_CONTENT_BYTES
+    );
+
+    // The other three families are untouched by this phase, which is asserted here rather than assumed.
+    expect(attachmentContentByteCeiling('text/plain')).toBe(MAX_ATTACHMENT_CONTENT_BYTES);
+    expect(attachmentContentByteCeiling('application/pdf')).toBe(MAX_PDF_CONTENT_BYTES);
+    expect(
+      attachmentContentByteCeiling(
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      )
+    ).toBe(MAX_DOCX_CONTENT_BYTES);
+  });
+
+  it('extracts a real workbook through the shared entry point, normalized like every other format', async () => {
+    const result = await extractAttachmentContent({
+      mimeType: XLSX_MIME_TYPE,
+      bytes: buildCanonicalXlsx(),
+    });
+
+    expect(result.extracted).toBe(true);
+    if (!result.extracted) return;
+
+    // The text is the workbook's own, and it went through the SAME normalizer: the phrase from the first sheet and the
+    // token from the LAST visible sheet are both present.
+    expect(result.text).toContain(XLSX_SENTINELS.SHARED_FIRST);
+    expect(result.text).toContain(XLSX_SENTINELS.LAST_CELL);
+    // Nothing a reader is not shown is present: no hidden tab, no chart part, no phonetic hint.
+    expect(result.text).not.toContain(XLSX_SENTINELS.HIDDEN_SHEET);
+    expect(result.text).not.toContain(XLSX_SENTINELS.CHART_SHEET);
+    expect(result.text).not.toContain(XLSX_SENTINELS.PHONETIC);
+  }, 30_000);
+
+  it('keeps the parser vocabulary and the operator vocabulary in step, exhaustively', () => {
+    const reasons = Object.values(ATTACHMENT_CONTENT_SKIP_REASONS) as readonly string[];
+
+    for (const failure of Object.values(XLSX_EXTRACTION_FAILURES)) {
+      const reason = XLSX_FAILURE_SKIP_REASONS[failure];
+
+      expect(typeof reason).toBe('string');
+      expect(reasons).toContain(reason);
+    }
+  });
+
+  it('collapses the structural capacities onto ONE reason and the text ceiling onto the shared one', () => {
+    for (const failure of [
+      XLSX_EXTRACTION_FAILURES.xlsx_worksheet_limit_exceeded,
+      XLSX_EXTRACTION_FAILURES.xlsx_cell_limit_exceeded,
+      XLSX_EXTRACTION_FAILURES.xlsx_cell_text_limit_exceeded,
+      XLSX_EXTRACTION_FAILURES.xlsx_shared_string_limit_exceeded,
+      XLSX_EXTRACTION_FAILURES.xlsx_xml_complexity_exceeded,
+    ]) {
+      expect(XLSX_FAILURE_SKIP_REASONS[failure]).toBe(
+        ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_limit_exceeded
+      );
+    }
+
+    expect(XLSX_FAILURE_SKIP_REASONS[XLSX_EXTRACTION_FAILURES.xlsx_text_limit_exceeded]).toBe(
+      ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded
+    );
+    expect(XLSX_FAILURE_SKIP_REASONS[XLSX_EXTRACTION_FAILURES.xlsx_size_limit_exceeded]).toBe(
+      ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded
+    );
+    expect(XLSX_FAILURE_SKIP_REASONS[XLSX_EXTRACTION_FAILURES.xlsx_signature_missing]).toBe(
+      ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature
+    );
+    expect(XLSX_FAILURE_SKIP_REASONS[XLSX_EXTRACTION_FAILURES.xlsx_type_conflict]).toBe(
+      ATTACHMENT_CONTENT_SKIP_REASONS.mime_mismatch
+    );
+  });
+
+  it('never reports a spreadsheet refusal as success, whatever the code', async () => {
+    // A legacy `.xls`: the one shape the phase can detect without opening anything, and the one whose reason must be the
+    // operator's own vocabulary rather than a new string.
+    const legacy = Buffer.concat([
+      Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+      Buffer.alloc(256),
+    ]);
+
+    expect(await extractAttachmentContent({ mimeType: XLSX_MIME_TYPE, bytes: legacy })).toEqual({
+      extracted: false,
+      reason: ATTACHMENT_CONTENT_SKIP_REASONS.encrypted_or_password_protected,
+    });
+  });
+
+  it('treats a file-level XLSX refusal as DEFINITIVE and an attempt-level one as TRANSIENT', () => {
+    for (const reason of [
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_macro_enabled,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_encrypted,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_package_invalid,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_entry_rejected,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_limit_exceeded,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_unsupported_feature,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_part_missing,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_content_type_invalid,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_relationship_invalid,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_external_relationship,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_xml_invalid,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_no_text,
+    ]) {
+      expect(isDefinitiveExtractionFailure(reason)).toBe(true);
+    }
+
+    for (const reason of [
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_parser_timeout,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_parser_resource_limit,
+      ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_parser_internal_error,
+    ]) {
+      expect(isDefinitiveExtractionFailure(reason)).toBe(false);
+    }
+  });
 });

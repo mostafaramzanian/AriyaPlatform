@@ -79,6 +79,14 @@ import {
   type DocxExtractionFailure,
 } from './docx-extraction-contract';
 import { extractDocxText } from './docx-text-extraction';
+import {
+  MAX_XLSX_CONTENT_BYTES,
+  XLSX_EXTRACTION_FAILURES,
+  XLSX_MIME_TYPE,
+  isXlsxMimeType,
+  type XlsxExtractionFailure,
+} from './xlsx-extraction-contract';
+import { extractXlsxText } from './xlsx-text-extraction';
 
 /**
  * The accepted MIME types, and they are the ROUTE'S OWN strings.
@@ -100,6 +108,11 @@ export const SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES: ReadonlySet<string> = new 
   // `docx-text-extraction.ts`. It joins the SAME set for the SAME reason: "may this be attempted" and "is this still
   // eligible at authorization time" must remain one question with one answer.
   DOCX_MIME_TYPE,
+  // PHASE SEARCH-CORRESPONDENCE-8. The same reasoning a third time: the route already accepts `.xlsx`, and what
+  // changed is that this phase can READ it — its cell text, through the isolated workbook reader in
+  // `xlsx-text-extraction.ts`. It joins the SAME set for the SAME reason, so "may this be attempted" and "is this
+  // still eligible at authorization time" remain one question with one answer.
+  XLSX_MIME_TYPE,
 ]);
 
 /**
@@ -138,6 +151,10 @@ export function attachmentContentByteCeiling(mimeType: string | null | undefined
   // derived in `docx-extraction-contract.ts` from the storage read bound rather than from taste — and it is applied by
   // THIS function so that projection time and authorization time cannot disagree.
   if (isDocxMimeType(mimeType)) return MAX_DOCX_CONTENT_BYTES;
+  // PHASE SEARCH-CORRESPONDENCE-8: an XLSX is the same kind of object — a ZIP of XML — and its ceiling is derived the
+  // same way in `xlsx-extraction-contract.ts`. It is applied HERE, by the one function both the projection and the
+  // adapter call, so the two answers cannot disagree about how large a spreadsheet may be.
+  if (isXlsxMimeType(mimeType)) return MAX_XLSX_CONTENT_BYTES;
 
   return MAX_ATTACHMENT_CONTENT_BYTES;
 }
@@ -263,6 +280,51 @@ export const ATTACHMENT_CONTENT_SKIP_REASONS = {
   docx_parser_resource_limit: 'docx_parser_resource_limit',
   /** The parser could not be started, or answered with a shape the extractor does not accept. */
   docx_parser_internal_error: 'docx_parser_internal_error',
+  /*
+   * PHASE SEARCH-CORRESPONDENCE-8: the XLSX family's own states, in the SAME vocabulary for the same reason.
+   *
+   * THE SET IS DELIBERATELY SMALLER THAN THE READER'S. The reader has twenty-five codes because an operator debugging a
+   * workbook needs to know whether a cell exceeded its own bound or the workbook exceeded the sum of them; an OPERATOR
+   * reading a skip reason needs the fact that changes what they do next. So `xlsx_cell_limit_exceeded`,
+   * `xlsx_worksheet_limit_exceeded`, `xlsx_shared_string_limit_exceeded`, `xlsx_cell_text_limit_exceeded` and
+   * `xlsx_xml_complexity_exceeded` all become the ONE reason `xlsx_limit_exceeded` — "this workbook is larger than this
+   * phase will read" — while the reasons that call for different actions keep their own names:
+   *
+   *   * `xlsx_external_relationship` is its own name because it is the one refusal caused by something OUTSIDE the file:
+   *     the workbook depends on another workbook, and no retry of THIS file will ever index it;
+   *   * `xlsx_relationship_invalid` is its own name because it is the one refusal caused by the package contradicting
+   *     itself about its own contents — a different repair, and a different producer bug, from a corrupt ZIP.
+   */
+  /** A macro-enabled package: a policy refusal, not a parse failure. */
+  xlsx_macro_enabled: 'xlsx_macro_enabled',
+  /** An OPC package whose entries are encrypted. */
+  xlsx_encrypted: 'xlsx_encrypted',
+  /** The ZIP container is broken or hostile: no end record, a truncated directory, a CRC that does not match. */
+  xlsx_package_invalid: 'xlsx_package_invalid',
+  /** An entry violates the package policy: a traversal, a duplicate, an oversized or an over-expanding entry. */
+  xlsx_entry_rejected: 'xlsx_entry_rejected',
+  /** The workbook crossed a declared bound: entries, cells, sheets, shared strings, XML shape, or characters. */
+  xlsx_limit_exceeded: 'xlsx_limit_exceeded',
+  /** A structure this phase deliberately does not read, or a cell type it does not recognise. */
+  xlsx_unsupported_feature: 'xlsx_unsupported_feature',
+  /** A required OOXML part is absent: the content-type map, a relationship file, the workbook, or a shared-string table. */
+  xlsx_part_missing: 'xlsx_part_missing',
+  /** A part's declared content type is not the one the format requires for it. */
+  xlsx_content_type_invalid: 'xlsx_content_type_invalid',
+  /** A relationship is missing, ambiguous, or points at a name the package policy refuses. */
+  xlsx_relationship_invalid: 'xlsx_relationship_invalid',
+  /** The workbook depends on a part OUTSIDE the package — an external workbook link. */
+  xlsx_external_relationship: 'xlsx_external_relationship',
+  /** A part that had to be read is not well-formed XML, or contradicts its own declarations. */
+  xlsx_xml_invalid: 'xlsx_xml_invalid',
+  /** The workbook was read completely and carries no readable cell text: every sheet hidden, or every cell empty. */
+  xlsx_no_text: 'xlsx_no_text',
+  /** The parse did not finish inside its budget; the thread was terminated. */
+  xlsx_parser_timeout: 'xlsx_parser_timeout',
+  /** The parser thread died under its declared heap or stack before it answered. */
+  xlsx_parser_resource_limit: 'xlsx_parser_resource_limit',
+  /** The parser could not be started, or answered with a shape the extractor does not accept. */
+  xlsx_parser_internal_error: 'xlsx_parser_internal_error',
 } as const;
 
 /**
@@ -357,6 +419,79 @@ export const DOCX_FAILURE_SKIP_REASONS: Readonly<
     ATTACHMENT_CONTENT_SKIP_REASONS.docx_parser_resource_limit,
   [DOCX_EXTRACTION_FAILURES.docx_parser_internal_error]:
     ATTACHMENT_CONTENT_SKIP_REASONS.docx_parser_internal_error,
+};
+
+/**
+ * THE ONE TRANSLATION FROM XLSX CODES TO OPERATOR REASONS — a total map, for the same reason the two above are total:
+ * adding a failure code without deciding what an operator should see must be a compile error, not a silent `undefined`
+ * in a log line.
+ *
+ * THE MAPPINGS THAT ARE NOT ONE-TO-ONE ARE THE INTERESTING ONES, and each is a decision about what a person does next:
+ *
+ *   * `xlsx_parser_timeout` and `xlsx_parser_resource_limit` describe the ATTEMPT, not the file, and keep their own
+ *     reasons so the projection can treat them as TRANSIENT — a budget that expired on a loaded machine must not
+ *     withdraw a projection that is still correct. `xlsx_parser_internal_error` is with them for the same reason.
+ *   * `xlsx_type_conflict` maps onto `mime_mismatch` and `xlsx_signature_missing` onto `invalid_signature`, because
+ *     those are the two facts the existing vocabulary already names: the declaration and the bytes disagree.
+ *   * `xlsx_ole_container` maps onto `encrypted_or_password_protected`, exactly as the DOCX one does — a legacy `.xls`
+ *     and a password-protected package are the SAME BYTES, and this phase can tell it is one of the two and cannot tell
+ *     which without a key it does not hold.
+ *   * `xlsx_size_limit_exceeded` maps onto the shared `size_limit_exceeded`, so an operator sees ONE reason for "too
+ *     big", whatever the format.
+ *   * `xlsx_text_limit_exceeded` maps onto `passage_limit_exceeded`, because a workbook whose text does not fit the
+ *     character ceiling is one the passage family cannot represent — the same product fact the text and DOCX paths
+ *     report, and the reason no passage is minted for it.
+ *   * the five STRUCTURAL capacities — cells, worksheets, shared strings, one cell's text, XML shape — map onto
+ *     `xlsx_limit_exceeded`, which says the one thing that is true of all of them: this workbook is larger than this
+ *     phase will read.
+ */
+export const XLSX_FAILURE_SKIP_REASONS: Readonly<
+  Record<XlsxExtractionFailure, AttachmentContentSkipReason>
+> = {
+  [XLSX_EXTRACTION_FAILURES.xlsx_macro_enabled]: ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_macro_enabled,
+  [XLSX_EXTRACTION_FAILURES.xlsx_encrypted]: ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_encrypted,
+  [XLSX_EXTRACTION_FAILURES.xlsx_ole_container]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.encrypted_or_password_protected,
+  [XLSX_EXTRACTION_FAILURES.xlsx_type_conflict]: ATTACHMENT_CONTENT_SKIP_REASONS.mime_mismatch,
+  [XLSX_EXTRACTION_FAILURES.xlsx_signature_missing]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature,
+  [XLSX_EXTRACTION_FAILURES.xlsx_size_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded,
+  [XLSX_EXTRACTION_FAILURES.xlsx_package_invalid]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_package_invalid,
+  [XLSX_EXTRACTION_FAILURES.xlsx_entry_rejected]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_entry_rejected,
+  [XLSX_EXTRACTION_FAILURES.xlsx_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_limit_exceeded,
+  [XLSX_EXTRACTION_FAILURES.xlsx_unsupported_feature]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_unsupported_feature,
+  [XLSX_EXTRACTION_FAILURES.xlsx_part_missing]: ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_part_missing,
+  [XLSX_EXTRACTION_FAILURES.xlsx_content_type_invalid]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_content_type_invalid,
+  [XLSX_EXTRACTION_FAILURES.xlsx_relationship_invalid]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_relationship_invalid,
+  [XLSX_EXTRACTION_FAILURES.xlsx_external_relationship]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_external_relationship,
+  [XLSX_EXTRACTION_FAILURES.xlsx_xml_invalid]: ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_xml_invalid,
+  [XLSX_EXTRACTION_FAILURES.xlsx_xml_complexity_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_limit_exceeded,
+  [XLSX_EXTRACTION_FAILURES.xlsx_worksheet_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_limit_exceeded,
+  [XLSX_EXTRACTION_FAILURES.xlsx_cell_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_limit_exceeded,
+  [XLSX_EXTRACTION_FAILURES.xlsx_cell_text_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_limit_exceeded,
+  [XLSX_EXTRACTION_FAILURES.xlsx_shared_string_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_limit_exceeded,
+  [XLSX_EXTRACTION_FAILURES.xlsx_text_limit_exceeded]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded,
+  [XLSX_EXTRACTION_FAILURES.xlsx_no_text]: ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_no_text,
+  [XLSX_EXTRACTION_FAILURES.xlsx_parser_timeout]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_parser_timeout,
+  [XLSX_EXTRACTION_FAILURES.xlsx_parser_resource_limit]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_parser_resource_limit,
+  [XLSX_EXTRACTION_FAILURES.xlsx_parser_internal_error]:
+    ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_parser_internal_error,
 };
 
 export type AttachmentContentSkipReason =
@@ -715,6 +850,10 @@ export async function extractAttachmentContent(
     return extractDocxAttachmentContent(request);
   }
 
+  if (eligibility.mimeType === XLSX_MIME_TYPE) {
+    return extractXlsxAttachmentContent(request);
+  }
+
   return extractTextAttachmentContent(request.bytes);
 }
 
@@ -814,6 +953,49 @@ async function extractDocxAttachmentContent(
 
   if (text.length === 0) {
     return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.docx_no_text };
+  }
+
+  if (text.length > MAX_ATTACHMENT_CONTENT_CHARS) {
+    return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded };
+  }
+
+  return { extracted: true, text };
+}
+
+/**
+ * The XLSX family, through the isolated workbook reader — and through the SAME normalizer and the SAME ceilings.
+ *
+ * THE ORDER OF OPERATIONS IS THE POINT, exactly as on the PDF and DOCX paths. The reader returns the workbook's own cell
+ * text; this function then hands it to `normalizeExtractedAttachmentText`, so a phrase reads the same way whether it came
+ * from a `.txt` upload, a letter body, a PDF, a `.docx` or a `.xlsx`. A second normalizer here would be a second answer to
+ * "what is a word", and the symptom would be indexed text nobody can find.
+ *
+ * WHAT THE READER ALREADY DECIDED, AND WHY IT IS RE-CHECKED. `xlsx-text-extraction` refuses a workbook with no readable
+ * cell text and one over the character ceiling, so the two branches below are defence in depth: they exist so that a
+ * change to the reader cannot make this function return `extracted: true` with nothing, or with more text than the
+ * passage family can represent. The reasons differ from the text path on purpose — `xlsx_no_text` tells an operator "this
+ * workbook is empty, or every sheet in it is hidden", which `empty_document` would not.
+ *
+ * OVER THE CHARACTER CEILING IS A REFUSAL, NOT A TRUNCATION. There is no path here that returns a prefix of a workbook
+ * along with a claim of success: an `.xlsx` whose text does not fit is reported as `passage_limit_exceeded` and mints no
+ * passage, which is the difference between "we could not index this" and "we indexed the first part of this".
+ */
+async function extractXlsxAttachmentContent(
+  request: AttachmentContentExtractionRequest
+): Promise<AttachmentContentExtraction> {
+  const result = await extractXlsxText({
+    bytes: request.bytes,
+    mimeType: request.mimeType,
+  });
+
+  if (!result.extracted) {
+    return { extracted: false, reason: XLSX_FAILURE_SKIP_REASONS[result.failure] };
+  }
+
+  const text = normalizeExtractedAttachmentText(result.text);
+
+  if (text.length === 0) {
+    return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.xlsx_no_text };
   }
 
   if (text.length > MAX_ATTACHMENT_CONTENT_CHARS) {

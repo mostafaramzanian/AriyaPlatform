@@ -34,12 +34,14 @@ import {
 import {
   letterAttachmentPassageId,
   parseLetterPassageId,
+  MAX_ATTACHMENT_CONTENT_CHUNKS,
 } from '../src/modules/correspondence/letter-search-passages';
 import { SearchSourceService } from '../src/platform/search-source/search-source.service';
 import type { SearchResponseDto, SearchResultDto } from '../src/search/search.types';
 import { normalizeForQuery, ZWNJ } from '../src/search/persian-normalize';
 import { buildImageOnlyPdf, buildTextPdf } from './pdf-fixtures';
 import { DOCX_SENTINELS, buildCanonicalDocx } from './docx-fixtures';
+import { XLSX_SENTINELS, buildCanonicalXlsx } from './xlsx-fixtures';
 
 /**
  * PHASE SEARCH-CORRESPONDENCE-1: the Correspondence LETTER search source, end to end over REAL
@@ -2607,6 +2609,143 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       );
     }, 120_000);
 
+    it('FINDS a token from the LAST VISIBLE SHEET of a real XLSX, and never the hidden or chart ones', async () => {
+      /*
+       * PHASE SEARCH-CORRESPONDENCE-8: THE HEADLINE ACCEPTANCE, THROUGH THE PRODUCTION PATH.
+       *
+       * The `.xlsx` is built by the same fixture writer the unit specs use, uploaded through the module's OWN route into
+       * the REAL MinIO, extracted by the REAL workbook reader in a worker thread, projected by the REAL lifecycle hook,
+       * and retrieved by the REAL `GET /search`. `XLSX_SENTINELS.SHARED_FIRST` is a SHARED-STRING cell on the first
+       * sheet — text that exists nowhere in the worksheet part at all — and `XLSX_SENTINELS.LAST_CELL` sits on the LAST
+       * VISIBLE sheet, which is the second one. Neither appears in any subject, body, category or file name, so finding
+       * either is only possible if the package was opened, the workbook resolved from its relationship, the shared-string
+       * table read THROUGH A SECOND RELATIONSHIP, and both visible sheets walked in workbook order.
+       *
+       * THE NEGATIVES ARE THE OTHER HALF, and all three are in the SAME file: a HIDDEN sheet with its own cell, a chart
+       * part whose text is a value, and a phonetic hint written alongside a shared string. Every one of those exists with
+       * its text in the bytes that were uploaded, and none may appear in the index — a hidden tab is where a workbook
+       * keeps its scratch columns and its drafts, and indexing them would put values into Search that the author did not
+       * send.
+       */
+      const xlsxDraft = await createDraft(senderId, {
+        subject: `${SUBJECT_ATTACH} — پیوست صفحه‌گسترده`,
+        category: 'مکاتبات اداری',
+      });
+      createdLetterIds.push(xlsxDraft.id);
+
+      const uploaded = await uploadFile(
+        xlsxDraft.id,
+        senderId,
+        'letter-with-sheets.xlsx',
+        buildCanonicalXlsx(),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      await sendWithRecipient(xlsxDraft.id, senderId, 'xlsx-sheets');
+
+      // A SHARED-STRING CELL IS REACHABLE, which is the cell type that needs the second relationship resolved.
+      const sharedFound = await search(XLSX_SENTINELS.SHARED_FIRST, senderId);
+      expect(sharedFound.status).toBe(200);
+      expect(letterResults(sharedFound.body).map((result) => result.sourceId)).toContain(
+        xlsxDraft.id
+      );
+
+      // AND SO IS THE LAST VISIBLE SHEET, so the walk covered the whole workbook rather than its first tab.
+      const lastFound = await search(XLSX_SENTINELS.LAST_CELL, senderId);
+      expect(lastFound.status).toBe(200);
+      expect(letterResults(lastFound.body).map((result) => result.sourceId)).toContain(
+        xlsxDraft.id
+      );
+
+      // THE CONTENT FAMILY EXISTS FOR IT, and within the same passage family the other formats use.
+      const contentRows = (await indexRows(xlsxDraft.id)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
+      expect(contentRows.length).toBeGreaterThan(0);
+      expect(contentRows.length).toBeLessThanOrEqual(MAX_ATTACHMENT_CONTENT_CHUNKS);
+
+      // NOTHING THE READER MUST NOT READ IS IN THE INDEXED BYTES, read back from the real `SearchDocument` rows.
+      //
+      // BOTH SIDES OF EVERY COMPARISON ARE NORMALIZED, through the SAME function the query path uses — so these
+      // assertions are statements about what a user would find, and a negative case cannot pass vacuously.
+      const indexed = contentRows.map((row) => row.searchText).join('\n');
+      expect(indexed).toContain(normalizeForQuery(XLSX_SENTINELS.SHARED_FIRST));
+      expect(indexed).toContain(normalizeForQuery(XLSX_SENTINELS.LAST_CELL));
+
+      for (const hidden of [
+        XLSX_SENTINELS.HIDDEN_SHEET,
+        XLSX_SENTINELS.CHART_SHEET,
+        XLSX_SENTINELS.PHONETIC,
+      ]) {
+        const normalizedHidden = normalizeForQuery(hidden);
+
+        // The guard against a vacuous pass: the token is long enough to be distinctive and its normalized form is not
+        // empty, so a `toContain` with the SAME input would be a real test — which is what makes the `not` meaningful.
+        expect(normalizedHidden.length).toBeGreaterThan(8);
+        expect(indexed).not.toContain(normalizedHidden);
+      }
+
+      // AND THE SEARCH ENDPOINT AGREES — a query for a hidden token finds no letter at all, not even this one.
+      for (const hidden of [
+        XLSX_SENTINELS.HIDDEN_SHEET,
+        XLSX_SENTINELS.CHART_SHEET,
+        XLSX_SENTINELS.PHONETIC,
+      ]) {
+        const hiddenSearch = await search(hidden, senderId);
+
+        expect(hiddenSearch.status).toBe(200);
+        expect(letterResults(hiddenSearch.body).map((result) => result.sourceId)).not.toContain(
+          xlsxDraft.id
+        );
+      }
+
+      // THE NAME PASSAGE STILL EXISTS, so the file is findable by its own name — the feature that must not regress.
+      const byName = await search('letter-with-sheets', senderId);
+      expect(letterResults(byName.body).map((result) => result.sourceId)).toContain(xlsxDraft.id);
+      expect((await indexRows(xlsxDraft.id)).map((row) => row.sourceId)).toContain(
+        letterAttachmentPassageId(xlsxDraft.id, uploaded.id)
+      );
+    }, 120_000);
+
+    it('refuses a macro-enabled XLSX package by name, and still indexes the file name', async () => {
+      // THE POLICY HALF OF THE ACCEPTANCE. The route accepts the type; the package declares a VBA project; the phase
+      // refuses it (`xlsx_macro_enabled`), mints NO content passage — the stronger statement, because there is nothing
+      // for a future authorization bug to authorize — and leaves the name passage exactly as it was.
+      const macroDraft = await createDraft(senderId, {
+        subject: `${SUBJECT_ATTACH} — صفحه‌گسترده ماکرو`,
+        category: 'مکاتبات اداری',
+      });
+      createdLetterIds.push(macroDraft.id);
+
+      const uploaded = await uploadFile(
+        macroDraft.id,
+        senderId,
+        'macro-enabled-spreadsheet-probe.xlsx',
+        buildCanonicalXlsx({
+          extraParts: [{ name: 'xl/vbaProject.bin', data: Buffer.from('macro', 'utf8') }],
+        }),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      await sendWithRecipient(macroDraft.id, senderId, 'xlsx-macro');
+
+      const macroContentRows = (await indexRows(macroDraft.id)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
+      expect(macroContentRows).toHaveLength(0);
+
+      // The token on its last visible sheet is therefore nowhere in the index.
+      const lastCell = await search(XLSX_SENTINELS.LAST_CELL, senderId);
+      expect(letterResults(lastCell.body).map((result) => result.sourceId)).not.toContain(
+        macroDraft.id
+      );
+
+      // The NAME is still indexed, exactly as before this phase.
+      const byName = await search('macro-enabled-spreadsheet-probe', senderId);
+      expect(letterResults(byName.body).map((result) => result.sourceId)).toEqual([macroDraft.id]);
+      expect((await indexRows(macroDraft.id)).map((row) => row.sourceId)).toContain(
+        letterAttachmentPassageId(macroDraft.id, uploaded.id)
+      );
+    }, 120_000);
+
     it('withdraws the content family when the letter is trashed, and rebuilds it on restore', async () => {
       // A DRAFT, because the module's own soft-delete route is the draft route — this is the real lifecycle an
       // attachment-bearing letter goes through, and the RESTORE path is the same for every letter.
@@ -2698,7 +2837,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       expect(serialized).not.toContain(`correspondence/${contentLetterId}/`);
     });
   });
-/* ==========================================================================================================
+  /* ==========================================================================================================
    * PHASE SEARCH-CORRESPONDENCE-7 — THE TOKENS THE WORKSPACE ITSELF SHOWS
    *
    * Every test here answers ONE question the previous phases did not: can a user find a Correspondence record by
@@ -2737,9 +2876,9 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       await patch(`/correspondence/drafts/${urgentLetterId}`, senderId).send({
         recipientIds: [recipientId],
       });
-      expect((await sendDraft(senderId, urgentLetterId, `corr-search-${runId}-urgent`)).status).toBe(
-        200
-      );
+      expect(
+        (await sendDraft(senderId, urgentLetterId, `corr-search-${runId}-urgent`)).status
+      ).toBe(200);
 
       /* --- the letter with a BCC addressee, whose NAME must stay out of the index --------------------- */
       bccUserId = await makeUser(tenantAId, 'بهنامکامرانی');
@@ -2777,10 +2916,12 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       });
       expect(referral.status).toBe(201);
     });
-it('finds an INCOMING letter by the SENDER’s display name, and only for somebody who may read it', async () => {
+    it('finds an INCOMING letter by the SENDER’s display name, and only for somebody who may read it', async () => {
       // The recipient's inbox card names the sender, so the sender's name is a word the recipient can type.
       const byRecipient = await search('فرستنده آزمون', recipientId);
-      expect(letterResults(byRecipient.body).map((result) => result.sourceId)).toContain(taxLetterId);
+      expect(letterResults(byRecipient.body).map((result) => result.sourceId)).toContain(
+        taxLetterId
+      );
 
       // The sender's OWN sent list shows the recipients' names, so the reverse direction works too.
       const bySender = await search('گیرنده آزمون', senderId);
@@ -2805,7 +2946,9 @@ it('finds an INCOMING letter by the SENDER’s display name, and only for somebo
       // The BCC addressee IS a participant and may read the letter: the positive control is that the letter is
       // findable by its own subject, so the negative above is not the sound of a broken fixture.
       const bccBySubject = await search(BCC_SUBJECT, bccUserId);
-      expect(letterResults(bccBySubject.body).map((result) => result.sourceId)).toContain(bccLetterId);
+      expect(letterResults(bccBySubject.body).map((result) => result.sourceId)).toContain(
+        bccLetterId
+      );
     });
 
     it('finds a letter by the «فوری» badge, and adds no such token to an ordinary letter', async () => {
@@ -2814,7 +2957,9 @@ it('finds an INCOMING letter by the SENDER’s display name, and only for somebo
 
       // A NORMAL letter carries no urgency token at all, so the same query must not retrieve it. This is what keeps
       // «عادی» out of the corpus: a default state is not a searchable fact.
-      expect(letterResults(urgent.body).map((result) => result.sourceId)).not.toContain(taxLetterId);
+      expect(letterResults(urgent.body).map((result) => result.sourceId)).not.toContain(
+        taxLetterId
+      );
     });
 
     it('finds a letter by its CLASSIFICATION label, and still refuses it to a manager without the grant', async () => {
@@ -2831,7 +2976,7 @@ it('finds an INCOMING letter by the SENDER’s display name, and only for somebo
         confidentialLetterId
       );
     });
-it('finds a letter by the PERSONAL FOLDER it was filed in, and by nobody else’s folder', async () => {
+    it('finds a letter by the PERSONAL FOLDER it was filed in, and by nobody else’s folder', async () => {
       const folder = await post('/correspondence/archive/folders', recipientId).send({
         name: FOLDER_NAME,
       });
@@ -2856,7 +3001,9 @@ it('finds a letter by the PERSONAL FOLDER it was filed in, and by nobody else’
       // THE SENDER of the very same letter may read it and still has no business knowing which folder a colleague
       // filed it under: the entry is not theirs, so the passage is not theirs.
       const sender = await search(FOLDER_NAME, senderId);
-      expect(letterResults(sender.body).map((result) => result.sourceId)).not.toContain(taxLetterId);
+      expect(letterResults(sender.body).map((result) => result.sourceId)).not.toContain(
+        taxLetterId
+      );
 
       // A SECOND user filing the SAME letter elsewhere must not answer the first user's query.
       const otherFolder = await post('/correspondence/archive/folders', senderId).send({
@@ -2869,12 +3016,16 @@ it('finds a letter by the PERSONAL FOLDER it was filed in, and by nobody else’
       expect(otherArchive.status).toBe(200);
 
       const notMine = await search(OTHER_FOLDER_NAME, recipientId);
-      expect(letterResults(notMine.body).map((result) => result.sourceId)).not.toContain(taxLetterId);
+      expect(letterResults(notMine.body).map((result) => result.sourceId)).not.toContain(
+        taxLetterId
+      );
 
       // ...while the colleague's own query DOES answer, which is what proves the family is indexed at all rather than
       // silently dropped for everybody.
       const theirOwn = await search(OTHER_FOLDER_NAME, senderId);
-      const theirHit = letterResults(theirOwn.body).find((result) => result.sourceId === taxLetterId);
+      const theirHit = letterResults(theirOwn.body).find(
+        (result) => result.sourceId === taxLetterId
+      );
       expect(theirHit?.matchedBy.lexical).toBe(true);
     });
 
@@ -2916,7 +3067,9 @@ it('finds a letter by the PERSONAL FOLDER it was filed in, and by nobody else’
       // The referral target can already find the parent letter through its own metadata — that is the existing
       // coverage, asserted first so the negatives below cannot pass vacuously.
       const target = await search(REFERRAL_SUBJECT, managerBId);
-      expect(letterResults(target.body).map((result) => result.sourceId)).toContain(referralLetterId);
+      expect(letterResults(target.body).map((result) => result.sourceId)).toContain(
+        referralLetterId
+      );
 
       // The INSTRUCTION is private: `listReferrals` shows a participant only their OWN referral rows, and the note is
       // visible to the referrer and the target alone. If it had been indexed, every viewer of the letter could find it.
