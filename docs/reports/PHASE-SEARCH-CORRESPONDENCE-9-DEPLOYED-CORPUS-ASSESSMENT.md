@@ -518,11 +518,11 @@ Local-only evidence artifacts (kept outside the repository, never committed, con
 | --- | --- |
 | Branch | `ui-redesign` |
 | Starting HEAD | `a51229116893eb1593485c88ef7d305f3a82e697` (`docs(correspondence): record the phase-8A commit hash`) |
-| Ending HEAD | `a512291` + one report-only commit (below) |
+| Ending HEAD | `86056a4` (this report) on top of `a512291` |
 | Files changed by this phase | **only** `docs/reports/PHASE-SEARCH-CORRESPONDENCE-9-DEPLOYED-CORPUS-ASSESSMENT.md` |
 | Pre-existing dirty work | **preserved untouched** — the worktree carried 948 pre-existing modified/untracked paths before this phase and carries the same set afterwards; nothing of it was staged, reverted, reformatted or cleaned |
-| Staging discipline | the report was staged by exact path only (`git add -- <report>`); no `git add .`, no `git add -A` |
-| Report-only commit | created deliberately, matching the repository's established convention that every phase report is committed. Hash recorded in the commit that follows it |
+| Staging discipline | the report was staged by exact path only (`git add -- <report>`), after verifying the staged set was exactly one file; no `git add .`, no `git add -A` |
+| Report-only commit | `86056a4 docs(correspondence): record the phase-9 deployed-corpus read-only assessment` — 1 file changed, +547. Committed because the repository's established convention is that every phase report is committed; nothing else was staged |
 
 ---
 
