@@ -30,27 +30,50 @@
 import { createHash } from 'node:crypto';
 
 /** Strong right-to-left characters: Hebrew, Arabic, Syriac, Thaana, Arabic Extended and the presentation forms. */
-const RTL_CHARACTER = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const RTL_CHARACTER =
+  /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
 /** Arabic-Indic and Persian digits. They are right-to-left CONTEXT but left-to-right INTERNALLY. */
 const ARABIC_DIGIT = /[\u0660-\u0669\u06F0-\u06F9]/;
 
 type CharacterDirection = 'RTL' | 'LTR' | 'DIGITS';
 
-/** The direction class of one character. Whitespace attaches to the run it follows. */
+/**
+ * The direction class of one character.
+ *
+ * DIGITS ARE TESTED FIRST, AND THE ORDER IS THE WHOLE POINT. Persian (U+06F0–U+06F9) and Arabic-Indic
+ * (U+0660–U+0669) digits both sit INSIDE the Arabic block that `RTL_CHARACTER` matches, so a right-to-left test
+ * that ran first classified them as RTL, reversed their characters, and wrote the number into the content stream
+ * backwards. Measured, not predicted: with the old order `۱۲۳۴۵` was stored as `۵۴۳۲۱` and the parser faithfully
+ * returned what the stream held, which is why the round trip produced a reversed number while the ASCII case
+ * (`1405`) round-tripped correctly. Digits are left-to-right INTERNALLY inside right-to-left context, exactly as
+ * the Unicode bidirectional algorithm says, so they keep their characters and only their TOKEN moves.
+ */
 function directionOf(character: string): CharacterDirection {
-  if (RTL_CHARACTER.test(character)) return 'RTL';
   if (ARABIC_DIGIT.test(character)) return 'DIGITS';
+  if (RTL_CHARACTER.test(character)) return 'RTL';
 
   return 'LTR';
 }
 
-/** True when a line's first strong character is right-to-left, which makes the line's base direction RTL. */
+/**
+ * True when a line's first STRONG character is right-to-left, which makes the line's base direction RTL.
+ *
+ * A digit is not strong: it takes the direction of the text around it. Neither is a neutral such as a bracket, a
+ * quote or a dash. Both are therefore skipped rather than allowed to decide the paragraph — which is what lets a
+ * line like `(۱۴۰۵) بند اصلاحی` be written in the visual order a real producer would use, instead of being left in
+ * logical order and coming back reversed from the parser.
+ */
 function isRightToLeftLine(line: string): boolean {
   for (const character of line) {
     if (/\s/.test(character)) continue;
 
-    return directionOf(character) === 'RTL';
+    const direction = directionOf(character);
+    if (direction === 'DIGITS') continue;
+    // A left-to-right NEUTRAL (punctuation, a symbol) does not decide the base direction either.
+    if (direction === 'LTR' && !/\p{L}/u.test(character)) continue;
+
+    return direction === 'RTL';
   }
 
   return false;
@@ -194,9 +217,7 @@ export function buildTextPdf(pages: readonly PdfFixturePage[]): Buffer {
 
   const mappings: string[] = [];
   for (let code = 1; code < characterByCode.length; code += 1) {
-    mappings.push(
-      `<${hex4(code)}> <${hex4(characterByCode[code].codePointAt(0) ?? 0x20)}>`
-    );
+    mappings.push(`<${hex4(code)}> <${hex4(characterByCode[code].codePointAt(0) ?? 0x20)}>`);
   }
 
   const mappingBlocks: string[] = [];
@@ -283,9 +304,7 @@ export function buildImageOnlyPdf(pageCount = 1): Buffer {
  * than this one exception is worth.
  */
 function assembleImage(objects: readonly PdfObject[]): Buffer {
-  const framed = objects.map((object) =>
-    typeof object === 'object' ? object.stream : object
-  );
+  const framed = objects.map((object) => (typeof object === 'object' ? object.stream : object));
 
   return assembleRaw(framed);
 }
@@ -410,9 +429,10 @@ export function buildEncryptedPdf(text = 'PROTECTED7'): Buffer {
   // Algorithm 2 (revision 2): the file key, 5 bytes.
   const permissionBytes = Buffer.alloc(4);
   permissionBytes.writeInt32LE(permissions, 0);
-  const fileKey = md5(
-    Buffer.concat([paddedUser, o, permissionBytes, fileIdentifier])
-  ).subarray(0, 5);
+  const fileKey = md5(Buffer.concat([paddedUser, o, permissionBytes, fileIdentifier])).subarray(
+    0,
+    5
+  );
 
   // Algorithm 5 (revision 2): U = RC4(file key, padded user password).
   const u = rc4(fileKey, paddedUser);
@@ -442,11 +462,13 @@ export function buildEncryptedPdf(text = 'PROTECTED7'): Buffer {
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] ' +
     '/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>';
   objects[3] = { stream: encryptedContent };
-  objects[4] =
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
   objects[5] =
     `<< /Filter /Standard /V 1 /R 2 /O <${o.toString('hex')}> /U <${u.toString('hex')}> ` +
     `/P ${permissions} >>`;
 
-  return assemble(objects, `/Encrypt 6 0 R /ID [<${fileIdentifier.toString('hex')}> <${fileIdentifier.toString('hex')}>] `);
+  return assemble(
+    objects,
+    `/Encrypt 6 0 R /ID [<${fileIdentifier.toString('hex')}> <${fileIdentifier.toString('hex')}>] `
+  );
 }

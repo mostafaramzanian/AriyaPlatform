@@ -148,12 +148,13 @@ back. Six findings, all pinned by tests:
 | Word order in right-to-left text | **correct** — visual → logical | a Persian phrase is findable |
 | Latin identifier inside a Persian sentence (`MAINT-1405`) | **correct** — characters and internal order intact | contract numbers are findable |
 | ZWNJ (U+200C) | **removed by the parser** | harmless: the search normalizer deletes ZWNJ on the keyword **and** the query path, so both spellings normalize identically — asserted, not assumed |
-| Persian/Arabic-Indic digit runs inside RTL text | **returned character-reversed** (`۱۲۳۴۵` → `۵۴۳۲۱`) | **a stated limitation.** The pipeline does not reverse it back: "was this run stored visually or logically" is not recoverable from extracted text, and a guess would corrupt the Latin identifiers that are already correct in the same sentence |
+| Persian/Arabic-Indic digit runs inside RTL text | **correct** — `۱۲۳۴۵` comes back as `۱۲۳۴۵` | **this row was WRONG and is corrected in §14.** The reversal measured here came from the *fixture writer*, not the parser: it wrote the digits into the content stream backwards, and the parser faithfully returned what the stream held. With the fixture fixed, digits, dates (`۱۴۰۵/۰۳/۱۵`), amounts (`۱٬۲۵۰٬۰۰۰`), reference numbers and Latin identifiers (`MAINT-1405`) all round-trip **exactly** |
 | Combining marks (the hamza in «دربارهٔ») | may be detached from the base letters | harmless: diacritics are deleted by the normalizer on both sides — asserted |
 | Text drawn **outside the page box** | not extracted | the parser's own page-bounded behaviour; a fixture must put volume where a real document puts it |
 
-The digit case is a **characterization test**, not an endorsement: if a future parser version stops reversing digits,
-that test fails and the limitation is re-examined instead of quietly outliving its cause.
+The digit case used to be a **characterization test**; §14 replaces it with a round-trip matrix that shows the
+reversal belonged to the fixture writer, and pins the one pattern that genuinely does not round-trip — bracket
+mirroring, which a real producer never triggers because it emits the mirrored glyph itself.
 
 ---
 
@@ -227,6 +228,9 @@ unit suite and on the direct parser measurements in §2 and §7. Run it with:
 cd apps/api
 E2E_PG_EXPECTED_SYSTEM_ID=<system_identifier of :5545> npm run test:e2e -- \
   test/correspondence-search-source.e2e-spec.ts
+
+**PHASE 5A EXECUTED IT, AND IT PASSED — see §14.** The paragraphs above are left exactly as phase 5 wrote them, as
+the record of what that session did and did not do.
 ```
 
 `pg_control_system()` returns no rows to a non-superuser, so the identifier must be read by an operator with
@@ -262,7 +266,9 @@ No migration, no schema change, no new environment variable, no new route, no ne
 - **No OCR.** A scanned or image-only PDF contributes **nothing**. `pdf_no_text_layer` is the whole of what this phase
   says about it.
 - **No rendering, no rasterization.** No canvas, no image decoder, no glyph shaping.
-- **No promise about digit runs in RTL text** (§7) — measured, pinned, and stated as a limitation.
+- **No promise about digit runs in RTL text** (§7) — **corrected in phase 5A (§14): the parser never reversed them,
+  the fixtures did. Digit runs, dates and amounts now round-trip exactly; bracket mirroring stays a stated
+  *fixture* limit.**
 - **No promise about a producer's run splitting.** Where a document's own layout does not encode one reading order,
   neither does this phase; the pipeline never rewrites byte order to invent one.
 - **No support for PDFs above 2 MiB**, or above 100 pages, or above 80 000 characters. Those are refused, reported,
@@ -272,7 +278,8 @@ No migration, no schema change, no new environment variable, no new route, no ne
 - **No DOCX / XLSX / legacy Office / archives / images.** Unchanged from the previous phase.
 - **No production-scale claim.** Throughput, memory under concurrency, and behaviour under adversarial corpora were not
   measured. Extraction is sequential per projection (as before), one worker at a time.
-- **No claim that the E2E ran** (§9.1).
+- **No claim that the E2E ran** (§9.1) — **superseded by §14, which ran it: real PostgreSQL, real MinIO, real
+  `GET /search`, 58 tests green.** The claim it replaces still holds for the phase-5 session itself.
 
 ---
 
@@ -286,6 +293,8 @@ No migration, no schema change, no new environment variable, no new route, no ne
   `pdf_encrypted`, `pdf_structural_invalid`, and so on, and the file is still findable by its name.
 - Bumping `pdfjs-dist` requires re-running `pdf-text-extraction.spec.ts`: two tests in it are **characterization pins**
   (digit reversal, combining marks) and they are meant to fail if the parser's behaviour changes.
+  **§14 changed the first of these**: the digit pin is gone (it pinned the fixture's bug, not the parser's), replaced
+  by the exact round-trip matrix. The combining-mark pin and the bracket-mirroring pin remain.
 
 ---
 
@@ -296,3 +305,188 @@ extracted and that no parser was installed. Two lines of that report were **edit
 "intentionally unsupported" row — because leaving them would have made the current repository's own documentation
 false about the current repository. The rest of that report is untouched: it is a record of what was true when it was
 written, and every statement in it about text and CSV remains exactly right.
+
+---
+
+## §14. PHASE SEARCH-CORRESPONDENCE-5A — the real acceptance, the digit investigation, the corrections
+
+### 14.1 Headline
+
+**Done, and both the acceptance and the numeric question are closed.**
+The real-stack E2E was **executed** — real PostgreSQL, real pgvector, an **isolated** MinIO of this phase's own, the
+real worker and parser, the real `GET /search` — and it passed: **58 tests**. The phase-5 "digit reversal"
+limitation is **retired**, because the reversal was the *fixture writer's*, not the parser's; the extractor needed
+no correction and received none. Two files in the test tree were corrected, the E2E gained the Persian last-page
+probes the mission names, and **no production code changed**.
+
+### 14.2 The environment, re-attested before anything was written
+
+| Fact | Value read in this session |
+|---|---|
+| live container | `aria-e2e-postgres-verify`, `pgvector/pgvector:pg16`, up, `127.0.0.1:5545->5432` |
+| backing volume | `aria-e2e-verify-pgdata` (its own volume, verified by `docker inspect`) |
+| live `system_identifier` | `7704644251246288933` (`SELECT system_identifier FROM pg_control_system()`) |
+| expected / forbidden | equals `E2E_PG_EXPECTED_SYSTEM_ID`; **not** in `E2E_PG_FORBIDDEN_SYSTEM_IDS` |
+| PostgreSQL | 16.15 (Debian 16.15-1.pgdg12+2) |
+| pgvector | 0.8.7; `searchVector` GIN index and `SearchDocument_embedding_idx` (hnsw, `vector_cosine_ops`) present |
+| databases | nine owner databases on **that** cluster; `db:migrate` walked all nine, `db:seed` ran under the existing allowlists |
+| the forbidden clusters | `ariya-dev-postgres` (`:15433`) and `aria-erp-postgres` (`:5433`) were never contacted |
+
+**MinIO needed a correction that `.env.e2e` does not carry.** The file points at `http://localhost:19000`, which is
+`ariya-dev-minio` — the **development** object storage, holding bucket `aria-erp-dev`. Writing synthetic fixtures
+there is exactly what this phase forbids, so the run was given its own container instead:
+
+```
+docker run -d --name aria-e2e-minio-verify -p 127.0.0.1:19100:9000 \
+  -e MINIO_ROOT_USER=aria-e2e -e MINIO_ROOT_PASSWORD=aria-e2e-secret \
+  -v aria-e2e-minio-verify-data:/data minio/minio:RELEASE.2025-07-23T15-54-02Z server /data
+```
+
+with `MINIO_HOST`/`MINIO_PORT`/`MINIO_ENDPOINT`/`MINIO_PUBLIC_URL`/`MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY`/
+`MINIO_BUCKET=aria-e2e-verify` passed in the **process environment** — which `dotenv.config()` in
+`test/jest-setup.ts` and `test/global-setup.ts` does **not** override (its default is `override: false`), so
+`.env.e2e` stays untouched and uncommitted. That the override really took effect is not assumed: the isolated
+container holds the bucket the application created (`aria-e2e-verify`), and the development MinIO never saw a
+request.
+
+### 14.3 The command, and the result
+
+```bash
+cd apps/api
+MINIO_HOST=127.0.0.1 MINIO_PORT=19100 MINIO_ENDPOINT=http://127.0.0.1:19100 \
+MINIO_PUBLIC_URL=http://127.0.0.1:19100 MINIO_BUCKET=aria-e2e-verify \
+node --experimental-vm-modules ../../node_modules/jest/bin/jest.js \
+  --config ./jest-e2e.json --detectOpenHandles --forceExit \
+  test/correspondence-search-source.e2e-spec.ts
+```
+
+```
+Test Suites: 1 passed, 1 total
+Tests:       58 passed, 58 total
+Time:        58.025 s
+```
+
+The harness ran its real bootstrap first: `prisma migrate deploy` for **all nine** owners (`core`, `cms`,
+`observability`, `correspondence`, `hr`, `commerce`, `production`, `financial`, `inventory`), then `db:seed` under
+`E2E_SEED_OPT_IN`/`E2E_SEED_ALLOWED_DBS`. Nothing was removed from the module graph and no guard was weakened. The
+suite then built its own Nest graph (`CorrespondenceModule`, `SearchModule`, `TrashModule`, `PrismaModule`,
+`RbacModule`, `TenantModule`, `InboxSourceModule`), with the JWT guard doubled for identity only — the one seam the
+suite already declared — and the embedding provider doubled through the real AI-Gateway adapter (`OPENAI_BASE_URL`
+at `127.0.0.1:4653`, a port verified free on this host; `4647`/`4648` belong to the other search suites).
+
+**It was run twice**: once on the phase-5 bytes (58 passed), and once on the bytes this phase commits (58 passed).
+The second run is the acceptance of the committed code.
+
+### 14.4 What the acceptance now proves
+
+`it('FINDS a Persian phrase and a Persian number from the LAST PAGE of a real PDF, and refuses a scan')` was
+extended with the probes the mission names. Its third page now carries
+
+```
+پایان گزارش PDFL8N مصوبه بازبینی قفسه‌سازی شماره ۷۴۳۲۹
+```
+
+and that page is probed **four ways through the real endpoint** — by the Latin token, by the **Persian phrase**, by
+the Persian-digit run, and by its ASCII-folded spelling — each of which must return the parent letter, whose page-1
+and page-2 text contains none of them. The indexed rows themselves are then read back: the Persian phrase is present
+in the **normalized** form the query path produces, the digit run is present **in its own order**, and the reversed
+run (`92347`) is asserted **absent** — the assertion that would have caught the fixture bug at the acceptance level.
+Beside it, the image-only PDF still contributes **no** `#c` row while staying findable by its file name.
+
+### 14.5 The digit investigation — measured, then decided
+
+A temporary probe (a spec that wrote the fixtures, parsed them, and dumped an evidence table; the file is
+**deleted** and not committed) produced, for eleven logical lines, three columns: what the fixture wrote into the
+content stream, what the parser returned, and whether the round trip is exact.
+
+| Case (logical line) | Written to the content stream | Parser output | Round trip |
+|---|---|---|---|
+| `گزارش شماره ۱۲۳۴۵ برای واحد` | `دحاو یارب ۵۴۳۲۱ هرامش شرازگ` | `گزارش شماره ۵۴۳۲۱ برای واحد` | **reversed (before the fix)** |
+| `مبلغ ١٢٣٤٥ ریال` (Arabic-Indic) | `لایر ٥٤٣٢١ غلبم` | `مبلغ ٥٤٣٢١ ریال` | **reversed (before the fix)** |
+| `تاریخ ۱۴۰۵/۰۳/۱۵ ثبت شد` | `دش تبث ۵۱/۳۰/۵۰۴۱ خیرات` | `تاریخ ۵۱/۳۰/۵۰۴۱ ثبت شد` | **reversed (before the fix)** |
+| `مبلغ ۱٬۲۵۰٬۰۰۰ ریال` | `لایر ۰۰۰٬۰۵۲٬۱ غلبم` | `مبلغ ۰۰۰٬۰۵۲٬۱ ریال` | **reversed (before the fix)** |
+| `شناسه MAINT-1405 در سند` | `دنس رد MAINT-1405 هسانش` | `شناسه MAINT-1405 در سند` | exact — **even before the fix** |
+| `بند 1405 اصلاح شد` (ASCII) | `دش حالصا 1405 دنب` | `بند 1405 اصلاح شد` | exact — **even before the fix** |
+| *control:* the same line written **logically** | — | reversed at token level, digits **untouched** | — |
+
+**The root cause is in the first two columns, not the third.** The fixture writer had already reversed the digits
+before writing them, so `۱۲۳۴۵` was stored as `۵۴۳۲۱`. The parser reversed the right-to-left **tokens** and
+**preserved the digits exactly as the stream held them** — which is correct, because a number is a left-to-right
+run whose visual order *is* its logical order. The control row proves it from the other side: when the stream is in
+logical order, the parser returns the token-reversed line with the digits still in order.
+
+**Why the fixture did that.** `RTL_CHARACTER` matches `\u0600-\u06FF`, and Persian (U+06F0–U+06F9) and Arabic-Indic
+(U+0660–U+0669) digits live inside that block — so the test that ran first classified every digit as RTL, the
+`DIGITS` branch was unreachable, and `visualOrder()` reversed the digits' own characters. The parser was blamed for
+the fixture's bug, which is why the previous phase's report stated a limitation that did not exist.
+
+The parser's own behaviour was confirmed from its source in the loaded build, not from a field name:
+`runBidiTransform` (`pdf.worker.mjs`) joins every chunk of a text item and runs the bundled `bidi()` on the join;
+`bidi()` is the old simplified shim, **not** the full Unicode Bidirectional Algorithm — which is why the digits'
+fate depends on how the string was stored, and why guessing a direction inside the extractor would be unsound.
+
+**Decision: the correction belongs to the fixture, and deliberately NOT to production.** Classifying digits before
+the right-to-left block makes **every** case round-trip exactly, including dates (`۱۴۰۵/۰۳/۱۵`), amounts with the
+Arabic thousands separator (`۱٬۲۵۰٬۰۰۰`), reference numbers, two independent runs in one line, a line that *starts*
+with a digit, and `MAINT-1405` beside `۱۴۰۵` in one sentence. A digits-only reversal inside the extractor was
+rejected on the record: extracted text cannot tell a run that was stored visually from one stored logically, so the
+"fix" would have corrupted real documents. The E2E now pins the whole chain end-to-end as well.
+
+### 14.6 The corrections — both in the test tree
+
+| File | Change | Why it is warranted |
+|---|---|---|
+| `apps/api/test/pdf-fixtures.ts` | `directionOf` tests `ARABIC_DIGIT` **before** `RTL_CHARACTER`; `isRightToLeftLine` skips digits and left-to-right neutrals when choosing the line's base direction | the `DIGITS` branch was unreachable, so fixtures wrote reversed digits and a *parser* limitation was reported that was never the parser's. The base-direction rule is what lets `(۱۴۰۵) بند اصلاحی` be written in visual order at all |
+| `apps/api/src/modules/correspondence/pdf-text-extraction.spec.ts` | the "digit run comes back reversed" **pin is replaced** by a nine-case exact round-trip matrix, plus a pin on bracket mirroring | the old pin asserted the fixture's bug as parser behaviour; the new one fails if a digit run, a date, an amount or a Latin identifier is ever reordered |
+| `apps/api/test/correspondence-search-source.e2e-spec.ts` | the PDF acceptance test probes the last page four ways (Latin token, Persian phrase, Persian digits, folded digits) and reads the indexed rows back | the mission's own criterion — a Persian-only phrase on the final page, retrievable through `GET /search` — was not covered before |
+| `docs/reports/PHASE-SEARCH-CORRESPONDENCE-5-PDF-TEXT-LAYER.md` | §7's digit row corrected, §9.1 pointed at §14, §11 non-claims updated, §12's pin note updated, this section added | the earlier statements were false about the current repository; they are corrected **in place and on the record**, and the phase-5 session's own text is left standing |
+
+**Nothing else changed.** No extractor, worker, orchestrator, adapter, planner, normalizer, ranking, limit, route,
+index, migration or environment variable was touched. The production-code diff for this phase is **empty**.
+
+### 14.7 What is still not true (post-correction)
+
+- **Bracket mirroring does not round-trip** — `(۱۴۰۵)` written visually by a *fixture* comes back `)۱۴۰۵(`. A real
+  producer emits the mirrored glyph itself, so this is a limit of the **fixture writer** (which says it does not
+  model mirroring), pinned by a test so nobody "fixes" the extractor to compensate. The digits inside the brackets
+  keep their order.
+- **Combining marks may detach** from their base letters — unchanged, harmless to search because the normalizer
+  deletes diacritics on both sides.
+- **Text drawn outside the page box is not extracted** — the parser's own page-bounded behaviour.
+- **No OCR, no scanned-PDF content, no DOCX/XLSX, no embedded files, no rendering** — unchanged non-claims.
+- **Stored/logical order is never guessed.** Where a producer's layout encodes no single reading order, the pipeline
+  reports what it read rather than rewriting it.
+- **The vector index was not *proven* to be selected.** Its existence, the column's `vector(1536)` type, the
+  `vector_cosine_ops` HNSW definition and the `<=>` operator the query uses were read from the live catalog and are
+  asserted by the suite; index *selection* was **not** measured, because the suite removes its own fixtures and the
+  residual corpus is far too small for an EXPLAIN to mean anything. No HNSW performance claim is made.
+- **No production-scale claim and no commercial Persian embedding-quality claim** — the embedding provider was the
+  deterministic double, which is reproducible integration evidence and nothing more.
+
+### 14.8 Gates run on the committed bytes
+
+| Gate | Result |
+|---|---|
+| `jest src/modules/correspondence/pdf-text-extraction.spec.ts` | **24 passed** (the replaced pin keeps the count) |
+| `jest --testPathPatterns src/modules/correspondence` | **15 suites / 332 tests, all passed** |
+| `jest --config ./jest-e2e.json test/correspondence-search-source.e2e-spec.ts` | **1 suite / 58 tests, all passed** — run twice: phase-5 bytes, then committed bytes |
+| `tsc --noEmit -p tsconfig.build.json` | clean |
+| `eslint` on every changed file | clean |
+| `prettier --check` on every changed file | clean |
+| `git diff --check` | clean |
+
+### 14.9 Cleanup and residue — measured
+
+- **MinIO:** the isolated container's bucket `aria-e2e-verify` exists and contains **zero objects** after the run —
+  every synthetic PDF this suite uploaded was deleted by its `afterAll`, and no development or production bucket was
+  ever addressed. The container and its volume are phase-owned scratch and are removed at the end of the phase.
+- **PostgreSQL:** this suite's tenants (code `corr-search-*`) are **0**, `Letter` is **0** and `LetterAttachment` is
+  **0** — it removed everything it created, including its planted orphan rows and the role permission it withheld
+  and restored.
+- **Disclosed residue, not this phase's:** 22 `correspondence.letter` projection rows remain on the disposable
+  cluster for two tenant ids that no longer exist (11 metadata-only `#0` passages each), created at 08:01 and 08:05
+  by the database's own clock — hours **before** this session's runs (14:13 and 14:24). They are the "orphan row
+  authorizes nothing" case the suite pins, they exist only in the disposable cluster, and this phase created none of
+  them. They are reported rather than silently deleted, because they cannot be attributed with certainty and the
+  cluster is not an operational one.
+- **Temporary artefacts:** the probe spec and the captured command output were deleted; only committed files remain.

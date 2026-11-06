@@ -69,9 +69,9 @@ describe('pdf-text-extraction — the cheap checks that run before any thread ex
   it('finds a PDF header at the start and within the offset the specification allows, and nowhere else', () => {
     expect(hasPdfSignature(Buffer.from('%PDF-1.7\n', 'latin1'))).toBe(true);
     // Leading bytes before the header are legal, and real producers write them.
-    expect(hasPdfSignature(Buffer.concat([Buffer.from('junk!'), Buffer.from('%PDF-1.7', 'latin1')]))).toBe(
-      true
-    );
+    expect(
+      hasPdfSignature(Buffer.concat([Buffer.from('junk!'), Buffer.from('%PDF-1.7', 'latin1')]))
+    ).toBe(true);
     expect(hasPdfSignature(Buffer.from('not a pdf at all', 'latin1'))).toBe(false);
     // Shorter than the marker itself.
     expect(hasPdfSignature(Buffer.from('%PDF', 'latin1'))).toBe(false);
@@ -128,24 +128,71 @@ describe('pdf-text-extraction — a document that HAS a text layer', () => {
     expect(extracted).toBe(logical);
   });
 
-  it('PIN: a Persian digit run inside right-to-left text comes back reversed — a stated limitation', async () => {
-    // THIS IS A CHARACTERIZATION TEST OF A MEASURED PARSER BEHAVIOUR, NOT AN ENDORSEMENT.
-    //
-    // Persian/Arabic-Indic digits form a left-to-right run inside right-to-left text. The parser reverses that run
-    // when it is surrounded by right-to-left tokens — measured here, on a real PDF whose digits are stored in the
-    // order every producer stores them. The pipeline deliberately does NOT reverse it back: "was this run stored
-    // visually or logically" is not recoverable from extracted text, and a guess would corrupt the Latin identifiers
-    // that are already correct in the same sentence.
-    //
-    // WHY THE TEST EXISTS: the phase report states this as a known limitation, and this pin is what makes the
-    // statement checkable. If a future parser version stops reversing digits, this test fails and the limitation is
-    // re-examined rather than silently outliving its cause.
-    const logical = 'شماره ۱۲۳۴۵ بایگانی';
+  it('round-trips Persian and Arabic-Indic numbers EXACTLY, and leaves every Latin identifier alone', async () => {
+    /*
+     * PHASE SEARCH-CORRESPONDENCE-5A: THE DIGIT QUESTION, ANSWERED BY MEASUREMENT.
+     *
+     * The previous phase recorded a "limitation": `۱۲۳۴۵` came back as `۵۴۳۲۱`. This test replaces that pin,
+     * because the limitation was NOT the parser's. The measurement that settled it:
+     *
+     *   logical input         `گزارش شماره ۱۲۳۴۵ برای واحد`
+     *   written to the stream `دحاو یارب ۵۴۳۲۱ هرامش شرازگ`   ← THE FIXTURE HAD ALREADY REVERSED THE DIGITS
+     *   parser output         `گزارش شماره ۵۴۳۲۱ برای واحد`
+     *
+     * The parser only ever reversed the right-to-left TOKENS; it preserved the digits exactly as the content stream
+     * held them — which is right, because a number is a left-to-right run and its visual order IS its logical order.
+     * The reversal was introduced by `visualOrder()`: Persian (U+06F0–U+06F9) and Arabic-Indic (U+0660–U+0669) digits
+     * sit inside the Arabic block its `RTL_CHARACTER` test matched, so its `DIGITS` branch was unreachable and it
+     * reversed the digits' own characters before writing them. `pdf-fixtures.ts` now classifies digits first.
+     *
+     * NOTHING IN THE PRODUCTION PATH CHANGED FOR THIS, AND NOTHING SHOULD: a digits-only reversal in the extractor
+     * would have corrupted real documents, because "was this run stored visually or logically" is not recoverable
+     * from extracted text. What the fix proves instead is that the parser needed no such guess.
+     *
+     * Every case below fails loudly if a digit run, a date, an amount or a Latin identifier is ever reordered.
+     */
+    const cases: ReadonlyArray<string> = [
+      // Persian digits inside a Persian sentence — the original complaint.
+      'گزارش شماره ۱۲۳۴۵ برای واحد',
+      // Arabic-Indic digits, the other numeral set the parser maps.
+      'مبلغ ١٢٣٤٥ ریال',
+      // A date: three numeric runs joined by separators must not swap sides.
+      'تاریخ ۱۴۰۵/۰۳/۱۵ ثبت شد',
+      // An amount with the Arabic thousands separator.
+      'مبلغ ۱٬۲۵۰٬۰۰۰ ریال',
+      // A reference number, long enough that a partial reversal cannot pass by luck.
+      'کد پیگیری ۱۴۰۵۱۲۳۴',
+      // Two INDEPENDENT runs in one line: each must keep its own order AND its own value.
+      'بند ۱۴۰۵ و بند ۱۴۰۶ اصلاح شد',
+      // A line that STARTS with a digit: digits carry no base direction, the Persian text does.
+      '۱۴۰۵ بند اصلاحی',
+      // A Latin identifier and a Persian number in the SAME sentence: the identifier must not be touched.
+      'شناسه MAINT-1405 و ۱۴۰۵ ثبت شد',
+      // ASCII digits in Persian text were always correct; the fix must not regress them.
+      'بند 1405 اصلاح شد',
+    ];
 
-    const extracted = textOf(await extractPdfTextLayer({ bytes: buildTextPdf([[logical]]) }));
+    for (const logical of cases) {
+      const extracted = textOf(await extractPdfTextLayer({ bytes: buildTextPdf([[logical]]) }));
 
-    expect(extracted).toBe('شماره ۵۴۳۲۱ بایگانی');
-    expect(extracted).not.toBe(logical);
+      expect(extracted).toBe(logical);
+    }
+
+    /*
+     * THE ONE PATTERN THAT DOES NOT ROUND-TRIP, AND WHY IT IS THE FIXTURE'S FAULT RATHER THAN THE PARSER'S.
+     *
+     * A bracket or a guillemet is MIRRORED when it passes through a right-to-left run, as the Unicode bidirectional
+     * algorithm requires — so `(۱۴۰۵)` stored visually comes back as `)۱۴۰۵(`. A real producer never triggers this:
+     * it emits the MIRRORED glyph in the content stream in the first place, so the parser's un-mirroring restores
+     * the original. `visualOrder()` does not mirror (it says so: "bracket mirroring ... not modelled"), which is
+     * why this pin exists — it records a limit of the FIXTURE, not of extraction, and it keeps anyone from
+     * "fixing" the extractor to compensate for it. The DIGITS inside the brackets stay in order, which is the part
+     * Search depends on.
+     */
+    const bracketed = '(۱۴۰۵) بند اصلاحی';
+    expect(textOf(await extractPdfTextLayer({ bytes: buildTextPdf([[bracketed]]) }))).toBe(
+      ')۱۴۰۵( بند اصلاحی'
+    );
   });
 
   it('PIN: a combining mark may be moved out of its word, and the search normalizer removes it anyway', async () => {

@@ -2355,7 +2355,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         );
       }
     });
-    it('FINDS a Persian phrase on the LAST PAGE of a real PDF, and refuses a scan', async () => {
+    it('FINDS a Persian phrase and a Persian number from the LAST PAGE of a real PDF, and refuses a scan', async () => {
       /*
        * PHASE SEARCH-CORRESPONDENCE-5: THE HEADLINE ACCEPTANCE, THROUGH THE PRODUCTION PATH.
        *
@@ -2365,11 +2365,28 @@ describe('Correspondence letter search source E2E (projection, authorization, te
        * subject, body, category or file name — so finding it is only possible if the file's own bytes were parsed
        * COMPLETELY, past the first page.
        *
+       * PHASE SEARCH-CORRESPONDENCE-5A adds the two probes the acceptance actually names: a PERSIAN phrase on that
+       * same last page, and a PERSIAN-DIGIT run beside it.
+       *
+       *   * `PDF_LAST_PAGE_PHRASE` is the Persian sentence fragment. Words are in the third page's text and nowhere
+       *     else — not in the subject, not in the body, not in the file name.
+       *   * `PDF_LAST_PAGE_NUMBER` is the digit probe. It is searchable only if the run survived the WHOLE chain in
+       *     its own order: content stream -> parser -> passage plan -> normalized search text. The phase-5 fixture
+       *     writer used to reverse Persian digits before writing them, which is exactly what this now pins.
+       *
        * The scan is the negative half: a real PDF whose page carries an image and no text. Its NAME is searchable
        * (the previous phase's family, unchanged), its content contributes NOTHING, and no CONTENT row exists for it —
        * the stronger statement, because there is nothing for a future authorization bug to authorize.
        */
       const pdfToken = 'PDFL8N';
+      /** Persian text that exists ONLY on page three of this PDF. */
+      const PDF_LAST_PAGE_PHRASE = 'مصوبه بازبینی قفسه‌سازی';
+      /** Persian digits on the same page; `normalizeForQuery` folds them to ASCII, so both spellings are probes. */
+      const PDF_LAST_PAGE_NUMBER = '۷۴۳۲۹';
+      const PDF_LAST_PAGE_NUMBER_FOLDED = '74329';
+      /** The same run with its digits reversed — what a broken chain would have left in the index. */
+      const PDF_LAST_PAGE_NUMBER_REVERSED = '92347';
+
       const textDraft = await createDraft(senderId, {
         subject: `${SUBJECT_ATTACH} — صورتجلسه`,
         category: 'مکاتبات اداری',
@@ -2383,7 +2400,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         buildTextPdf([
           ['کاربرگ نخست PDFH4K'],
           ['صفحه دوم گزارش'],
-          [`پایان گزارش ${pdfToken}`],
+          [`پایان گزارش ${pdfToken} ${PDF_LAST_PAGE_PHRASE} شماره ${PDF_LAST_PAGE_NUMBER}`],
         ]),
         'application/pdf'
       );
@@ -2404,15 +2421,37 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       );
       await sendWithRecipient(scannedDraft.id, senderId, 'pdf-scan');
 
-      // THE LAST PAGE IS REACHABLE BY THE REAL ENDPOINT.
-      const found = await search(pdfToken, senderId);
-      expect(letterResults(found.body).map((result) => result.sourceId)).toContain(textDraft.id);
+      // THE LAST PAGE IS REACHABLE BY THE REAL ENDPOINT — by the Latin token, by the Persian phrase and by the
+      // Persian number. Three independent probes of one page, so no single lucky match can carry the test.
+      for (const query of [
+        pdfToken,
+        PDF_LAST_PAGE_PHRASE,
+        PDF_LAST_PAGE_NUMBER,
+        PDF_LAST_PAGE_NUMBER_FOLDED,
+      ]) {
+        const found = await search(query, senderId);
+
+        expect(found.status).toBe(200);
+        expect(letterResults(found.body).map((result) => result.sourceId)).toContain(textDraft.id);
+      }
 
       // AND THE CONTENT FAMILY EXISTS FOR IT, while the scan has none at all.
       const textRows = (await indexRows(textDraft.id)).filter(
         (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
       );
       expect(textRows.length).toBeGreaterThan(0);
+
+      /*
+       * THE INDEXED BYTES THEMSELVES, read back from the real `SearchDocument` rows — not just the retrieval result.
+       *
+       * The Persian phrase is present in the NORMALIZED form the query pipeline produces, and the digit run is
+       * present in its OWN order (folded to ASCII) and NOT in the reversed order a visual/logical slip would leave
+       * behind. This is the assertion that would have caught the phase-5 fixture bug at the acceptance level.
+       */
+      const indexed = textRows.map((row) => row.searchText).join('\n');
+      expect(indexed).toContain(normalizeForQuery(PDF_LAST_PAGE_PHRASE));
+      expect(indexed).toContain(PDF_LAST_PAGE_NUMBER_FOLDED);
+      expect(indexed).not.toContain(PDF_LAST_PAGE_NUMBER_REVERSED);
 
       const scanRows = (await indexRows(scannedDraft.id)).filter(
         (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
@@ -2424,12 +2463,12 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       expect(letterResults(scanByName.body).map((result) => result.sourceId)).toEqual([
         scannedDraft.id,
       ]);
-      expect(
-        (await indexRows(scannedDraft.id)).map((row) => row.sourceId)
-      ).toContain(letterAttachmentPassageId(scannedDraft.id, scanned.id));
+      expect((await indexRows(scannedDraft.id)).map((row) => row.sourceId)).toContain(
+        letterAttachmentPassageId(scannedDraft.id, scanned.id)
+      );
     });
 
-  it('withdraws the content family when the letter is trashed, and rebuilds it on restore', async () => {
+    it('withdraws the content family when the letter is trashed, and rebuilds it on restore', async () => {
       // A DRAFT, because the module's own soft-delete route is the draft route — this is the real lifecycle an
       // attachment-bearing letter goes through, and the RESTORE path is the same for every letter.
       const before = (await indexRows(draftWithContentId))
