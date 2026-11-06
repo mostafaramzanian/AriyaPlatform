@@ -1,5 +1,17 @@
-import { IStorageProvider, SignedUrlOptions } from './i-storage.provider';
+import {
+  DEFAULT_OBJECT_READ_BYTES,
+  DEFAULT_OBJECT_READ_TIMEOUT_MS,
+  IStorageProvider,
+  MAX_OBJECT_READ_BYTES,
+  MAX_OBJECT_READ_TIMEOUT_MS,
+  SignedUrlOptions,
+  StorageObjectMissingError,
+  StorageObjectTooLargeError,
+  StorageReadTimeoutError,
+  type ObjectReadOptions,
+} from './i-storage.provider';
 import { Client } from 'minio';
+import type { Readable as NodeReadable } from 'stream';
 import { Logger } from '@nestjs/common';
 
 /**
@@ -46,7 +58,9 @@ export class MinioProvider implements IStorageProvider {
 
     // Detect insecure defaults and warn (do not fail startup)
     if (accessKey === 'minioadmin' || secretKey === 'minioadmin') {
-      this.logger.warn('HIGH: MinIO using default credentials (minioadmin). Ensure these are changed in production.');
+      this.logger.warn(
+        'HIGH: MinIO using default credentials (minioadmin). Ensure these are changed in production.'
+      );
     }
 
     this.client = new Client({
@@ -75,19 +89,30 @@ export class MinioProvider implements IStorageProvider {
     try {
       parsed = new URL(raw.includes('://') ? raw : `http://${raw}`);
     } catch {
-      this.logger.warn('MINIO_PUBLIC_URL is not a valid URL — falling back to the internal endpoint for signed URLs');
+      this.logger.warn(
+        'MINIO_PUBLIC_URL is not a valid URL — falling back to the internal endpoint for signed URLs'
+      );
       return this.client;
     }
 
     if (!parsed.hostname) {
-      this.logger.warn('MINIO_PUBLIC_URL has no host — falling back to the internal endpoint for signed URLs');
+      this.logger.warn(
+        'MINIO_PUBLIC_URL has no host — falling back to the internal endpoint for signed URLs'
+      );
       return this.client;
     }
 
     const useSSL = parsed.protocol === 'https:';
     const port = parsed.port ? parseInt(parsed.port, 10) : useSSL ? 443 : 80;
 
-    return new Client({ endPoint: parsed.hostname, port, useSSL, accessKey, secretKey, region: this.region });
+    return new Client({
+      endPoint: parsed.hostname,
+      port,
+      useSSL,
+      accessKey,
+      secretKey,
+      region: this.region,
+    });
   }
 
   async ensureBucket() {
@@ -105,8 +130,10 @@ export class MinioProvider implements IStorageProvider {
       if (c < 32) throw new Error('Invalid storage key: contains control characters');
     }
     // Reject traversal patterns
-    if (key.includes('../') || key.includes('..\\')) throw new Error('Invalid storage key: traversal not allowed');
-    if (key.startsWith('/') || key.startsWith('\\')) throw new Error('Invalid storage key: leading slash not allowed');
+    if (key.includes('../') || key.includes('..\\'))
+      throw new Error('Invalid storage key: traversal not allowed');
+    if (key.startsWith('/') || key.startsWith('\\'))
+      throw new Error('Invalid storage key: leading slash not allowed');
     // Normalize duplicate slashes
     key = key.replace(/\\+/g, '/');
     key = key.replace(/\/\/+/g, '/');
@@ -169,7 +196,7 @@ export class MinioProvider implements IStorageProvider {
 
     return Math.min(
       MAX_PRESIGNED_EXPIRY_SECONDS,
-      Math.max(MIN_PRESIGNED_EXPIRY_SECONDS, Math.floor(requested)),
+      Math.max(MIN_PRESIGNED_EXPIRY_SECONDS, Math.floor(requested))
     );
   }
 
@@ -208,5 +235,159 @@ export class MinioProvider implements IStorageProvider {
     const sanitizedKey = this.sanitizeKey(key);
     await this.client.removeObject(this.bucket, sanitizedKey);
     return true;
+  }
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-4: the bounded server-side read — see `IStorageProvider.readObject`.
+   *
+   * WHY IT IS SHAPED THIS WAY. Reading a stored attachment means holding bytes that came from outside this
+   * process, so every dimension a caller could blow up is declared by the caller and enforced here: the key
+   * goes through the same `sanitizeKey` the write paths use, the byte count is refused the moment it exceeds
+   * the declared ceiling, and the whole read is abandoned once its wall-clock budget is spent. NO TEMPORARY
+   * FILE IS EVER CREATED — the bytes exist only in the returned buffer, which the caller releases — so there
+   * is no temp path for a filename to steer and nothing to clean up on failure.
+   */
+  async readObject(key: string, options?: ObjectReadOptions): Promise<Buffer> {
+    const sanitizedKey = this.sanitizeKey(key);
+    const maxBytes = this.boundedReadBytes(options?.maxBytes);
+    const timeoutMs = this.boundedReadTimeout(options?.timeoutMs);
+
+    const stream = await this.openReadStream(sanitizedKey, timeoutMs);
+
+    try {
+      return await this.collectStream(stream, sanitizedKey, maxBytes, timeoutMs);
+    } finally {
+      // DESTROYING IN `finally` IS LOAD-BEARING: the byte ceiling rejects a read while the socket is still
+      // open, and an abandoned download that is never destroyed is a leaking connection, not a slow one.
+      stream.destroy();
+    }
+  }
+
+  /** Clamps the caller's byte bound. A missing or nonsensical value gets the contract's default. */
+  private boundedReadBytes(requested?: number): number {
+    if (typeof requested !== 'number' || !Number.isFinite(requested) || requested <= 0) {
+      return DEFAULT_OBJECT_READ_BYTES;
+    }
+
+    return Math.min(MAX_OBJECT_READ_BYTES, Math.floor(requested));
+  }
+
+  /** Clamps the caller's wall-clock bound. */
+  private boundedReadTimeout(requested?: number): number {
+    if (typeof requested !== 'number' || !Number.isFinite(requested) || requested <= 0) {
+      return DEFAULT_OBJECT_READ_TIMEOUT_MS;
+    }
+
+    return Math.min(MAX_OBJECT_READ_TIMEOUT_MS, Math.floor(requested));
+  }
+
+  /**
+   * Opens the object stream, refusing to wait past the declared budget.
+   *
+   * MinIO reports a missing object on the STREAM rather than on the returned promise, so this method
+   * normalizes only what it can see here (a refused connection, a spent budget); the stream's own error is
+   * classified by `collectStream`, which has attached its listener before any chunk is read.
+   */
+  private async openReadStream(sanitizedKey: string, timeoutMs: number): Promise<NodeReadable> {
+    let timer: NodeJS.Timeout | undefined;
+
+    try {
+      const opened = this.client.getObject(this.bucket, sanitizedKey);
+
+      return await Promise.race([
+        opened,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new StorageReadTimeoutError(sanitizedKey, timeoutMs)),
+            timeoutMs
+          );
+        }),
+      ]);
+    } catch (error) {
+      throw this.normalizeReadFailure(error, sanitizedKey);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /** Drains the stream into one buffer, refusing past `maxBytes` and giving up past `timeoutMs`. */
+  private async collectStream(
+    stream: NodeReadable,
+    sanitizedKey: string,
+    maxBytes: number,
+    timeoutMs: number
+  ): Promise<Buffer> {
+    return await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      let settled = false;
+      let ended = false;
+
+      const finish = (settle: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        settle();
+      };
+
+      const timer = setTimeout(() => {
+        finish(() => reject(new StorageReadTimeoutError(sanitizedKey, timeoutMs)));
+      }, timeoutMs);
+
+      // `timer` is declared BELOW `finish` on purpose: `finish` is only ever called from a stream event or the
+      // timer itself, both of which run after this block completes, so the reference is never in its temporal
+      // dead zone — and declaring it above would be a `let` the linter would then demand be a `const`.
+
+      stream.on('data', (chunk: Buffer | string) => {
+        if (settled) return;
+
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buffer.length;
+
+        if (total > maxBytes) {
+          finish(() => reject(new StorageObjectTooLargeError(sanitizedKey, maxBytes)));
+          return;
+        }
+
+        chunks.push(buffer);
+      });
+
+      stream.on('error', (error: unknown) => {
+        finish(() => reject(this.normalizeReadFailure(error, sanitizedKey)));
+      });
+
+      stream.on('end', () => {
+        ended = true;
+        finish(() => resolve(Buffer.concat(chunks, total)));
+      });
+
+      // A stream that closes WITHOUT ending was cut off, and a truncated object must never be mistaken for a
+      // short one: the bytes read so far describe a file that does not exist.
+      stream.on('close', () => {
+        if (ended) return;
+        finish(() => reject(new Error('Storage read ended before the object was read in full')));
+      });
+    });
+  }
+
+  /**
+   * Maps an object-store failure onto the contract's categories.
+   *
+   * ONLY the condition a caller must ACT on differently is translated: "this object is gone" is a permanent
+   * state. Everything else — an unreachable endpoint, a refused credential, a network error — stays an
+   * infrastructure failure and is never softened into a domain answer.
+   */
+  private normalizeReadFailure(error: unknown, sanitizedKey: string): Error {
+    if (error instanceof StorageObjectMissingError) return error;
+    if (error instanceof StorageReadTimeoutError) return error;
+    if (error instanceof StorageObjectTooLargeError) return error;
+
+    const code = (error as { code?: unknown } | null | undefined)?.code;
+
+    if (code === 'NoSuchKey' || code === 'NotFound') {
+      return new StorageObjectMissingError(sanitizedKey);
+    }
+
+    return error instanceof Error ? error : new Error('Storage read failed');
   }
 }

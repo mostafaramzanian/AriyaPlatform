@@ -1,0 +1,481 @@
+/**
+ * PHASE SEARCH-CORRESPONDENCE-4: THE FIRST REAL ATTACHMENT-CONTENT EXTRACTOR.
+ *
+ * WHAT THIS FILE IS. The previous phase made an attachment's DISPLAY NAME searchable and said, explicitly,
+ * that it read no byte of any file. This file is the other end of that boundary: it turns the actual bytes of
+ * a stored attachment — bytes that came from outside this process — into bounded, deterministic plain text.
+ * Three things follow from "the input is untrusted", and each is enforced here rather than promised:
+ *
+ *   * THE DECLARED TYPE IS NOT EVIDENCE. The upload route takes `file.mimetype` STRAIGHT FROM THE MULTIPART
+ *     HEADER (`correspondence-attachment.service.ts` checks only that it is in an allowlist), so a client can
+ *     label anything `text/plain`. The declared type therefore decides only whether extraction is ATTEMPTED;
+ *     the bytes decide whether it SUCCEEDS, and a binary payload wearing a text label is refused with
+ *     `invalid_signature` instead of being indexed as mojibake.
+ *   * NOTHING IS EXECUTED AND NOTHING IS CONTAINER-WALKED. No formula evaluation, no macro, no script, no
+ *     archive traversal, no embedded-object extraction — none is implemented, because the formats accepted
+ *     here are read as a DECODED BYTE STREAM. The family that would need a container reader (the
+ *     `application/zip`-based Office formats) is deliberately not among them: what cannot be reached cannot
+ *     be exploited, which is a stronger statement than "the parser is configured safely".
+ *   * EVERY RESOURCE IS BOUNDED BY A DECLARED, TESTED CONSTANT: a byte ceiling, a character ceiling, a
+ *     passage ceiling and a wall-clock budget. Exceeding any of them produces an explicit non-extracted
+ *     STATUS with zero passages — never a truncated document claimed as complete.
+ *
+ * THE SELECTED FORMATS, AND WHY THEY ARE THE EVIDENCE-BASED FIRST CHOICE
+ * ---------------------------------------------------------------------
+ * `text/plain` and `text/csv`, chosen against the repository rather than against convention:
+ *
+ *   * BOTH ARE GENUINELY ACCEPTED — `ALLOWED_ATTACHMENT_MIME_TYPES` (the route's own allowlist) contains
+ *     both, and both are stored through the module's existing MinIO path unchanged.
+ *   * NO NEW DEPENDENCY IS NEEDED, AND NONE WAS ADDED. `package.json` declares `docx` (a WRITER) and
+ *     `exceljs`, and NOT ONE PDF, DOCX, XLSX or legacy-Office EXTRACTOR. The previous phase's matrix rates
+ *     these two EASY and every other accepted type MEDIUM to HARD, each requiring a parser this repository
+ *     does not have. Selecting PDF or DOCX would mean introducing an unvetted parser, which this phase's own
+ *     dependency policy forbids doing for convenience.
+ *   * ONE ARCHITECTURE COVERS BOTH, so they are one family rather than two features: one decoder, one window
+ *     planner, one identity rule. Each accepted MIME is nevertheless validated and tested INDEPENDENTLY.
+ *   * THEY ARE TEXT LAYERS BY CONSTRUCTION: no OCR gap, no embedded content, and no divergence between what a
+ *     reader sees and what the bytes contain.
+ *
+ * WHAT IS DELIBERATELY NOT EXTRACTED, AND WHY
+ *   * `application/pdf` — no parser is installed; a text-layer extractor is a hostile-input surface (object
+ *     graphs, embedded JavaScript, decompression bombs) this phase will not improvise, and a SCANNED PDF has
+ *     no text layer, so the feature would be silently partial.
+ *   * `.docx` / `.xlsx` — both need a ZIP container reader plus XML parsing with entity hardening. `exceljs`
+ *     exists here as a WRITER; reading untrusted uploads with a writer stack is a new security surface taken
+ *     on for convenience, and neither is required to prove the vertical slice.
+ *   * `application/msword` (legacy OLE) and `application/zip` — no parser, and archives are out of scope.
+ *   * Images — OCR is out of scope, and inventing text nobody authored is the one outcome an index built for
+ *     search must not produce.
+ *
+ * For every one of those the FILENAME family keeps working exactly as before: an unsupported attachment is
+ * still findable by its name and simply contributes no content passage. That is what the status/`reason` pair
+ * below is for — a non-extracted file is a STATE the system reports, not an error it hides.
+ *
+ * WHAT IS NOT NORMALIZED HERE. Yeh/kaf folding, digit folding and ZWNJ removal belong to the SEARCH pipeline
+ * (`buildSearchText`/`normalizeForQuery`); doing any of it here would create a second, drifting answer to
+ * "what is a word". The output is the document's own characters — de-control-charactered and
+ * whitespace-collapsed, nothing more — so the index and the query path agree by construction. ZWNJ (U+200C)
+ * in particular is KEPT: it is meaningful Persian orthography, and the normalizer decides its fate.
+ *
+ * DETERMINISTIC BY CONSTRUCTION: a pure function of the bytes. No clock, no locale, no configuration, no
+ * randomness, no network. Identical bytes always produce identical text — which is what lets the projection
+ * be compared, the index be rebuilt idempotently, and reconciliation detect drift.
+ */
+
+/**
+ * The accepted MIME types, and they are the ROUTE'S OWN strings.
+ *
+ * A set rather than a branch inside the extractor, so that the two facts the pipeline must agree on — "may
+ * this be attempted" (here) and "is this still eligible right now" (the adapter, at authorization time) — are
+ * answered by ONE function, `attachmentContentEligibility`.
+ */
+export const SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES: ReadonlySet<string> = new Set([
+  'text/plain',
+  'text/csv',
+]);
+
+/**
+ * The largest number of BYTES this phase will decode.
+ *
+ * MEASURED RATIONALE, not a taste for round numbers. The character ceiling below is 80 000, and UTF-8 Persian
+ * costs two bytes per character, so a document that could still fit inside the passage ceiling is at most
+ * ~160 KB. 512 KB is comfortably above that — it refuses nothing the passage ceiling would have accepted —
+ * while staying small enough to decode synchronously inside a request: the spec measures a full 512 KB decode
+ * well under 50 ms, and that measurement is what makes a post-commit extraction safe on the upload path.
+ *
+ * It is ALSO the byte bound handed to `IStorageProvider.readObject`, so an oversized object is refused while
+ * it is still a stream and never becomes a buffer in this process.
+ */
+export const MAX_ATTACHMENT_CONTENT_BYTES = 512 * 1024;
+
+/**
+ * The largest number of CHARACTERS this phase will extract — `MAX_ATTACHMENT_CONTENT_CHUNKS` windows of
+ * `LETTER_SEARCH_CHUNK_CHARS`. The three constants are pinned against each other by the spec, because a drift
+ * between them is exactly how a claim of "complete coverage" becomes false.
+ */
+export const MAX_ATTACHMENT_CONTENT_CHARS = 80_000;
+
+/** The wall-clock budget for reading one attachment's bytes. */
+export const ATTACHMENT_CONTENT_READ_TIMEOUT_MS = 5_000;
+
+/**
+ * The safe, bounded failure vocabulary.
+ *
+ * Every member is a STATE rather than a crash: each is reported through `AttachmentContentExtraction.reason`,
+ * logged sanitized, and used verbatim by reconciliation and the backfill's counters — so an operator can say
+ * *why* a file contributed nothing without ever seeing its content.
+ */
+export const ATTACHMENT_CONTENT_SKIP_REASONS = {
+  /** The declared MIME type is not one this phase reads. The file's NAME is still indexed. */
+  unsupported_format: 'unsupported_format',
+  /** The declared type is supported, but the bytes are not text: NUL bytes, control-heavy, or undecodable. */
+  invalid_signature: 'invalid_signature',
+  /** The declared type is one this phase reads, but the bytes are text of a DIFFERENT accepted kind. */
+  mime_mismatch: 'mime_mismatch',
+  /** The object is larger than `MAX_ATTACHMENT_CONTENT_BYTES`. */
+  size_limit_exceeded: 'size_limit_exceeded',
+  /** The extracted text needs more than `MAX_ATTACHMENT_CONTENT_CHARS` allows. */
+  passage_limit_exceeded: 'passage_limit_exceeded',
+  /** The document could not be decoded as any text encoding this phase accepts. */
+  malformed_document: 'malformed_document',
+  /** The bytes announce an encoding or a protected container this phase does not read. */
+  encrypted_or_password_protected: 'encrypted_or_password_protected',
+  /** The object is not in the store any more, or the store could not be reached. */
+  storage_unavailable: 'storage_unavailable',
+  /** The read did not finish inside its budget. */
+  parser_timeout: 'parser_timeout',
+  /** An unexpected failure while extracting. Never carries a parser message. */
+  extractor_internal_error: 'extractor_internal_error',
+  /**
+   * The document decoded correctly and contains no text at all.
+   *
+   * ITS OWN REASON ON PURPOSE. An empty file is a valid document, not a malformed one and certainly not an
+   * unsupported one, and an operator reading the counters must be able to tell "nobody wrote anything in it"
+   * apart from "we could not read it".
+   */
+  empty_document: 'empty_document',
+} as const;
+
+export type AttachmentContentSkipReason =
+  (typeof ATTACHMENT_CONTENT_SKIP_REASONS)[keyof typeof ATTACHMENT_CONTENT_SKIP_REASONS];
+
+/**
+ * What one extraction attempt concluded.
+ *
+ * A DISCRIMINATED UNION, NOT A BOOLEAN AND NOT `null`. The distinction this phase must never lose is between
+ * "this file has extractable text and here it is" and "this file contributed nothing, and this is why". A
+ * single `text: string | null` would make those two states indistinguishable at every call site, and the
+ * first casualty would be the log line an operator needs.
+ */
+export type AttachmentContentExtraction =
+  | { readonly extracted: true; readonly text: string }
+  | {
+      readonly extracted: false;
+      readonly reason: AttachmentContentSkipReason;
+    };
+
+/**
+ * The eligibility rule — the SINGLE answer to "may this attachment's bytes be read at all".
+ *
+ * WHY IT IS A FUNCTION OF TWO STORED COLUMNS AND NOTHING ELSE. Both callers need it, and they need the SAME
+ * answer:
+ *
+ *   * the extractor, before it reads a byte, so an unsupported or oversized file costs no storage round trip;
+ *   * the ADAPTER AT AUTHORIZATION TIME, on every search, where reading bytes is forbidden — a query must
+ *     never become an extraction. There, the only facts available are the authoritative row's own `mimeType`
+ *     and `size`, so those are what the rule is written in terms of. Because eligibility is decided by
+ *     exactly the two columns that never change for a row, the answer derived at projection time and the
+ *     answer derived months later during a search are the same answer.
+ *
+ * WHAT THIS RULE DELIBERATELY DOES NOT CLAIM. It says nothing about what the bytes CONTAIN — that is decided
+ * by the decoder, which needs the bytes. A file whose declared type and size are eligible can still turn out
+ * to be binary or undecodable, in which case it simply produces no content passage; a stale passage for such
+ * a file could not exist in the first place, because the projection never minted one.
+ */
+export interface AttachmentContentEligibilityRequest {
+  mimeType: string | null | undefined;
+  size: number | null | undefined;
+}
+
+export type AttachmentContentEligibility =
+  | { readonly eligible: true; readonly mimeType: string }
+  | { readonly eligible: false; readonly reason: AttachmentContentSkipReason };
+
+export function attachmentContentEligibility(
+  request: AttachmentContentEligibilityRequest
+): AttachmentContentEligibility {
+  // A MIME type is compared case-insensitively and trimmed, because the header is client-supplied text. What
+  // is NOT done is any guessing: `text/plain; charset=utf-8` — a legal and common parameterised form — is
+  // refused here rather than parsed into an assumption, since the upload route stores the raw header value and
+  // this phase does not own that contract.
+  const mimeType =
+    typeof request.mimeType === 'string' ? request.mimeType.trim().toLowerCase() : '';
+
+  if (!SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES.has(mimeType)) {
+    return { eligible: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.unsupported_format };
+  }
+
+  const size =
+    typeof request.size === 'number' && Number.isFinite(request.size) && request.size >= 0
+      ? request.size
+      : null;
+
+  // AN UNKNOWN SIZE IS NOT A REFUSAL: the extractor is handed the bytes and measures them itself, so the
+  // ceiling is enforced again on the real length. Refusing here would make a row whose `size` column was
+  // never written permanently unindexable for a reason that has nothing to do with the file.
+  if (size !== null && size > MAX_ATTACHMENT_CONTENT_BYTES) {
+    return { eligible: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded };
+  }
+
+  return { eligible: true, mimeType };
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+ * DECODING
+ *
+ * Three encodings are accepted, and the list is closed: UTF-8 (with or without a BOM) and UTF-16 in both byte
+ * orders WHEN a byte-order mark announces it. Everything else is refused BY NAME rather than guessed at.
+ *
+ * WHY NOTHING ELSE. Windows-1256 is the one plausible gap — a legacy Persian export — and it is deliberately
+ * NOT read here: cp1256 Arabic letters sit in a byte range where a "best effort" decode would put MOJIBAKE
+ * into the index, where it would be searchable and wrong. Refusing is the honest answer, reported as
+ * `malformed_document` rather than hidden, and detection by frequency analysis (the usual trick) would be
+ * exactly the kind of heuristic this phase must not introduce into an authorization-adjacent path.
+ * ------------------------------------------------------------------------------------------------------ */
+
+/** A UTF-8 byte-order mark. Decoded text must not carry it: it is not part of what anyone wrote. */
+export const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+
+/** `FF FE` — UTF-16 little-endian. */
+export const UTF16LE_BOM = Buffer.from([0xff, 0xfe]);
+
+/** `FE FF` — UTF-16 big-endian. */
+export const UTF16BE_BOM = Buffer.from([0xfe, 0xff]);
+
+/** How many bytes of a document are inspected to decide whether it is text at all. */
+export const BINARY_SNIFF_BYTES = 8_192;
+
+/**
+ * The share of control characters above which a document is treated as binary rather than as text.
+ *
+ * 2 % is more than two orders of magnitude above what real prose contains — and the control characters a text
+ * document legitimately carries (TAB, LF, VT, FF, CR) are excluded from the count entirely — while staying far
+ * below the control density of any binary format. A file that lands between the two populations is refused,
+ * which is the safe direction: refusing text loses one search result, while indexing binary invents thousands
+ * of wrong ones.
+ */
+export const CONTROL_CHARACTER_RATIO_LIMIT = 0.02;
+
+/** A byte this phase treats as a legitimate part of text: TAB, LF, VT, FF, CR. */
+function isLegitimateTextWhitespaceByte(byte: number): boolean {
+  return byte === 0x09 || byte === 0x0a || byte === 0x0b || byte === 0x0c || byte === 0x0d;
+}
+
+/**
+ * The same rule for DECODED code points, where the control range is the C0 set plus DEL.
+ *
+ * NAMED FOR WHAT IT ANSWERS. An earlier draft called this `isTextControlCharacter` and then counted its result
+ * as a CONTROL character — which made a perfectly ordinary document with a few line breaks look binary, since
+ * every `\n` scored against the ratio. The name is now the test: this function is true when the code point is
+ * legal whitespace, and the callers count `control && !legitimate`.
+ */
+function isLegitimateTextWhitespaceCode(code: number): boolean {
+  if (code < 0x20) {
+    return code === 0x09 || code === 0x0a || code === 0x0b || code === 0x0c || code === 0x0d;
+  }
+
+  return false;
+}
+
+/**
+ * Does this look like a binary payload rather than a text document?
+ *
+ * A NUL BYTE IS CONCLUSIVE ON ITS OWN, and it is checked first: no text encoding this phase accepts contains
+ * one — OUTSIDE a UTF-16 document, which is detected by its byte-order mark before this ever runs. The ratio
+ * test then catches the formats that are NUL-free and still not prose: most legacy Office and image families
+ * begin with plain-ASCII magic bytes followed by control-heavy binary.
+ */
+export function looksLikeBinary(bytes: Buffer): boolean {
+  const sample = bytes.subarray(0, BINARY_SNIFF_BYTES);
+  if (sample.length === 0) return false;
+
+  let control = 0;
+
+  for (const byte of sample) {
+    if (byte === 0x00) return true;
+    if (isLegitimateTextWhitespaceByte(byte)) continue;
+    if (byte < 0x20 || byte === 0x7f) control += 1;
+  }
+
+  return control / sample.length > CONTROL_CHARACTER_RATIO_LIMIT;
+}
+
+/** Whether a decoded text sample is control-heavy enough to be a binary payload rather than prose. */
+export function looksLikeBinaryText(text: string): boolean {
+  const sample = text.slice(0, BINARY_SNIFF_BYTES);
+  if (sample.length === 0) return false;
+
+  let control = 0;
+  let counted = 0;
+
+  for (const char of sample) {
+    counted += 1;
+    const code = char.codePointAt(0) ?? 0;
+
+    // A NUL is never prose, wherever it appears — and it is also the one character a PostgreSQL `text` column
+    // cannot store, so letting it through would turn a projection into a database error.
+    if (code === 0) return true;
+    if (!isLegitimateTextWhitespaceCode(code) && (code < 0x20 || code === 0x7f)) control += 1;
+  }
+
+  return counted > 0 && control / counted > CONTROL_CHARACTER_RATIO_LIMIT;
+}
+
+/** True when `bytes` begins with `prefix`. A slice-compare, so no string conversion and no regex. */
+function startsWith(bytes: Buffer, prefix: Buffer): boolean {
+  return bytes.length >= prefix.length && bytes.subarray(0, prefix.length).equals(prefix);
+}
+
+/**
+ * The bytes as text, or the reason they are not text.
+ *
+ * THE ORDER OF THE FOUR CHECKS IS THE DESIGN, not an accident:
+ *   1. an EMPTY buffer is an empty document (a valid file with nothing in it), not a failure;
+ *   2. a UTF-16 byte-order mark is honoured FIRST, because a UTF-16 document is full of NUL bytes and the
+ *      binary sniff below would otherwise reject every one of them;
+ *   3. the binary sniff then decides "text at all?" without any decoder being involved, so a payload wearing a
+ *      text label is refused as `invalid_signature` rather than as a decode error;
+ *   4. and only then is UTF-8 attempted with `fatal: true`, so a byte sequence that is not valid UTF-8 is a
+ *      refusal (`malformed_document`) instead of a string full of U+FFFD replacement characters that would be
+ *      indexed as if somebody had typed them.
+ */
+export function decodeAttachmentBytes(
+  bytes: Buffer
+): { readonly text: string } | { readonly reason: AttachmentContentSkipReason } {
+  if (bytes.length === 0) return { text: '' };
+
+  if (startsWith(bytes, UTF16LE_BOM))
+    return decodeWith('utf-16le', bytes.subarray(UTF16LE_BOM.length));
+  if (startsWith(bytes, UTF16BE_BOM))
+    return decodeWith('utf-16be', bytes.subarray(UTF16BE_BOM.length));
+
+  if (looksLikeBinary(bytes)) {
+    return { reason: ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature };
+  }
+
+  return decodeWith('utf-8', bytes);
+}
+
+/** One decode, with the two ways it can fail mapped onto the vocabulary. */
+function decodeWith(
+  encoding: 'utf-8' | 'utf-16le' | 'utf-16be',
+  bytes: Buffer
+): { readonly text: string } | { readonly reason: AttachmentContentSkipReason } {
+  let text: string;
+
+  try {
+    // A NEW decoder per call, deliberately: `TextDecoder` carries streaming state, and a shared instance would
+    // make this function depend on what ran before it.
+    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    return { reason: ATTACHMENT_CONTENT_SKIP_REASONS.malformed_document };
+  }
+
+  // Valid text, and still not prose: a payload can be decodable and control-heavy beyond the sniff window.
+  if (looksLikeBinaryText(text)) {
+    return { reason: ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature };
+  }
+
+  return { text };
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+ * NORMALIZATION
+ * ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * Whitespace that becomes a single space inside a line.
+ *
+ * The C0 whitespace (`\t\v\f`), the whole NO-BREAK family that renders as a space but is not `\s` for every
+ * consumer, and the two Unicode line/paragraph separators — which a CSV or a text export from a Windows editor
+ * can genuinely contain and which would otherwise survive INTO the indexed text as invisible characters.
+ * ZWNJ (U+200C) is deliberately NOT here: it is meaningful Persian orthography, and the search normalizer is
+ * the one component that decides its fate.
+ */
+const COLLAPSIBLE_WHITESPACE = /[\t\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
+
+/**
+ * Characters that are removed wherever they appear, after the whitespace pass: the remaining C0 controls, DEL
+ * and the C1 block, and the byte-order mark.
+ *
+ * THE LINE SEPARATOR IS DELIBERATELY OUTSIDE THIS CLASS. `\u000a` is the character that makes a paragraph, a
+ * CSV row and a record separate lines, and an earlier draft's `\u0000-\u001f` range silently removed it —
+ * turning every document into one long line and every structure this file exists to preserve into a space. The
+ * range below is therefore written as two intervals around it, and the spec pins the line-preservation case.
+ *
+ * Written as an explicit code-point class rather than `\p{Cc}` so that it is reviewable, and identical in
+ * substance to the rule `letter-attachment-name.ts` applies to a file name — one rule, two inputs. The BOM is
+ * included because a document's encoding marker is not something its author typed.
+ */
+// eslint-disable-next-line no-control-regex
+const DROPPED_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufeff]/g;
+
+/**
+ * The readable text of one decoded document.
+ *
+ * WHAT IT DOES, AND WHAT IT REFUSES TO DO. Line boundaries are preserved (a line is a paragraph, a CSV row, or
+ * a record — the three things that must never run together), runs of collapsible whitespace inside a line
+ * become one space, leading and trailing space is trimmed, empty lines disappear, and the result is normalized
+ * to NFKC exactly as the letter body's extractor does — so text that came from a file and text that came from
+ * the composer are prepared the same way before the SEARCH pipeline takes over.
+ *
+ * It does NOT fold Persian yeh/kaf, does NOT map Persian digits and does NOT remove ZWNJ: those are the query
+ * pipeline's own normalizer, applied once, to both sides. A second implementation here would be a second
+ * answer to "what is a word", and the symptom would be indexed text that nobody can find.
+ *
+ * DETERMINISTIC: no clock, no locale, no configuration.
+ */
+export function normalizeExtractedAttachmentText(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(COLLAPSIBLE_WHITESPACE, ' ').trim())
+    .filter((line) => line.length > 0)
+    .join('\n')
+    .replace(DROPPED_CHARACTERS, '')
+    .normalize('NFKC');
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+ * THE EXTRACTION ENTRY POINT
+ * ------------------------------------------------------------------------------------------------------ */
+
+/** What the extractor is handed: the declared type AND the bytes. Both are required. */
+export interface AttachmentContentExtractionRequest {
+  /** The type the upload route stored — client-supplied, and therefore an INPUT, never a conclusion. */
+  mimeType: string | null | undefined;
+  /** The bytes, already bounded by the caller's own storage read. */
+  bytes: Buffer;
+}
+
+/**
+ * One document, as text — or the bounded reason it contributed none.
+ *
+ * THE CONTRACT, IN ONE SENTENCE: it returns `{ extracted: true, text }` ONLY when every byte of the document
+ * has been decoded, nothing was dropped by a limit, and the result is searchable; in every other case it
+ * returns `{ extracted: false, reason }` and NO text at all.
+ *
+ * WHAT IT NEVER DOES: truncate. There is no path in this function that returns a prefix of a document along
+ * with a claim of success — exceeding the character ceiling is `passage_limit_exceeded`, and the caller mints
+ * no passage for such a file. That is the difference between "we could not index this" (visible, reportable,
+ * retryable) and "we indexed the first part of this" (invisible, and wrong for exactly the query that mattered).
+ *
+ * THE SIZE IT APPLIES IS THE MEASURED ONE. `attachmentContentEligibility` is called with `bytes.length`, not
+ * with whatever the `size` column claims: by the time this runs, the authoritative byte count is in hand, so a
+ * row whose metadata and object disagreed is judged on the object.
+ */
+export function extractAttachmentContent(
+  request: AttachmentContentExtractionRequest
+): AttachmentContentExtraction {
+  const eligibility = attachmentContentEligibility({
+    mimeType: request.mimeType,
+    size: request.bytes.length,
+  });
+
+  if (!eligibility.eligible) return { extracted: false, reason: eligibility.reason };
+
+  const decoded = decodeAttachmentBytes(request.bytes);
+  if ('reason' in decoded) return { extracted: false, reason: decoded.reason };
+
+  const text = normalizeExtractedAttachmentText(decoded.text);
+
+  if (text.length === 0) {
+    return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.empty_document };
+  }
+
+  if (text.length > MAX_ATTACHMENT_CONTENT_CHARS) {
+    return { extracted: false, reason: ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded };
+  }
+
+  return { extracted: true, text };
+}

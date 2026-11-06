@@ -3,9 +3,14 @@ import {
   letterAttachmentPassageIds,
   letterChunkEntityId,
   letterChunkRemovalIds,
+  letterContentPassageId,
+  letterContentPassageIds,
+  letterContentRemovalIds,
   parseLetterAttachmentPassageId,
   parseLetterChunkEntityId,
+  parseLetterContentPassageId,
   parseLetterPassageId,
+  MAX_ATTACHMENT_CONTENT_CHUNKS,
   MAX_LETTER_SEARCH_CHUNKS,
 } from './letter-search-passages';
 import { MAX_SEARCH_ENTITY_ID_LENGTH } from '../../platform/search-source/search-source.contract';
@@ -160,5 +165,92 @@ describe('letter search passage identity', () => {
       expect(parseLetterAttachmentPassageId(real)).not.toBeNull();
       expect(parseLetterAttachmentPassageId(`${'L'.repeat(120)}#a${'A'.repeat(64)}`)).toBeNull();
     });
+  });
+});
+/* =========================================================================================================
+ * PHASE SEARCH-CORRESPONDENCE-4: THE THIRD FAMILY
+ *
+ * The same three questions as the other two — is the id derivable, is it disjoint, does every malformed shape
+ * fail closed — plus one this family owns: its own CEILING is part of its grammar, because a passage id is
+ * removal evidence and an id naming window 400 is not one this module could ever have minted.
+ * ====================================================================================================== */
+describe('letter search passage identity — the attachment CONTENT family', () => {
+  const LETTER = '2f9d3a1c-6b4e-4f1a-9a2b-7c8d9e0f1a2b';
+  const ATTACHMENT = '8c1f0d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
+
+  it('mints `${letter}#c${attachment}_${index}` and parses it back exactly', () => {
+    const id = letterContentPassageId(LETTER, ATTACHMENT, 7);
+
+    expect(id).toBe(`${LETTER}#c${ATTACHMENT}_7`);
+    expect(parseLetterContentPassageId(id)).toEqual({
+      letterId: LETTER,
+      attachmentId: ATTACHMENT,
+      chunkIndex: 7,
+    });
+    expect(parseLetterPassageId(id)).toEqual({
+      kind: 'CONTENT',
+      letterId: LETTER,
+      attachmentId: ATTACHMENT,
+      chunkIndex: 7,
+    });
+  });
+
+  it('is DISJOINT from both earlier families, in both directions', () => {
+    const content = letterContentPassageId(LETTER, ATTACHMENT, 0);
+    const name = letterAttachmentPassageId(LETTER, ATTACHMENT);
+    const body = letterChunkEntityId(LETTER, 3);
+
+    // No parser accepts another family's id, which is a property of the ALPHABETS: digits, `a`, `c`.
+    expect(parseLetterChunkEntityId(content)).toBeNull();
+    expect(parseLetterAttachmentPassageId(content)).toBeNull();
+    expect(parseLetterContentPassageId(name)).toBeNull();
+    expect(parseLetterContentPassageId(body)).toBeNull();
+    expect(parseLetterPassageId(name)?.kind).toBe('ATTACHMENT');
+    expect(parseLetterPassageId(body)?.kind).toBe('BODY');
+  });
+
+  it('numbers the passage INSIDE the id, so two windows of one file never collide', () => {
+    const ids = letterContentPassageIds(LETTER, ATTACHMENT, 3);
+
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids[0]).toBe(letterContentPassageId(LETTER, ATTACHMENT, 0));
+    expect(ids[2]).toBe(letterContentPassageId(LETTER, ATTACHMENT, 2));
+  });
+
+  it('names the WHOLE possible range for removal, and it is exactly the family ceiling', () => {
+    const ids = letterContentRemovalIds(LETTER, ATTACHMENT);
+
+    expect(ids).toHaveLength(MAX_ATTACHMENT_CONTENT_CHUNKS);
+    expect(ids[0]).toBe(letterContentPassageId(LETTER, ATTACHMENT, 0));
+    expect(ids[ids.length - 1]).toBe(
+      letterContentPassageId(LETTER, ATTACHMENT, MAX_ATTACHMENT_CONTENT_CHUNKS - 1)
+    );
+    // Every one of them parses: an id this module names for deletion must be an id it can also authorize.
+    for (const id of ids) expect(parseLetterContentPassageId(id)).not.toBeNull();
+  });
+
+  it('fails closed on every malformed shape', () => {
+    for (const malformed of [
+      `${LETTER}#c${ATTACHMENT}`, // no index
+      `${LETTER}#c${ATTACHMENT}_`, // empty index
+      `${LETTER}#c_0`, // no attachment
+      `${LETTER}#c${ATTACHMENT}_x`, // not a number
+      `${LETTER}#c${ATTACHMENT}_1x`,
+      `#c${ATTACHMENT}_0`, // no letter
+      `${LETTER}#c${ATTACHMENT}_${MAX_ATTACHMENT_CONTENT_CHUNKS}`, // beyond the ceiling
+      `${LETTER}#a${ATTACHMENT}`, // the NAME family
+      `${LETTER}#0`, // the BODY family
+      'nonsense',
+      '',
+    ]) {
+      expect(parseLetterContentPassageId(malformed)).toBeNull();
+    }
+  });
+
+  it('stays inside the platform’s entity-id bound, which is what lets the id be submitted at all', () => {
+    const id = letterContentPassageId(LETTER, ATTACHMENT, MAX_ATTACHMENT_CONTENT_CHUNKS - 1);
+
+    expect(id.length).toBeLessThanOrEqual(MAX_SEARCH_ENTITY_ID_LENGTH);
   });
 });

@@ -1860,21 +1860,33 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       expect(await attachmentPassageRow(twinAttachedLetterId, twinAttachmentIds[1])).not.toBeNull();
     });
 
-    it('withdraws the passage when a file is detached, and the family shrinks by EXACTLY one', async () => {
+    it('withdraws the passages of a detached file, and NOTHING ELSE', async () => {
       const [detachedId, remainingId] = twinAttachmentIds;
       const before = await projectionCount(twinAttachedLetterId);
+      const beforeContent = (await indexRows(twinAttachedLetterId)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
 
       const detached = await del(`/correspondence/attachments/${detachedId}`, senderId);
       expect(detached.status).toBe(200);
 
-      // The row is gone AND its passage is gone — the withdrawal runs AFTER the authoritative delete, from
-      // the id the service still held, because the id is the only thing that can name the passage.
+      // The row is gone AND its passages are gone — the withdrawal runs AFTER the authoritative delete, from
+      // the id the service still held, because the id is the only thing that can name the passages.
       expect(await corrDb.letterAttachment.findUnique({ where: { id: detachedId } })).toBeNull();
       expect(await attachmentPassageRow(twinAttachedLetterId, detachedId)).toBeNull();
 
-      // The other file's passage, and every body passage, are untouched: one withdrawal is not a rebuild.
+      // The other file's passages, and every body passage, are untouched: one withdrawal is not a rebuild.
       expect(await attachmentPassageRow(twinAttachedLetterId, remainingId)).not.toBeNull();
-      expect(await projectionCount(twinAttachedLetterId)).toBe(before - 1);
+
+      // PHASE SEARCH-CORRESPONDENCE-4: the detached file lost BOTH its families — one name passage and its
+      // content windows — and nothing of the remaining file or the body went with it. The CSV twin is text, so
+      // it carries exactly one content window; stating the arithmetic is what makes this a test rather than a
+      // count that drifts with every phase.
+      const goneContent = beforeContent.filter((row) =>
+        row.sourceId.startsWith(`${twinAttachedLetterId}#c${detachedId}_`)
+      );
+      expect(goneContent).toHaveLength(1);
+      expect(await projectionCount(twinAttachedLetterId)).toBe(before - 1 - goneContent.length);
 
       // The detached name no longer answers, while the token the twins SHARE still answers — through the file
       // that is still attached. Both probes are needed: the first could pass simply because the letter had
@@ -2012,6 +2024,425 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       expect(serialized).not.toContain('#a');
       expect(serialized).not.toContain(ATTACHMENT_INLINE_SENTINEL);
       expect(allowed.body.count).toBe(allowed.body.results.length);
+    });
+  });
+  /* =========================================================================================================
+   * PHASE SEARCH-CORRESPONDENCE-4: ATTACHMENT CONTENT, THROUGH THE REAL PRODUCTION PATH
+   *
+   * The fixtures here are uploaded through the module's OWN route into the REAL MinIO configured by `.env.e2e`,
+   * then extracted by the REAL parser, projected by the REAL lifecycle hook and retrieved by the REAL
+   * `GET /search`. Nothing in this block mocks a parser, a repository, a normalizer or an authorization rule.
+   *
+   * THE TWO TOKENS ARE THE WHOLE TEST. `QWMZ7` appears in the FIRST line of a plain-text attachment and `XZQV9`
+   * in the LAST line of the same file — in no subject, no body, no category and no file name. A query for either
+   * may therefore only succeed if the file's own bytes were read, decoded and indexed COMPLETELY.
+   * ====================================================================================================== */
+  describe('attachment content passages (real extraction, real storage, real search)', () => {
+    /** A token that exists only inside the uploaded file, in its FIRST line. */
+    const CONTENT_TOKEN_HEAD = 'QWMZ7';
+    /** A token that exists only inside the uploaded file, in its LAST line. */
+    const CONTENT_TOKEN_LATE = 'XZQV9';
+    /** A token inside the BINARY payload that is labelled as text and must never become searchable. */
+    const CONTENT_TOKEN_BINARY = 'BNRY4';
+
+    /** The file name the route will store (ASCII, so the module's own `safeFileName` leaves it intact). */
+    const CONTENT_FILE = 'warehouse-audit.txt';
+    /** A file DECLARED as text whose bytes are not text at all — the boundary this phase must hold. */
+    const BINARY_AS_TEXT_FILE = 'binary-labelled.txt';
+    /** A PDF: accepted by the route, deliberately NOT extractable by this phase. */
+    const PDF_NAME = 'scanned-report.pdf';
+    /** A confidential letter's text file, with a token that appears nowhere else. */
+    const CONFIDENTIAL_CONTENT_FILE = 'confidential-notes.txt';
+    const CONTENT_TOKEN_CONFIDENTIAL = 'CNFD3';
+
+    /**
+     * A document long enough to need SEVERAL windows, whose last line carries the late token.
+     *
+     * 120 realistic rows of an administrative record, so the extraction necessarily produces more than one
+     * passage and the late token can only be found if coverage is COMPLETE rather than a prefix.
+     */
+    const LONG_TEXT =
+      `${CONTENT_TOKEN_HEAD} صورتجلسه انبار مرکزی درباره بازسازی قفسه‌ها\n` +
+      Array.from(
+        { length: 120 },
+        (_, index) => `ردیف ${index + 1}: شمارش موجودی انبار شعبه ${index + 1} و ثبت مغایرت`
+      ).join('\n') +
+      `\n${CONTENT_TOKEN_LATE} بند پایانی درباره تجهیزات ایمنی آزمایشگاه`;
+
+    /** The binary payload: an ASCII magic header and then NUL bytes, wearing a `text/plain` label. */
+    const BINARY_AS_TEXT = Buffer.concat([
+      Buffer.from(`${CONTENT_TOKEN_BINARY} GIF89a`, 'utf8'),
+      Buffer.alloc(512, 0x00),
+    ]);
+
+    let contentLetterId: string;
+    let contentAttachmentId: string;
+    let contentStorageKey: string;
+    let binaryAttachmentId: string;
+    let binaryLetterId: string;
+    let pdfAttachmentId: string;
+    let pdfLetterId: string;
+    let confidentialContentLetterId: string;
+    let draftWithContentId: string;
+    let detachedContentAttachmentId: string;
+
+    /** Uploads one file through the module's REAL route, and remembers its key for teardown. */
+    const uploadFile = async (
+      letterId: string,
+      callerId: string,
+      fileName: string,
+      bytes: Buffer,
+      contentType: string
+    ) => {
+      const response = await post('/correspondence/attachments', callerId)
+        .field('letterId', letterId)
+        .attach('file', bytes, { filename: fileName, contentType });
+
+      expect(response.status).toBe(201);
+
+      uploadedStorageKeys.push(
+        (
+          await corrDb.letterAttachment.findUniqueOrThrow({
+            where: { id: response.body.id },
+            select: { storageKey: true },
+          })
+        ).storageKey
+      );
+
+      return { id: response.body.id as string, fileName: response.body.fileName as string };
+    };
+
+    /** Sends a draft that already carries attachments, so the send hook re-projects it. */
+    const sendWithRecipient = async (letterId: string, callerId: string, key: string) => {
+      const recipients = await patch(`/correspondence/drafts/${letterId}`, callerId).send({
+        recipientIds: [recipientId],
+      });
+      expect(recipients.status).toBe(200);
+
+      const sent = await sendDraft(callerId, letterId, `corr-content-${runId}-${key}`);
+      expect(sent.status).toBe(200);
+
+      return sent.body.letterNumber as string;
+    };
+    beforeAll(async () => {
+      /*
+       * THE DELIVERABLE LETTER: one plain-text file carrying both tokens, uploaded to a draft and sent through
+       * the module's own routes. The upload hook projects the content family; the send hook re-projects the
+       * whole letter, which is exactly the lifecycle this phase had to integrate with.
+       */
+      const draft = await createDraft(senderId, {
+        subject: SUBJECT_ATTACH,
+        category: 'مکاتبات اداری',
+      });
+      contentLetterId = draft.id;
+      createdLetterIds.push(contentLetterId);
+
+      const uploaded = await uploadFile(
+        contentLetterId,
+        senderId,
+        CONTENT_FILE,
+        Buffer.from(LONG_TEXT, 'utf8'),
+        'text/plain'
+      );
+      contentAttachmentId = uploaded.id;
+      contentStorageKey = (
+        await corrDb.letterAttachment.findUniqueOrThrow({
+          where: { id: contentAttachmentId },
+          select: { storageKey: true },
+        })
+      ).storageKey;
+
+      await sendWithRecipient(contentLetterId, senderId, 'content');
+
+      /*
+       * THE BOUNDARY LETTERS. Two files whose NAME a caller can see and whose CONTENT no reader of this phase
+       * can reach: a `text/plain` label over a binary payload (accepted by the route, refused by the extractor),
+       * and a PDF (accepted by the route, not a format this phase reads at all). Both keep their name passage.
+       */
+      const binaryDraft = await createDraft(senderId, {
+        subject: SUBJECT_LEASE,
+        category: 'مکاتبات اداری',
+      });
+      binaryLetterId = binaryDraft.id;
+      createdLetterIds.push(binaryLetterId);
+      binaryAttachmentId = (
+        await uploadFile(
+          binaryLetterId,
+          senderId,
+          BINARY_AS_TEXT_FILE,
+          BINARY_AS_TEXT,
+          'text/plain'
+        )
+      ).id;
+      await sendWithRecipient(binaryLetterId, senderId, 'binary');
+
+      const pdfDraft = await createDraft(senderId, { subject: SUBJECT_DRAFT, category: 'یادداشت' });
+      pdfLetterId = pdfDraft.id;
+      createdLetterIds.push(pdfLetterId);
+      pdfAttachmentId = (
+        await uploadFile(
+          pdfDraft.id,
+          senderId,
+          PDF_NAME,
+          Buffer.from('%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n', 'latin1'),
+          'application/pdf'
+        )
+      ).id;
+      await sendWithRecipient(pdfLetterId, senderId, 'pdf');
+
+      // A CONFIDENTIAL letter carrying extractable text: the classification case, on the content family.
+      const confidentialDraft = await createDraft(managerAId, {
+        subject: `${SUBJECT_ATTACH} محرمانه`,
+        classification: 'CONFIDENTIAL',
+        category: 'مکاتبات اداری',
+      });
+      confidentialContentLetterId = confidentialDraft.id;
+      createdLetterIds.push(confidentialContentLetterId);
+      await uploadFile(
+        confidentialContentLetterId,
+        managerAId,
+        CONFIDENTIAL_CONTENT_FILE,
+        Buffer.from(`${CONTENT_TOKEN_CONFIDENTIAL} یادداشت محرمانه درباره پرونده مالیاتی`, 'utf8'),
+        'text/plain'
+      );
+      await sendWithRecipient(confidentialContentLetterId, managerAId, 'conf-content');
+
+      // A DRAFT that keeps a text file, so the DETACH path can be exercised on a still-editable letter.
+      const detachDraft = await createDraft(senderId, {
+        subject: SUBJECT_ATTACH,
+        category: 'مکاتبات اداری',
+      });
+      draftWithContentId = detachDraft.id;
+      createdLetterIds.push(draftWithContentId);
+      detachedContentAttachmentId = (
+        await uploadFile(
+          draftWithContentId,
+          senderId,
+          'detach-me.txt',
+          Buffer.from(`${CONTENT_TOKEN_HEAD} متن قابل حذف درباره انبار`, 'utf8'),
+          'text/plain'
+        )
+      ).id;
+    });
+    it('extracts the file through the production path and indexes its OWN text, never its bytes', async () => {
+      const rows = await indexRows(contentLetterId);
+      const content = rows.filter((row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT');
+
+      // THE WHOLE DOCUMENT IS COVERED: several windows, contiguous from 0.
+      expect(content.length).toBeGreaterThan(1);
+      expect(content.length).toBeLessThanOrEqual(40);
+
+      const indices = content.map((row) => {
+        const parsed = parseLetterPassageId(row.sourceId);
+        return parsed?.kind === 'CONTENT' ? parsed.chunkIndex : -1;
+      });
+      expect(indices.sort((a, b) => a - b)).toEqual(
+        Array.from({ length: content.length }, (_, index) => index)
+      );
+
+      const text = content.map((row) => row.searchText).join('\n');
+      // THE FILE'S OWN WORDS — including the phrase in the LAST window.
+      expect(text).toContain(CONTENT_TOKEN_HEAD.toLowerCase());
+      expect(text).toContain(CONTENT_TOKEN_LATE.toLowerCase());
+
+      // AND NOTHING ABOUT HOW IT IS STORED: no object path, no file name repeated into the content family.
+      for (const row of content) {
+        expect(row.searchText).not.toContain('correspondence/');
+        expect(row.searchText).not.toContain(CONTENT_FILE);
+      }
+
+      // Every content row is tenant-scoped and carries a real vector, like every other projection row.
+      for (const row of content) {
+        expect(row.tenantId).toBe(tenantAId);
+        expect(row.hasEmbedding).toBe(true);
+      }
+    });
+
+    it('finds the parent letter by a phrase that exists ONLY inside the file', async () => {
+      // Neither token appears in the subject, the category, the body or the file name — so a successful
+      // retrieval cannot be anything but the extractor's work.
+      expect(CONTENT_FILE).not.toContain(CONTENT_TOKEN_HEAD);
+      expect(SUBJECT_ATTACH).not.toContain(CONTENT_TOKEN_HEAD);
+
+      for (const caller of [senderId, recipientId]) {
+        const res = await search(CONTENT_TOKEN_HEAD, caller);
+
+        expect(res.status).toBe(200);
+        expect(letterResults(res.body).map((result) => result.sourceId)).toContain(contentLetterId);
+      }
+    });
+
+    it('finds a phrase from the LAST window, which is what proves coverage is COMPLETE', async () => {
+      const res = await search(CONTENT_TOKEN_LATE, senderId);
+
+      expect(letterResults(res.body).map((result) => result.sourceId)).toEqual([contentLetterId]);
+      // And the card is the LETTER, on the letter's own route — never an attachment page.
+      const result = letterResults(res.body)[0] as unknown as {
+        sourceKey: string;
+        navigation: { href: string };
+      };
+      expect(result.sourceKey).toBe(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
+      expect(result.navigation.href).toBe(`/home/correspondence/${contentLetterId}`);
+    });
+
+    it('collapses a match on the body, the file name AND the file content into ONE card, counted once', async () => {
+      const res = await search('انبار', senderId);
+      const hits = letterResults(res.body).filter((result) => result.sourceId === contentLetterId);
+
+      expect(hits).toHaveLength(1);
+      expect(res.body.count).toBe(res.body.results.length);
+    });
+    it('never lets a caller who cannot read the letter discover it through file content', async () => {
+      // A same-tenant stranger and another tenancy: neither may read this letter at all.
+      for (const caller of [strangerId, foreignId]) {
+        const res = await search(CONTENT_TOKEN_HEAD, caller);
+
+        expect(res.body.results).toEqual([]);
+        expect(res.body.count).toBe(0);
+
+        const serialized = JSON.stringify(res.body);
+        expect(serialized).not.toContain(contentLetterId);
+        expect(serialized).not.toContain('#c');
+        expect(serialized).not.toContain('correspondence/');
+      }
+    });
+
+    it('applies the letter classification to content: a manager without the grant finds nothing', async () => {
+      // managerB holds `correspondence.manage` (tenant-wide ORDINARY letters) but not the confidential grant,
+      // and is not a participant of this letter.
+      const participant = await search(CONTENT_TOKEN_CONFIDENTIAL, recipientId);
+      expect(letterResults(participant.body).map((result) => result.sourceId)).toEqual([
+        confidentialContentLetterId,
+      ]);
+
+      const manager = await search(CONTENT_TOKEN_CONFIDENTIAL, managerBId);
+      expect(manager.body.results).toEqual([]);
+    });
+
+    it('THE BOUNDARY: a visible file name never makes unreadable CONTENT discoverable', async () => {
+      // Both files are attached to letters this caller reads, and both NAMES are searchable — the previous
+      // phase's family, working exactly as before.
+      const binaryName = await search('binary-labelled', senderId);
+      expect(letterResults(binaryName.body).map((result) => result.sourceId)).toEqual([
+        binaryLetterId,
+      ]);
+
+      const pdfName = await search('scanned-report', senderId);
+      expect(letterResults(pdfName.body).map((result) => result.sourceId)).toEqual([pdfLetterId]);
+
+      // ...and the TEXT INSIDE those files is invisible, because no content passage exists for either.
+      for (const token of [CONTENT_TOKEN_BINARY, 'PDF-1.7']) {
+        const res = await search(token, senderId);
+        const ids = letterResults(res.body).map((result) => result.sourceId);
+        expect(ids).not.toContain(binaryLetterId);
+        expect(ids).not.toContain(pdfLetterId);
+      }
+
+      // The rows are ABSENT, not merely unauthorized — the stronger statement: there is nothing for a future
+      // authorization bug to authorize.
+      for (const [parent, attachmentId] of [
+        [binaryLetterId, binaryAttachmentId],
+        [pdfLetterId, pdfAttachmentId],
+      ] as const) {
+        const contentRows = (await indexRows(parent)).filter(
+          (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+        );
+        expect(contentRows).toHaveLength(0);
+        // ...while the NAME passage of that same file is right there.
+        expect((await indexRows(parent)).map((row) => row.sourceId)).toContain(
+          letterAttachmentPassageId(parent, attachmentId)
+        );
+      }
+    });
+    it('withdraws the content family when the letter is trashed, and rebuilds it on restore', async () => {
+      // A DRAFT, because the module's own soft-delete route is the draft route — this is the real lifecycle an
+      // attachment-bearing letter goes through, and the RESTORE path is the same for every letter.
+      const before = (await indexRows(draftWithContentId))
+        .filter((row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT')
+        .map((row) => row.sourceId)
+        .sort();
+      expect(before.length).toBeGreaterThan(0);
+
+      const trashed = await del(`/correspondence/drafts/${draftWithContentId}`, senderId);
+      expect([200, 204]).toContain(trashed.status);
+
+      const whileTrashed = await search(CONTENT_TOKEN_HEAD, senderId);
+      expect(letterResults(whileTrashed.body).map((result) => result.sourceId)).not.toContain(
+        draftWithContentId
+      );
+
+      // RESTORE through the module's own trash route, then let the rebuild land through the same adapter.
+      const trashRow = await core.trashItem.findFirst({
+        where: { entityId: draftWithContentId },
+        select: { id: true },
+      });
+      expect(trashRow).not.toBeNull();
+
+      const restored = await post(`/trash/${trashRow!.id}/restore`, senderId).send({});
+      expect([200, 201, 204]).toContain(restored.status);
+
+      // THE SAME PASSAGES COME BACK, by identity — the restore rebuilds from the authoritative rows, so a
+      // content window is not renumbered or duplicated by the round trip.
+      const after = (await indexRows(draftWithContentId))
+        .filter((row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT')
+        .map((row) => row.sourceId)
+        .sort();
+      expect(after).toEqual(before);
+
+      const searchAfter = await search(CONTENT_TOKEN_HEAD, senderId);
+      expect(letterResults(searchAfter.body).map((result) => result.sourceId)).toContain(
+        draftWithContentId
+      );
+    });
+
+    it('withdraws the content family when the attachment is detached', async () => {
+      const before = (await indexRows(draftWithContentId)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
+      expect(before.length).toBeGreaterThan(0);
+
+      const removed = await del(
+        `/correspondence/attachments/${detachedContentAttachmentId}`,
+        senderId
+      );
+      expect(removed.status).toBe(200);
+
+      const contentAfter = (await indexRows(draftWithContentId)).filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'CONTENT'
+      );
+      expect(contentAfter).toHaveLength(0);
+
+      const after = await search(CONTENT_TOKEN_HEAD, senderId);
+      expect(letterResults(after.body).map((result) => result.sourceId)).not.toContain(
+        draftWithContentId
+      );
+    });
+
+    it('re-indexes idempotently: repeated refreshes leave ONE passage per window', async () => {
+      const before = (await indexRows(contentLetterId)).map((row) => row.sourceId).sort();
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await adapter.refresh(tenantAId, contentLetterId);
+      }
+
+      const after = (await indexRows(contentLetterId)).map((row) => row.sourceId).sort();
+      expect(after).toEqual(before);
+      expect(new Set(after).size).toBe(after.length);
+    });
+
+    it('never serializes the extracted text, the storage key or a content passage id', async () => {
+      const res = await search(CONTENT_TOKEN_HEAD, senderId);
+      const serialized = JSON.stringify(res.body);
+
+      expect(serialized).toContain(contentLetterId);
+      expect(serialized).not.toContain(contentStorageKey);
+      expect(serialized).not.toContain(contentAttachmentId);
+      // No passage id of the content family, and no file text beyond what the caller typed.
+      expect(serialized).not.toMatch(/#c[0-9a-f-]+_\d/);
+      expect(serialized).not.toContain('صورتجلسه انبار مرکزی');
+      // No OBJECT PATH. The letter's own route legitimately contains `/home/correspondence/`, so the assertion
+      // is about the storage prefix — the one string that would mean a key escaped — rather than the word.
+      expect(serialized).not.toContain(`correspondence/${contentLetterId}/`);
     });
   });
 });

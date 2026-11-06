@@ -2,6 +2,8 @@
  * PHASE SEARCH-CORRESPONDENCE-2: PASSAGE IDENTITY — one letter, several index rows, one card.
  * PHASE SEARCH-CORRESPONDENCE-3 extends the SAME id space with a SECOND passage family — one per searchable
  * attachment file name — without changing a single id the previous phases minted.
+ * PHASE SEARCH-CORRESPONDENCE-4 extends it a THIRD time — a family of windows per EXTRACTED attachment content
+ * — and still changes no id either earlier phase minted.
  *
  * WHY THIS IS ITS OWN MODULE. Three collaborators need the same three facts and none of them may disagree:
  * the adapter mints passage ids when it projects, it parses them back when it authorizes, it names the whole
@@ -201,7 +203,13 @@ export function parseLetterAttachmentPassageId(
  */
 export type LetterSearchPassage =
   | { readonly kind: 'BODY'; readonly letterId: string; readonly chunkIndex: number }
-  | { readonly kind: 'ATTACHMENT'; readonly letterId: string; readonly attachmentId: string };
+  | { readonly kind: 'ATTACHMENT'; readonly letterId: string; readonly attachmentId: string }
+  | {
+      readonly kind: 'CONTENT';
+      readonly letterId: string;
+      readonly attachmentId: string;
+      readonly chunkIndex: number;
+    };
 
 export function parseLetterPassageId(entityId: string): LetterSearchPassage | null {
   const body = parseLetterChunkEntityId(entityId);
@@ -213,6 +221,18 @@ export function parseLetterPassageId(entityId: string): LetterSearchPassage | nu
       kind: 'ATTACHMENT',
       letterId: attachment.letterId,
       attachmentId: attachment.attachmentId,
+    };
+  }
+
+  // PHASE SEARCH-CORRESPONDENCE-4: the third family, tried LAST for the same readability reason the second
+  // one is — the alphabets are disjoint, so the order decides nothing about correctness.
+  const content = parseLetterContentPassageId(entityId);
+  if (content) {
+    return {
+      kind: 'CONTENT',
+      letterId: content.letterId,
+      attachmentId: content.attachmentId,
+      chunkIndex: content.chunkIndex,
     };
   }
 
@@ -235,4 +255,154 @@ export function letterAttachmentPassageIds(
   return attachmentIds
     .filter((id): id is string => typeof id === 'string' && id.length > 0)
     .map((attachmentId) => letterAttachmentPassageId(letterId, attachmentId));
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+ * THE ATTACHMENT-CONTENT FAMILY (PHASE SEARCH-CORRESPONDENCE-4)
+ * ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * The largest number of CONTENT passages one attachment may contribute.
+ *
+ * DERIVED, NOT GUESSED, and derived from the two bounds that already exist rather than from a taste for round
+ * numbers: the extractor refuses text longer than `MAX_ATTACHMENT_CONTENT_CHARS`, and a passage holds
+ * `LETTER_SEARCH_CHUNK_CHARS` (the platform's own per-field bound, 2 000). 40 windows therefore cover the
+ * extractor's ceiling with room to spare, and `attachment-text-extraction.spec.ts` pins the three constants
+ * against each other so a future edit to one of them cannot silently leave this one behind.
+ *
+ * The ceiling exists for the same reason the body family's does: removal and reconciliation must be able to
+ * name EVERY possible content passage id WITHOUT reading a file, and a count that could grow with the content
+ * would make that impossible.
+ */
+export const MAX_ATTACHMENT_CONTENT_CHUNKS = 40;
+
+/**
+ * The selector marker of the content family.
+ *
+ * `c`, and the alphabet argument is what makes the three families provably disjoint in BOTH directions: a body
+ * selector is 1–3 digits, an attachment-name selector starts with `a`, and a content selector starts with `c`.
+ * No parser can accept another family's id, so a misparse — which this module's callers must treat as
+ * "refuse" — cannot happen by accident.
+ */
+const CONTENT_PASSAGE_MARKER = 'c';
+
+/**
+ * Separates the attachment id from the passage number inside a content selector: `c<attachmentId>_<index>`.
+ *
+ * NOT the `#` that separates the letter from the selector: that one is already meaningful to every consumer
+ * (`split_part(sourceId, '#', 1)` is how reconciliation and withdrawal find the parent), and a second `#`
+ * inside the selector would make a passage id's first segment stop being the letter. `_` cannot appear in a
+ * UUID and cannot appear in a body or name selector, so it is a one-way door.
+ */
+const CONTENT_PASSAGE_INDEX_SEPARATOR = '_';
+
+/**
+ * A content selector, parsed back. Deliberately strict: the marker, a bounded id segment, the separator, and
+ * 1–3 digits.
+ *
+ * The `+` (never `*`) on the id segment refuses `#c_0` — a selector with no attachment — because a content
+ * passage always names the attachment it was extracted from: without that owner the passage could not be
+ * authorized at all, and accepting it would mean minting an id whose authorization answer is undefined.
+ */
+const CONTENT_SELECTOR_PATTERN = /^c[0-9A-Za-z-]{1,64}_\d{1,3}$/;
+
+/**
+ * The entity id of ONE content passage: `${letterId}#c${attachmentId}_${index}`.
+ *
+ * WHAT THE IDENTITY IS. A content passage is a fragment of a fragment: the parent letter, the attachment
+ * relation, and the window of text inside that attachment's bytes. All three are in the id, and the first two
+ * are STABLE for the life of the relation — the attachment id is what makes re-indexing an upsert by identity
+ * rather than a renumbering, exactly as it is for the file-name family.
+ *
+ * WHY THERE IS NO CONTENT DIGEST IN THE ID, STATED PLAINLY. A digest would make the id change whenever the
+ * bytes changed, which sounds stricter and is in fact worse: the OLD ids would become underivable, so a
+ * replaced file could never be pruned — the stale passages would be unnameable, and the stage that must leave
+ * nothing behind would leave everything. Identity therefore stays (letter, attachment, window), and a
+ * replacement is handled by the two mechanisms that CAN name what they remove: the projection overwrites the
+ * windows it re-extracts, and the tail of a now-shorter extraction is pruned by index after the replacement
+ * has been written. The attachment's content version is not lost by this — the extracted text IS the version.
+ */
+export function letterContentPassageId(
+  letterId: string,
+  attachmentId: string,
+  chunkIndex: number
+): string {
+  return (
+    `${letterId}${LETTER_CHUNK_SEPARATOR}${CONTENT_PASSAGE_MARKER}` +
+    `${attachmentId}${CONTENT_PASSAGE_INDEX_SEPARATOR}${chunkIndex}`
+  );
+}
+
+/** The content passages of ONE attachment, `0..count-1`, in order. */
+export function letterContentPassageIds(
+  letterId: string,
+  attachmentId: string,
+  count: number
+): string[] {
+  if (!Number.isFinite(count) || count <= 0) return [];
+
+  const bounded = Math.min(Math.floor(count), MAX_ATTACHMENT_CONTENT_CHUNKS);
+  const ids: string[] = [];
+
+  for (let index = 0; index < bounded; index += 1) {
+    ids.push(letterContentPassageId(letterId, attachmentId, index));
+  }
+
+  return ids;
+}
+
+/**
+ * EVERY content passage id one attachment COULD have — the whole possible range, `0..MAX-1`.
+ *
+ * This is what makes a withdrawal expressible without reading the index: the adapter cannot ask which content
+ * windows exist (it has no handle on the index, by design), so it names the entire range and lets the
+ * platform's idempotent delete prune. A detachment, a soft delete and a per-attachment refresh all use this,
+ * and none of them can leave a stale window behind, because the tail is always named.
+ */
+export function letterContentRemovalIds(letterId: string, attachmentId: string): string[] {
+  return letterContentPassageIds(letterId, attachmentId, MAX_ATTACHMENT_CONTENT_CHUNKS);
+}
+
+/** The content removal range of MANY attachments at once, in the caller's order. */
+export function letterContentRemovalIdsFor(
+  letterId: string,
+  attachmentIds: readonly string[]
+): string[] {
+  return attachmentIds
+    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    .flatMap((attachmentId) => letterContentRemovalIds(letterId, attachmentId));
+}
+
+/** One content passage id, parsed. `null` for anything this module did not mint. */
+export function parseLetterContentPassageId(
+  entityId: string
+): { letterId: string; attachmentId: string; chunkIndex: number } | null {
+  if (typeof entityId !== 'string' || entityId.length === 0) return null;
+  if (entityId.length > MAX_ENTITY_ID_LENGTH) return null;
+
+  const at = entityId.lastIndexOf(LETTER_CHUNK_SEPARATOR);
+  if (at <= 0 || at === entityId.length - 1) return null;
+
+  const letterId = entityId.slice(0, at);
+  const selector = entityId.slice(at + 1);
+
+  if (!CONTENT_SELECTOR_PATTERN.test(selector)) return null;
+
+  const split = selector.lastIndexOf(CONTENT_PASSAGE_INDEX_SEPARATOR);
+  // `2` is the shortest legal split: `c` + one id character, then the separator. The pattern above already
+  // guarantees a non-empty id and at least one digit; this bound is what keeps a separator at either extreme
+  // from being read as an index.
+  if (split < 2 || split === selector.length - 1) return null;
+
+  const attachmentId = selector.slice(1, split);
+  const chunkIndex = Number(selector.slice(split + 1));
+
+  if (!Number.isInteger(chunkIndex)) return null;
+  // THE CEILING IS PART OF THE GRAMMAR. A row claiming window 400 of one attachment is not a passage this
+  // module could have minted, so it must fail closed rather than be authorized as if it were.
+  if (chunkIndex >= MAX_ATTACHMENT_CONTENT_CHUNKS) return null;
+
+  if (!isPlausiblePassageOwner(letterId)) return null;
+
+  return { letterId, attachmentId, chunkIndex };
 }

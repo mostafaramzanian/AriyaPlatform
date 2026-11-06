@@ -47,8 +47,18 @@ import { letterAttachmentSearchText } from '../src/modules/correspondence/letter
 import {
   letterAttachmentPassageId,
   letterChunkEntityId,
+  parseLetterContentPassageId,
   parseLetterPassageId,
 } from '../src/modules/correspondence/letter-search-passages';
+import { attachmentContentEligibility } from '../src/modules/correspondence/attachment-text-extraction';
+import {
+  MAX_ATTACHMENT_CONTENT_BYTES,
+  SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES,
+  extractAttachmentContent,
+} from '../src/modules/correspondence/attachment-text-extraction';
+import { isDefinitiveExtractionFailure } from '../src/modules/correspondence/letter-search-source.service';
+import { StorageModule } from '../src/storage/storage.module';
+import type { IStorageProvider } from '../src/storage/i-storage.provider';
 import { CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY } from '../src/modules/correspondence/letter-search-source.service';
 
 /**
@@ -63,6 +73,10 @@ import { CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY } from '../src/modules/correspo
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env.local' }),
     PrismaModule,
     CorrespondencePrismaModule,
+    // PHASE SEARCH-CORRESPONDENCE-4: bound so the OPT-IN deep content check can read an attachment through the
+    // approved abstraction. The default run never touches it; importing the module does not open a connection,
+    // and the structural checks above stay file-free.
+    StorageModule,
   ],
 })
 class ReconcileModule {}
@@ -74,11 +88,31 @@ interface ProjectionRow {
   sourceUpdatedAt: Date;
 }
 
-/** The attachment-side facts this diagnostic needs. No name is ever PRINTED; it is only tested for blankness. */
+/**
+ * The attachment-side facts this diagnostic needs. No name is ever PRINTED; it is only tested for blankness.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-4 adds the two columns that decide CONTENT eligibility. They are read for exactly
+ * that question and are never printed either: an operator sees counts and entity ids, not file metadata.
+ */
 interface AttachmentRow {
   id: string;
   letterId: string;
   fileName: string;
+  mimeType: string;
+  size: number;
+}
+
+/**
+ * Is this attachment's content supposed to be in the index at all?
+ *
+ * THE SAME FUNCTION THE ADAPTER USES, deliberately: a diagnostic that re-implemented the rule would disagree
+ * with the projection on the day either changed, and the disagreement would look like a data defect.
+ */
+function isContentEligible(attachment: AttachmentRow): boolean {
+  return attachmentContentEligibility({
+    mimeType: attachment.mimeType,
+    size: attachment.size,
+  }).eligible;
 }
 
 /**
@@ -127,20 +161,36 @@ interface Args {
   tenantId?: string;
   batchSize: number;
   examples: number;
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-4: whether to run the DEEP content check, which reads attachment bytes.
+   *
+   * OFF BY DEFAULT, and that is a deliberate departure from "run everything": the structural checks below need
+   * no file at all, so a diagnostic that reached into the object store every time would be both slower and a
+   * different kind of tool. The deep check is opt-in, bounded, and read-only.
+   */
+  content: boolean;
+  /** How many eligible attachments the deep check will read in one run. Ignored without `--content`. */
+  maxAttachments: number;
 }
 
 function parseArgs(argv: readonly string[]): Args {
-  const args: Args = { batchSize: 200, examples: 5 };
+  const args: Args = { batchSize: 200, examples: 5, content: false, maxAttachments: 25 };
 
   for (const raw of argv) {
     const [flag, value] = raw.split('=');
     const parsed = Number(value);
 
     if (flag === '--tenant' && value) args.tenantId = value;
+    else if (flag === '--content') args.content = true;
     else if (flag === '--batch' && Number.isFinite(parsed) && parsed > 0) args.batchSize = parsed;
+    else if (flag === '--max' && Number.isFinite(parsed) && parsed >= 0)
+      args.maxAttachments = parsed;
     else if (flag === '--examples' && Number.isFinite(parsed) && parsed >= 0)
       args.examples = parsed;
-    else throw new Error('usage: [--tenant=<uuid>] [--batch=<n>] [--examples=<n>]');
+    else
+      throw new Error(
+        'usage: [--tenant=<uuid>] [--batch=<n>] [--examples=<n>] [--content] [--max=<n>]'
+      );
   }
 
   return args;
@@ -191,7 +241,7 @@ async function reconcileLetters(
     // a projection run cannot disagree about which attachment rows exist.
     const attachments = await correspondence.letterAttachment.findMany({
       where: { letterId: { in: page.map((letter) => letter.id) } },
-      select: { id: true, letterId: true, fileName: true },
+      select: { id: true, letterId: true, fileName: true, mimeType: true, size: true },
       orderBy: { id: 'asc' },
     });
 
@@ -241,6 +291,22 @@ async function reconcileLetters(
 
       const ownRows = indexedByLetter.get(letter.id) ?? [];
       const ownExpected = new Set(ids);
+      const ownAttachments = attachmentsByLetter.get(letter.id) ?? [];
+      const attachmentsOnLetter = new Map(ownAttachments.map((row) => [row.id, row]));
+
+      // PHASE SEARCH-CORRESPONDENCE-4: the CONTENT family is expected to be PRESENT, not to have a derivable
+      // count. How many windows a file needs is a fact about its TEXT, and this pass deliberately reads no file
+      // — so a content row is not "stale or orphan" merely by existing, and the content-specific checks below
+      // judge it instead. Without this, every correctly indexed content passage would be reported as a defect.
+      const contentRows: Array<{ attachmentId: string; chunkIndex: number }> = [];
+
+      for (const row of ownRows) {
+        const passage = parseLetterContentPassageId(row.sourceId);
+        if (!passage || passage.letterId !== letter.id) continue;
+
+        ownExpected.add(row.sourceId);
+        contentRows.push({ attachmentId: passage.attachmentId, chunkIndex: passage.chunkIndex });
+      }
 
       if (letter.deletedAt !== null) {
         if (ownRows.length > 0)
@@ -263,6 +329,41 @@ async function reconcileLetters(
         note(findings, 'missing body passage', letter.id, args.examples);
       if (attachmentIds.some((id) => !indexed.has(id)))
         note(findings, 'missing attachment passage', letter.id, args.examples);
+
+      // ---- the CONTENT family (PHASE SEARCH-CORRESPONDENCE-4) -------------------------------------------------
+      //
+      // THREE CHECKS, EACH A CERTAIN DEFECT RATHER THAN A GUESS. None of them can be satisfied by reading the
+      // file, and none of them needs to be: each describes a state the projection cannot legitimately produce.
+      if (contentRows.some((row) => !attachmentsOnLetter.has(row.attachmentId))) {
+        note(findings, 'content passage for detached file', letter.id, args.examples);
+      }
+
+      if (
+        contentRows.some((row) => {
+          const attachment = attachmentsOnLetter.get(row.attachmentId);
+          return attachment !== undefined && !isContentEligible(attachment);
+        })
+      ) {
+        note(findings, 'content indexed for ineligible file', letter.id, args.examples);
+      }
+
+      // A gap: the indices present for one attachment must be exactly 0..n-1. The projection writes a
+      // contiguous run by construction, so a gap means a partial write or a partial withdrawal — never a
+      // legitimate state.
+      const indicesByAttachment = new Map<string, number[]>();
+      for (const row of contentRows) {
+        const bucket = indicesByAttachment.get(row.attachmentId) ?? [];
+        bucket.push(row.chunkIndex);
+        indicesByAttachment.set(row.attachmentId, bucket);
+      }
+
+      for (const indices of indicesByAttachment.values()) {
+        const sorted = [...indices].sort((a, b) => a - b);
+        if (sorted[0] !== 0 || sorted.some((value, index) => value !== index)) {
+          note(findings, 'content passage gap', letter.id, args.examples);
+          break;
+        }
+      }
 
       // A row this letter should NOT have. For the attachment family that is the ONLY way to see a passage left
       // behind by a detach that did not complete: `fileName` values are never printed, and the id is an internal
@@ -346,6 +447,93 @@ async function reconcileOrphans(
   return orphans;
 }
 
+/**
+ * PASS 3 (OPT-IN) — the DEEP content check: re-read the file and compare WHAT IT WOULD PRODUCE with what is
+ * actually indexed.
+ *
+ * WHY IT COMPARES WINDOW COUNTS AND NOT TEXT. The indexed `searchText` has been through the platform's ONE
+ * normalizer, and this diagnostic deliberately does not import that pipeline — so a character-level comparison
+ * would report a difference on every row for a reason that is not a defect. The window COUNT is the fact that
+ * survives normalization: the projection writes one row per window, so a file whose text needs three windows
+ * and has two rows is drifted, and it is drifted for a reason an operator can act on (the object changed, or a
+ * write was lost).
+ *
+ * IT IS BOUNDED BY `--max` AND IT NEVER PRINTS CONTENT. No filename, no storage key, no text, no snippet: counts
+ * and entity ids, exactly like every other finding this script produces.
+ */
+async function reconcileContentDrift(
+  core: PrismaService,
+  correspondence: CorrespondencePrismaService,
+  storage: IStorageProvider,
+  args: Args,
+  findings: Map<string, Finding>
+): Promise<{ checked: number; unreadable: number }> {
+  let checked = 0;
+  let unreadable = 0;
+  let cursor: string | undefined;
+
+  while (checked < args.maxAttachments) {
+    const page = await correspondence.letterAttachment.findMany({
+      where: {
+        ...(cursor ? { id: { gt: cursor } } : {}),
+        mimeType: { in: [...SUPPORTED_ATTACHMENT_CONTENT_MIME_TYPES] },
+      },
+      select: { id: true, letterId: true, mimeType: true, size: true, storageKey: true },
+      orderBy: { id: 'asc' },
+      take: Math.min(args.batchSize, args.maxAttachments - checked),
+    });
+
+    if (page.length === 0) break;
+
+    for (const attachment of page) {
+      checked += 1;
+
+      const indexed = await core.$queryRaw<Array<{ sourceId: string }>>`
+        SELECT "sourceId"
+        FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "sourceId" LIKE ${`${attachment.letterId}#c${attachment.id}_%`}
+      `;
+
+      let expected: number;
+
+      try {
+        const bytes = await storage.readObject(attachment.storageKey, {
+          maxBytes: MAX_ATTACHMENT_CONTENT_BYTES,
+        });
+        const extraction = extractAttachmentContent({ mimeType: attachment.mimeType, bytes });
+
+        if (!extraction.extracted) {
+          // A definitive no-text outcome with rows in the index is a DRIFT the projection cannot produce; an
+          // unreadable/over-limit one is a state, and counted rather than reported as a defect.
+          const definitive = isDefinitiveExtractionFailure(extraction.reason);
+          if (definitive && indexed.length > 0) {
+            note(findings, 'content indexed but unextractable', attachment.id, args.examples);
+          } else if (!definitive) {
+            unreadable += 1;
+          }
+          continue;
+        }
+
+        expected = planLetterSearchChunks(extraction.text).length;
+      } catch {
+        // The object store could not answer. That is not evidence of drift, so it is counted, not reported.
+        unreadable += 1;
+        continue;
+      }
+
+      if (expected !== indexed.length) {
+        note(findings, 'content drift (window count)', attachment.id, args.examples);
+      }
+    }
+
+    cursor = page[page.length - 1].id;
+    if (page.length < args.batchSize) break;
+  }
+
+  return { checked, unreadable };
+}
+
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
 
@@ -361,11 +549,24 @@ async function main(): Promise<number> {
     const letters = await reconcileLetters(core, correspondence, args, findings);
     const orphans = await reconcileOrphans(core, correspondence, args, findings);
 
+    // THE DEEP CHECK IS OPT-IN AND BOUNDED. Without `--content` this diagnostic reads no file at all, which is
+    // what makes it safe to run while an incident is being investigated.
+    let content = { checked: 0, unreadable: 0 };
+    if (args.content) {
+      const storage = app.get<IStorageProvider>('IStorageProvider');
+      content = await reconcileContentDrift(core, correspondence, storage, args, findings);
+    }
+
     console.log('\n=== CORRESPONDENCE LETTER SEARCH RECONCILIATION (read-only) ===');
     console.log(`letters scanned   : ${letters.letters}`);
     console.log(`passages expected : ${letters.expected}`);
     console.log(`passages found    : ${letters.found}`);
     console.log(`orphan parents    : ${orphans}`);
+    console.log(
+      args.content
+        ? `content deep check: ${content.checked} file(s) re-read, ${content.unreadable} unreadable`
+        : 'content deep check: skipped (pass --content to re-read eligible files)'
+    );
 
     if (findings.size === 0) {
       console.log(

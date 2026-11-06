@@ -42,10 +42,18 @@ import {
   type LetterSearchRow,
 } from './letter-search-source.service';
 import {
+  MAX_ATTACHMENT_CONTENT_CHUNKS,
   letterAttachmentPassageId,
   letterChunkEntityId,
   letterChunkRemovalIds,
+  letterContentPassageId,
+  letterContentRemovalIds,
 } from './letter-search-passages';
+import {
+  StorageObjectMissingError,
+  StorageReadTimeoutError,
+  type IStorageProvider,
+} from '../../storage/i-storage.provider';
 
 /**
  * PHASE SEARCH-CORRESPONDENCE-1: the Letter search source, pinned item by item against the
@@ -154,12 +162,21 @@ const ATTACHMENT_EXCLUDED = {
   size: 987654321,
 } as const;
 
-/** An authoritative attachment row, built from the TYPE so a field it does not declare cannot appear. */
+/**
+ * An authoritative attachment row, built from the TYPE so a field it does not declare cannot appear.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-4 added `mimeType` and `size` to the row the adapter is allowed to see, and the
+ * fixture carries ORDINARY values for them (`text/plain`, a small size) rather than nothing: an attachment that
+ * declares a type this phase reads is exactly the case a content-eligibility decision has to be tested against,
+ * and a fixture that could only ever represent an ineligible file would prove half the rule.
+ */
 function attachmentRow(over: Partial<LetterAttachmentSearchRow> = {}): LetterAttachmentSearchRow {
   return {
     id: ATTACHMENT_ID,
     letterId: 'letter-1',
     fileName: 'گزارش-مالی-۱۴۰۵.pdf',
+    mimeType: 'text/plain',
+    size: 1024,
     ...over,
   };
 }
@@ -219,7 +236,13 @@ function build(
   permissionAnswers: Partial<Record<string, boolean>> = {},
   contextTenant: string | null = 'tenant-a',
   contextUserId = 'user-a',
-  attachmentRows: readonly LetterAttachmentSearchRow[] = []
+  attachmentRows: readonly LetterAttachmentSearchRow[] = [],
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-4: the storage double, optional for the same reason the constructor's parameter
+   * is. Omitting it is itself a case worth testing — a process with no object store must project the other three
+   * families and prune nothing — so `undefined` here is meaningful rather than an oversight.
+   */
+  storage?: IStorageProvider
 ): Built {
   let registered: SearchSourceAdapter | undefined;
 
@@ -265,7 +288,12 @@ function build(
     .spyOn(RequestContextService, 'get')
     .mockReturnValue({ userId: contextUserId, tenantId: contextTenant } as never);
 
-  const service = new LetterSearchSourceService(port, prisma as never, permissions as never);
+  const service = new LetterSearchSourceService(
+    port,
+    prisma as never,
+    permissions as never,
+    storage
+  );
 
   return {
     service,
@@ -901,7 +929,7 @@ describe('LetterSearchSourceService — attachment authorization, which is NOT t
     expect(result.entries[0].entityId).toBe(passageOf());
   });
 
-  it('selects ONLY the three attachment columns — the storage key and the uploader are never fetched', async () => {
+  it('selects the attachment columns the projection and the eligibility rule need — and never the storage key', async () => {
     const { adapter, prisma } = build([letterRow()], {}, 'tenant-a', 'user-a', [attachmentRow()]);
 
     await adapter().authorize!({
@@ -913,7 +941,14 @@ describe('LetterSearchSourceService — attachment authorization, which is NOT t
       string,
       unknown
     >;
-    expect(Object.keys(select).sort()).toEqual(['fileName', 'id', 'letterId']);
+
+    // PHASE SEARCH-CORRESPONDENCE-4 widened this allowlist by exactly two columns — `mimeType` and `size` — and
+    // the REASON is the test: a content passage is authorized against "is this attachment still eligible", and
+    // that question is asked on the query path, where reading a file is forbidden, so it has to be answerable
+    // from the row. `storageKey` and `uploadedBy` remain ABSENT, and that is the part of this assertion that
+    // must never change: the object path is a server secret and an uploader is an identity that must not decide
+    // access. The extraction path reads the key through its OWN allowlist, which no answer here can reach.
+    expect(Object.keys(select).sort()).toEqual(['fileName', 'id', 'letterId', 'mimeType', 'size']);
   });
 
   it('lets a genuine ATTACHMENT read failure propagate, so the platform records an error', async () => {
@@ -1076,7 +1111,7 @@ describe('LetterSearchSourceService — the attachment lifecycle', () => {
     expect(project.mock.calls[0][0]).toEqual(letterSearchProjections(letterRow()));
   });
 
-  it('withdraws the letter’s CURRENT attachment passages alongside the body range on soft delete', async () => {
+  it('withdraws the CURRENT attachment passages AND the content range on soft delete', async () => {
     const { service, remove } = build([letterRow()], {}, 'tenant-a', 'user-a', [
       attachmentRow(),
       attachmentRow({ id: ATTACHMENT_ID_2 }),
@@ -1084,12 +1119,22 @@ describe('LetterSearchSourceService — the attachment lifecycle', () => {
 
     await service.discard(['letter-1']);
 
-    expect(remove).toHaveBeenCalledTimes(1);
-    expect(remove.mock.calls[0][0]).toEqual([
-      ...letterChunkRemovalIds('letter-1'),
-      letterAttachmentPassageId('letter-1', ATTACHMENT_ID),
-      letterAttachmentPassageId('letter-1', ATTACHMENT_ID_2),
-    ]);
+    // 120 body + 2 file names + 2 x 40 content windows = 202 ids, submitted in PLATFORM-SIZED batches, which is
+    // why this is asserted as a UNION rather than as one call: the batch bound belongs to the platform, and a
+    // test that pinned the call COUNT would break the day that bound changed for an unrelated reason. What must
+    // never change is WHICH ids are named — every one of the three families, and nothing else.
+    const submitted = remove.mock.calls.flatMap((call) => call[0] as string[]);
+
+    expect(new Set(submitted)).toEqual(
+      new Set([
+        ...letterChunkRemovalIds('letter-1'),
+        letterAttachmentPassageId('letter-1', ATTACHMENT_ID),
+        letterAttachmentPassageId('letter-1', ATTACHMENT_ID_2),
+        ...letterContentRemovalIds('letter-1', ATTACHMENT_ID),
+        ...letterContentRemovalIds('letter-1', ATTACHMENT_ID_2),
+      ])
+    );
+    expect(submitted).toHaveLength(202);
   });
 
   it('still withdraws the BODY range when the attachment read fails — a soft delete must not fail', async () => {
@@ -1102,13 +1147,19 @@ describe('LetterSearchSourceService — the attachment lifecycle', () => {
     expect(remove.mock.calls[0][0]).toEqual(letterChunkRemovalIds('letter-1'));
   });
 
-  it('withdraws ONE attachment passage on detach, naming exactly that id', async () => {
+  it('withdraws ONE attachment passage on detach, naming that id and its whole content range', async () => {
     const { service, remove } = build([letterRow()]);
 
     await service.withdrawAttachmentPassages('letter-1', [ATTACHMENT_ID]);
 
     expect(remove).toHaveBeenCalledTimes(1);
-    expect(remove.mock.calls[0][0]).toEqual([letterAttachmentPassageId('letter-1', ATTACHMENT_ID)]);
+    // PHASE SEARCH-CORRESPONDENCE-4: the file name AND the forty windows that could ever have been extracted
+    // from that file. A detachment is the one event where both families lose their authority at once, so
+    // withdrawing only the name would leave the extracted text of a deleted file in the shared index.
+    expect(remove.mock.calls[0][0]).toEqual([
+      letterAttachmentPassageId('letter-1', ATTACHMENT_ID),
+      ...letterContentRemovalIds('letter-1', ATTACHMENT_ID),
+    ]);
   });
 
   it('is a no-op for detach with nothing to withdraw, and repeats harmlessly', async () => {
@@ -1319,5 +1370,333 @@ describe('LetterSearchSourceService — the lifecycle wiring', () => {
     expect(visibility).toContain('export function activeVisibleLetterWhere');
     // The predicate itself is defined EXACTLY once in the module.
     expect(visibility.match(/senderId: scope\.userId/g) ?? []).toHaveLength(1);
+  });
+});
+/* =========================================================================================================
+ * PHASE SEARCH-CORRESPONDENCE-4: THE CONTENT FAMILY
+ *
+ * The fixtures here are the boundary itself. A phrase that exists ONLY in an attachment's bytes must become a
+ * passage; the same phrase must NOT become one when the file is not a type this phase reads, when its bytes are
+ * not text, or when the object store cannot be read — and in the last of those cases the projection must not
+ * destroy what a previous successful run wrote.
+ * ====================================================================================================== */
+
+/** The storage key of the fixture attachment. A server secret that must never reach a projection. */
+const ATTACHMENT_STORAGE_KEY = 'correspondence/letter-1/att-1/SECRET-OBJECT-KEY.txt';
+
+/** A phrase that exists ONLY inside the file's bytes — in no name, no subject and no body. */
+const CONTENT_PHRASE = 'مصوبه شماره ۴۲ درباره بازسازی انبار مرکزی';
+
+/** An attachment whose row ALSO carries the extraction-only column, exactly as the real row does. */
+function contentAttachmentRow(
+  over: Partial<LetterAttachmentSearchRow> & { storageKey?: string } = {}
+): LetterAttachmentSearchRow {
+  const { storageKey = ATTACHMENT_STORAGE_KEY, ...rest } = over;
+
+  return { ...attachmentRow(rest), storageKey } as unknown as LetterAttachmentSearchRow;
+}
+
+/** A storage double: each key resolves to bytes, to an error, or to "missing". */
+function storageOf(byKey: Record<string, Buffer | Error>): IStorageProvider {
+  return {
+    upload: jest.fn(),
+    getUrl: jest.fn(),
+    delete: jest.fn(),
+    readObject: jest.fn(async (key: string) => {
+      const value = byKey[key];
+      if (value === undefined) throw new StorageObjectMissingError(key);
+      if (value instanceof Error) throw value;
+      return value;
+    }),
+  } as unknown as IStorageProvider;
+}
+
+/** True when a record belongs to the content family of ONE attachment. */
+function isContentRecordOf(
+  record: { entityId: string },
+  letterId: string,
+  attachmentId: string
+): boolean {
+  return record.entityId.startsWith(`${letterId}#c${attachmentId}_`);
+}
+
+describe('LetterSearchSourceService — the attachment CONTENT family', () => {
+  it('projects ONE passage per window of extracted text, and the text is the ONLY thing it carries', () => {
+    const row = letterRow();
+    const attachment = contentAttachmentRow();
+    const windows = [`صورتجلسه\n${CONTENT_PHRASE}`, 'بند دوم درباره تجهیزات ایمنی'];
+
+    const projection = letterSearchProjections(
+      row,
+      [attachment],
+      new Map([[attachment.id, { passages: windows, prune: true }]])
+    );
+
+    const content = projection.filter((record) => isContentRecordOf(record, row.id, attachment.id));
+
+    expect(content).toHaveLength(2);
+    expect(content[0].entityId).toBe(letterContentPassageId(row.id, attachment.id, 0));
+    expect(content[1].entityId).toBe(letterContentPassageId(row.id, attachment.id, 1));
+    // THE TEXT ALONE: no file name, no subject, no number, no status.
+    expect(content[0].searchContent).toEqual([windows[0]]);
+    expect(content[1].searchContent).toEqual([windows[1]]);
+    // ...and every row is shaped exactly like the ones the platform already accepts.
+    for (const record of content) expect(validateSearchProjectionRecord(record).ok).toBe(true);
+  });
+
+  it('EXTRACTS the bytes of a text/plain attachment and pushes the phrase as a content passage', async () => {
+    const row = letterRow();
+    const attachment = contentAttachmentRow();
+
+    const { service, project } = build(
+      [row],
+      {},
+      'tenant-a',
+      'user-a',
+      [attachment],
+      storageOf({
+        [ATTACHMENT_STORAGE_KEY]: Buffer.from(`صورتجلسه هیئت مدیره\n${CONTENT_PHRASE}\n`, 'utf8'),
+      })
+    );
+
+    await service.refresh('tenant-a', row.id);
+
+    const pushed = project.mock.calls.flatMap(
+      (call) => call[0] as Array<{ entityId: string; searchContent: string[] }>
+    );
+    const content = pushed.filter((record) => isContentRecordOf(record, row.id, attachment.id));
+
+    expect(content).toHaveLength(1);
+    // THE WHOLE POINT OF THE PHASE, at unit level: text that exists only inside the file is now indexed, and
+    // it is the file's OWN text — not its name, not the letter's subject.
+    expect(content[0].searchContent.join(' ')).toContain(CONTENT_PHRASE);
+    expect(content[0].searchContent.join(' ')).not.toContain(attachment.fileName);
+  });
+
+  it('never mints a content passage for a type this phase does not read, and keeps the NAME passage', () => {
+    const row = letterRow();
+    const attachment = attachmentRow({
+      mimeType: 'application/pdf',
+      fileName: 'contract-xzqv.pdf',
+    });
+
+    const projection = letterSearchProjections(row, [attachment]);
+
+    expect(
+      projection.filter((record) => isContentRecordOf(record, row.id, attachment.id))
+    ).toHaveLength(0);
+    expect(projection.map((record) => record.entityId)).toContain(
+      letterAttachmentPassageId(row.id, attachment.id)
+    );
+  });
+  it('authorizes a content passage on the letter AND the relation, and refuses it when the row is gone', async () => {
+    const row = letterRow();
+    const attachment = attachmentRow();
+    const { adapter } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
+
+    const authorized = await adapter().authorize({
+      actor: actorOf(),
+      entityIds: [letterContentPassageId(row.id, attachment.id, 3)],
+    });
+
+    expect(authorized.entries).toHaveLength(1);
+    // THE CARD IS THE LETTER: the aggregate id is what the platform composes the href from.
+    expect(authorized.entries[0].aggregateEntityId).toBe(row.id);
+
+    const { adapter: orphaned } = build([row], {}, 'tenant-a', 'user-a', []);
+    const refused = await orphaned().authorize({
+      actor: actorOf(),
+      entityIds: [letterContentPassageId(row.id, attachment.id, 0)],
+    });
+
+    expect(refused.entries).toHaveLength(0);
+  });
+
+  it('refuses a content passage whose own row says the type is no longer eligible', async () => {
+    const row = letterRow();
+    const attachment = attachmentRow({ mimeType: 'application/pdf' });
+    const { adapter } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
+
+    const result = await adapter().authorize({
+      actor: actorOf(),
+      entityIds: [letterContentPassageId(row.id, attachment.id, 0)],
+    });
+
+    expect(result.entries).toHaveLength(0);
+  });
+
+  it('refuses a content passage naming an attachment of ANOTHER letter', async () => {
+    const row = letterRow();
+    const attachment = attachmentRow({ letterId: 'letter-2' });
+    const { adapter } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
+
+    const result = await adapter().authorize({
+      actor: actorOf(),
+      entityIds: [letterContentPassageId(row.id, attachment.id, 0)],
+    });
+
+    expect(result.entries).toHaveLength(0);
+  });
+
+  it('refuses a content passage of a letter the actor cannot see, without saying why', async () => {
+    const row = letterRow();
+    const attachment = attachmentRow();
+    // The same tenant, but the letter is not one this caller may read: the adapter's own read returns nothing.
+    const { adapter } = build([], {}, 'tenant-a', 'user-a', [attachment]);
+
+    const result = await adapter().authorize({
+      actor: actorOf(),
+      entityIds: [letterContentPassageId(row.id, attachment.id, 0)],
+    });
+
+    expect(result).toEqual({ entries: [] });
+  });
+
+  it('never serializes the extracted phrase or the passage id: the snippet is the letter’s own metadata', async () => {
+    const row = letterRow();
+    const attachment = attachmentRow();
+    const { adapter } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
+
+    const result = await adapter().authorize({
+      actor: actorOf(),
+      entityIds: [letterContentPassageId(row.id, attachment.id, 0)],
+    });
+
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(CONTENT_PHRASE);
+    // The passage id IS echoed — it is the key the platform asked about and matches answers by, so hiding it
+    // would drop the result. What must never appear is anything BEHIND it: no storage key, no file name, no
+    // fragment of the document.
+    expect(serialized).not.toContain(ATTACHMENT_STORAGE_KEY);
+    expect(serialized).not.toContain(attachment.fileName);
+    const requested = [letterContentPassageId(row.id, attachment.id, 0)];
+    expect(validateSearchSourceAuthorizationResult(result, requested).ok).toBe(true);
+  });
+  it('enforces the passage ceiling: a file needing more windows contributes NOTHING', async () => {
+    const row = letterRow();
+    const attachment = contentAttachmentRow();
+    // Near-bound lines: inside the CHARACTER ceiling, but they need more windows than the family can name. It
+    // must be refused, never truncated.
+    const line = 'ا'.repeat(1999);
+    const bytes = Buffer.from(Array.from({ length: 41 }, () => line).join('\n'), 'utf8');
+
+    const { service, project } = build(
+      [row],
+      {},
+      'tenant-a',
+      'user-a',
+      [attachment],
+      storageOf({
+        [ATTACHMENT_STORAGE_KEY]: bytes,
+      })
+    );
+
+    await service.refresh('tenant-a', row.id);
+
+    const pushed = project.mock.calls.flatMap((call) => call[0] as Array<{ entityId: string }>);
+    expect(
+      pushed.filter((record) => isContentRecordOf(record, row.id, attachment.id))
+    ).toHaveLength(0);
+    expect(MAX_ATTACHMENT_CONTENT_CHUNKS).toBe(40);
+  });
+
+  it('keeps a previously valid projection when the object store TIMES OUT, and prunes nothing', async () => {
+    const row = letterRow();
+    const attachment = contentAttachmentRow();
+    const { service, remove } = build(
+      [row],
+      {},
+      'tenant-a',
+      'user-a',
+      [attachment],
+      storageOf({
+        [ATTACHMENT_STORAGE_KEY]: new StorageReadTimeoutError(ATTACHMENT_STORAGE_KEY, 5),
+      })
+    );
+
+    await service.refresh('tenant-a', row.id);
+
+    const submitted = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    for (const id of letterContentRemovalIds(row.id, attachment.id)) {
+      expect(submitted).not.toContain(id);
+    }
+  });
+
+  it('withdraws the whole range when the object is MISSING: stale content must go immediately', async () => {
+    const row = letterRow();
+    const attachment = contentAttachmentRow();
+    const { service, remove } = build([row], {}, 'tenant-a', 'user-a', [attachment], storageOf({}));
+
+    await service.refresh('tenant-a', row.id);
+
+    const submitted = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    for (const id of letterContentRemovalIds(row.id, attachment.id)) {
+      expect(submitted).toContain(id);
+    }
+  });
+
+  it('prunes the tail past the windows it just wrote, and only that tail', async () => {
+    const row = letterRow();
+    const attachment = contentAttachmentRow();
+    const { service, remove } = build(
+      [row],
+      {},
+      'tenant-a',
+      'user-a',
+      [attachment],
+      storageOf({
+        [ATTACHMENT_STORAGE_KEY]: Buffer.from(`${CONTENT_PHRASE}\n`, 'utf8'),
+      })
+    );
+
+    await service.refresh('tenant-a', row.id);
+
+    const submitted = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    // Window 0 was just written; everything after it is stale and must be named...
+    expect(submitted).toContain(letterContentPassageId(row.id, attachment.id, 1));
+    expect(submitted).toContain(letterContentPassageId(row.id, attachment.id, 39));
+    // ...and window 0 itself must NOT be, or the refresh would delete what it just wrote.
+    expect(submitted).not.toContain(letterContentPassageId(row.id, attachment.id, 0));
+  });
+
+  it('withdraws the WHOLE content range of an attachment when it is detached', async () => {
+    const row = letterRow();
+    const attachment = attachmentRow();
+    const { service, remove } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
+
+    await service.withdrawAttachmentPassages(row.id, [attachment.id]);
+
+    const submitted = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    expect(submitted).toContain(letterAttachmentPassageId(row.id, attachment.id));
+    for (const id of letterContentRemovalIds(row.id, attachment.id))
+      expect(submitted).toContain(id);
+  });
+
+  it('withdraws the content range of EVERY attachment when the letter is trashed', async () => {
+    const row = letterRow();
+    const attachment = attachmentRow();
+    const { service, remove } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
+
+    await service.discard([row.id]);
+
+    const submitted = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    for (const id of letterContentRemovalIds(row.id, attachment.id))
+      expect(submitted).toContain(id);
+    // The body range is withdrawn as well — the three families go together.
+    expect(submitted).toContain(letterChunkEntityId(row.id, 0));
+  });
+
+  it('projects the other three families and reads NO file when no storage is bound', async () => {
+    const row = letterRow();
+    const attachment = attachmentRow();
+    const { service, remove, project } = build([row], {}, 'tenant-a', 'user-a', [attachment]);
+
+    await service.refresh('tenant-a', row.id);
+
+    const submitted = remove.mock.calls.flatMap((call) => call[0] as string[]);
+    for (const id of letterContentRemovalIds(row.id, attachment.id)) {
+      expect(submitted).not.toContain(id);
+    }
+    expect(project).toHaveBeenCalled();
   });
 });

@@ -6,26 +6,35 @@
  * end-to-end proof that the resulting URL is actually fetchable lives in
  * `test/support.e2e-spec.ts`, which downloads the bytes with no Authorization header.
  */
-const presignedGetObject = jest.fn().mockResolvedValue('https://signed.example/object?X-Amz-Signature=abc');
+const presignedGetObject = jest
+  .fn()
+  .mockResolvedValue('https://signed.example/object?X-Amz-Signature=abc');
 const putObject = jest.fn().mockResolvedValue(undefined);
 const bucketExists = jest.fn().mockResolvedValue(true);
 const makeBucket = jest.fn().mockResolvedValue(undefined);
 const removeObject = jest.fn().mockResolvedValue(undefined);
+const getObject = jest.fn();
 const constructed: Array<Record<string, unknown>> = [];
 
 jest.mock('minio', () => ({
   Client: jest.fn().mockImplementation((options: Record<string, unknown>) => {
     constructed.push(options);
-    return { presignedGetObject, putObject, bucketExists, makeBucket, removeObject };
+    return { presignedGetObject, putObject, bucketExists, makeBucket, removeObject, getObject };
   }),
 }));
 
+import { Readable } from 'stream';
 import {
   DEFAULT_PRESIGNED_EXPIRY_SECONDS,
   MAX_PRESIGNED_EXPIRY_SECONDS,
   MIN_PRESIGNED_EXPIRY_SECONDS,
   MinioProvider,
 } from './minio.provider';
+import {
+  StorageObjectMissingError,
+  StorageObjectTooLargeError,
+  StorageReadTimeoutError,
+} from './i-storage.provider';
 
 describe('MinioProvider (49G-5 presigned download)', () => {
   const original = { ...process.env };
@@ -77,7 +86,11 @@ describe('MinioProvider (49G-5 presigned download)', () => {
       process.env.MINIO_PUBLIC_URL = 'https://files.example.com';
       new MinioProvider();
 
-      expect(constructed[1]).toMatchObject({ endPoint: 'files.example.com', port: 443, useSSL: true });
+      expect(constructed[1]).toMatchObject({
+        endPoint: 'files.example.com',
+        port: 443,
+        useSSL: true,
+      });
     });
 
     it('falls back to the internal endpoint on a malformed MINIO_PUBLIC_URL', () => {
@@ -97,7 +110,7 @@ describe('MinioProvider (49G-5 presigned download)', () => {
         'aria-erp',
         'support/t/a/report.png',
         DEFAULT_PRESIGNED_EXPIRY_SECONDS,
-        {},
+        {}
       );
       expect(url).not.toContain('test-secret');
     });
@@ -106,22 +119,42 @@ describe('MinioProvider (49G-5 presigned download)', () => {
       const provider = new MinioProvider();
 
       await provider.getUrl('k', { expirySeconds: 1 });
-      expect(presignedGetObject).toHaveBeenLastCalledWith('aria-erp', 'k', MIN_PRESIGNED_EXPIRY_SECONDS, {});
+      expect(presignedGetObject).toHaveBeenLastCalledWith(
+        'aria-erp',
+        'k',
+        MIN_PRESIGNED_EXPIRY_SECONDS,
+        {}
+      );
 
       await provider.getUrl('k', { expirySeconds: 86_400 });
-      expect(presignedGetObject).toHaveBeenLastCalledWith('aria-erp', 'k', MAX_PRESIGNED_EXPIRY_SECONDS, {});
+      expect(presignedGetObject).toHaveBeenLastCalledWith(
+        'aria-erp',
+        'k',
+        MAX_PRESIGNED_EXPIRY_SECONDS,
+        {}
+      );
 
       await provider.getUrl('k', { expirySeconds: Number.NaN });
-      expect(presignedGetObject).toHaveBeenLastCalledWith('aria-erp', 'k', DEFAULT_PRESIGNED_EXPIRY_SECONDS, {});
+      expect(presignedGetObject).toHaveBeenLastCalledWith(
+        'aria-erp',
+        'k',
+        DEFAULT_PRESIGNED_EXPIRY_SECONDS,
+        {}
+      );
     });
 
     it('pins a safe attachment disposition and content type', async () => {
       await new MinioProvider().getUrl('k', { fileName: 'report.png', mimeType: 'image/png' });
 
-      expect(presignedGetObject).toHaveBeenCalledWith('aria-erp', 'k', DEFAULT_PRESIGNED_EXPIRY_SECONDS, {
-        'response-content-disposition': 'attachment; filename="report.png"',
-        'response-content-type': 'image/png',
-      });
+      expect(presignedGetObject).toHaveBeenCalledWith(
+        'aria-erp',
+        'k',
+        DEFAULT_PRESIGNED_EXPIRY_SECONDS,
+        {
+          'response-content-disposition': 'attachment; filename="report.png"',
+          'response-content-type': 'image/png',
+        }
+      );
     });
 
     it('reduces a hostile filename before it reaches the header', async () => {
@@ -133,7 +166,9 @@ describe('MinioProvider (49G-5 presigned download)', () => {
       const headers = presignedGetObject.mock.calls[0][3];
       // Directory components dropped, quote and CRLF neutralised — the header value
       // cannot be broken out of.
-      expect(headers['response-content-disposition']).toBe('attachment; filename="pa_sswd__X-Injected__1.png"');
+      expect(headers['response-content-disposition']).toBe(
+        'attachment; filename="pa_sswd__X-Injected__1.png"'
+      );
       // A MIME type that is not a clean type/subtype is dropped rather than echoed.
       expect(headers['response-content-type']).toBeUndefined();
     });
@@ -145,9 +180,96 @@ describe('MinioProvider (49G-5 presigned download)', () => {
   });
 
   it('returns a presigned URL from upload as well', async () => {
-    const url = await new MinioProvider().upload('support/t/a/f.png', Buffer.from('x'), 'image/png');
+    const url = await new MinioProvider().upload(
+      'support/t/a/f.png',
+      Buffer.from('x'),
+      'image/png'
+    );
 
     expect(putObject).toHaveBeenCalled();
     expect(url).toContain('X-Amz-Signature');
+  });
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-4: the bounded server-side read.
+   *
+   * The interesting assertions are not "it returns bytes" — they are the three ways it REFUSES, because those are
+   * what a caller's fail-closed logic is built on: a stream that is too long, a stream that never finishes, and an
+   * object that is not there. Each is exercised against a real Node stream, so the byte ceiling is proved by the
+   * bytes that were actually pushed rather than by a mock's promise.
+   */
+  describe('MinioProvider (PHASE SEARCH-CORRESPONDENCE-4 bounded read)', () => {
+    const original = { ...process.env };
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      process.env.MINIO_BUCKET = 'aria-erp';
+      process.env.MINIO_ACCESS_KEY = 'test-access';
+      process.env.MINIO_SECRET_KEY = 'test-secret';
+      delete process.env.MINIO_PUBLIC_URL;
+    });
+
+    afterAll(() => {
+      process.env = { ...original };
+    });
+
+    /** A stream that emits the given chunks and then ends. */
+    const streamOf = (...chunks: Buffer[]) => {
+      const stream = new Readable({ read() {} });
+      setImmediate(() => {
+        for (const chunk of chunks) stream.push(chunk);
+        stream.push(null);
+      });
+      return stream;
+    };
+
+    it('returns the whole object when it fits inside the declared bound', async () => {
+      getObject.mockResolvedValueOnce(streamOf(Buffer.from('سلام '), Buffer.from('دنیا')));
+
+      const bytes = await new MinioProvider().readObject('correspondence/a/b/c.txt', {
+        maxBytes: 1024,
+      });
+
+      expect(bytes.toString('utf8')).toBe('سلام دنیا');
+      // The SAME sanitized key the write paths use, and the same bucket — no second addressing scheme.
+      expect(getObject).toHaveBeenCalledWith('aria-erp', 'correspondence/a/b/c.txt');
+    });
+
+    it('REFUSES an object larger than the declared bound, and stops reading it', async () => {
+      getObject.mockResolvedValueOnce(streamOf(Buffer.alloc(64, 0x61), Buffer.alloc(64, 0x61)));
+
+      await expect(
+        new MinioProvider().readObject('correspondence/a/b/big.txt', { maxBytes: 32 })
+      ).rejects.toBeInstanceOf(StorageObjectTooLargeError);
+    });
+
+    it('reports a MISSING object as such, because "gone" is a permanent state', async () => {
+      const missing = new Error('no such key') as Error & { code?: string };
+      missing.code = 'NoSuchKey';
+      const stream = new Readable({ read() {} });
+      getObject.mockResolvedValueOnce(stream);
+      setImmediate(() => stream.emit('error', missing));
+
+      await expect(
+        new MinioProvider().readObject('correspondence/a/b/gone.txt', { maxBytes: 1024 })
+      ).rejects.toBeInstanceOf(StorageObjectMissingError);
+    });
+
+    it('gives up after the declared budget instead of waiting for a stream that never ends', async () => {
+      getObject.mockResolvedValueOnce(new Readable({ read() {} }));
+
+      await expect(
+        new MinioProvider().readObject('correspondence/a/b/slow.txt', {
+          maxBytes: 1024,
+          timeoutMs: 5,
+        })
+      ).rejects.toBeInstanceOf(StorageReadTimeoutError);
+    });
+
+    it('refuses a key the write paths would also refuse: the read is not a way around sanitisation', async () => {
+      const provider = new MinioProvider();
+
+      await expect(provider.readObject('../etc/passwd')).rejects.toThrow(/traversal/);
+      expect(getObject).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { LetterStatus, Prisma } from '../../generated/correspondence-client';
 import { PermissionService } from '../../auth/rbac/services/permission.service';
 import { Permissions } from '../../auth/rbac/constants/permissions';
@@ -22,14 +22,32 @@ import {
 import { extractLetterBodyText, planLetterSearchChunks } from './letter-body-text';
 import { letterAttachmentSearchText } from './letter-attachment-name';
 import {
+  ATTACHMENT_CONTENT_READ_TIMEOUT_MS,
+  ATTACHMENT_CONTENT_SKIP_REASONS,
+  MAX_ATTACHMENT_CONTENT_BYTES,
+  attachmentContentEligibility,
+  extractAttachmentContent,
+  type AttachmentContentSkipReason,
+} from './attachment-text-extraction';
+import {
+  MAX_ATTACHMENT_CONTENT_CHUNKS,
   letterAttachmentPassageId,
   letterAttachmentPassageIds,
   letterChunkEntityId,
   letterChunkRemovalIds,
+  letterContentPassageId,
+  letterContentRemovalIds,
+  letterContentRemovalIdsFor,
   parseLetterPassageId,
 } from './letter-search-passages';
 import { CorrespondencePrismaService } from './database/correspondence-prisma.service';
 import { activeVisibleLetterWhere, type CorrScope } from './correspondence-visibility';
+import {
+  IStorageProvider,
+  StorageObjectMissingError,
+  StorageObjectTooLargeError,
+  StorageReadTimeoutError,
+} from '../../storage/i-storage.provider';
 
 /**
  * PHASE SEARCH-CORRESPONDENCE-1 delivered this source over METADATA only. PHASE
@@ -146,7 +164,23 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
     private readonly prisma: CorrespondencePrismaService,
     // The module's own permission resolution — the SAME service `CorrespondenceService.scope` asks, so
     // the search adapter and the HTTP path evaluate one authority set and cannot drift.
-    private readonly permissions: PermissionService
+    private readonly permissions: PermissionService,
+    /**
+     * PHASE SEARCH-CORRESPONDENCE-4: the approved storage abstraction, injected OPTIONALLY.
+     *
+     * OPTIONAL, NOT REQUIRED, AND THAT IS THE FAIL-CLOSED CHOICE RATHER THAN A CONVENIENCE. This adapter is
+     * composed by three different graphs — the module, the operator's backfill CLI and the E2E harness — and a
+     * process that has no storage bound must still BOOT, still register this source, still project metadata,
+     * body and file names, and simply contribute no content passages. Making the dependency required would
+     * turn "no object store in this process" into a boot failure of the entire correspondence module, which
+     * would be a far larger outage than the feature it protects.
+     *
+     * IT IS NEVER TOUCHED DURING A SEARCH. `authorize` reads rows and nothing else; bytes are read only by the
+     * projection, the backfill and the reconciliation paths, all of which are off the request path.
+     */
+    @Optional()
+    @Inject('IStorageProvider')
+    private readonly storage?: IStorageProvider
   ) {
     this.handle = port.register(this);
   }
@@ -222,9 +256,12 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
     // to the very letter the passage names — and the two facts are decided by two reads, in one round trip
     // each, so the second answer can never be inferred from the first. Deduplicated by attachment id, so ten
     // passages naming one file cost one row.
+    // PHASE SEARCH-CORRESPONDENCE-4: BOTH attachment families are fetched by the same statement — the file-name
+    // passage and the CONTENT window both need the authoritative row, for the same reason (the relation must
+    // still hold) and for one more (a content passage must still be eligible). A BODY passage needs neither.
     const attachments = await this.attachmentsByIds(
       asked.flatMap((entry) =>
-        entry.passage?.kind === 'ATTACHMENT' ? [entry.passage.attachmentId] : []
+        entry.passage && entry.passage.kind !== 'BODY' ? [entry.passage.attachmentId] : []
       )
     );
 
@@ -236,6 +273,41 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
 
       const row = byId.get(passage.letterId);
       if (!row) continue; // Gone, trashed, another tenant, or not visible to this actor any more.
+
+      // PHASE SEARCH-CORRESPONDENCE-4: a CONTENT passage is authorized by the SAME two facts as a file name —
+      // the parent letter above, and the relation still holding — plus the one fact that makes it a CONTENT
+      // passage at all: the attachment's content must still be ELIGIBLE, re-derived here from the row's own
+      // declared type and byte count, with no file read and no index consulted.
+      //
+      // WHY THAT THIRD CHECK IS NOT REDUNDANT. A content passage can outlive its own eligibility in exactly one
+      // way: somebody edits the row. No route in this module updates a `LetterAttachment`, which is why the
+      // re-derivation is cheap and decisive rather than a second guess — and why a row that HAS been changed
+      // behind the module's back cannot keep serving content the current contract no longer covers. The
+      // direction is fail-closed: ineligible means no entry, so the passage resolves to nothing.
+      if (passage.kind === 'CONTENT') {
+        const attachment = attachments.get(passage.attachmentId);
+        if (!attachment || attachment.letterId !== passage.letterId) continue;
+
+        const eligibility = attachmentContentEligibility({
+          mimeType: attachment.mimeType,
+          size: attachment.size,
+        });
+        if (!eligibility.eligible) continue;
+
+        // NO CONTENT-DERIVED SNIPPET, DELIBERATELY. The phrase that matched lives in `SearchDocument.searchText`,
+        // and this adapter must not treat the index as a source of truth: it holds no Core handle by design, and
+        // re-reading the bytes to reproduce the window would put an extraction on the query path. So the card
+        // carries the letter's OWN metadata — exactly what a metadata-only match carries — and never a fragment
+        // of the document, which is also what keeps raw extracted text out of every response.
+        entries.push({
+          entityId,
+          aggregateEntityId: row.id,
+          title: letterSearchTitle(row),
+          snippetFields: letterSearchMetadataSnippetFields(row),
+          timestamp: letterSearchTimestamp(row),
+        });
+        continue;
+      }
 
       if (passage.kind === 'ATTACHMENT') {
         const attachment = attachments.get(passage.attachmentId);
@@ -437,6 +509,13 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
         letterId,
         (attachments.get(letterId) ?? []).map((attachment) => attachment.id)
       ),
+      // PHASE SEARCH-CORRESPONDENCE-4: the content family of EVERY attachment of the letter, by the same
+      // "name the whole possible range" rule the body family uses. A trashed letter must leave nothing behind
+      // in ANY of its three families, not merely the two that existed when this method was written.
+      ...letterContentRemovalIdsFor(
+        letterId,
+        (attachments.get(letterId) ?? []).map((attachment) => attachment.id)
+      ),
     ]);
 
     const letters = await this.removeInBatches(ids);
@@ -465,7 +544,15 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
   ): Promise<void> {
     if (typeof letterId !== 'string' || letterId.length === 0) return;
 
-    const ids = letterAttachmentPassageIds(letterId, attachmentIds);
+    const ids = [
+      ...letterAttachmentPassageIds(letterId, attachmentIds),
+      // PHASE SEARCH-CORRESPONDENCE-4: the CONTENT family of the SAME attachment goes with the name. A
+      // detachment is the one event where both families lose their authority at once — the row is gone, so the
+      // name is no longer readable and the text no longer has an owner — and withdrawing only the name would
+      // leave the extracted text of a file the caller just deleted sitting in the shared index.
+      ...letterContentRemovalIdsFor(letterId, attachmentIds),
+    ];
+
     if (ids.length === 0) return;
 
     const submitted = await this.removeInBatches(ids);
@@ -499,8 +586,38 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
    * mint a row no caller could ever reach.
    */
   async backfill(
-    options: { tenantId?: string; batchSize?: number; maxLetters?: number; dryRun?: boolean } = {}
-  ): Promise<{ letters: number; passages: number; completed: boolean }> {
+    options: {
+      tenantId?: string;
+      batchSize?: number;
+      maxLetters?: number;
+      dryRun?: boolean;
+      /**
+       * PHASE SEARCH-CORRESPONDENCE-4: whether the CONTENT family is included in this run. Default `true`.
+       *
+       * `false` restores exactly the behaviour this command had before the content family existed — metadata,
+       * body and file names only, no file read at all. It exists for the one operational case that has no
+       * substitute: an operator repairing a body/filename divergence on a cluster whose object store is not
+       * reachable from where the command runs, who must still be able to rebuild the other two families.
+       */
+      extractContent?: boolean;
+    } = {}
+  ): Promise<{
+    letters: number;
+    passages: number;
+    /** Attachments whose text became searchable in this run. */
+    contentIndexed: number;
+    /** Attachments that contributed no text, for a sanitized reason. */
+    contentSkipped: number;
+    /**
+     * DRY RUN ONLY: eligible attachments counted from their own metadata, with NO file read.
+     *
+     * Reported separately from `contentIndexed` because it answers a different question — "how many files
+     * WOULD be read" rather than "how many passages were written" — and because conflating them would make a
+     * dry run look like it had measured something it deliberately did not touch.
+     */
+    contentEligible: number;
+    completed: boolean;
+  }> {
     const batchSize = Math.min(
       Math.max(Math.trunc(options.batchSize ?? 50), 1),
       MAX_SEARCH_PROJECTION_BATCH
@@ -508,6 +625,9 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
 
     let letters = 0;
     let passages = 0;
+    let contentIndexed = 0;
+    let contentSkipped = 0;
+    let contentEligible = 0;
     let cursor: string | undefined;
     let completed = false;
 
@@ -536,10 +656,12 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
         break;
       }
 
-      // A DRY RUN COUNTS WHAT WOULD BE WRITTEN AND WRITES NOTHING: the first question an operator asks is
-      // "how much work is this", and answering it must not cost a provider call. The count is derived from the
-      // SAME mapper the real run uses, so it counts BODY and ATTACHMENT passages both — a dry run that
-      // under-reported the attachment side would understate exactly the work this phase added.
+      // A DRY RUN COUNTS WHAT WOULD BE WRITTEN AND WRITES NOTHING, AND READS NO FILE: the first question an
+      // operator asks is "how much work is this", and answering it must not cost a provider call OR a storage
+      // round trip per attachment. What it CAN say from metadata alone is how many attachments are eligible to
+      // be read (`contentEligible`), which is the number that predicts the run's cost; the passage count for
+      // the content family is genuinely unknown until the files are read, and the report says so rather than
+      // inventing an estimate and calling it a measurement.
       if (options.dryRun) {
         let attachments = new Map<string, LetterAttachmentSearchRow[]>();
         try {
@@ -552,13 +674,29 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
           );
         }
 
-        passages += rows.reduce(
-          (total, row) =>
-            total + letterSearchProjections(row, attachments.get(row.id) ?? []).length,
-          0
-        );
+        for (const row of rows) {
+          const own = attachments.get(row.id) ?? [];
+
+          passages += letterSearchProjections(row, own).length;
+
+          if (options.extractContent === false) continue;
+
+          // ONE PROVISIONAL PASSAGE PER ELIGIBLE ATTACHMENT, so the total is a LOWER BOUND an operator can
+          // plan with — a file with text contributes at least one passage, and a file without contributes none.
+          contentEligible += own.filter(
+            (attachment) =>
+              attachmentContentEligibility({
+                mimeType: attachment.mimeType,
+                size: attachment.size,
+              }).eligible
+          ).length;
+        }
       } else {
-        passages += await this.projectRows(rows);
+        const outcome = await this.projectRows(rows, { extractContent: options.extractContent });
+
+        passages += outcome.passages;
+        contentIndexed += outcome.contentIndexed;
+        contentSkipped += outcome.contentSkipped;
       }
 
       letters += rows.length;
@@ -573,10 +711,19 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
     this.logger.log(
       `Letter search backfill ${options.dryRun ? 'would project' : 'projected'} ` +
         `${passages} passage(s) for ${letters} letter(s)` +
+        `${options.dryRun ? `; ${contentEligible} attachment(s) eligible for content extraction` : ''}` +
+        `${options.dryRun ? '' : `; ${contentIndexed} file(s) content-indexed, ${contentSkipped} not`}` +
         `${completed ? '' : ' (bounded run, more letters remain)'}`
     );
 
-    return { letters, passages, completed };
+    return {
+      letters,
+      passages,
+      contentIndexed,
+      contentSkipped,
+      contentEligible,
+      completed,
+    };
   }
 
   /**
@@ -655,6 +802,167 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
     return byId;
   }
 
+  /* =======================================================================================================
+   * PHASE SEARCH-CORRESPONDENCE-4: THE ONLY PLACE THIS ADAPTER READS BYTES
+   *
+   * EVERYTHING BELOW IS OFF THE REQUEST PATH. `authorize` never calls it — a search must never become an
+   * extraction — and the only callers are the lifecycle projection, the operator's backfill and the read-only
+   * reconciliation script. That is the whole reason this feature could be added to an adapter whose job is to
+   * answer a permission question in one statement.
+   * ===================================================================================================== */
+
+  /**
+   * The EXTRACTION read of the attachment side: one statement per batch, `storageKey` included.
+   *
+   * SEPARATE FROM `attachmentsForLetters` ON PURPOSE. That method feeds the projection and the authorization
+   * answer, and this phase's own rule is that the object path must not travel on a row those paths can see. Two
+   * reads, two allowlists, and the expensive one is only reached by code that is about to read a file.
+   */
+  private async attachmentContentRowsFor(
+    letterIds: readonly string[]
+  ): Promise<LetterAttachmentContentRow[]> {
+    const unique = [
+      ...new Set(letterIds.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+    ];
+    const rows: LetterAttachmentContentRow[] = [];
+    if (unique.length === 0) return rows;
+
+    for (let at = 0; at < unique.length; at += MAX_SEARCH_PROJECTION_BATCH) {
+      const slice = unique.slice(at, at + MAX_SEARCH_PROJECTION_BATCH);
+
+      rows.push(
+        ...(await this.prisma.letterAttachment.findMany({
+          where: { letterId: { in: slice } },
+          select: LETTER_ATTACHMENT_CONTENT_SELECT,
+          // Ordered by id, for the same reason the name family is: a tie in `createdAt` would otherwise make
+          // the order (and therefore the log lines) non-deterministic. Identity never depends on the order.
+          orderBy: { id: 'asc' },
+        }))
+      );
+    }
+
+    return rows;
+  }
+
+  /**
+   * Reads and extracts the content of every eligible attachment of these letters, SEQUENTIALLY AND BOUNDED.
+   *
+   * WHY SEQUENTIAL. Every read is a network round trip to the object store and every extraction is a
+   * synchronous decode of up to `MAX_ATTACHMENT_CONTENT_BYTES`; running them in parallel would multiply the
+   * memory one letter can make this process hold by its number of attachments. One at a time caps that at one
+   * buffer, which is the bound the phase's resource section asks for.
+   *
+   * WHY A FAILURE NEVER THROWS. The caller is either a committed business write (an upload, a send, a restore)
+   * or a bulk operator run. In both cases a storage outage must not fail the write — and must not silently
+   * DELETE a projection that is still valid either, which is why a transient failure returns `prune: false`.
+   * The divergence that leaves behind is exactly what `search:reconcile:correspondence` reports.
+   *
+   * WHY THE ELIGIBILITY CHECK COMES FIRST. It costs one comparison and saves a storage round trip for every
+   * PDF, image or archive a letter carries, and those are the majority of real attachments.
+   */
+  private async extractContents(
+    rows: readonly LetterSearchRow[]
+  ): Promise<Map<string, LetterAttachmentContentState>> {
+    const states = new Map<string, LetterAttachmentContentState>();
+
+    // NO STORAGE BOUND IN THIS PROCESS: nothing is extracted and nothing is pruned — the same fail-closed
+    // shape as a transient failure, because this adapter cannot tell whether a projection it cannot refresh
+    // is still correct.
+    if (!this.storage || rows.length === 0) return states;
+
+    let attachments: LetterAttachmentContentRow[] = [];
+    try {
+      attachments = await this.attachmentContentRowsFor(rows.map((row) => row.id));
+    } catch (error) {
+      this.logger.error(
+        `Attachment content not extracted for ${rows.length} letter(s): ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`
+      );
+      return states;
+    }
+
+    for (const attachment of attachments) {
+      const eligibility = attachmentContentEligibility({
+        mimeType: attachment.mimeType,
+        size: attachment.size,
+      });
+
+      states.set(
+        attachment.id,
+        eligibility.eligible
+          ? await this.extractOne(attachment)
+          : { passages: [], prune: true, reason: eligibility.reason }
+      );
+    }
+
+    const states_ = [...states.values()];
+    const indexed = states_.filter((state) => state.passages.length > 0).length;
+    const skipped = states_.length - indexed;
+
+    if (skipped > 0) {
+      // SANITIZED COUNTS ONLY. No filename, no attachment id, no storage key and — above all — no extracted
+      // text: an operator learns how much of the corpus is content-searchable, and nothing about what is in it.
+      const reasons = [...new Set(states_.map((state) => state.reason).filter(Boolean))].join(', ');
+      this.logger.log(
+        `Attachment content: ${indexed} file(s) indexed, ${skipped} not extracted (${reasons})`
+      );
+    }
+
+    return states;
+  }
+
+  /**
+   * One attachment: read, extract, window, classify. NEVER THROWS — every failure becomes a state.
+   *
+   * THE FOUR OUTCOMES IT CAN PRODUCE, and what each authorizes the projection to do:
+   *
+   *   windows            — project them, then prune the range from `windows.length` on;
+   *   a DEFINITIVE miss  — withdraw the whole range (nothing valid can be there);
+   *   a TRANSIENT miss   — leave the existing projection untouched (never destroy a valid one on a hiccup);
+   *   a MISSING object   — withdraw the whole range, because the file the passages describe is no longer
+   *                        accessible and §9.4 is explicit that stale content must then go immediately.
+   */
+  private async extractOne(
+    attachment: LetterAttachmentContentRow
+  ): Promise<LetterAttachmentContentState> {
+    try {
+      const bytes = await this.storage!.readObject(attachment.storageKey, {
+        maxBytes: MAX_ATTACHMENT_CONTENT_BYTES,
+        timeoutMs: ATTACHMENT_CONTENT_READ_TIMEOUT_MS,
+      });
+
+      const extraction = extractAttachmentContent({ mimeType: attachment.mimeType, bytes });
+
+      if (!extraction.extracted) {
+        return {
+          passages: [],
+          prune: isDefinitiveExtractionFailure(extraction.reason),
+          reason: extraction.reason,
+        };
+      }
+
+      const windows = planLetterSearchChunks(extraction.text);
+
+      // THE PASSAGE CEILING, ENFORCED ON THE REAL WINDOW COUNT and not on the character count alone: the
+      // planner fills each window towards the field bound but can produce more windows than `chars / bound`
+      // when a document is a run of near-bound lines. Exceeding it is a REFUSAL, never a truncation.
+      if (windows.length > MAX_ATTACHMENT_CONTENT_CHUNKS) {
+        return {
+          passages: [],
+          prune: true,
+          reason: ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded,
+        };
+      }
+
+      return { passages: windows, prune: true };
+    } catch (error) {
+      const failure = classifyStorageFailure(error);
+
+      return { passages: [], prune: failure.definitive, reason: failure.reason };
+    }
+  }
+
   /**
    * Removes a list of passage ids in platform-sized batches. Returns how many ids were submitted.
    *
@@ -706,8 +1014,11 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
    * Returns the number of passages submitted, so the backfill can report what it actually did rather than
    * what it hoped to do.
    */
-  private async projectRows(rows: readonly LetterSearchRow[]): Promise<number> {
-    if (rows.length === 0) return 0;
+  private async projectRows(
+    rows: readonly LetterSearchRow[],
+    options: { extractContent?: boolean } = {}
+  ): Promise<LetterSearchProjectionOutcome> {
+    if (rows.length === 0) return { passages: 0, contentIndexed: 0, contentSkipped: 0 };
 
     // ONE READ OF THE ATTACHMENT SIDE FOR THE WHOLE LETTER BATCH, and a failure here does NOT lose the body
     // projection: the module's rule is that the index is a derivation of the letter, so if the attachments
@@ -725,8 +1036,15 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
       );
     }
 
+    // THE EXTRACTION PASS — the one thing in this method that touches the object store. It runs AFTER the
+    // authoritative rows are in memory and BEFORE anything is written, so what it projects is a description of
+    // the files as they are now; a file that changes mid-flight is caught by the next refresh, never by a
+    // half-applied batch. `extractContents` never throws: a storage outage yields states that prune nothing.
+    const contents =
+      options.extractContent === false ? NO_CONTENT_STATES : await this.extractContents(rows);
+
     const records = rows.flatMap((row) =>
-      letterSearchProjections(row, attachments.get(row.id) ?? [])
+      letterSearchProjections(row, attachments.get(row.id) ?? [], contents)
     );
     let failed = false;
 
@@ -760,20 +1078,43 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
     }
 
     if (!failed) {
-      // ONLY THE BODY RANGE IS PRUNED, AND ONLY THE BODY COUNT NAMES ITS TAIL. An attachment passage id
-      // contains the ATTACHMENT's id, so a stale one cannot be named from the letter at all — the attachment
-      // row that carried that id is exactly what is gone. Withdrawing those is the DETACH hook's job (it held
-      // the id), and anything the hook missed is DETECTED by `reconcile-correspondence-letter-search.ts`
-      // rather than guessed at here. Pruning by prefix would be the tempting shortcut and it is the wrong one:
-      // it would delete live passages belonging to another family in the same namespace.
-      const stale = rows.flatMap((row) =>
-        letterChunkRemovalIds(row.id).slice(letterBodyProjectionCount(row))
-      );
+      // PRUNE AFTER PROJECT, AND ONLY THE TAILS THAT ARE ACTUALLY NAMEABLE.
+      //
+      // BODY: the range is positional, so the tail past the current body count is nameable from the letter
+      // alone.
+      //
+      // CONTENT (PHASE SEARCH-CORRESPONDENCE-4): the range is positional TOO — `#c<attachment>_<index>` — and
+      // the ceiling is a constant, so the tail past the windows just written is nameable as well. Two rules
+      // apply, and they are the opposite of each other on purpose: a DEFINITIVE outcome (`prune: true`, no
+      // passages — an unsupported type, a binary payload, an object that is gone) withdraws the whole range,
+      // while a TRANSIENT one (`prune: false`) withdraws nothing at all, because an object store that blinked
+      // is not evidence that a file stopped having text.
+      //
+      // THE NAME FAMILY IS STILL NOT PRUNED HERE, for the reason it never was: the file name's passage id
+      // contains the ATTACHMENT's id, so a stale one cannot be named once its row is gone — the detach hook
+      // held the id and withdraws it, and anything the hook missed is DETECTED by
+      // `reconcile-correspondence-letter-search.ts` rather than guessed at. Pruning by prefix would be the
+      // tempting shortcut and it is the wrong one: it would delete live passages of another family.
+      const stale = rows.flatMap((row) => [
+        ...letterChunkRemovalIds(row.id).slice(letterBodyProjectionCount(row)),
+        ...(attachments.get(row.id) ?? []).flatMap((attachment) => {
+          const state = contents.get(attachment.id);
+          if (!state || !state.prune) return [];
+
+          return letterContentRemovalIds(row.id, attachment.id).slice(state.passages.length);
+        }),
+      ]);
 
       if (stale.length > 0) await this.removeInBatches(stale);
     }
 
-    return records.length;
+    const projectedContents = [...contents.values()];
+
+    return {
+      passages: records.length,
+      contentIndexed: projectedContents.filter((state) => state.passages.length > 0).length,
+      contentSkipped: projectedContents.filter((state) => state.passages.length === 0).length,
+    };
   }
 }
 
@@ -847,8 +1188,12 @@ export function letterBodyProjectionCount(row: LetterSearchRow): number {
  */
 export function letterSearchProjections(
   row: LetterSearchRow,
-  attachments: readonly LetterAttachmentSearchRow[] = []
+  attachments: readonly LetterAttachmentSearchRow[] = [],
+  contents?: ReadonlyMap<string, LetterAttachmentContentState>
 ): SearchProjectionRecord[] {
+  // Resolved inside the body rather than as a default parameter, so the shared empty map is read at CALL time
+  // and not while the module is still initializing.
+  const contentStates = contents ?? NO_CONTENT_STATES;
   const passages = letterBodyPassages(row);
 
   const metadata = [
@@ -900,7 +1245,75 @@ export function letterSearchProjections(
     ];
   });
 
-  return [...bodyRecords, ...attachmentRecords];
+  // THE THIRD FAMILY: the extracted TEXT of an attachment, one passage per window.
+  //
+  // THE TEXT ALONE, exactly as a file-name passage carries the name alone: repeating the letter's subject or
+  // the attachment's name into a content passage would make the letter answerable — through the CONTENT of a
+  // file — by a query about its subject, and would multiply one phrase's weight by the number of windows it
+  // happens to span.
+  //
+  // A STATE WITH NO PASSAGES MINTS NOTHING, and that is what makes "supported but unreadable" (binary,
+  // undecodable, over a limit, empty) a first-class outcome rather than a blank row: no passage exists, so no
+  // lexical and no semantic arm can ever retrieve this file's text — while its NAME passage keeps working.
+  const contentRecords: SearchProjectionRecord[] = attachments.flatMap((attachment) => {
+    const state = contentStates.get(attachment.id);
+    if (!state || state.passages.length === 0) return [];
+
+    return state.passages.map((passage, index) => ({
+      entityId: letterContentPassageId(row.id, attachment.id, index),
+      tenantId: row.tenantId,
+      searchContent: [passage],
+      // The letter's version, for the same reason the other two families use it: the attachment row is
+      // immutable, and a projection that claimed a version the letter never had would make `sourceUpdatedAt`
+      // a lie the platform's staleness checks would then believe.
+      sourceUpdatedAt: row.updatedAt,
+    }));
+  });
+
+  return [...bodyRecords, ...attachmentRecords, ...contentRecords];
+}
+
+/**
+ * What ONE extraction attempt concluded for ONE attachment, as the projection needs it.
+ *
+ * THREE FIELDS RATHER THAN A `string[]`, because the projection has to distinguish two failures that look
+ * alike and must be handled OPPOSITELY:
+ *
+ *   `passages` non-empty        — project them, then prune the range from `passages.length` on;
+ *   `passages` empty, `prune`   — the file DEFINITIVELY has no indexable content (unsupported, binary,
+ *                                 encrypted, over a limit, empty): withdraw whatever the range holds, because
+ *                                 nothing valid can be there;
+ *   `passages` empty, no `prune` — a TRANSIENT failure (storage unreachable, read timed out, an internal
+ *                                 error): leave the existing projection exactly as it is. Removing a valid
+ *                                 projection because an object store hiccuped is the one outcome §9.4 forbids,
+ *                                 and the divergence it leaves behind is what reconciliation reports.
+ */
+export interface LetterAttachmentContentState {
+  /** The windows to project, in order. Empty when nothing was extracted. */
+  readonly passages: readonly string[];
+  /** Whether the range must be pruned from `passages.length` on. Always true for a DEFINITIVE outcome. */
+  readonly prune: boolean;
+  /** Why nothing was extracted — present exactly when `passages` is empty. Never carries content. */
+  readonly reason?: AttachmentContentSkipReason;
+}
+
+/** The empty state map, as a shared frozen value so the default parameter allocates nothing per call. */
+const NO_CONTENT_STATES: ReadonlyMap<string, LetterAttachmentContentState> = new Map();
+
+/**
+ * What ONE projection pass did, counted so an operator can see it without reading a log.
+ *
+ * `contentIndexed` and `contentSkipped` count ATTACHMENTS, not passages: "how many files became
+ * content-searchable" is the question the backfill's dry run has to answer before anyone runs it, and a passage
+ * count would answer a different one.
+ */
+export interface LetterSearchProjectionOutcome {
+  /** Projection records submitted — metadata, body, file-name and content passages together. */
+  readonly passages: number;
+  /** Attachments that produced at least one content passage. */
+  readonly contentIndexed: number;
+  /** Attachments that produced none, for a reason the caller reports but never prints content for. */
+  readonly contentSkipped: number;
 }
 
 /**
@@ -955,6 +1368,28 @@ export function letterSearchSnippetFields(row: LetterSearchRow, chunkIndex = 0):
   }
 
   return passage === undefined ? [status, category, number] : [passage];
+}
+
+/**
+ * The snippet fields for a CONTENT-derived match: the letter's OWN metadata, and nothing from the document.
+ *
+ * WHY THIS EXISTS AT ALL, GIVEN THE PHASE ALLOWS A CONTENT SNIPPET. It allows one only when the platform can
+ * produce it SAFELY — and here it cannot, for two independent reasons this adapter refuses to paper over:
+ * reproducing the matched window would mean reading the attachment's bytes during a search (an extraction on
+ * the query path, exactly what §5 forbids), or reading `SearchDocument.searchText` back (an adapter with a
+ * Core handle and a result built from the index, which is the shape of an authorization bug). Neither is
+ * acceptable, so a content match returns the same three bounded fields a metadata match returns: the user
+ * sees WHICH letter matched, opens it, and reads the attachment under the download route's own authorization.
+ *
+ * THE ALTERNATIVE — omitting `snippetFields` entirely — is worse: the platform builds the card from these
+ * fields and a result with none of them renders as a bare title.
+ */
+export function letterSearchMetadataSnippetFields(row: LetterSearchRow): readonly string[] {
+  return [
+    letterSearchStatusLabel(row.status).slice(0, MAX_SEARCH_SNIPPET_FIELD_LENGTH),
+    (row.category ?? '').slice(0, MAX_SEARCH_SNIPPET_FIELD_LENGTH),
+    (row.letterNumber ?? '').slice(0, MAX_SEARCH_SNIPPET_FIELD_LENGTH),
+  ];
 }
 
 /**
@@ -1062,29 +1497,71 @@ const LETTER_SEARCH_SELECT = {
 export type LetterSearchRow = Prisma.LetterGetPayload<{ select: typeof LETTER_SEARCH_SELECT }>;
 
 /**
- * THE ATTACHMENT PROJECTION ALLOWLIST, IN ONE `select` — and it is THREE COLUMNS WIDE ON PURPOSE.
+ * THE ATTACHMENT PROJECTION ALLOWLIST, IN ONE `select` — three columns the projection may INDEX plus two it
+ * may only REASON WITH, and each one justified.
  *
  *   id       — the stable passage identity, never indexed as text and never returned: it is the selector of
  *              the passage id, so `parseLetterPassageId` can map a passage back to the authoritative row.
  *   letterId — the RELATION, and the only thing that proves this attachment belongs to the letter a passage
  *              claims. Without it an attachment could be pinned onto a letter it was never attached to.
- *   fileName — the display name, and the ONLY searchable value this phase contributes.
+ *   fileName — the display name, and the only searchable value the FILE-NAME family contributes.
+ *   mimeType, size — PHASE SEARCH-CORRESPONDENCE-4. Not searchable, never returned, and read for exactly one
+ *              question: is this attachment's CONTENT still eligible (see `attachmentContentEligibility`)? That
+ *              question is asked during authorization, on every search, where reading a file is forbidden, so
+ *              it has to be answerable from columns. Declared type and byte count are the two columns that
+ *              decide it, and neither changes for a row once it is written.
  *
- * WHAT IS MISSING IS THE POINT. `storageKey` (the object path — a server secret), `uploadedBy` (an identity
- * that must never decide access), `mimeType` and `size` (not indexed, and not needed to index a name) and
- * `createdAt` are all absent, so a future edit to the mapper CANNOT put them in the index: it has no value to
- * put there. The same "not even selected" property phase 1 used for the letter body, applied to the one new
- * relation this phase reads.
+ * WHAT IS MISSING IS THE POINT. `storageKey` (the object path — a server secret, and the reason the extraction
+ * path has its OWN allowlist below), `uploadedBy` (an identity that must never decide access), and `createdAt`
+ * are all absent, so a future edit to the mapper CANNOT put them in the index: it has no value to put there.
+ * The same "not even selected" property phase 1 used for the letter body, applied to the one relation this
+ * adapter reads.
  */
 const LETTER_ATTACHMENT_SEARCH_SELECT = {
   id: true,
   letterId: true,
   fileName: true,
+  // PHASE SEARCH-CORRESPONDENCE-4 adds these TWO, and for a reason that is not about indexing: they are what
+  // "is this attachment's content still eligible" is decided from, and that question is asked at AUTHORIZATION
+  // time on every search, where reading a file is forbidden. They are never mapped into searchable text —
+  // `letterSearchProjections` reads `fileName` and nothing else from this row — and no byte of any file is
+  // reachable through them.
+  mimeType: true,
+  size: true,
 } satisfies Prisma.LetterAttachmentSelect;
 
 /** The authoritative attachment row shape this adapter is allowed to see. */
 export type LetterAttachmentSearchRow = Prisma.LetterAttachmentGetPayload<{
   select: typeof LETTER_ATTACHMENT_SEARCH_SELECT;
+}>;
+
+/**
+ * THE EXTRACTION ALLOWLIST — the ONLY `select` in this adapter that names `storageKey`, and it is used by the
+ * extraction path alone.
+ *
+ * WHY IT IS SEPARATE FROM `LETTER_ATTACHMENT_SEARCH_SELECT` INSTEAD OF A WIDER VERSION OF IT. The object path
+ * is the one value in this relation that is a server secret: it is what `getUrl` signs and what the module's
+ * own download route never returns. A row shape that carried it would be a row shape that could carry it into
+ * a projection, a snippet or a log line, and the guarantee this phase must keep is stronger than "the mapper
+ * does not currently read it" — it is "the mapper has nothing to read". So the extraction path reads its own
+ * row, hands the key straight to `IStorageProvider.readObject`, and the object NEVER travels on the row the
+ * projections and the authorization answer are built from.
+ *
+ * The remaining columns are exactly the contract `extractAttachmentContent` needs: the declared type (an input
+ * to eligibility, never a conclusion) and the bytes' own length, checked against the object rather than
+ * trusted from the column.
+ */
+const LETTER_ATTACHMENT_CONTENT_SELECT = {
+  id: true,
+  letterId: true,
+  mimeType: true,
+  size: true,
+  storageKey: true,
+} satisfies Prisma.LetterAttachmentSelect;
+
+/** The authoritative attachment row shape the EXTRACTION path is allowed to see, and no other path is. */
+export type LetterAttachmentContentRow = Prisma.LetterAttachmentGetPayload<{
+  select: typeof LETTER_ATTACHMENT_CONTENT_SELECT;
 }>;
 
 /**
@@ -1105,4 +1582,70 @@ const LETTER_STATUS_SEARCH_LABELS: Record<LetterStatus, string> = {
 /** The display term for one status. Total, because the record above is total. */
 export function letterSearchStatusLabel(status: LetterStatus): string {
   return LETTER_STATUS_SEARCH_LABELS[status];
+}
+/* ---------------------------------------------------------------------------------------------------------
+ * THE TWO OUTCOME CLASSIFIERS (PHASE SEARCH-CORRESPONDENCE-4)
+ *
+ * Both are module-level pure functions rather than private methods, because both answer a question about a
+ * VALUE rather than about this adapter's state — and because a unit test can then pin the classification
+ * without constructing a service, a port, a database or a storage provider.
+ * ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * Reasons why a file DEFINITIVELY has no indexable content — so whatever is in the index for it must go.
+ *
+ * The complement of this set is the TRANSIENT set, and the split is the whole point: `storage_unavailable`, a
+ * read timeout and an internal error say nothing about the file, so a projection built from it earlier is
+ * still the best evidence available and must survive. Everything in this set says the FILE ITSELF is not
+ * content-searchable, which means a passage claiming otherwise is stale and wrong.
+ */
+const DEFINITIVE_EXTRACTION_FAILURES: ReadonlySet<AttachmentContentSkipReason> =
+  new Set<AttachmentContentSkipReason>([
+    ATTACHMENT_CONTENT_SKIP_REASONS.unsupported_format,
+    ATTACHMENT_CONTENT_SKIP_REASONS.invalid_signature,
+    ATTACHMENT_CONTENT_SKIP_REASONS.mime_mismatch,
+    ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded,
+    ATTACHMENT_CONTENT_SKIP_REASONS.passage_limit_exceeded,
+    ATTACHMENT_CONTENT_SKIP_REASONS.malformed_document,
+    ATTACHMENT_CONTENT_SKIP_REASONS.encrypted_or_password_protected,
+    ATTACHMENT_CONTENT_SKIP_REASONS.empty_document,
+  ]);
+
+/** True when the file itself cannot be content-searchable, so its passage range must be withdrawn. */
+export function isDefinitiveExtractionFailure(reason: AttachmentContentSkipReason): boolean {
+  return DEFINITIVE_EXTRACTION_FAILURES.has(reason);
+}
+
+/**
+ * A failed storage read, as the extraction vocabulary sees it — and as a decision about the projection.
+ *
+ * THE THREE CONTRACT ERRORS ARE DISTINGUISHED BECAUSE THEY MEAN DIFFERENT THINGS FOR WHAT IS ALREADY INDEXED:
+ *
+ *   * MISSING — the object is gone. The content it described is no longer accessible, so §9.4 requires the
+ *     old passages to go immediately: `definitive: true`.
+ *   * TOO LARGE — the object is bigger than this phase will ever read, which is a property of the file, not of
+ *     this moment: also `definitive: true`.
+ *   * TIMEOUT — says nothing about the file: `definitive: false`, and the existing projection is kept.
+ *
+ * ANY OTHER ERROR IS INFRASTRUCTURE and is treated as transient for that reason. What it must never be is a
+ * reason to grant anything: no path here produces a passage, so a storage failure can only ever remove
+ * discoverability, never create it.
+ */
+export function classifyStorageFailure(error: unknown): {
+  readonly reason: AttachmentContentSkipReason;
+  readonly definitive: boolean;
+} {
+  if (error instanceof StorageObjectMissingError) {
+    return { reason: ATTACHMENT_CONTENT_SKIP_REASONS.storage_unavailable, definitive: true };
+  }
+
+  if (error instanceof StorageObjectTooLargeError) {
+    return { reason: ATTACHMENT_CONTENT_SKIP_REASONS.size_limit_exceeded, definitive: true };
+  }
+
+  if (error instanceof StorageReadTimeoutError) {
+    return { reason: ATTACHMENT_CONTENT_SKIP_REASONS.parser_timeout, definitive: false };
+  }
+
+  return { reason: ATTACHMENT_CONTENT_SKIP_REASONS.storage_unavailable, definitive: false };
 }
