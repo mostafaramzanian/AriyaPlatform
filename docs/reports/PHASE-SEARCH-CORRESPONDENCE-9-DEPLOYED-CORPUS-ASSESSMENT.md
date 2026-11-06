@@ -518,7 +518,7 @@ Local-only evidence artifacts (kept outside the repository, never committed, con
 | --- | --- |
 | Branch | `ui-redesign` |
 | Starting HEAD | `a51229116893eb1593485c88ef7d305f3a82e697` (`docs(correspondence): record the phase-8A commit hash`) |
-| Ending HEAD | `86056a4` (this report) on top of `a512291` |
+| Ending HEAD | two report-only commits on top of `a512291`: `86056a4` (this report) and `e25c494` (its hash record), plus the final provenance commit that carries this line — `git log -1` is authoritative for the closing HEAD |
 | Files changed by this phase | **only** `docs/reports/PHASE-SEARCH-CORRESPONDENCE-9-DEPLOYED-CORPUS-ASSESSMENT.md` |
 | Pre-existing dirty work | **preserved untouched** — the worktree carried 948 pre-existing modified/untracked paths before this phase and carries the same set afterwards; nothing of it was staged, reverted, reformatted or cleaned |
 | Staging discipline | the report was staged by exact path only (`git add -- <report>`), after verifying the staged set was exactly one file; no `git add .`, no `git add -A` |
