@@ -376,3 +376,47 @@ node ../../node_modules/prettier/bin/prettier.cjs --check src/modules/correspond
   drift across the rest of the repository.
 * This report deliberately quotes **no commit hash** — it is part of the commit it would describe. Read
   it with `git log --oneline -1`.
+
+## 15. Addendum — the schema prerequisite this closeout discovered
+
+The registration commit above makes `correspondence.letter` a real provider of the production graph. It
+does **not**, on its own, make a clean checkout build — and that gap predates this phase.
+
+**What was found (measured from the committed bytes, not assumed):**
+
+```
+schema    : Letter.deletedAt present?            false
+visibility: filters deletedAt: null?             true
+visibility: uses activeVisibleLetterWhere?       true
+adapter   : authorizes through it?               true
+```
+
+`correspondence-visibility.ts` — committed by `aa9e9f6` — returns
+`{ AND: [visibleLetterWhere(scope), { deletedAt: null }] }` typed as `Prisma.LetterWhereInput`, and
+`letter-search-source.service.ts` authorizes every candidate through it. That type is produced by
+`prisma:generate` from `prisma/correspondence/schema.prisma`, and the committed schema has no
+`Letter.deletedAt`. A clean `npm run build` (whose `prebuild` deletes `src/generated` and regenerates it)
+therefore cannot typecheck the committed visibility module. The column existed only in the working tree,
+via an untracked migration — which is why every passing test in the previous phase was passing in an
+environment the commit could not reproduce.
+
+**What the second commit of this closeout adds**, and nothing more:
+
+| File | Change |
+| --- | --- |
+| `apps/api/prisma/correspondence/schema.prisma` | **+3 lines**: the `Letter.deletedAt` field only. The same working-tree diff also changes `Letter.signatureId` from `@unique` to reusable and `LetterSignature.letter` to `letters Letter[]` — that is the **Signature** phase, and it is deliberately **not** staged. |
+| `apps/api/prisma/correspondence/migrations/20261103090000_letter_deleted_at/migration.sql` | `ALTER TABLE "Letter" ADD COLUMN "deletedAt" TIMESTAMP(3);` — additive, nullable, backward compatible. |
+
+**Why a migration was unavoidable here.** §11 of the brief allows one only when a concrete integration
+requirement proves it. This is that case: the committed, already-merged Search authorization **reads**
+this column. Without it the source cannot compile, so the deliverable "the committed application
+registers and discovers `correspondence.letter`" would be true only of a developer's working tree — the
+exact claim this phase exists to reject.
+
+**What this does *not* ship.** The column is inert at this commit: no code writes it. The Trash
+behaviour — soft delete in `deleteDraft`, the `TrashItem` card, the compensation path, the restore
+handler — remains uncommitted with the rest of that feature, and `deleteDraft` still performs its
+hard delete. So the schema change is a prerequisite, not a behaviour change.
+
+**Deployment note.** The migration is additive and safe to apply on its own; nothing reads or writes the
+column until the Trash phase lands, and no backfill is needed.

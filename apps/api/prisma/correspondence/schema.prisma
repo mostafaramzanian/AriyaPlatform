@@ -213,6 +213,9 @@ model Letter {
   sentAt      DateTime?
   cancelledAt DateTime?
 
+  /// Phase 4: soft delete — DRAFTs only, moved to the centralized Trash.
+  deletedAt   DateTime?
+
   /// Scheduled-send bookkeeping (Phase 50-MOD-CORR, defects D8/D10). The dispatcher
   /// claims a due letter BEFORE sending it; these three columns are what make the
   /// retry bounded, observable and diagnosable instead of an infinite silent loop:
