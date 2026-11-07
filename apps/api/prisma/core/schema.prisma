@@ -1716,6 +1716,98 @@ model SearchDocument {
 }
 
 // ============================================================================
+// Phase SEARCH-15: the search-index TRANSACTIONAL OUTBOX.
+//
+// THE PROBLEM IT SOLVES. Before this table, `SearchDocument` was refreshed only
+// by an explicit `rebuildAll(...)` — so a ticket replied to, a survey published,
+// a message sent or a user renamed stayed stale in search until somebody
+// remembered to rebuild. Freshness was a manual ritual, and every write path of
+// the eight platform sources had NO hook into the index at all.
+//
+// THE CONTRACT (approved scope, Option C):
+//   1. TRANSACTIONAL. The enqueue row is written in the SAME business
+//      transaction as the mutation (`SearchIndexOutboxService.enqueue(tx, ...)`)
+//      — either both commit or neither does, so the index can never learn about
+//      a mutation that rolled back, and never miss one that committed.
+//   2. RELAYED. `SearchIndexOutboxRelayService` (SearchModule) drains pending
+//      rows on a short interval (2s — the <10s freshness target), re-reading the
+//      business row at APPLY time and projecting it through the SAME
+//      `SearchIndexerService`/`SearchDocumentWriter` path a rebuild uses.
+//      Re-reading at apply time is what makes a stale event harmless: the relay
+//      always writes the CURRENT state of the row, never the state the event
+//      was born with.
+//   3. IDEMPOTENT + DEDUPED. (`sourceType`, `sourceKey`, `sourceId`) is UNIQUE:
+//      one pending work item per entity, latest event wins (op is upserted), and
+//      applying twice is a harmless upsert / remove.
+//   4. RETRIED, THEN PARKED. `attempts`/`nextAt` back off linearly (capped);
+//      after SEARCH_OUTBOX_MAX_ATTEMPTS the row is parked as FAILED and the
+//      periodic reconciliation sweep revives it — never silently discarded.
+//   5. RECONCILIATION IS A BACKSTOP ONLY. The sweep re-enqueues rows the index
+//      is missing or stale against, and removes orphans; it is not how the index
+//      normally stays fresh.
+//
+// WHY NOT A FK TO THE BUSINESS ROWS. Same reason `SearchDocument` and
+// `Notification.sourceId` carry none: a queue row must outlive (and must not
+// block) deletion of the entity it describes, and no bounded context's table
+// should be joined by the platform's plumbing.
+// ============================================================================
+
+/// What the relay should do to the document for this entity.
+enum SearchIndexOutboxOp {
+  /// Re-read the business row and upsert its projection (or remove the document
+  /// when the row no longer exists or falls outside the source's filter).
+  REFRESH
+  /// Remove the document. If the row turns out to exist again at apply time
+  /// (recreated after this event), the relay upgrades it to a REFRESH — the
+  /// stale-remove guard.
+  REMOVE
+}
+
+enum SearchIndexOutboxStatus {
+  /// Due for relay (`nextAt <= now`), or leased by one.
+  PENDING
+  /// Parked after SEARCH_OUTBOX_MAX_ATTEMPTS consecutive failures. Kept for
+  /// operators and revived by the reconciliation sweep; a new business event on
+  /// the same entity resets the row straight back to PENDING.
+  FAILED
+}
+
+model SearchIndexOutbox {
+  id String @id @default(uuid())
+
+  sourceType SearchSourceType
+  /// `''` for the eight platform sources (identity is `sourceType` alone);
+  /// carried so an EXTERNAL source could use the same queue without colliding.
+  sourceKey String @default("")
+  sourceId  String
+
+  op     SearchIndexOutboxOp      @default(REFRESH)
+  status SearchIndexOutboxStatus  @default(PENDING)
+
+  /// `updatedAt` of the business row at enqueue time (or the enqueue clock for
+  /// a delete, whose row is gone). The relay uses it for the stale-event guard:
+  /// a REMOVE whose row exists again with a NEWER `updatedAt` than this token
+  /// is a restore/recreate and is applied as a REFRESH instead.
+  eventVersion DateTime @default(now())
+
+  attempts Int      @default(0)
+  /// When the row becomes eligible for relay (or claim). `now()` + backoff on
+  /// failure; now + lease while a relay instance holds the claim.
+  nextAt   DateTime @default(now())
+  /// The last failure's message, for operators. Never rendered to end users.
+  lastError String?
+
+  createdAt DateTime @default(now())
+
+  /// ONE pending work item per entity: enqueue UPSERTS, so a newer event folds
+  /// into the existing row (op/latest eventVersion/attempts reset) instead of
+  /// queueing behind a stale one — and a FAILED row is revived by new activity.
+  @@unique([sourceType, sourceKey, sourceId])
+  /// The relay's due-row scan: status + nextAt.
+  @@index([status, nextAt])
+}
+
+// ============================================================================
 // Phase 49K: Core Experience Platform — user-scoped preferences.
 //
 // SCOPE DECISION, stated explicitly because it is the narrowest reading of the
