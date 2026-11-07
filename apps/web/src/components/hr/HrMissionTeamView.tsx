@@ -22,7 +22,7 @@ import {
 import { HrBadge, HrCard, HrPageHeading } from './hr-ui';
 
 /**
- * The DIRECT REPORTS' mission register (`/admin/hr/missions/team`) — «درخواست‌های زیرمجموعه».
+ * The DIRECT REPORTS' mission register (`/home/hr/missions/team`) — «درخواست‌های زیرمجموعه».
  *
  * WHOSE REQUESTS THESE ARE, AND WHO DECIDES THAT
  * ----------------------------------------------
@@ -40,7 +40,7 @@ import { HrBadge, HrCard, HrPageHeading } from './hr-ui';
  * server reports the distinction and the screen states it.
  *
  * NO WRITE REACHES THIS SCREEN. There is no decision control: deciding is the queue's act
- * (`/admin/hr/missions/approvals`, `hr.mission.approve`). This is a HISTORY read.
+ * (`/home/hr/missions/approvals`, `hr.mission.approve`). This is a HISTORY read.
  */
 
 /** The ONE grant this surface answers to — the same one the route enforces. */
@@ -155,7 +155,7 @@ export function HrMissionTeamView() {
           linked === false ? (
             <CoreEmpty message="حساب شما به پروندهٔ پرسنلی‌ای متصل نیست؛ زیرمجموعه‌ای برای نمایش وجود ندارد." />
           ) : hasDirectReports === false ? (
-            <CoreEmpty message="هیچ کارمندی مستقیم به شما گزارش نمی‌دهد." />
+            <CoreEmpty message="هیچ کار‌مندی مستقیم به شما گزارش نمی‌دهد." />
           ) : (
             <CoreEmpty message="در حال حاضر درخواست ماموریتی از زیرمجموعهٔ شما ثبت نشده است." />
           )

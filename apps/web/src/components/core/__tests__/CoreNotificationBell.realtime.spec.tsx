@@ -35,7 +35,7 @@ jest.mock('@/lib/auth-api', () => ({
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin',
+  usePathname: () => '/home',
 }));
 
 // The real provider reads the session from AuthProvider; only the hook is
@@ -45,9 +45,13 @@ jest.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ isAuthenticated: true }),
 }));
 
+// `corePost` is answered here as well as in `jest.setup.ts`, because this factory REPLACES the
+// setup's mock of the same module: without it the provider's ticket exchange would be a real
+// request, and no socket would ever be constructed for the frames these cases drive.
 jest.mock('@/lib/core-http', () => ({
   ...jest.requireActual('@/lib/core-http'),
   hasLocalSession: jest.fn(() => true),
+  corePost: jest.fn(async () => ({ ticket: 'test-socket-ticket', expiresIn: 30 })),
 }));
 
 jest.mock('@/lib/notifications-api', () => ({
@@ -60,11 +64,7 @@ jest.mock('@/lib/notifications-api', () => ({
 
 import { CoreNotificationBell } from '../CoreNotificationBell';
 import { RealtimeProvider } from '../../providers/RealtimeProvider';
-import {
-  getUnreadCount,
-  listNotifications,
-  type NotificationItem,
-} from '@/lib/notifications-api';
+import { getUnreadCount, listNotifications, type NotificationItem } from '@/lib/notifications-api';
 import { CoreApiError } from '@/lib/core-http';
 
 /** The same fake transport every other realtime consumer spec drives. */
@@ -117,7 +117,14 @@ function item(overrides: Partial<NotificationItem> = {}): NotificationItem {
 
 /** The exact post-commit frame `notification.service.ts:257` publishes. */
 function frame(id: string, title: string) {
-  return { id, type: 'SYSTEM', title, sourceType: null, sourceId: null, createdAt: '2026-10-27T10:00:00.000Z' };
+  return {
+    id,
+    type: 'SYSTEM',
+    title,
+    sourceType: null,
+    sourceId: null,
+    createdAt: '2026-10-27T10:00:00.000Z',
+  };
 }
 
 /** Mounts the real bell inside the real provider and opens the socket. */
@@ -126,7 +133,7 @@ async function mountBell(): Promise<FakeWebSocket> {
     render(
       <RealtimeProvider>
         <CoreNotificationBell />
-      </RealtimeProvider>,
+      </RealtimeProvider>
     );
   });
   await act(async () => {}); // let connect() resolve the token
@@ -258,7 +265,7 @@ describe('notification.created -> header bell re-reads its own count without a r
     // List: the phase-7.16.3 fix — exactly one re-read, with the same query the
     // open handler uses, and the frame's row painted from that read.
     expect(listMock.mock.calls.length).toBe(listReadsBefore + 1);
-    expect(listMock).toHaveBeenLastCalledWith({ limit: 8 });
+    expect(listMock).toHaveBeenLastCalledWith({ limit: 8, state: 'unread' });
     expect(await within(panel).findByText('اعلان هفتم')).toBeInTheDocument();
 
     // Consistency: the panel now shows the new row ALONGSIDE the row it opened
@@ -300,9 +307,7 @@ describe('notification.created -> header bell re-reads its own count without a r
     await deliver(ws, 'notification.created', frame('n8', 'اعلان هشتم'));
 
     expect(listMock.mock.calls.length).toBe(listReadsBefore + 1);
-    expect(
-      await within(panel).findByRole('button', { name: 'تلاش دوباره' }),
-    ).toBeInTheDocument();
+    expect(await within(panel).findByRole('button', { name: 'تلاش دوباره' })).toBeInTheDocument();
     expect(within(panel).queryByText('اعلان هشتم')).not.toBeInTheDocument();
     expect(within(panel).queryByTestId('notification-item')).not.toBeInTheDocument();
   });

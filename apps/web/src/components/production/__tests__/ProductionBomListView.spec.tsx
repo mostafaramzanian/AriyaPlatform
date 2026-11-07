@@ -34,7 +34,7 @@ const summaryMock = fetchProductionBomSummary as jest.MockedFunction<
 >;
 
 /**
- * PHASE PRODUCTION-BOM: the BOM register (`/admin/production`).
+ * PHASE PRODUCTION-BOM: the BOM register (`/home/production`).
  *
  * WHAT THESE SPECS ARE FOR: the register must present exactly what the route supports —
  * server paging with the server's own envelope, the two server-side filters, a permission
@@ -127,7 +127,7 @@ describe('ProductionBomListView', () => {
     expect((await screen.findAllByText('اقلام پروژه الف'))[0]).toBeInTheDocument();
     expect(screen.getAllByTestId('production-bom-status-DRAFT').length).toBeGreaterThan(0);
     const link = screen.getByTestId(`production-bom-link-${bom().id}`);
-    expect(link).toHaveAttribute('href', `/admin/production/${bom().id}`);
+    expect(link).toHaveAttribute('href', `/home/production/${bom().id}`);
   });
 
   it('shows the create CTA only to a production.bom.manage holder', async () => {
@@ -145,7 +145,7 @@ describe('ProductionBomListView', () => {
 
     expect(screen.getByTestId('production-bom-create-cta')).toHaveAttribute(
       'href',
-      '/admin/production/new'
+      '/home/production/new'
     );
   });
 

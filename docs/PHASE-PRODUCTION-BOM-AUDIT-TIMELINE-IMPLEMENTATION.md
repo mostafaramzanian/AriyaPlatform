@@ -8,7 +8,7 @@
 ## 1. What this phase is, in one paragraph
 
 `GET /production/boms/:id/timeline` — a **read-only** projection of the events Production has
-already written to the platform audit trail, surfaced as a «تاریخچه رویدادها» section on
+already written to the platform audit trail, surfaced as a «تاریخچه رویداد‌ها» section on
 `/admin/production/[id]`. The phase adds **no** schema, **no** migration, **no** business rule and
 **no** new permission: the BOM data model, its lifecycle, its item rules and its approval
 behaviour are byte-identical to the base checkpoint (`bom.service.ts`: **211 insertions, 0
@@ -132,7 +132,7 @@ unentitled caller issues **no** timeline request.
 States: **loading** (`CoreLoading`, `role="status"`) · **populated**
 (`production-timeline-entry`, chronological in server order) · **empty**
 (`production-bom-timeline-empty`) · **error** (`production-bom-timeline-error`, showing the typed
-`AUDIT_READ_FAILED` sentence — «تاریخچه رویدادها موقتاً در دسترس نیست.», never the empty-state
+`AUDIT_READ_FAILED` sentence — «تاریخچه رویداد‌ها موقتاً در دسترس نیست.», never the empty-state
 text) · **pagination** (`ProductionPagination`, re-reads only the timeline).
 
 Labels come from `productionBomAuditActionLabel`, a conservative mapping of the audit verb that

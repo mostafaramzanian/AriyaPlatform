@@ -367,7 +367,7 @@ The spec (Phase 7.24 / B-724-1) requires a chip with `data-testid="comm-chip-not
 component renders `data-testid={`comm-chip-${t.id}`}` for its tabs — and its own header says why no
 such tab exists:
 
-> *THE PERSONAL-NOTIFICATIONS TAB IS GONE, DELIBERATELY. It and the kartable's «اعلانها» filter read
+> *THE PERSONAL-NOTIFICATIONS TAB IS GONE, DELIBERATELY. It and the kartable's «اعلان‌ها» filter read
 > the SAME `Notification` rows twice on one screen … The kartable is the single home for personal
 > notifications; the bell and `/admin/notifications` keep history and mark-as-read exactly as before.*
 

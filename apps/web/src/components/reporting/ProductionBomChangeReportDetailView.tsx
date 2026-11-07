@@ -23,7 +23,7 @@ import { ProductionBomChangeReportTimeline } from './ProductionBomChangeReportTi
 
 /**
  * Phase REPORTING-PRODUCTION-BOM-CHANGE-REPORT: the READ-ONLY detail for ONE change
- * request in the report — `/admin/reporting/production/bom-change-requests/[id]`.
+ * request in the report — `/home/reporting/production/bom-change-requests/[id]`.
  *
  * WHAT THIS PAGE IS FOR, stated by its own structure: understanding and reviewing the
  * record (identity, classification, status, decision, change lines, flow). WHAT IT IS
@@ -136,7 +136,7 @@ export function ProductionBomChangeReportDetailView({ changeId }: { changeId: st
   if (isLoading) {
     return (
       <div data-testid="production-bom-change-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -156,7 +156,7 @@ export function ProductionBomChangeReportDetailView({ changeId }: { changeId: st
     <div data-testid="production-bom-change-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/production/bom-change-requests"
+          href="/home/reporting/production/bom-change-requests"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش درخواست‌های تغییر

@@ -21,7 +21,7 @@ import { PurchaseReportTimeline } from './PurchaseReportTimeline';
 
 /**
  * Phase REPORTING-PURCHASE-REPORT: the READ-ONLY detail for ONE purchase document in
- * the report — `/admin/reporting/purchase-requests/[id]`.
+ * the report — `/home/reporting/purchase-requests/[id]`.
  *
  * WHAT THIS PAGE IS FOR, stated by its own structure: understanding and reviewing the
  * record (identity, classification, totals, status, completion, flow). WHAT IT IS NOT:
@@ -131,7 +131,7 @@ export function PurchaseReportDetailView({ documentId }: { documentId: string })
   if (isLoading) {
     return (
       <div data-testid="purchase-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -151,7 +151,7 @@ export function PurchaseReportDetailView({ documentId }: { documentId: string })
     <div data-testid="purchase-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/purchase-requests"
+          href="/home/reporting/purchase-requests"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش درخواست‌های خرید

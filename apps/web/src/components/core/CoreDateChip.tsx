@@ -17,7 +17,7 @@ import { DropdownPanel } from '@/components/ui/dropdown-panel';
  * Phase 49I: the persistent Sidebar date chip.
  *
  * Shows today's Jalali date and opens the Jalali date picker. Selecting a day sends the
- * user to `/admin/calendar?date=…`, so the chip is the entry point to the calendar
+ * user to `/home/calendar?date=…`, so the chip is the entry point to the calendar
  * surface rather than a second, parallel implementation of it.
  *
  * THE DATE COMES FROM THE SERVER (`GET /calendar/today`). It is deliberately not
@@ -130,7 +130,7 @@ export function CoreDateChip({
   const handleSelect = (date: string) => {
     setOpen(false);
     triggerRef.current?.focus();
-    router.push(`/admin/calendar?date=${encodeURIComponent(date)}`);
+    router.push(`/home/calendar?date=${encodeURIComponent(date)}`);
     onNavigate?.();
   };
 

@@ -1,10 +1,25 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type { InventoryItem, MovementsOverview, StockAdjustment, StockCount, StockIssue, StockMovement, StockOverview, StockStats, StockTransfer, TransfersOverview } from './stock-types';
+import { TRASH_HANDLERS } from '../../../trash/trash-handler.contract';
+import { TrashService } from '../../../trash/trash.service';
+import type {
+  InventoryItem,
+  MovementsOverview,
+  StockAdjustment,
+  StockCount,
+  StockIssue,
+  StockMovement,
+  StockOverview,
+  StockStats,
+  StockTransfer,
+  TransfersOverview,
+} from './stock-types';
 import type { Warehouse } from '../warehouse/warehouse-types';
 import type { InventoryActor } from '../inventory-actor';
 import { InventoryAuditGateway } from '../inventory-audit.gateway';
@@ -97,6 +112,8 @@ interface TrackingFields {
 
 @Injectable()
 export class StockService {
+  private readonly logger = new Logger(StockService.name);
+
   constructor(
     private readonly stock: StockRepository,
     private readonly items: ItemRepository,
@@ -105,8 +122,76 @@ export class StockService {
     private readonly audit: InventoryAuditGateway,
     private readonly identity: InventoryIdentityGateway,
     /** Live fan-out; optional so spec constructors stay positional-safe. */
-    @Optional() private readonly fanout?: InventoryChangeFanout
+    @Optional() private readonly fanout?: InventoryChangeFanout,
+    /** Central Trash registry — optional like the other cross-module seams. */
+    @Optional() private readonly trash?: TrashService,
+    @Optional()
+    @Inject(TRASH_HANDLERS)
+    private readonly trashHandlers?: {
+      register(t: string, h: import('../../../trash/trash-handler.contract').TrashHandler): void;
+    }
   ) {}
+
+  onModuleInit() {
+    this.trashHandlers?.register('STOCK_COUNT_OPEN', {
+      restore: async (actor, id) => {
+        const res = await this.stock.restoreTrashedCount(actor.tenantId ?? '', id);
+        if (res.count === 0) throw new NotFoundException('Count no longer restorable.');
+      },
+      preview: async (actor, id) => {
+        const row = await this.stock.findTrashedCount(actor.tenantId ?? '', id);
+        if (!row) throw new NotFoundException('Count no longer viewable.');
+        return {
+          warehouse: row.warehouse?.name ?? '',
+          status: row.status,
+          lineCount: row._count?.lines ?? 0,
+          note: row.note ?? null,
+          createdAt: row.createdAt,
+        };
+      },
+      listTrashed: async (limit) => {
+        const rows = await this.stock.listTrashedCounts(limit);
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: r.tenantId,
+          deletedById: r.deletedByUserId ?? null,
+          title: `شمارش ${r.warehouse?.name ?? ''}`,
+        }));
+      },
+    });
+    this.trashHandlers?.register('STOCK_TRANSFER_DRAFT', {
+      restore: async (actor, id) => {
+        // A trashed DRAFT flips back through a guarded update — a second
+        // restore or a foreign-tenant id sees count 0, not a silent unhide.
+        const r = await this.stock.restoreTrashedTransfer(actor.tenantId ?? '', id);
+        if (r.count === 0) throw new NotFoundException('Transfer no longer restorable.');
+      },
+      preview: async (actor, id) => {
+        const row = await this.stock.findTrashedTransfer(actor.tenantId ?? '', id);
+        if (!row) throw new NotFoundException('Transfer no longer viewable.');
+        return {
+          title: `انتقال ${row.item?.name ?? row.itemId}`,
+          quantity: row.quantity.toString(),
+          unit: row.unit,
+          itemName: row.item?.name ?? row.itemId,
+          fromWarehouse: row.fromWarehouse?.name ?? row.fromWarehouseId,
+          toWarehouse: row.toWarehouse?.name ?? row.toWarehouseId,
+          note: row.note,
+          createdAt: row.createdAt,
+        };
+      },
+
+      listTrashed: async (limit) => {
+        const rows = await this.stock.listTrashedTransfers(limit);
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: r.tenantId,
+          deletedById: r.deletedByUserId ?? null,
+          title: `انتقال ${r.item?.name ?? r.itemId}`,
+        }));
+      },
+    });
+  }
 
   // -------------------------------------------------------------------------
   // SHARED VALIDATION
@@ -126,10 +211,7 @@ export class StockService {
     return item;
   }
 
-  private async activeWarehouse(
-    actor: InventoryActor,
-    warehouseId: string
-  ): Promise<Warehouse> {
+  private async activeWarehouse(actor: InventoryActor, warehouseId: string): Promise<Warehouse> {
     const warehouse = await this.warehouses.findById(actor.tenantId, warehouseId);
     if (!warehouse) throw new NotFoundException('Warehouse not found.');
     if (warehouse.status !== 'ACTIVE') {
@@ -177,13 +259,20 @@ export class StockService {
   }
 
   /** Tracking-policy checks every poster applies to a signed quantity. */
-  private assertTracking(item: InventoryItem, fields: TrackingFields, quantity: string, inbound: boolean) {
+  private assertTracking(
+    item: InventoryItem,
+    fields: TrackingFields,
+    quantity: string,
+    inbound: boolean
+  ) {
     if (item.trackingMode === 'LOT' && !fields.lotNumber?.trim()) {
       throw new BadRequestException(`Item ${item.sku} is lot-tracked; lotNumber is required.`);
     }
     if (item.trackingMode === 'SERIAL') {
       if (!fields.serialNumber?.trim()) {
-        throw new BadRequestException(`Item ${item.sku} is serial-tracked; serialNumber is required.`);
+        throw new BadRequestException(
+          `Item ${item.sku} is serial-tracked; serialNumber is required.`
+        );
       }
       if (compareQuantity(absQuantity(quantity), '1') !== 0) {
         throw new BadRequestException(
@@ -192,7 +281,9 @@ export class StockService {
       }
     }
     if (item.expiryTracked && inbound && !fields.expiryDate?.trim()) {
-      throw new BadRequestException(`Item ${item.sku} is expiry-tracked; expiryDate is required on inbound.`);
+      throw new BadRequestException(
+        `Item ${item.sku} is expiry-tracked; expiryDate is required on inbound.`
+      );
     }
   }
 
@@ -491,7 +582,11 @@ export class StockService {
         locationId,
       };
       if (compareQuantity(baseQuantity, '0') < 0) {
-        const decremented = await this.stock.subtractFromBalance(tx, cell, absQuantity(baseQuantity));
+        const decremented = await this.stock.subtractFromBalance(
+          tx,
+          cell,
+          absQuantity(baseQuantity)
+        );
         if (decremented.count === 0) {
           throw new InsufficientStockError(item.id, dto.warehouseId);
         }
@@ -562,7 +657,9 @@ export class StockService {
     const original = await this.stock.findMovement(actor.tenantId, movementId);
     if (!original) throw new NotFoundException('Movement not found.');
     if (original.kind === 'REVERSAL') {
-      throw new BadRequestException('A reversal row is not itself reversed; correct the original act instead.');
+      throw new BadRequestException(
+        'A reversal row is not itself reversed; correct the original act instead.'
+      );
     }
 
     const quantity = original.quantity.toString();
@@ -578,7 +675,11 @@ export class StockService {
         };
         const reversedBase = negateQuantity(baseQuantity);
         if (compareQuantity(reversedBase, '0') < 0) {
-          const decremented = await this.stock.subtractFromBalance(tx, cell, absQuantity(reversedBase));
+          const decremented = await this.stock.subtractFromBalance(
+            tx,
+            cell,
+            absQuantity(reversedBase)
+          );
           if (decremented.count === 0) {
             throw new InsufficientStockError(original.itemId, original.warehouseId);
           }
@@ -614,7 +715,9 @@ export class StockService {
       return reversal;
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException('This movement is already compensated; a reversal posts at most once.');
+        throw new ConflictException(
+          'This movement is already compensated; a reversal posts at most once.'
+        );
       }
       throw error;
     }
@@ -721,13 +824,21 @@ export class StockService {
           note: transfer.note,
           recordedByUserId: actor.userId,
         });
-        const flipped = await this.stock.setTransferStatus(tx, actor.tenantId, transfer.id, 'DRAFT', {
-          status: 'DISPATCHED',
-          dispatchedByUserId: actor.userId,
-          dispatchedAt: new Date(),
-        });
+        const flipped = await this.stock.setTransferStatus(
+          tx,
+          actor.tenantId,
+          transfer.id,
+          'DRAFT',
+          {
+            status: 'DISPATCHED',
+            dispatchedByUserId: actor.userId,
+            dispatchedAt: new Date(),
+          }
+        );
         if (flipped.count === 0) {
-          throw new ConflictException('Transfer was concurrently dispatched; state was not repeated.');
+          throw new ConflictException(
+            'Transfer was concurrently dispatched; state was not repeated.'
+          );
         }
       });
     } catch (error) {
@@ -752,7 +863,9 @@ export class StockService {
     const transfer = await this.stock.findTransfer(actor.tenantId, transferId);
     if (!transfer) throw new NotFoundException('Transfer not found.');
     if (transfer.status !== 'DISPATCHED') {
-      throw new ConflictException(`Transfer is ${transfer.status}; only DISPATCHED can be received.`);
+      throw new ConflictException(
+        `Transfer is ${transfer.status}; only DISPATCHED can be received.`
+      );
     }
 
     try {
@@ -783,13 +896,21 @@ export class StockService {
           note: transfer.note,
           recordedByUserId: actor.userId,
         });
-        const flipped = await this.stock.setTransferStatus(tx, actor.tenantId, transfer.id, 'DISPATCHED', {
-          status: 'RECEIVED',
-          receivedByUserId: actor.userId,
-          receivedAt: new Date(),
-        });
+        const flipped = await this.stock.setTransferStatus(
+          tx,
+          actor.tenantId,
+          transfer.id,
+          'DISPATCHED',
+          {
+            status: 'RECEIVED',
+            receivedByUserId: actor.userId,
+            receivedAt: new Date(),
+          }
+        );
         if (flipped.count === 0) {
-          throw new ConflictException('Transfer was concurrently received; state was not repeated.');
+          throw new ConflictException(
+            'Transfer was concurrently received; state was not repeated.'
+          );
         }
       });
     } catch (error) {
@@ -826,7 +947,9 @@ export class StockService {
         cancelledAt: new Date(),
       });
       if (flipped.count === 0) {
-        throw new ConflictException('Transfer state changed concurrently; cancellation not repeated.');
+        throw new ConflictException(
+          'Transfer state changed concurrently; cancellation not repeated.'
+        );
       }
     });
     await this.auditWrite(actor, {
@@ -840,13 +963,83 @@ export class StockService {
     return { ...transfer, status: 'CANCELLED' };
   }
 
+  /**
+   * CENTRAL-TRASH SOFT DELETE — DRAFT transfers only. A draft never moved any
+   * stock, so hiding it is reversible bookkeeping, not a ledger event; anything
+   * past DRAFT is refused because it carries real TRANSFER_OUT/IN movements.
+   * The guarded updateMany makes a concurrent dispatch-or-delete lose cleanly.
+   * Cross-database note: TrashItem lives in core_db, so registration is a
+   * post-commit best-effort call (same pattern as BLOG_POST) — the soft delete
+   * itself is authoritative.
+   */
+  async deleteTransfer(actor: InventoryActor, transferId: string): Promise<void> {
+    const transfer = await this.stock.findTransfer(actor.tenantId, transferId);
+    if (!transfer) throw new NotFoundException('Transfer not found.');
+    if (transfer.status !== 'DRAFT') {
+      throw new ConflictException(
+        `Transfer is ${transfer.status}; only a DRAFT can be moved to trash — cancel or finalize it first.`
+      );
+    }
+    const res = await this.stock.softDeleteTransfer(actor.tenantId, transferId, actor.userId);
+    if (res.count === 0) {
+      throw new ConflictException('Transfer state changed concurrently; deletion not repeated.');
+    }
+    await this.auditWrite(actor, {
+      action: 'inventory.transfer.trash',
+      resource: INVENTORY_AUDIT_RESOURCE.TRANSFER,
+      resourceId: transferId,
+      newValue: { deletedAt: new Date() },
+    });
+    try {
+      const item = await this.items.findById?.(actor.tenantId, transfer.itemId);
+      // One immediate retry inside the request; the reconcile sweep is the
+      // durable backstop if core_db stays unreachable.
+      await this.trash?.registerDeleted(
+        { userId: actor.userId ?? '', tenantId: actor.tenantId },
+        {
+          entityType: 'STOCK_TRANSFER_DRAFT',
+          entityId: transferId,
+          title: item?.name ? `انتقال ${item.name}` : `انتقال ${transfer.itemId}`,
+        }
+      );
+    } catch (firstErr) {
+      try {
+        await this.trash?.registerDeleted(
+          { userId: actor.userId ?? '', tenantId: actor.tenantId },
+          {
+            entityType: 'STOCK_TRANSFER_DRAFT',
+            entityId: transferId,
+            title: `انتقال ${transfer.itemId}`,
+          }
+        );
+      } catch (err) {
+        // Durable failure: deletedByUserId is persisted on the row itself, so
+        // TrashReconcileService can re-register the card with correct
+        // attribution on its next sweep — the deletion is never stranded.
+        this.logger.warn(
+          {
+            transferId,
+            tenantId: actor.tenantId,
+            err: (err as Error).message ?? (firstErr as Error).message,
+          },
+          'TrashItem registration failed after retry — reconcile sweep will heal the card'
+        );
+      }
+    }
+    await this.fanout?.emit(actor, 'transfer', transferId);
+  }
+
   // -------------------------------------------------------------------------
   // STOCK COUNTS — snapshot, count, post variances
   // -------------------------------------------------------------------------
 
   async createCount(
     actor: InventoryActor,
-    dto: { warehouseId: string; note?: string; lines: Array<{ itemId: string; locationId?: string }> }
+    dto: {
+      warehouseId: string;
+      note?: string;
+      lines: Array<{ itemId: string; locationId?: string }>;
+    }
   ): Promise<StockCount> {
     await this.activeWarehouse(actor, dto.warehouseId);
     const lines = [];
@@ -859,7 +1052,12 @@ export class StockService {
         throw new BadRequestException(`Item ${item.sku} is counted twice in one session.`);
       }
       seen.add(key);
-      const balance = await this.stock.findBalance(actor.tenantId, item.id, dto.warehouseId, locationId);
+      const balance = await this.stock.findBalance(
+        actor.tenantId,
+        item.id,
+        dto.warehouseId,
+        locationId
+      );
       lines.push({
         itemId: item.id,
         locationId,
@@ -897,9 +1095,18 @@ export class StockService {
     if (!line) throw new NotFoundException('Count line not found.');
     const counted = quantityFromNumber(countedQty);
     const variance = addQuantity(counted, negateQuantity(line.expectedQty.toString()));
-    const updated = await this.stock.enterCounted(undefined, actor.tenantId, countId, lineId, counted, variance);
+    const updated = await this.stock.enterCounted(
+      undefined,
+      actor.tenantId,
+      countId,
+      lineId,
+      counted,
+      variance
+    );
     if (updated.count === 0) {
-      throw new ConflictException('This line is already counted; a count entry is not editable — post a variance or start a recount.');
+      throw new ConflictException(
+        'This line is already counted; a count entry is not editable — post a variance or start a recount.'
+      );
     }
     await this.fanout?.emit(actor, 'count', countId);
   }
@@ -974,11 +1181,57 @@ export class StockService {
     return this.stock.findCount(actor.tenantId, countId) as Promise<StockCount>;
   }
 
+  /**
+   * CENTRAL-TRASH SOFT DELETE — OPEN counts only. An OPEN count has posted no
+   * movements (snapshot lives inside its own lines, untouched by deleting the
+   * header), so hiding the header is reversible bookkeeping. POSTED counts
+   * created variance movements — irreversible, refused. The guarded updateMany
+   * keeps a concurrent post/delete race honest.
+   */
+  async deleteCount(actor: InventoryActor, countId: string) {
+    const count = await this.stock.findCount(actor.tenantId, countId);
+    if (!count) throw new NotFoundException('Count not found.');
+    if (count.status !== 'OPEN') {
+      throw new ConflictException(
+        `Count is ${count.status}; only an OPEN count can be moved to trash.`
+      );
+    }
+    const res = await this.stock.softDeleteCount(actor.tenantId, countId, actor.userId ?? null);
+    if (res.count === 0)
+      throw new ConflictException('Count state changed concurrently; deletion not repeated.');
+    await this.auditWrite(actor, {
+      action: 'inventory.count.trash',
+      resource: INVENTORY_AUDIT_RESOURCE.MOVEMENT,
+      resourceId: countId,
+      newValue: { deletedAt: new Date() },
+    });
+    try {
+      await this.trash?.registerDeleted(
+        { userId: actor.userId ?? '', tenantId: actor.tenantId },
+        { entityType: 'STOCK_COUNT_OPEN', entityId: countId, title: 'شمارش موجودی' }
+      );
+    } catch {
+      try {
+        await this.trash?.registerDeleted(
+          { userId: actor.userId ?? '', tenantId: actor.tenantId },
+          { entityType: 'STOCK_COUNT_OPEN', entityId: countId, title: 'شمارش موجودی' }
+        );
+      } catch {
+        /* reconcile sweep heals the card */
+      }
+    }
+  }
+
   // -------------------------------------------------------------------------
   // READS
   // -------------------------------------------------------------------------
 
-  listMovements(actor: InventoryActor, filters: Parameters<StockRepository['listMovements']>[1], page: number, pageSize: number) {
+  listMovements(
+    actor: InventoryActor,
+    filters: Parameters<StockRepository['listMovements']>[1],
+    page: number,
+    pageSize: number
+  ) {
     return this.stock.listMovements(actor.tenantId, filters, page, pageSize);
   }
 
@@ -1035,7 +1288,12 @@ export class StockService {
     };
   }
 
-  listTransfers(actor: InventoryActor, filters: Parameters<StockRepository['listTransfers']>[1], page: number, pageSize: number) {
+  listTransfers(
+    actor: InventoryActor,
+    filters: Parameters<StockRepository['listTransfers']>[1],
+    page: number,
+    pageSize: number
+  ) {
     return this.stock.listTransfers(actor.tenantId, filters, page, pageSize);
   }
 
@@ -1043,8 +1301,8 @@ export class StockService {
    * THE TRANSFERS SCREEN'S KPI STRIP — `GET /inventory/stock/transfers/overview`.
    *
    * SCOPE: the actor's tenant, and nothing else. The strip's four captions are month and status
-   * facts («کل انتقالات ماه جاری», «اقلام در حال ترانزیت», «پیشنویسهای معلق ارسال», «تحویل
-   * موفق»), not properties of a filter — a card reading «پیشنویسها: ۰» while the table below it
+   * facts («کل انتقالات ماه جاری», «اقلام در حال ترانزیت», «پیشنویس‌های معلق ارسال», «تحویل
+   * موفق»), not properties of a filter — a card reading «پیشنویس‌ها: ۰» while the table below it
    * was filtered to «در راه» would be a caption contradicting its own screen, which is the exact
    * class of lie the stock strip's filter-sharing contract exists to prevent. So this read takes
    * no filters (the same shape `stats` documents) and the four status counts always partition
@@ -1087,11 +1345,21 @@ export class StockService {
     };
   }
 
-  listIssues(actor: InventoryActor, filters: Parameters<StockRepository['listIssues']>[1], page: number, pageSize: number) {
+  listIssues(
+    actor: InventoryActor,
+    filters: Parameters<StockRepository['listIssues']>[1],
+    page: number,
+    pageSize: number
+  ) {
     return this.stock.listIssues(actor.tenantId, filters, page, pageSize);
   }
 
-  listAdjustments(actor: InventoryActor, filters: Parameters<StockRepository['listAdjustments']>[1], page: number, pageSize: number) {
+  listAdjustments(
+    actor: InventoryActor,
+    filters: Parameters<StockRepository['listAdjustments']>[1],
+    page: number,
+    pageSize: number
+  ) {
     return this.stock.listAdjustments(actor.tenantId, filters, page, pageSize);
   }
 
@@ -1110,7 +1378,9 @@ export class StockService {
     pageSize: number
   ) {
     const result = await this.stock.listCounts(actor.tenantId, filters, page, pageSize);
-    const profiles = await this.identity.profilesFor(result.items.map((row) => row.createdByUserId));
+    const profiles = await this.identity.profilesFor(
+      result.items.map((row) => row.createdByUserId)
+    );
     return {
       ...result,
       items: result.items.map((row) => ({
@@ -1134,9 +1404,7 @@ export class StockService {
    */
   async countsOverview(actor: InventoryActor) {
     const projection = await this.stock.countsOverview(actor.tenantId);
-    const byStatus = new Map(
-      projection.grouped.map((g) => [g.status as string, g._count._all])
-    );
+    const byStatus = new Map(projection.grouped.map((g) => [g.status as string, g._count._all]));
     const countedLines = projection.matched + projection.surplus + projection.shortage;
     return {
       sessions: {
@@ -1273,7 +1541,10 @@ export class StockService {
       this.stock.ledgerSums(actor.tenantId, warehouseId),
       this.stock.listAllBalances(actor.tenantId, warehouseId),
     ]);
-    const cells = new Map<string, { itemId: string; warehouseId: string; locationId: string; ledger: string; stored: string }>();
+    const cells = new Map<
+      string,
+      { itemId: string; warehouseId: string; locationId: string; ledger: string; stored: string }
+    >();
     for (const s of sums) {
       cells.set(`${s.itemId}|${s.warehouseId}|${s.locationId}`, {
         itemId: s.itemId,

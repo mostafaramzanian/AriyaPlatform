@@ -206,11 +206,11 @@ describe('HrPersonnelTrafficReportView — «گزارش تردد پرسنل»', 
     expect(link).toHaveTextContent('E-1042');
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/hr/personnel-traffic/11111111-1111-4111-8111-111111111111'
+      '/home/reporting/hr/personnel-traffic/11111111-1111-4111-8111-111111111111'
     );
     // The source word — the register's own vocabulary, never colour alone.
     expect(screen.getByTestId('hr-personnel-traffic-report-source-DEVICE')).toHaveTextContent(
-      'پانچ دستگاه'
+      'دستگاه حضور و غیاب'
     );
     expect(
       screen.getByTestId(
@@ -231,7 +231,7 @@ describe('HrPersonnelTrafficReportView — «گزارش تردد پرسنل»', 
     );
     expect(
       screen.getByTestId('hr-personnel-traffic-report-summary-source-DEVICE')
-    ).toHaveTextContent('پانچ دستگاه');
+    ).toHaveTextContent('دستگاه حضور و غیاب');
   });
 
   it('drives the source filter from the summary chips — one query, not a sieve', async () => {
@@ -259,7 +259,7 @@ describe('HrPersonnelTrafficReportView — «گزارش تردد پرسنل»', 
       empty = await screen.findByTestId('hr-personnel-traffic-report-empty');
       expect(empty).toBeInTheDocument();
     });
-    expect(empty).toHaveTextContent('برای این فیلترها رکوردی پیدا نشد.');
+    expect(empty).toHaveTextContent('برای این فیلتر‌ها رکوردی پیدا نشد.');
     expect(screen.queryByTestId('hr-personnel-traffic-report-error')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -402,7 +402,7 @@ describe('HrPersonnelTrafficReportView — scope protection (no speculative surf
     // ROUTE shapes and API affordances — not bare words, because `row.clockIn` is
     // the contract's own field name and a word scan cannot tell the two apart.
     const tokens = source.toLowerCase().split(/[^a-z\u0600-\u06ff/]+/);
-    for (const needle of ['/admin/hr/', 'clock-in', 'clock-out', 'adjust', 'fetchHrAttendance']) {
+    for (const needle of ['/home/hr/', 'clock-in', 'clock-out', 'adjust', 'fetchHrAttendance']) {
       expect({ needle, present: tokens.includes(needle) }).toEqual({ needle, present: false });
     }
   });

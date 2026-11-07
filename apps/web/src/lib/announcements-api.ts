@@ -33,6 +33,15 @@ export interface AnnouncementInput {
   body: string;
   startsAt?: string | null;
   endsAt?: string | null;
+  /**
+   * Jalali window (preferred over the ISO pair when sent): `YYYY/MM/DD` date +
+   * `HH:mm` Tehran wall time. The server derives the instant — the client does
+   * no calendar math.
+   */
+  startsAtJalali?: string | null;
+  endsAtJalali?: string | null;
+  startsAtTime?: string | null;
+  endsAtTime?: string | null;
   audienceMode?: AudienceMode;
   audienceUserIds?: string[];
   audienceGroupKeys?: string[];
@@ -45,7 +54,10 @@ export interface AnnouncementAttachment {
   sizeBytes: number;
 }
 
-export async function uploadAnnouncementAttachment(id: string, file: File): Promise<AnnouncementAttachment> {
+export async function uploadAnnouncementAttachment(
+  id: string,
+  file: File
+): Promise<AnnouncementAttachment> {
   const body = new FormData();
   body.append('file', file);
   return corePostForm(`/announcements/${encodeURIComponent(id)}/attachments`, body);
@@ -56,7 +68,9 @@ export function removeAnnouncementAttachment(attachmentId: string): Promise<{ re
 }
 
 export async function getAnnouncementAttachmentUrl(attachmentId: string): Promise<string> {
-  const res = await coreGet<{ url: string }>(`/announcements/attachments/${encodeURIComponent(attachmentId)}/url`);
+  const res = await coreGet<{ url: string }>(
+    `/announcements/attachments/${encodeURIComponent(attachmentId)}/url`
+  );
   return res.url;
 }
 
@@ -64,13 +78,29 @@ export function markAnnouncementRead(id: string): Promise<{ read: boolean }> {
   return corePost(`/announcements/${encodeURIComponent(id)}/read`, {});
 }
 
-export interface ReadReportRow { id: string; name: string | null; email: string; readAt: string | null }
-export interface ReadReport {
-  audienceMode: 'ALL' | 'USERS' | 'GROUPS'; resolvable: boolean;
-  total: number; read: number; unread: number;
-  items: ReadReportRow[]; page: number; pageSize: number; filteredTotal?: number;
+export interface ReadReportRow {
+  id: string;
+  name: string | null;
+  email: string;
+  readAt: string | null;
 }
-export function fetchReadReport(id: string, page = 1, filter: 'all' | 'read' | 'unread' = 'all', q = ''): Promise<ReadReport> {
+export interface ReadReport {
+  audienceMode: 'ALL' | 'USERS' | 'GROUPS';
+  resolvable: boolean;
+  total: number;
+  read: number;
+  unread: number;
+  items: ReadReportRow[];
+  page: number;
+  pageSize: number;
+  filteredTotal?: number;
+}
+export function fetchReadReport(
+  id: string,
+  page = 1,
+  filter: 'all' | 'read' | 'unread' = 'all',
+  q = ''
+): Promise<ReadReport> {
   const p = new URLSearchParams({ page: String(page), pageSize: '20', filter });
   if (q.trim()) p.set('q', q.trim());
   return coreGet(`/announcements/${encodeURIComponent(id)}/read-report?${p}`);
@@ -83,7 +113,11 @@ export interface AnnouncementListOptions {
   sort?: 'newest' | 'oldest';
 }
 
-export function listAnnouncements(page = 1, management = false, options: AnnouncementListOptions = {}): Promise<AnnouncementPage> {
+export function listAnnouncements(
+  page = 1,
+  management = false,
+  options: AnnouncementListOptions = {}
+): Promise<AnnouncementPage> {
   const p = new URLSearchParams({ page: String(page), pageSize: '10' });
   if (management) {
     if (options.status) p.set('status', options.status);
@@ -119,10 +153,17 @@ export function createAnnouncement(input: AnnouncementInput): Promise<Announceme
   return corePost('/announcements', input);
 }
 
-export function editAnnouncement(id: string, input: AnnouncementInput & { version: number }): Promise<Announcement> {
+export function editAnnouncement(
+  id: string,
+  input: AnnouncementInput & { version: number }
+): Promise<Announcement> {
   return corePatch(`/announcements/${encodeURIComponent(id)}`, input);
 }
 
-export function transitionAnnouncement(id: string, status: 'PUBLISHED' | 'ARCHIVED', version: number): Promise<Announcement> {
+export function transitionAnnouncement(
+  id: string,
+  status: 'PUBLISHED' | 'ARCHIVED',
+  version: number
+): Promise<Announcement> {
   return corePatch(`/announcements/${encodeURIComponent(id)}/status`, { status, version });
 }

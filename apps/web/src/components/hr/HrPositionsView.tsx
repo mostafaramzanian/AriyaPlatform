@@ -50,7 +50,7 @@ import {
 import { HrCard, HrNotice } from './hr-ui';
 
 /**
- * Phase 51-HR-2: the position catalogue — `/admin/hr/positions`.
+ * Phase 51-HR-2: the position catalogue — `/home/hr/positions`.
  *
  * A POSITION IS A SLOT DEFINITION, NOT A PERSON AND NOT A HEADCOUNT. It belongs to exactly
  * one organization unit, two people may share it (nothing in the domain forbids job-sharing),
@@ -493,7 +493,7 @@ export function HrPositionsView() {
   }, [isPermissionsLoading, canRead, reloadToken]);
 
   /**
-   * The unit catalogue feeds BOTH the «همه واحدها» filter and the form's picker —
+   * The unit catalogue feeds BOTH the «همه واحد‌ها» filter and the form's picker —
    * one read, one grant (`hr.organization.read`). Without it the unit filter is
    * simply not offered; the form separately states the missing grant.
    */
@@ -580,7 +580,7 @@ export function HrPositionsView() {
         setNotice(
           next === 'ACTIVE'
             ? `سمت «${position.title}» فعال شد.`
-            : `سمت «${position.title}» غیرفعال شد.`,
+            : `سمت «${position.title}» غیر‌فعال شد.`,
         );
         reload();
       })
@@ -603,7 +603,7 @@ export function HrPositionsView() {
         .map((h) => [h.firstName, h.lastName].filter(Boolean).join(' ') || h.employeeCode)
         .join(' | '),
       position.status === 'INACTIVE'
-        ? 'غیرفعال'
+        ? 'غیر‌فعال'
         : (position.holders ?? []).length === 0
           ? 'بلاتصدی'
           : 'فعال',
@@ -631,7 +631,7 @@ export function HrPositionsView() {
     query.filters.seniorityBand.length > 0;
 
   const unitFilterOptions: SelectOption[] = [
-    { value: '', label: 'همه واحدهای سازمانی' },
+    { value: '', label: 'همه واحد‌های سازمانی' },
     ...units.map((unit) => ({ value: unit.id, label: `${unit.name} (${unit.code})` })),
   ];
 
@@ -639,7 +639,7 @@ export function HrPositionsView() {
     { value: '', label: 'همه وضعیت‌ها' },
     { value: 'ACTIVE', label: 'فعال' },
     { value: 'VACANT', label: 'بلاتصدی (خالی)' },
-    { value: 'INACTIVE', label: 'غیرفعال' },
+    { value: 'INACTIVE', label: 'غیر‌فعال' },
   ];
 
   const bandOptions: SelectOption[] = [
@@ -784,7 +784,7 @@ export function HrPositionsView() {
             {/* «تخصیص هوشمند» → a person's position is an employment interval, which
                 lives on the personnel file — never on this catalogue. */}
             <Link
-              href="/admin/hr/employees"
+              href="/home/hr/employees"
               data-testid="hr-position-smart-assign"
               className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-[13px] font-medium text-foreground shadow-sm transition-all hover:bg-accent/80"
             >
@@ -962,7 +962,7 @@ export function HrPositionsView() {
               {summary === null ? '—' : `${summary.vacancyRate.toLocaleString('fa-IR')}٪ بلاتصدی`}
             </span>
             <Link
-              href="/admin/hr/employees?new=1"
+              href="/home/hr/employees?new=1"
               className="text-[10.5px] text-primary hover:underline"
             >
               ثبت پرونده جدید
@@ -982,9 +982,9 @@ export function HrPositionsView() {
                   ? '—'
                   : `${bandCount.toLocaleString('fa-IR')} رده کلان`}
               </span>
-              <span className="text-[10.5px] text-muted-foreground">از C-Level تا کارشناسی</span>
+              <span className="text-[10.5px] text-muted-foreground">از C-Level تا کار‌شناسی</span>
             </div>
-            <span className="rounded-lg bg-violet-500/10 p-2 text-violet-500">
+            <span className="rounded-lg bg-cyan-500/10 p-2 text-cyan-500">
               <PieChart className="h-5 w-5" aria-hidden="true" />
             </span>
           </div>
@@ -1064,7 +1064,7 @@ export function HrPositionsView() {
             data-testid="hr-position-filter-reset"
             onClick={resetFilters}
             disabled={!hasFilters}
-            title="بازنشانی فیلترها"
+            title="باز‌نشانی فیلتر‌ها"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-all hover:bg-accent hover:text-foreground disabled:opacity-40"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -1080,7 +1080,7 @@ export function HrPositionsView() {
       ) : items.length === 0 ? (
         <CoreEmpty
           message={
-            hasFilters ? 'هیچ سمتی با این فیلترها یافت نشد.' : 'هنوز سمتی ثبت نشده است.'
+            hasFilters ? 'هیچ سمتی با این فیلتر‌ها یافت نشد.' : 'هنوز سمتی ثبت نشده است.'
           }
         />
       ) : (
@@ -1223,7 +1223,7 @@ export function HrPositionsView() {
                           className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground"
                         >
                           <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                          غیرفعال
+                          غیر‌فعال
                         </span>
                       ) : occupied ? (
                         <span
@@ -1262,7 +1262,7 @@ export function HrPositionsView() {
                           {/* Assigning a PERSON to this slot is an employment interval
                               — it lives on the personnel file, not this catalogue. */}
                           <Link
-                            href="/admin/hr/employees"
+                            href="/home/hr/employees"
                             data-tip="تخصیص شاغل در پرونده پرسنلی"
                             className="rounded-lg p-2 text-muted-foreground transition hover:bg-accent hover:text-foreground"
                           >
@@ -1271,7 +1271,7 @@ export function HrPositionsView() {
                           <button
                             type="button"
                             data-testid={`hr-position-toggle-${position.id}`}
-                            data-tip={inactive ? 'فعال‌سازی مجدد' : 'غیرفعال‌سازی'}
+                            data-tip={inactive ? 'فعال‌سازی مجدد' : 'غیر‌فعال‌سازی'}
                             disabled={busyId === position.id}
                             onClick={() => handleToggleStatus(position)}
                             className="rounded-lg p-2 text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:opacity-40"
@@ -1380,7 +1380,7 @@ export function HrPositionsView() {
           </span>
           <div className="flex flex-col gap-0.5">
             <h4 className="text-sm font-semibold text-foreground">
-              همگام‌سازی خودکار با چارت سازمانی آریا سیستم
+              همگام‌سازی خودکار با چارت سازمانی آریا
             </h4>
             <p className="text-xs text-muted-foreground">
               هر تغییر در وضعیت یا انتساب جایگاه‌ها بلافاصله در نمودار گرافیکی ساختار سازمانی و
@@ -1389,7 +1389,7 @@ export function HrPositionsView() {
           </div>
         </div>
         <Link
-          href="/admin/hr/organization/chart"
+          href="/home/hr/organization/chart"
           data-testid="hr-position-open-chart"
           className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-[13px] font-medium text-primary transition-colors hover:bg-accent/80"
         >

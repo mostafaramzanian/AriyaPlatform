@@ -43,7 +43,7 @@ const MANAGE = 'hr.employees.manage';
 const ORG_READ = 'hr.organization.read';
 const POS_READ = 'hr.positions.read';
 
-const FORBIDDEN = 'شما به پروندههای پرسنلی دسترسی ندارید.';
+const FORBIDDEN = 'شما به پرونده‌های پرسنلی دسترسی ندارید.';
 
 function grant(permissions: string[], isLoading = false) {
   permissionsMock.mockReturnValue({
@@ -117,7 +117,7 @@ describe('HrEmployeeDetailView', () => {
           interval({ id: 'rec-open', status: 'ACTIVE', endDate: null }),
           interval({ id: 'rec-ended', status: 'ENDED', endDate: '2025-12-31' }),
         ],
-      }),
+      })
     );
 
     renderDetail();
@@ -149,7 +149,7 @@ describe('HrEmployeeDetailView', () => {
     employeeMock.mockResolvedValue(
       employeeDetail({
         currentAssignment: { ...base.currentAssignment!, managerEmployeeId: 'mgr-9' },
-      }),
+      })
     );
 
     renderDetail();
@@ -165,7 +165,7 @@ describe('HrEmployeeDetailView', () => {
 
     const assignment = within(await screen.findByTestId('hr-detail-assignment'));
     expect(
-      assignment.getByText('برای این کارمند بازه استخدامی در جریان وجود ندارد.'),
+      assignment.getByText('برای این کارمند بازه استخدامی در جریان وجود ندارد.')
     ).toBeInTheDocument();
   });
 
@@ -197,7 +197,7 @@ describe('HrEmployeeDetailView', () => {
         status: 'TERMINATED',
         currentAssignment: null,
         employmentHistory: [interval({ status: 'ENDED', endDate: '2026-02-01' })],
-      }),
+      })
     );
 
     renderDetail();
@@ -207,7 +207,7 @@ describe('HrEmployeeDetailView', () => {
     expect(screen.queryByTestId('hr-detail-terminate-open')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hr-detail-interval-open')).not.toBeInTheDocument();
   });
-it('sends ONLY the field that changed when the employee panel is saved', async () => {
+  it('sends ONLY the field that changed when the employee panel is saved', async () => {
     updateMock.mockResolvedValue(employeeDetail({ employeeCode: 'E-2' }));
 
     renderDetail();
@@ -248,8 +248,8 @@ it('sends ONLY the field that changed when the employee panel is saved', async (
 
     expect(
       await screen.findByText(
-        'کد کارمندی باید با حرف یا رقم شروع شود و فقط شامل A-Z، 0-9 و . _ / - باشد.',
-      ),
+        'کد کار‌مندی باید با حرف یا رقم شروع شود و فقط شامل A-Z، 0-9 و . _ / - باشد.'
+      )
     ).toBeInTheDocument();
     expect(updateMock).not.toHaveBeenCalled();
   });
@@ -261,7 +261,7 @@ it('sends ONLY the field that changed when the employee panel is saved', async (
     await userEvent.click(await screen.findByTestId('hr-detail-deactivate'));
 
     expect(await screen.findByTestId('hr-notice-error')).toHaveTextContent(
-      'تعارض با وضعیت فعلی داده',
+      'تعارض با وضعیت فعلی داده'
     );
     expect(statusMock).toHaveBeenCalledWith('emp-1', 'INACTIVE');
   });
@@ -297,7 +297,7 @@ it('sends ONLY the field that changed when the employee panel is saved', async (
     await userEvent.click(screen.getByTestId('hr-terminate-submit'));
 
     await waitFor(() =>
-      expect(terminateMock).toHaveBeenCalledWith('emp-1', { endDate: '2026-05-01' }),
+      expect(terminateMock).toHaveBeenCalledWith('emp-1', { endDate: '2026-05-01' })
     );
     expect(await screen.findByTestId('hr-notice-ok')).toBeInTheDocument();
   });

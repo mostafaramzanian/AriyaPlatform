@@ -137,6 +137,12 @@ export class CheckRequestController {
     return this.requests.list(resolveFinancialActor(req), query);
   }
 
+  @Get('summary')
+  @Roles(Permissions.FINANCIAL_CHECK_READ)
+  async registerSummary(@Request() req: ExRequest) {
+    return this.requests.registerSummary(resolveFinancialActor(req));
+  }
+
   /** One check request, or 404 when the id is not this tenant's. */
   @Get(':id')
   @Roles(Permissions.FINANCIAL_CHECK_READ)
@@ -189,6 +195,13 @@ export class CheckRequestController {
    * `200`, not `201`: nothing is created by this route — the row's state moves, and the
    * answer is the row. NO BODY: there is nothing for the caller to state.
    */
+  /** CENTRAL-TRASH DELETE — DRAFT requests only; submitted/decided rows are refused. */
+  @Delete(':id')
+  @Roles(Permissions.FINANCIAL_CHECK_MANAGE)
+  deleteRequest(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.requests.deleteRequest(resolveFinancialActor(req), id);
+  }
+
   @Post(':id/submit')
   @HttpCode(200)
   @Roles(Permissions.FINANCIAL_CHECK_MANAGE)

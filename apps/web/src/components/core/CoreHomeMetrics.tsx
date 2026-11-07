@@ -8,7 +8,7 @@ import { hasLocalSession } from '@/lib/core-http';
 import { fetchInboxUnreadCount } from '@/lib/correspondence-api';
 import { fetchHomeInbox } from '@/lib/home-inbox-api';
 import { getUnreadCount } from '@/lib/notifications-api';
-import { listAnnouncements } from '@/lib/announcements-api';
+import { getAnnouncementsUnreadCount } from '@/lib/announcements-api';
 import { listUpcomingReminders, toPersianDigits } from '@/lib/calendar-api';
 import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { cn } from '@/lib/utils';
@@ -20,8 +20,8 @@ import { cn } from '@/lib/utils';
  *  - نامه‌های خوانده‌نشده      → GET /correspondence/inbox/unread-count
  *  - نیازمند اقدام            → GET /home/inbox (pendingCount/unreadCount per source)
  *  - اعلان‌های خوانده‌نشده     → GET /notifications/unread-count
- *  - اطلاعیه‌های خوانده‌نشده   → GET /announcements (items' readAt on the first page)
- *  - یادآورهای پیش رو          → GET /calendar/reminders/upcoming
+ *  - اطلاعیه‌های خوانده‌نشده   → GET /announcements/unread-count
+ *  - یادآور‌های پیش رو          → GET /calendar/reminders/upcoming
  *
  * NO FABRICATED KPIs. A source that fails, is forbidden, or returns nothing the
  * caller cannot act on simply renders NO TILE — the strip never invents a
@@ -79,7 +79,7 @@ export function useHomeOverview(enabled: boolean): HomeOverview {
       fetchInboxUnreadCount(),
       fetchHomeInbox(),
       getUnreadCount(),
-      listAnnouncements(1, false),
+      getAnnouncementsUnreadCount(),
       listUpcomingReminders(5),
     ]).then(([letters, inbox, notifications, announcements, reminders]) => {
       if (cancelled) return;
@@ -94,11 +94,8 @@ export function useHomeOverview(enabled: boolean): HomeOverview {
         unreadNotifications:
           notifications.status === 'fulfilled' ? notifications.value.count : null,
         unreadAnnouncements:
-          announcements.status === 'fulfilled'
-            ? announcements.value.items.filter((a) => !a.readAt).length
-            : null,
-        upcomingReminders:
-          reminders.status === 'fulfilled' ? reminders.value.items.length : null,
+          announcements.status === 'fulfilled' ? announcements.value.count : null,
+        upcomingReminders: reminders.status === 'fulfilled' ? reminders.value.items.length : null,
       });
       setLoading(false);
     });
@@ -158,7 +155,7 @@ const TILES: MetricTile[] = [
     sublabel: 'کارتابل مکاتبات',
     icon: Mail,
     tone: 'primary',
-    href: '/admin/correspondence',
+    href: '/home/correspondence',
   },
   {
     key: 'pendingActions',
@@ -174,7 +171,7 @@ const TILES: MetricTile[] = [
     sublabel: 'اعلان‌های شخصی',
     icon: Bell,
     tone: 'sky',
-    href: '/admin/notifications',
+    href: '/home/notifications',
   },
   {
     key: 'unreadAnnouncements',
@@ -182,15 +179,15 @@ const TILES: MetricTile[] = [
     sublabel: 'اطلاعیه‌های سازمانی',
     icon: Megaphone,
     tone: 'teal',
-    href: '/admin/announcements',
+    href: '/home/announcements',
   },
   {
     key: 'upcomingReminders',
-    label: 'یادآورهای پیش رو',
+    label: 'یادآور‌های پیش رو',
     sublabel: 'برنامه‌های نزدیک',
     icon: CalendarClock,
     tone: 'emerald',
-    href: '/admin/calendar',
+    href: '/home/calendar',
   },
 ];
 
@@ -233,7 +230,7 @@ export function CoreHomeMetrics({ overview }: { overview: HomeOverview }) {
             data-testid={`core-metric-${tile.key}`}
             className={cn(
               'core-card group flex flex-col justify-between rounded-2xl p-4 transition-all hover:-translate-y-0.5',
-              tone.hover,
+              tone.hover
             )}
           >
             <div className="flex items-center justify-between">
@@ -241,7 +238,7 @@ export function CoreHomeMetrics({ overview }: { overview: HomeOverview }) {
               <span
                 className={cn(
                   'grid h-8 w-8 shrink-0 place-items-center rounded-lg border transition-transform group-hover:scale-110',
-                  tone.icon,
+                  tone.icon
                 )}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />

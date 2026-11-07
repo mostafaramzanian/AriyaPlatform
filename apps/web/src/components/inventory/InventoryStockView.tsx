@@ -27,7 +27,7 @@ import {
   SlidersHorizontal,
   Table2,
   Warehouse,
-  X
+  X,
 } from 'lucide-react';
 
 import { CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
@@ -45,12 +45,12 @@ import {
   type InventoryItem,
   type InventoryLocation,
   type InventoryReconciliationReport,
-  type InventoryStockOverview
+  type InventoryStockOverview,
 } from '@/lib/inventory-api';
 import {
   inventoryInstantLabel,
   inventoryItemTypeLabel,
-  inventoryQuantityLabel
+  inventoryQuantityLabel,
 } from '@/lib/inventory-labels';
 import { PostingDialog, type PostingKind } from './inventory-posting-dialog';
 import { useInventoryLookups } from './inventory-shared';
@@ -80,11 +80,11 @@ import {
   ST_THEAD_ROW,
   ST_TOOL_BTN,
   ST_TR,
-  ST_TYPE
+  ST_TYPE,
 } from './inventory-stock-theme';
 
 /**
- * Phase W1-UI (second generation): the live stock surface — `/admin/inventory/stock`,
+ * Phase W1-UI (second generation): the live stock surface — `/home/inventory/stock`,
  * re-cut to the zip's `stitch_/aria_enterprise_wms/_1/code.html`.
  *
  * WHAT CAME OVER FROM THE ZIP, EXACTLY: the title block with its «داده زنده Real-time» badge
@@ -181,7 +181,7 @@ export function InventoryStockView() {
       warehouseId: warehouseFilter || undefined,
       search: appliedSearch || undefined,
       page,
-      pageSize: PAGE_SIZE
+      pageSize: PAGE_SIZE,
     })
       .then((result) => {
         if (cancelled) return;
@@ -202,7 +202,16 @@ export function InventoryStockView() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, rbac.isLoading, canRead, warehouseFilter, appliedSearch, page, reloadToken, sharedVersion]);
+  }, [
+    isAuthenticated,
+    rbac.isLoading,
+    canRead,
+    warehouseFilter,
+    appliedSearch,
+    page,
+    reloadToken,
+    sharedVersion,
+  ]);
 
   /**
    * THE KPI STRIP'S OWN READ — the table's two filters, and no paging. A failed strip is NOT
@@ -214,7 +223,7 @@ export function InventoryStockView() {
     let cancelled = false;
     fetchStockOverview({
       warehouseId: warehouseFilter || undefined,
-      search: appliedSearch || undefined
+      search: appliedSearch || undefined,
     })
       .then((data) => {
         if (!cancelled) setOverview(data);
@@ -225,11 +234,19 @@ export function InventoryStockView() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, rbac.isLoading, canRead, warehouseFilter, appliedSearch, reloadToken, sharedVersion]);
+  }, [
+    isAuthenticated,
+    rbac.isLoading,
+    canRead,
+    warehouseFilter,
+    appliedSearch,
+    reloadToken,
+    sharedVersion,
+  ]);
 
   /**
    * Reconciliation reruns for the selected warehouse filter. `reconAt` is the BROWSER's clock
-   * at the moment the answer arrived, which is what «آخرین اعتبارسنجی خودکار» means here —
+   * at the moment the answer arrived, which is what «آخرین اعتبار‌سنجی خودکار» means here —
    * the zip's «۲ دقیقه پیش» would be a claim this screen cannot keep true.
    */
   React.useEffect(() => {
@@ -270,11 +287,11 @@ export function InventoryStockView() {
 
   const warehouseOptions = React.useMemo(
     () => [
-      { value: '', label: 'همه انبارها (سراسری)' },
+      { value: '', label: 'همه انبار‌ها (سراسری)' },
       ...lookups.warehouses.map((w) => ({
         value: w.id,
-        label: w.status === 'ACTIVE' ? `${w.name} (${w.code})` : `${w.name} (${w.code}) — غیرفعال`
-      }))
+        label: w.status === 'ACTIVE' ? `${w.name} (${w.code})` : `${w.name} (${w.code}) — غیر‌فعال`,
+      })),
     ],
     [lookups.warehouses]
   );
@@ -307,7 +324,7 @@ export function InventoryStockView() {
       'رزرو',
       'مسدود',
       'قابل استفاده',
-      'آخرین ثبت دفتر'
+      'آخرین ثبت دفتر',
     ];
     const body = rows.map((b) => {
       const item = lookups.itemsById.get(b.itemId);
@@ -322,7 +339,7 @@ export function InventoryStockView() {
         b.reserved,
         b.blocked,
         b.available,
-        inventoryInstantLabel(b.updatedAt)
+        inventoryInstantLabel(b.updatedAt),
       ];
     });
     const csv = [header, ...body]
@@ -336,7 +353,7 @@ export function InventoryStockView() {
     anchor.download = `inventory-stock-page-${page}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
-    setFeedback(`خروجی CSV صفحه جاری (${toPersianDigits(rows.length)} ردیف) دانلود شد.`);
+    setFeedback(`خروجی CSV صفحه جاری (${toPersianDigits(rows.length)} ردیف) دریافت شد.`);
   }, [rows, page, locationCodes, lookups.itemsById, lookups.warehousesById]);
 
   if (rbac.isLoading) return <CoreLoading label="در حال بررسی دسترسی..." />;
@@ -360,7 +377,7 @@ export function InventoryStockView() {
             </span>
           </div>
           <p className={`${ST_TYPE.bodyMd} ms-4 max-w-3xl text-[var(--im-fg3)]`}>
-            موجودی بر مبنای دفتر گردش — هر تغییر یک ثبت رسمی و غیرقابل تغییر در دفتر کل است
+            موجودی بر مبنای دفتر گردش — هر تغییر یک ثبت رسمی و غیر‌قابل تغییر در دفتر کل است
           </p>
         </div>
 
@@ -375,10 +392,12 @@ export function InventoryStockView() {
             <RefreshCw
               aria-hidden="true"
               className={`h-[18px] w-[18px] text-[var(--im-cynt)] ${
-                refreshing ? 'animate-spin' : 'transition-transform duration-500 group-hover:rotate-180'
+                refreshing
+                  ? 'animate-spin'
+                  : 'transition-transform duration-500 group-hover:rotate-180'
               }`}
             />
-            <span>تازهسازی</span>
+            <span>تازه‌سازی</span>
           </button>
           {canManage && (
             <>
@@ -388,7 +407,10 @@ export function InventoryStockView() {
                 data-testid="inventory-post-adjustment"
                 className={`${ST_TOOL_BTN} bg-[var(--im-elev)] text-[var(--im-fgd)] hover:bg-[var(--im-elev2)]`}
               >
-                <SlidersHorizontal className="h-[18px] w-[18px] text-[var(--im-mut2)]" aria-hidden="true" />
+                <SlidersHorizontal
+                  className="h-[18px] w-[18px] text-[var(--im-mut2)]"
+                  aria-hidden="true"
+                />
                 <span>تعدیل موجودی</span>
               </button>
               <button
@@ -426,7 +448,7 @@ export function InventoryStockView() {
               <AlertTriangle className="h-5 w-5" aria-hidden="true" />
             </span>
             <p className={`${ST_TYPE.labelLg} font-bold text-[var(--im-errt)]`}>
-              انحراف دفتر گردش از موجودی ذخیرهشده در {toPersianDigits(recon.drifted.length)} سلول
+              انحراف دفتر گردش از موجودی ذخیره‌شده در {toPersianDigits(recon.drifted.length)} سلول
             </p>
           </div>
           <ul className="mt-2 space-y-1 ps-11 text-[0.75rem] leading-[1.25rem] text-[var(--im-fg3)]">
@@ -438,9 +460,8 @@ export function InventoryStockView() {
                   {item ? `${item.sku} — ${item.name}` : cell.itemId} در{' '}
                   {wh ? wh.code : cell.warehouseId}
                   {cell.locationId ? ` (${cell.locationId})` : ''}: دفتر{' '}
-                  {inventoryQuantityLabel(cell.ledger)}، ذخیره{' '}
-                  {inventoryQuantityLabel(cell.stored)}، انحراف{' '}
-                  {inventoryQuantityLabel(cell.drift)}
+                  {inventoryQuantityLabel(cell.ledger)}، ذخیره {inventoryQuantityLabel(cell.stored)}
+                  ، انحراف {inventoryQuantityLabel(cell.drift)}
                 </li>
               );
             })}
@@ -471,24 +492,32 @@ export function InventoryStockView() {
           >
             <Clock className="h-4 w-4 text-[var(--im-grnt)]" aria-hidden="true" />
             <span title={reconAt ? reconAt.toISOString() : undefined}>
-              آخرین اعتبارسنجی خودکار: {reconAt ? reconTimeLabel(reconAt) : '—'}
+              آخرین اعتبار‌سنجی خودکار: {reconAt ? reconTimeLabel(reconAt) : '—'}
             </span>
-            <span aria-hidden="true" className="h-1.5 w-1.5 animate-ping rounded-full bg-[var(--im-grnt)]" />
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 animate-ping rounded-full bg-[var(--im-grnt)]"
+            />
           </div>
         </section>
       )}
 
       {/* ---- 3. Mini KPI pulse cards ---- */}
-      <div data-testid="inventory-stock-kpis" className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div
+        data-testid="inventory-stock-kpis"
+        className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4"
+      >
         <StockKpiCard
           testId="inventory-kpi-items"
-          label="کل اقلام ثبتشده"
+          label="کل اقلام ثبت‌شده"
           value={overview ? toPersianDigits(overview.items.total) : '—'}
           icon={<Boxes className="h-5 w-5" aria-hidden="true" />}
           iconClass="text-[var(--im-cynt)]"
           footnote={
             overview && overview.items.registeredToday > 0 ? (
-              <span className={`${ST_TYPE.labelSm} flex items-center gap-0.5 text-[var(--im-grnt)]`}>
+              <span
+                className={`${ST_TYPE.labelSm} flex items-center gap-0.5 text-[var(--im-grnt)]`}
+              >
                 <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                 {toPersianDigits(overview.items.registeredToday)} امروز
               </span>
@@ -533,7 +562,9 @@ export function InventoryStockView() {
           footnote={
             <span
               className={`${ST_TYPE.labelSm} ${
-                overview && overview.cells.shortage > 0 ? 'text-[var(--im-errt)]' : 'text-[var(--im-grnt)]'
+                overview && overview.cells.shortage > 0
+                  ? 'text-[var(--im-errt)]'
+                  : 'text-[var(--im-grnt)]'
               }`}
             >
               {!overview ? '—' : overview.cells.shortage > 0 ? 'نیازمند بازپرس' : 'وضعیت سبز'}
@@ -572,7 +603,7 @@ export function InventoryStockView() {
 
           <div className="md:col-span-8">
             <label className={ST_LABEL} htmlFor="inventory-stock-search">
-              جستجو در کالاها
+              جستجو در کالا‌ها
             </label>
             <form
               onSubmit={(event) => {
@@ -604,7 +635,7 @@ export function InventoryStockView() {
                     className="flex items-center gap-1 rounded-lg bg-[var(--im-elev2)] px-2 py-1 text-[0.6875rem] leading-[0.875rem] font-medium text-[var(--im-fg3)] transition-colors hover:text-[var(--im-fgd)]"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>پاکسازی</span>
+                    <span>پاک‌سازی</span>
                   </button>
                 )}
                 <button
@@ -651,7 +682,7 @@ export function InventoryStockView() {
           <div className="flex flex-wrap items-center gap-2">
             <Table2 className="h-5 w-5 text-[var(--im-cynt)]" aria-hidden="true" />
             <span className={`${ST_TYPE.labelLg} text-[var(--im-fgd)]`}>
-              جدول گردش و موجودی تفکیکی سلولها
+              جدول گردش و موجودی تفکیکی سلول‌ها
             </span>
             <span className={ST_PILL_MUTED} data-testid="inventory-stock-row-count">
               {toPersianDigits(total)} ردیف
@@ -731,7 +762,7 @@ export function InventoryStockView() {
                   const item = lookups.itemsById.get(balance.itemId);
                   const warehouse = lookups.warehousesById.get(balance.warehouseId);
                   const locationCode = balance.locationId
-                    ? locationCodes.get(balance.locationId) ?? balance.locationId
+                    ? (locationCodes.get(balance.locationId) ?? balance.locationId)
                     : '';
                   const depleted = Number(balance.onHand) === 0;
                   const usable = Number(balance.available);
@@ -764,7 +795,10 @@ export function InventoryStockView() {
                               >
                                 {item?.sku ?? '—'}
                               </span>
-                              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[var(--im-outl)]" />
+                              <span
+                                aria-hidden="true"
+                                className="h-1 w-1 rounded-full bg-[var(--im-outl)]"
+                              />
                               <span className={`${ST_TYPE.labelSm} text-[var(--im-mut2)]`}>
                                 {item ? inventoryItemTypeLabel(item.itemType) : 'کالای نامشخص'}
                               </span>
@@ -777,7 +811,10 @@ export function InventoryStockView() {
                           <span className={`${ST_TYPE.labelMd} text-[var(--im-fgd)]`}>
                             {warehouse ? warehouse.name : balance.warehouseId}
                           </span>
-                          <span className={`${ST_MONO} ${ST_TYPE.labelSm} text-[var(--im-mut2)]`} dir="ltr">
+                          <span
+                            className={`${ST_MONO} ${ST_TYPE.labelSm} text-[var(--im-mut2)]`}
+                            dir="ltr"
+                          >
                             {warehouse?.code ?? '—'}
                           </span>
                         </div>
@@ -813,7 +850,9 @@ export function InventoryStockView() {
                       </td>
                       <td className={`${ST_TD} text-center`}>
                         <div className="flex flex-col items-center">
-                          <span className={`${ST_TYPE.labelMd} text-[var(--im-fgd)]`}>{datePart}</span>
+                          <span className={`${ST_TYPE.labelMd} text-[var(--im-fgd)]`}>
+                            {datePart}
+                          </span>
                           {timePart && (
                             <span
                               className={`${ST_MONO} ${ST_TYPE.labelSm} text-[var(--im-mut2)]`}
@@ -827,7 +866,7 @@ export function InventoryStockView() {
                       <td className={`${ST_TD} text-left`}>
                         <div className="flex items-center justify-end gap-1 opacity-70 transition-opacity group-hover:opacity-100">
                           <Link
-                            href="/admin/inventory/movements"
+                            href="/home/inventory/movements"
                             title="دفتر کاردکس کالا"
                             aria-label={`دفتر کاردکس ${item?.sku ?? balance.itemId}`}
                             data-testid={`inventory-balance-ledger-${item?.sku ?? balance.itemId}`}
@@ -836,9 +875,9 @@ export function InventoryStockView() {
                             <ScrollText className="h-[18px] w-[18px]" aria-hidden="true" />
                           </Link>
                           <Link
-                            href="/admin/inventory/transfers"
-                            title="انتقال بین انبارها"
-                            aria-label={`انتقال ${item?.sku ?? balance.itemId} بین انبارها`}
+                            href="/home/inventory/transfers"
+                            title="انتقال بین انبار‌ها"
+                            aria-label={`انتقال ${item?.sku ?? balance.itemId} بین انبار‌ها`}
                             data-testid={`inventory-balance-transfer-${item?.sku ?? balance.itemId}`}
                             className={ST_ICON_BTN}
                           >
@@ -869,7 +908,7 @@ export function InventoryStockView() {
             <p className={`${ST_TYPE.bodySm} mt-1 max-w-sm text-[var(--im-mut2)]`}>
               {filtered
                 ? 'عبارت جستجو یا فیلتر انبار را تغییر دهید یا نسبت به ثبت ورودی جدید در دفتر انبار اقدام نمایید.'
-                : 'هر ورود کالا یک ردیف دفتر کل میسازد و موجودی این جدول از همان دفتر مشتق میشود.'}
+                : 'هر ورود کالا یک ردیف دفتر کل می‌سازد و موجودی این جدول از همان دفتر مشتق می‌شود.'}
             </p>
             {!filtered && canManage && (
               <button
@@ -897,11 +936,11 @@ export function InventoryStockView() {
             </span>
             <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[var(--im-outl)]" />
             <span className="text-[var(--im-grnt)]">
-              موجودی از دفتر گردش مشتق میشود — ویرایش مستقیم آن ممکن نیست
+              موجودی از دفتر گردش مشتق می‌شود — ویرایش مستقیم آن ممکن نیست
             </span>
           </div>
           <nav
-            aria-label="صفحهبندی"
+            aria-label="صفحه‌بندی"
             data-testid="inventory-pagination"
             className="flex items-center gap-1"
           >
@@ -918,7 +957,9 @@ export function InventoryStockView() {
             >
               قبلی
             </button>
-            <span className={`${ST_MONO} rounded-lg bg-[var(--im-pri)] px-3 py-1 font-bold text-[var(--im-onpri)]`}>
+            <span
+              className={`${ST_MONO} rounded-lg bg-[var(--im-pri)] px-3 py-1 font-bold text-[var(--im-onpri)]`}
+            >
               {toPersianDigits(page)}
             </span>
             <button
@@ -970,7 +1011,7 @@ function StockKpiCard({
   icon,
   iconClass,
   valueClass = 'text-[var(--im-fgd)]',
-  footnote
+  footnote,
 }: {
   testId: string;
   label: string;
@@ -1008,7 +1049,7 @@ function availableShareLabel(overview: InventoryStockOverview): string {
   return `${toPersianDigits(share.toFixed(1))}٪ ظرفیت`;
 }
 
-/** The browser's clock to the minute — «آخرین اعتبارسنجی خودکار: ۱۴:۳۲». */
+/** The browser's clock to the minute — «آخرین اعتبار‌سنجی خودکار: ۱۴:۳۲». */
 function reconTimeLabel(at: Date): string {
   return new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(at);
 }
@@ -1048,9 +1089,7 @@ function useStockLocationCodes(warehouseIds: string[]): Map<string, string> {
     if (missing.length === 0) return;
     let cancelled = false;
     Promise.all(
-      missing.map((id) =>
-        fetchWarehouseLocations(id).catch(() => [] as InventoryLocation[])
-      )
+      missing.map((id) => fetchWarehouseLocations(id).catch(() => [] as InventoryLocation[]))
     ).then((lists) => {
       if (cancelled) return;
       for (const id of missing) loaded.current.add(id);

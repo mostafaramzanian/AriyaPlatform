@@ -1,4 +1,4 @@
-﻿﻿import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+﻿import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
   COMMERCE_PURCHASE_EVENT,
   PURCHASE_AUDIT_ACTION,
@@ -12,10 +12,7 @@ import {
   PurchaseLineInputDto,
   UpdatePurchaseDocumentDto,
 } from './purchase.dto';
-import type {
-  PurchaseDocumentTotals,
-  PurchaseLineWrite,
-} from './purchase.repository';
+import type { PurchaseDocumentTotals, PurchaseLineWrite } from './purchase.repository';
 import type { PurchaseDocumentStatus } from './purchase-status';
 import type { PurchaseRepository } from './purchase.repository';
 import { CommerceAuditGateway } from '../commerce-audit.gateway';
@@ -137,16 +134,18 @@ type PurchaseStoredDocument = Awaited<ReturnType<PurchaseService['create']>>;
  * `Parameters<...>[n]` on each production class — rather than by `any`.
  */
 type RepositoryDouble = {
-  [K in
-    | 'createDocument'
-    | 'findDocumentById'
-    | 'listDocumentPage'
-    | 'countByStatus'
-    | 'findSpendSince'
-    | 'findCostCenters'
-    | 'updateEditableDocument'
-    | 'markDocumentSubmittedIn'
-    | 'reopenDocumentIn']: jest.Mock;
+  [
+    K in
+      | 'createDocument'
+      | 'findDocumentById'
+      | 'listDocumentPage'
+      | 'countByStatus'
+      | 'findSpendSince'
+      | 'findCostCenters'
+      | 'updateEditableDocument'
+      | 'markDocumentSubmittedIn'
+      | 'reopenDocumentIn'
+  ]: jest.Mock;
 };
 type IdentityDouble = {
   [K in 'assertMember' | 'profilesFor']: jest.Mock;
@@ -220,9 +219,7 @@ function build() {
     // brand is a TYPE-level marker, so any object the tests inspect as
     // `CommerceTransactionHandle` crosses the boundary exactly as a real
     // minted handle would — by structural identity, not by construction.
-    run: jest.fn((work: CommerceTransactionWork<unknown>) =>
-      work({} as CommerceTransactionHandle)
-    ),
+    run: jest.fn((work: CommerceTransactionWork<unknown>) => work({} as CommerceTransactionHandle)),
   };
 
   const lineRouting: LineRoutingDouble = {
@@ -263,9 +260,7 @@ function build() {
   repository.markDocumentSubmittedIn.mockResolvedValue(null);
   repository.reopenDocumentIn.mockResolvedValue(null);
   identity.assertMember.mockResolvedValue(undefined);
-  identity.profilesFor.mockResolvedValue(
-    new Map([['u1', { id: 'u1', displayName: 'Requester' }]])
-  );
+  identity.profilesFor.mockResolvedValue(new Map([['u1', { id: 'u1', displayName: 'Requester' }]]));
   audit.record.mockResolvedValue(undefined);
   notification.publish.mockResolvedValue(undefined);
 
@@ -346,11 +341,8 @@ type CreateInput = Omit<CreatePurchaseDocumentDto, 'lines'> & {
   lines: Array<Partial<PurchaseLineInputDto> & { lineType: PurchaseLineInputDto['lineType'] }>;
 };
 
-const created = (
-  service: PurchaseService,
-  actor: CommerceActor,
-  dto: CreateInput
-) => service.create(actor, dto as CreatePurchaseDocumentDto);
+const created = (service: PurchaseService, actor: CommerceActor, dto: CreateInput) =>
+  service.create(actor, dto as CreatePurchaseDocumentDto);
 
 /**
  * An update payload the tests state by hand — hand-stated, not DTO-validated.
@@ -361,12 +353,8 @@ type UpdateInput = Omit<UpdatePurchaseDocumentDto, 'lines'> & {
   lines?: Array<Partial<PurchaseLineInputDto> & { lineType: PurchaseLineInputDto['lineType'] }>;
 };
 
-const updated = (
-  service: PurchaseService,
-  actor: CommerceActor,
-  id: string,
-  dto: UpdateInput
-) => service.update(actor, id, dto as UpdatePurchaseDocumentDto);
+const updated = (service: PurchaseService, actor: CommerceActor, id: string, dto: UpdateInput) =>
+  service.update(actor, id, dto as UpdatePurchaseDocumentDto);
 
 /**
  * A list query the tests state by hand — hand-stated, not DTO-validated.
@@ -402,16 +390,20 @@ describe('Phase C1 Step L — computeDocumentTotals (the stored-totals rule)', (
   });
 
   it('treats a HALF-stated line as unpriced, because one number is not a price', () => {
-    expect(
-      totalsOf([{ lineNumber: 1, lineTotal: '25.0000', tax: null }])
-    ).toEqual({ subtotalAmount: null, taxAmount: null, totalAmount: null });
+    expect(totalsOf([{ lineNumber: 1, lineTotal: '25.0000', tax: null }])).toEqual({
+      subtotalAmount: null,
+      taxAmount: null,
+      totalAmount: null,
+    });
   });
 
   it('totals an all-free document as 0.0000, which is not the same as unpriced', () => {
     // Zero is a statement the lines make; NULL is the absence of one.
-    expect(
-      totalsOf([{ lineNumber: 1, lineTotal: '0.0000', tax: '0.0000' }])
-    ).toEqual({ subtotalAmount: '0.0000', taxAmount: '0.0000', totalAmount: '0.0000' });
+    expect(totalsOf([{ lineNumber: 1, lineTotal: '0.0000', tax: '0.0000' }])).toEqual({
+      subtotalAmount: '0.0000',
+      taxAmount: '0.0000',
+      totalAmount: '0.0000',
+    });
   });
 
   it('treats zero lines as unpriced rather than free', () => {
@@ -1221,3 +1213,61 @@ describe('REACTIVATION (GAP-6 follow-up) — PurchaseService.reopen', () => {
   });
 });
 
+describe('PurchaseService — DRAFT trash (central Trash)', () => {
+  const DOC = {
+    id: 'd1',
+    tenantId: 't1',
+    documentNumber: 'PRC-2026-0001',
+    status: 'DRAFT',
+    supplierId: 'sup-1',
+    currency: 'IRR',
+  };
+
+  it('soft-deletes a DRAFT document, audits and registers the trash card', async () => {
+    const { service, repository, audit } = build();
+    const trash = { registerDeleted: jest.fn().mockResolvedValue(undefined) };
+    (service as any).trash = trash;
+    repository.findDocumentById.mockResolvedValueOnce({ ...DOC });
+    (repository as any).softDeleteDocument = jest.fn().mockResolvedValue({ count: 1 });
+
+    await service.deleteDocument(actor, 'd1');
+
+    expect((repository as any).softDeleteDocument).toHaveBeenCalledWith('t1', 'd1', 'u1');
+    expect(audit.record).toHaveBeenCalledWith(
+      actor,
+      expect.objectContaining({
+        action: 'purchase.document.trash',
+        resourceId: 'd1',
+      })
+    );
+    expect(trash.registerDeleted).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 't1' }),
+      expect.objectContaining({ entityType: 'PURCHASE_DRAFT', entityId: 'd1' })
+    );
+  });
+
+  it('refuses every protected lifecycle state — the trail is evidence', async () => {
+    const { service, repository } = build();
+    (repository as any).softDeleteDocument = jest.fn();
+    for (const status of ['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED', 'CLOSED']) {
+      repository.findDocumentById.mockResolvedValueOnce({ ...DOC, status });
+      await expect(service.deleteDocument(actor, 'd2')).rejects.toBeInstanceOf(ConflictException);
+    }
+    expect((repository as any).softDeleteDocument).not.toHaveBeenCalled();
+  });
+
+  it('a document the tenant cannot see is a 404 and never reaches the write', async () => {
+    const { service, repository } = build();
+    repository.findDocumentById.mockResolvedValueOnce(null);
+    (repository as any).softDeleteDocument = jest.fn();
+    await expect(service.deleteDocument(actor, 'd3')).rejects.toBeInstanceOf(NotFoundException);
+    expect((repository as any).softDeleteDocument).not.toHaveBeenCalled();
+  });
+
+  it('a lost submit/delete race is a 409 — the guarded update returned count 0', async () => {
+    const { service, repository } = build();
+    repository.findDocumentById.mockResolvedValueOnce({ ...DOC });
+    (repository as any).softDeleteDocument = jest.fn().mockResolvedValue({ count: 0 });
+    await expect(service.deleteDocument(actor, 'd1')).rejects.toBeInstanceOf(ConflictException);
+  });
+});

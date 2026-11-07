@@ -18,7 +18,7 @@ import { fetchInboxUnreadCount } from '@/lib/correspondence-api';
 import { fetchMyHrLeaveRequests, fetchMyLeaveApprovals } from '@/lib/hr-api';
 import { fetchMyMissions, fetchPendingMissionApprovals } from '@/lib/hr-mission-api';
 import { WIDGET_IDS, WIDGET_LABELS } from '../core-widgets';
-import { listAnnouncements } from '@/lib/announcements-api';
+import { getAnnouncementsUnreadCount, listAnnouncements } from '@/lib/announcements-api';
 import { fetchHomeInbox, type HomeInboxSource } from '@/lib/home-inbox-api';
 
 jest.mock('@/lib/announcements-api', () => ({
@@ -49,7 +49,7 @@ jest.mock('@/lib/announcements-api', () => ({
  *  4. ONE WIDGET'S FAILURE MUST NOT TAKE THE PAGE. This is the landing page; a single
  *     bad response cannot be allowed to blank it.
  *  5. A LINK THE CALLER CANNOT OPEN MUST NOT BE OFFERED. The pre-49K quick-link card
- *     pointed every user at `/admin/blog`, including users without `blog.read`.
+ *     pointed every user at `/home/blog`, including users without `blog.read`.
  *  6. NO PROVIDER MUST STILL RENDER. The dashboard is mounted in trees (and tests) that
  *     have no session context.
  */
@@ -120,6 +120,7 @@ const notificationsMock = listNotifications as jest.MockedFunction<typeof listNo
 const notifUnreadMock = getUnreadCount as jest.MockedFunction<typeof getUnreadCount>;
 const inboxUnreadMock = fetchInboxUnreadCount as jest.MockedFunction<typeof fetchInboxUnreadCount>;
 const homeInboxMock = fetchHomeInbox as jest.MockedFunction<typeof fetchHomeInbox>;
+const announcementsUnreadMock = jest.mocked(getAnnouncementsUnreadCount);
 
 /** The sources every test starts from; individual tests replace the list. */
 function inboxSources(overrides: HomeInboxSource[] = []): HomeInboxSource[] {
@@ -133,9 +134,9 @@ function inboxSources(overrides: HomeInboxSource[] = []): HomeInboxSource[] {
       unreadCount: 0,
     },
     {
-      source: 'NOTIFICATION',
-      label: 'اعلان‌ها',
-      category: 'NOTIFICATION',
+      source: 'MESSAGE',
+      label: 'پیام‌رسان',
+      category: 'COMMUNICATION',
       state: 'READY',
       items: [],
       unreadCount: 0,
@@ -144,7 +145,9 @@ function inboxSources(overrides: HomeInboxSource[] = []): HomeInboxSource[] {
   ];
 }
 const myLeaveMock = fetchMyHrLeaveRequests as jest.MockedFunction<typeof fetchMyHrLeaveRequests>;
-const leaveApprovalsMock = fetchMyLeaveApprovals as jest.MockedFunction<typeof fetchMyLeaveApprovals>;
+const leaveApprovalsMock = fetchMyLeaveApprovals as jest.MockedFunction<
+  typeof fetchMyLeaveApprovals
+>;
 const myMissionsMock = fetchMyMissions as jest.MockedFunction<typeof fetchMyMissions>;
 const missionApprovalsMock = fetchPendingMissionApprovals as jest.MockedFunction<
   typeof fetchPendingMissionApprovals
@@ -188,6 +191,7 @@ function preferences(overrides: Partial<UserPreferences> = {}): UserPreferences 
     navFavorites: [],
     navRecent: [],
     dashboardLayout: DEFAULT_LAYOUT,
+    windowsNotificationBatchSize: 1,
     customized: true,
     updatedAt: '2026-09-04T08:00:00.000Z',
     ...overrides,
@@ -235,7 +239,7 @@ function renderDashboard() {
       <PreferenceProvider>
         <CoreDashboard />
       </PreferenceProvider>
-    </ThemeProvider>,
+    </ThemeProvider>
   );
 }
 
@@ -272,12 +276,18 @@ describe('CoreDashboard', () => {
     });
     rbacMock.mockResolvedValue(RBAC);
     notificationsMock.mockResolvedValue(NOTIFICATIONS);
-    jest.mocked(listAnnouncements).mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
+    jest
+      .mocked(listAnnouncements)
+      .mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
     remindersMock.mockResolvedValue(REMINDERS as never);
     // The action-centre reads settle quiet by default; individual tests arm them.
     notifUnreadMock.mockResolvedValue({ count: 0 });
     inboxUnreadMock.mockResolvedValue({ count: 0 });
-    homeInboxMock.mockResolvedValue({ sources: inboxSources(), refreshedAt: '2026-10-26T00:00:00Z' });
+    announcementsUnreadMock.mockResolvedValue({ count: 0 });
+    homeInboxMock.mockResolvedValue({
+      sources: inboxSources(),
+      refreshedAt: '2026-10-26T00:00:00Z',
+    });
     myLeaveMock.mockResolvedValue({ items: [], total: 0, linked: true, employees: [] } as never);
     myMissionsMock.mockResolvedValue({ items: [], total: 0, linked: true, employees: [] } as never);
     leaveApprovalsMock.mockResolvedValue([]);
@@ -315,7 +325,7 @@ describe('CoreDashboard', () => {
             { id: 'quick-actions', visible: true },
             { id: 'modules', visible: true },
           ],
-        }),
+        })
       );
 
       await ready();
@@ -324,10 +334,7 @@ describe('CoreDashboard', () => {
       // mentioned are appended in registry order. The retired `reminders` id
       // collapses into the `communications-center` tab that now hosts it —
       // never a ghost card.
-      expect(widgetOrder()).toEqual([
-        'communications-center',
-        'action-center',
-      ]);
+      expect(widgetOrder()).toEqual(['communications-center', 'action-center']);
     });
 
     /**
@@ -339,9 +346,9 @@ describe('CoreDashboard', () => {
       fetchMock.mockResolvedValue(
         preferences({
           dashboardLayout: DEFAULT_LAYOUT.map((entry) =>
-            entry.id === 'communications-center' ? { ...entry, visible: false } : entry,
+            entry.id === 'communications-center' ? { ...entry, visible: false } : entry
           ),
-        }),
+        })
       );
 
       await ready();
@@ -351,10 +358,10 @@ describe('CoreDashboard', () => {
       // a text query would pass for the wrong reason.
       expect(document.getElementById('core-widget-communications-center-heading')).toBeNull();
       // Hidden means NEITHER tab body mounted — the notifications LIST never went
-      // out. The page-level metric strip owns its own announcements read, so a
-      // hidden card still leaves the hero KPI honest.
+      // out. The metric strip reads the aggregate endpoint, not the announcement list.
       expect(notificationsMock).not.toHaveBeenCalled();
-      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(announcementsUnreadMock).toHaveBeenCalled());
+      expect(jest.mocked(listAnnouncements)).not.toHaveBeenCalled();
       // No lazy body mounts while its card is hidden — reminders is a tab of
       // the hidden card now, so it must stay silent too.
       expect(remindersMock).toHaveBeenCalledTimes(1);
@@ -364,7 +371,7 @@ describe('CoreDashboard', () => {
       fetchMock.mockResolvedValue(
         preferences({
           dashboardLayout: DEFAULT_LAYOUT.map((entry) => ({ ...entry, visible: false })),
-        }),
+        })
       );
 
       await ready();
@@ -382,7 +389,7 @@ describe('CoreDashboard', () => {
       // The default tab of the communications centre mounts its own read; the
       // lazy bodies (personal notifications retired; reminders tab unopened)
       // stay silent until their tab is opened.
-      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(1));
       expect(remindersMock).toHaveBeenCalledTimes(1);
     });
   });
@@ -404,9 +411,9 @@ describe('CoreDashboard', () => {
       fetchMock.mockResolvedValue(
         preferences({
           dashboardLayout: DEFAULT_LAYOUT.map((entry) =>
-            entry.id === 'communications-center' ? { ...entry, visible: false } : entry,
+            entry.id === 'communications-center' ? { ...entry, visible: false } : entry
           ),
-        }),
+        })
       );
 
       await openEditor();
@@ -425,7 +432,7 @@ describe('CoreDashboard', () => {
         expect(lastLayoutPatch().map((entry) => entry.id)).toEqual([
           'communications-center',
           'action-center',
-        ]),
+        ])
       );
       expect(widgetOrder()[0]).toBe('communications-center');
     });
@@ -435,7 +442,9 @@ describe('CoreDashboard', () => {
 
       // Clamping instead of disabling would report success for a move that never happened.
       expect(within(rowFor('action-center')).getByTestId('core-layout-up')).toBeDisabled();
-      expect(within(rowFor('communications-center')).getByTestId('core-layout-down')).toBeDisabled();
+      expect(
+        within(rowFor('communications-center')).getByTestId('core-layout-down')
+      ).toBeDisabled();
     });
 
     it('hides a widget from the page and persists the choice', async () => {
@@ -454,7 +463,7 @@ describe('CoreDashboard', () => {
             { id: 'communications-center', visible: true },
             { id: 'action-center', visible: false },
           ],
-        }),
+        })
       );
 
       const user = await openEditor();
@@ -503,13 +512,16 @@ describe('CoreDashboard', () => {
 
       render(
         <div>
-          <CoreWidgetBoundary widgetId="communications-center" title={WIDGET_LABELS['communications-center']}>
+          <CoreWidgetBoundary
+            widgetId="communications-center"
+            title={WIDGET_LABELS['communications-center']}
+          >
             <Boom />
           </CoreWidgetBoundary>
           <CoreWidgetBoundary widgetId="action-center" title={WIDGET_LABELS['action-center']}>
             <p>کارت سالم</p>
           </CoreWidgetBoundary>
-        </div>,
+        </div>
       );
 
       const failed = screen.getByTestId('core-widget-error');
@@ -543,7 +555,7 @@ describe('CoreDashboard', () => {
       expect(screen.getByText('کارتابل هوشمند')).toBeInTheDocument();
       expect(screen.queryByText('حساب کاربری')).not.toBeInTheDocument();
       expect(screen.queryByText('نقش‌ها و دسترسی‌ها')).not.toBeInTheDocument();
-      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(1));
       // Reminders is a lazy tab inside the communications card now — silent
       // until that tab is opened.
       expect(remindersMock).toHaveBeenCalledTimes(1);
@@ -565,7 +577,14 @@ describe('CoreDashboard', () => {
             leaveType: { id: 'lt-1', code: 'annual', name: 'مرخصی استحقاقی' },
             employee: { id: 'e-1', employeeCode: 'E-1' },
           },
-          { id: 'lr-2', status: 'APPROVED', startDate: '1405-06-01', endDate: '1405-06-01', leaveType: { id: 'lt-1' }, employee: null },
+          {
+            id: 'lr-2',
+            status: 'APPROVED',
+            startDate: '1405-06-01',
+            endDate: '1405-06-01',
+            leaveType: { id: 'lt-1' },
+            employee: null,
+          },
         ],
         total: 2,
         linked: true,
@@ -573,8 +592,22 @@ describe('CoreDashboard', () => {
       } as never);
       myMissionsMock.mockResolvedValue({
         items: [
-          { id: 'm-1', status: 'IN_APPROVAL', startDate: '1405-06-12', endDate: '1405-06-13', destination: 'تهران', selections: [] },
-          { id: 'm-2', status: 'DRAFT', startDate: '1405-06-20', endDate: '1405-06-20', destination: null, selections: [] },
+          {
+            id: 'm-1',
+            status: 'IN_APPROVAL',
+            startDate: '1405-06-12',
+            endDate: '1405-06-13',
+            destination: 'تهران',
+            selections: [],
+          },
+          {
+            id: 'm-2',
+            status: 'DRAFT',
+            startDate: '1405-06-20',
+            endDate: '1405-06-20',
+            destination: null,
+            selections: [],
+          },
         ],
         total: 2,
         linked: true,
@@ -597,11 +630,11 @@ describe('CoreDashboard', () => {
       // Links land on the employee's own workspace tabs.
       expect(screen.getByTestId('core-widget-my-leave-link')).toHaveAttribute(
         'href',
-        '/admin/hr/leave?tab=mine',
+        '/home/hr/leave?tab=mine'
       );
       expect(screen.getByTestId('core-widget-my-missions-link')).toHaveAttribute(
         'href',
-        '/admin/hr/missions?tab=mine',
+        '/home/hr/missions?tab=mine'
       );
       // No approve grant → the queues were never asked for.
       expect(leaveApprovalsMock).not.toHaveBeenCalled();
@@ -624,7 +657,14 @@ describe('CoreDashboard', () => {
         },
       ] as never);
       missionApprovalsMock.mockResolvedValue([
-        { id: 'm-9', status: 'IN_APPROVAL', startDate: '1405-06-15', endDate: '1405-06-16', destination: 'اصفهان', selections: [] },
+        {
+          id: 'm-9',
+          status: 'IN_APPROVAL',
+          startDate: '1405-06-15',
+          endDate: '1405-06-16',
+          destination: 'اصفهان',
+          selections: [],
+        },
       ] as never);
       // The aggregated inbox answers the manager's two approver sources.
       homeInboxMock.mockResolvedValue({
@@ -652,7 +692,7 @@ describe('CoreDashboard', () => {
       const user = await ready();
 
       // The kartable carries the approver sources beside the personal ones —
-      // the SAME /home/inbox rows the retired «تأییدهای تیم» tab read twice.
+      // the SAME /home/inbox rows the retired «تأیید‌های تیم» tab read twice.
       const attention = await screen.findByTestId('core-widget-attention-list');
       expect(within(attention).getByText('تأیید مرخصی')).toBeInTheDocument();
       expect(within(attention).getByText('تأیید مأموریت')).toBeInTheDocument();
@@ -660,9 +700,9 @@ describe('CoreDashboard', () => {
       expect(myLeaveMock).not.toHaveBeenCalled();
       expect(myMissionsMock).not.toHaveBeenCalled();
 
-      // «تأییدها و اقدامات» filters to the approver sources — no second read:
+      // «تأیید‌ها و اقدامات» filters to the approver sources — no second read:
       // the dedicated per-queue fetches of the retired tab are gone entirely.
-      await user.click(await screen.findByRole('button', { name: /تأییدها و اقدامات/ }));
+      await user.click(await screen.findByRole('button', { name: /تأیید‌ها و اقدامات/ }));
       expect(leaveApprovalsMock).not.toHaveBeenCalled();
       expect(missionApprovalsMock).not.toHaveBeenCalled();
       expect(within(attention).getByText('تأیید مرخصی')).toBeInTheDocument();
@@ -671,17 +711,22 @@ describe('CoreDashboard', () => {
       // source's own "view all" link.
       await user.click(within(attention).getByRole('button', { name: /تأیید مرخصی/ }));
       expect(
-        await within(attention).findByRole('link', { name: /مشاهده همه در تأیید مرخصی/ }),
-      ).toHaveAttribute('href', '/admin/hr/leave/approvals');
+        await within(attention).findByRole('link', { name: /مشاهده همه در تأیید مرخصی/ })
+      ).toHaveAttribute('href', '/home/hr/leave/approvals');
       await user.click(within(attention).getByRole('button', { name: /تأیید مأموریت/ }));
       expect(
-        await within(attention).findByRole('link', { name: /مشاهده همه در تأیید مأموریت/ }),
-      ).toHaveAttribute('href', '/admin/hr/missions/approvals');
+        await within(attention).findByRole('link', { name: /مشاهده همه در تأیید مأموریت/ })
+      ).toHaveAttribute('href', '/home/hr/missions/approvals');
     });
 
     it('shows every gated section to an HR reader holding both grant kinds', async () => {
       rbacMock.mockResolvedValue(
-        rbacWith(['hr.leave.read.self', 'hr.mission.read.self', 'hr.leave.approve', 'hr.mission.approve']),
+        rbacWith([
+          'hr.leave.read.self',
+          'hr.mission.read.self',
+          'hr.leave.approve',
+          'hr.mission.approve',
+        ])
       );
 
       const user = await ready();
@@ -711,7 +756,7 @@ describe('CoreDashboard', () => {
       // The personal sources still render; the approver sources simply do not exist.
       const attention = await screen.findByTestId('core-widget-attention-list');
       expect(within(attention).getByText('مکاتبات')).toBeInTheDocument();
-      expect(within(attention).getByText('اعلان‌ها')).toBeInTheDocument();
+      expect(within(attention).getByText('پیام‌رسان')).toBeInTheDocument();
       expect(within(attention).queryByText('تأیید مرخصی')).not.toBeInTheDocument();
     });
 
@@ -729,8 +774,47 @@ describe('CoreDashboard', () => {
       const attention = await screen.findByTestId('core-widget-attention-list');
       expect(await within(attention).findByText('خطا — تلاش مجدد')).toBeInTheDocument();
       // The neighbouring source is unaffected, and no retry storm was triggered.
-      expect(await within(attention).findByText('اعلان‌ها')).toBeInTheDocument();
+      expect(await within(attention).findByText('پیام‌رسان')).toBeInTheDocument();
       expect(homeInboxMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('renders the survey inbox source instead of failing the card', async () => {
+      homeInboxMock.mockResolvedValue({
+        refreshedAt: '2026-11-02T00:00:00Z',
+        sources: inboxSources([
+          {
+            source: 'SURVEY',
+            label: 'نظر‌سنجی',
+            category: 'ACTION',
+            state: 'READY',
+            items: [
+              {
+                id: 'survey-1',
+                title: 'نظرسنجی رضایت',
+                status: 'در انتظار پاسخ',
+                timestamp: '2026-11-02T08:00:00Z',
+                href: '/home/surveys/survey-1',
+                unread: true,
+              },
+            ],
+            pendingCount: 1,
+          },
+        ]),
+      });
+
+      await ready();
+
+      const attention = await screen.findByTestId('core-widget-attention-list');
+      const surveyRow = within(attention).getByRole('button', { name: /نظر‌سنجی/ });
+      expect(within(surveyRow).getByText('۱ مورد باز')).toBeInTheDocument();
+      await userEvent.click(surveyRow);
+      expect(await within(attention).findByRole('link', { name: /نظرسنجی رضایت/ })).toHaveAttribute(
+        'href',
+        '/home/surveys/survey-1'
+      );
+      expect(
+        within(attention).getByRole('link', { name: /مشاهده همه در نظر‌سنجی/ })
+      ).toHaveAttribute('href', '/home/surveys');
     });
 
     it('renders the consolidated action centre and keeps the retired cards out', async () => {
@@ -739,7 +823,7 @@ describe('CoreDashboard', () => {
       await waitFor(() => expect(widgetOrder()).toEqual([...WIDGET_IDS]));
       expect(screen.getByText('کارتابل هوشمند')).toBeInTheDocument();
       expect(await screen.findByRole('button', { name: /همه/ })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /تأییدها و اقدامات/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /تأیید‌ها و اقدامات/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /درخواست‌های من/ })).toBeInTheDocument();
       expect(screen.queryByText('حساب کاربری')).not.toBeInTheDocument();
       expect(screen.queryByText('نقش‌ها و دسترسی‌ها')).not.toBeInTheDocument();
@@ -755,18 +839,22 @@ describe('CoreDashboard', () => {
       await ready();
 
       await waitFor(() => expect(widgetOrder()).toEqual([...WIDGET_IDS]));
-      expect(screen.getAllByTestId('core-widget').filter((n) => n.getAttribute('data-widget-id') === 'communications-center')).toHaveLength(1);
+      expect(
+        screen
+          .getAllByTestId('core-widget')
+          .filter((n) => n.getAttribute('data-widget-id') === 'communications-center')
+      ).toHaveLength(1);
       // The label also appears inside the announcements body — pin the card heading.
-      expect(document.getElementById('core-widget-communications-center-heading')).toHaveTextContent(
-        'اطلاعیه‌ها و یادآورها',
-      );
+      expect(
+        document.getElementById('core-widget-communications-center-heading')
+      ).toHaveTextContent('اطلاعیه‌ها و یادآور‌ها');
       // The kartable owns personal notifications now: that tab is gone, and
       // the reminders tab that replaced it stays silent until opened.
       expect(screen.queryByRole('tab', { name: 'اعلان‌های شخصی' })).not.toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: 'یادآورها' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'یادآور‌ها' })).toBeInTheDocument();
       // The announcements body mounts on the default tab — no read needed for
       // the reminders body until its tab opens.
-      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(1));
       expect(remindersMock).toHaveBeenCalledTimes(1);
     });
 
@@ -775,14 +863,14 @@ describe('CoreDashboard', () => {
 
       // The announcements read went out; the personal-notifications list never
       // mounts on this page any more — «کارتابل هوشمند» is its single home.
-      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(jest.mocked(listAnnouncements)).toHaveBeenCalledTimes(1));
       expect(notificationsMock).not.toHaveBeenCalled();
     });
 
     it('mounts the reminders body only when its tab opens', async () => {
       const user = await ready();
 
-      await user.click(screen.getByRole('tab', { name: 'یادآورها' }));
+      await user.click(screen.getByRole('tab', { name: 'یادآور‌ها' }));
       await waitFor(() => expect(remindersMock).toHaveBeenCalledTimes(2));
       expect(await screen.findByTestId('core-widget-reminder-list')).toBeInTheDocument();
     });
@@ -795,30 +883,45 @@ describe('CoreDashboard', () => {
       homeInboxMock.mockResolvedValue({
         refreshedAt: '2026-10-26T00:00:00Z',
         sources: [
-          { source: 'CORRESPONDENCE', label: 'مکاتبات', category: 'COMMUNICATION', state: 'READY', items: [], pendingCount: 5 },
-          { source: 'HR_LEAVE', label: 'تأیید مرخصی', category: 'ACTION', state: 'READY', items: [], pendingCount: 4 },
+          {
+            source: 'CORRESPONDENCE',
+            label: 'مکاتبات',
+            category: 'COMMUNICATION',
+            state: 'READY',
+            items: [],
+            pendingCount: 5,
+          },
+          {
+            source: 'HR_LEAVE',
+            label: 'تأیید مرخصی',
+            category: 'ACTION',
+            state: 'READY',
+            items: [],
+            pendingCount: 4,
+          },
         ],
       });
-      jest.mocked(listAnnouncements).mockResolvedValue({
-        items: [
-          { id: 'a-1', readAt: null },
-          { id: 'a-2', readAt: '2026-10-25T08:00:00Z' },
-          { id: 'a-3', readAt: null },
-        ],
-        total: 3, page: 1, pageSize: 10,
-      } as never);
+      announcementsUnreadMock.mockResolvedValue({ count: 5 });
 
       await ready();
 
-      await waitFor(() => expect(screen.getByTestId('core-metric-unreadLetters')).toHaveTextContent('۸'));
+      await waitFor(() =>
+        expect(screen.getByTestId('core-metric-unreadLetters')).toHaveTextContent('۸')
+      );
       // pendingActions = 5 + 4 across the two READY sources — never a sum the API
       // did not produce, and FORBIDDEN sources contribute nothing.
       expect(screen.getByTestId('core-metric-pendingActions')).toHaveTextContent('۹');
       expect(screen.getByTestId('core-metric-unreadNotifications')).toHaveTextContent('۳');
-      // Two of the three announcements carry no readAt.
-      expect(screen.getByTestId('core-metric-unreadAnnouncements')).toHaveTextContent('۲');
-      expect(screen.getByTestId('core-metric-unreadLetters')).toHaveAttribute('href', '/admin/correspondence');
-      expect(screen.getByTestId('core-metric-unreadNotifications')).toHaveAttribute('href', '/admin/notifications');
+      // The overview tile uses the same caller-scoped aggregate as the sidebar chip.
+      expect(screen.getByTestId('core-metric-unreadAnnouncements')).toHaveTextContent('۵');
+      expect(screen.getByTestId('core-metric-unreadLetters')).toHaveAttribute(
+        'href',
+        '/home/correspondence'
+      );
+      expect(screen.getByTestId('core-metric-unreadNotifications')).toHaveAttribute(
+        'href',
+        '/home/notifications'
+      );
     });
 
     it('hides only the failed contract instead of blanking the strip', async () => {
@@ -848,7 +951,7 @@ describe('CoreDashboard', () => {
       render(<CoreDashboard />);
 
       await waitFor(() =>
-        expect(screen.getAllByTestId('core-widget')).toHaveLength(WIDGET_IDS.length),
+        expect(screen.getAllByTestId('core-widget')).toHaveLength(WIDGET_IDS.length)
       );
       expect(widgetOrder()).toEqual([...WIDGET_IDS]);
       // Nothing could be persisted, so no control claims otherwise.

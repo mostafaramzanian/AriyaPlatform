@@ -229,7 +229,7 @@ export const IM_BTN = {
     'inline-flex items-center justify-center gap-2 rounded-[0.5rem] bg-[var(--im-pri3)] px-4 py-2.5 text-[0.875rem] leading-[1.25rem] font-semibold text-white shadow-[0_4px_12px_var(--im-inda35),inset_0_1px_0_var(--im-wha2)] transition-colors hover:bg-[var(--im-pri5)] disabled:cursor-not-allowed disabled:opacity-50',
   /** Secondary "action tool". */
   tool: 'inline-flex items-center justify-center gap-2 rounded-[0.5rem] border border-[var(--im-wha1)] bg-[var(--im-s3e)] px-4 py-2.5 text-[0.875rem] leading-[1.25rem] font-medium text-[var(--im-fg)] transition-colors hover:border-[var(--im-pri3)] hover:bg-[var(--im-s4)] disabled:cursor-not-allowed disabled:opacity-50',
-  /** Tertiary ghost action (inline table actions, «بارگذاری بیشتر»). */
+  /** Tertiary ghost action (inline table actions, «بار‌گذاری بیشتر»). */
   ghost:
     'inline-flex items-center justify-center gap-1.5 rounded-[0.5rem] px-3 py-2 text-[0.75rem] leading-[1rem] font-medium text-[var(--im-mut)] transition-colors hover:bg-[var(--im-wha06)] hover:text-[var(--im-fg)] disabled:cursor-not-allowed disabled:opacity-50',
   /** Destructive ghost — rose label, tinted hover. */

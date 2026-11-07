@@ -16,7 +16,7 @@ import {
  *   صفحه | ۱ از ۳            ← scope lines
  *   ردیف‌های این خروجی | ۲۰
  *   مجموع (همه‌ی صفحات) | ۵۷
- *   فیلترها | وضعیت: تأییدشده … (or «—» when the report is unfiltered)
+ *   فیلتر‌ها | وضعیت: تأیید‌شده … (or «—» when the report is unfiltered)
  *   خلاصه | <label> | <count> …
  *   (blank)
  *   <localized headers>       ← the table starts here, bold header row
@@ -63,7 +63,7 @@ export async function renderReportXlsx(doc: ReportExportDocument): Promise<Buffe
     index += 1;
   }
   if (doc.filters.length === 0) {
-    sheet.getCell(index, 1).value = 'فیلترها';
+    sheet.getCell(index, 1).value = 'فیلتر‌ها';
     sheet.getCell(index, 2).value = '—';
     index += 1;
   }

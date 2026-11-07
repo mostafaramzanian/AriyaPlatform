@@ -29,7 +29,7 @@ jest.mock('@/lib/auth-api', () => ({
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/inventory/stock',
+  usePathname: () => '/home/inventory/stock',
 }));
 
 jest.mock('@/components/core/useCorePermissions', () => ({
@@ -265,7 +265,7 @@ describe('inventory.changed -> inventory register re-reads without a reload', ()
     balancesMock.mockResolvedValue({ items: [balance('25', '19')], total: 1 });
     await deliver(ws, 'inventory.changed', { entity: 'stock', id: 'bal-2' });
 
-    // Same warehouse, same page: a remount would have dropped back to «همه انبارها».
+    // Same warehouse, same page: a remount would have dropped back to «همه انبار‌ها».
     await waitFor(() =>
       expect(balancesMock).toHaveBeenLastCalledWith({
         warehouseId: 'wh-1',

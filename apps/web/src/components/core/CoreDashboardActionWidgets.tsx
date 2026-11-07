@@ -5,9 +5,9 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   Banknote,
-  Bell,
   CalendarDays,
   ChevronDown,
+  ClipboardList,
   Inbox,
   Mail,
   MessageSquare,
@@ -19,15 +19,8 @@ import {
 import { hasLocalSession } from '@/lib/core-http';
 import { useReloadToken } from '@/hooks/use-reload-token';
 import { fetchHomeInbox, type HomeInboxSource, type InboxSourceId } from '@/lib/home-inbox-api';
-import {
-  fetchMyHrLeaveRequests,
-  hrLeavePeriodLabel,
-  type HrLeaveRequest,
-} from '@/lib/hr-api';
-import {
-  fetchMyMissions,
-  type HrMissionRequest,
-} from '@/lib/hr-mission-api';
+import { fetchMyHrLeaveRequests, hrLeavePeriodLabel, type HrLeaveRequest } from '@/lib/hr-api';
+import { fetchMyMissions, type HrMissionRequest } from '@/lib/hr-mission-api';
 import { missionRangeLabel, missionRequestStatusLabel } from '@/lib/hr-mission-labels';
 import { toPersianDigits } from '@/lib/calendar-api';
 import { CoreEmpty, CoreLoading } from './CoreStates';
@@ -79,7 +72,7 @@ interface WidgetResource<T> {
  */
 function useWidgetResource<T>(
   load: (() => Promise<T>) | null,
-  errorMessage: string,
+  errorMessage: string
 ): WidgetResource<T> {
   const enabled = load !== null;
   const [value, setValue] = React.useState<T | null>(null);
@@ -149,32 +142,31 @@ const loadHomeInbox = () => fetchHomeInbox();
  * module that OWNS the queue, so Home never re-implements a workflow.
  */
 const SOURCE_FALLBACK_HREF: Record<InboxSourceId, string> = {
-  CORRESPONDENCE: '/admin/correspondence',
-  MESSAGE: '/admin/messages',
-  NOTIFICATION: '/admin/notifications',
-  COMMERCE_APPROVAL: '/admin/commerce/tasks',
-  HR_LEAVE: '/admin/hr/leave/approvals',
-  HR_MISSION: '/admin/hr/missions/approvals',
-  FINANCIAL_CHECK: '/admin/financial/check-requests',
+  CORRESPONDENCE: '/home/correspondence',
+  MESSAGE: '/home/messages',
+  COMMERCE_APPROVAL: '/home/commerce/tasks',
+  HR_LEAVE: '/home/hr/leave/approvals',
+  HR_MISSION: '/home/hr/missions/approvals',
+  FINANCIAL_CHECK: '/home/financial/check-requests',
+  SURVEY: '/home/surveys',
 };
-
 
 /** Per-source icon for the Stitch accordion rows. */
 const SOURCE_ICONS: Record<InboxSourceId, React.ComponentType<{ className?: string }>> = {
   CORRESPONDENCE: Mail,
   MESSAGE: MessageSquare,
-  NOTIFICATION: Bell,
   COMMERCE_APPROVAL: ShoppingCart,
   HR_LEAVE: CalendarDays,
   HR_MISSION: Plane,
   FINANCIAL_CHECK: Banknote,
+  SURVEY: ClipboardList,
 };
 
 /**
  * The kartable filter pills. The four first pills re-slice the ONE
  * `GET /home/inbox` payload — no second read. Every ACTION source this
  * contract serves today IS an approver/decision queue (تأیید مرخصی، تأیید
- * مأموریت، تصمیمات بازرگانی، درخواست‌های چک), so a separate «تأییدها» pill
+ * مأموریت، تصمیمات بازرگانی، درخواست‌های چک), so a separate «تأیید‌ها» pill
  * would render the byte-identical set as «اقدامات» — the two names are kept
  * on ONE honest pill instead of two overlapping filters.
  *
@@ -186,9 +178,8 @@ const SOURCE_ICONS: Record<InboxSourceId, React.ComponentType<{ className?: stri
 type KartableFilter = 'ALL' | HomeInboxSource['category'] | 'MINE';
 const KARTABLE_FILTERS: Array<{ id: KartableFilter; label: string }> = [
   { id: 'ALL', label: 'همه' },
-  { id: 'ACTION', label: 'تأییدها و اقدامات' },
+  { id: 'ACTION', label: 'تأیید‌ها و اقدامات' },
   { id: 'COMMUNICATION', label: 'ارتباطات' },
-  { id: 'NOTIFICATION', label: 'اعلان‌ها' },
   { id: 'MINE', label: 'درخواست‌های من' },
 ];
 
@@ -213,7 +204,7 @@ function InboxSourceSection({
 }) {
   if (source.state === 'FORBIDDEN') return null;
 
-  const SourceIcon = SOURCE_ICONS[source.source];
+  const SourceIcon = SOURCE_ICONS[source.source] ?? Inbox;
 
   if (source.state !== 'READY') {
     return (
@@ -243,7 +234,7 @@ function InboxSourceSection({
       !query ||
       item.title.includes(query) ||
       item.status.includes(query) ||
-      source.label.includes(query),
+      source.label.includes(query)
   );
   const active = count > 0;
 
@@ -255,7 +246,7 @@ function InboxSourceSection({
           ? 'border-primary/40 bg-card shadow-sm'
           : active
             ? 'border-border bg-muted/30 hover:border-primary/30'
-            : 'border-border/70 bg-muted/10 opacity-80 hover:border-border hover:opacity-100',
+            : 'border-border/70 bg-muted/10 opacity-80 hover:border-border hover:opacity-100'
       )}
     >
       <button
@@ -271,16 +262,26 @@ function InboxSourceSection({
               'grid h-9 w-9 shrink-0 place-items-center rounded-lg border transition-colors',
               active
                 ? 'border-primary/30 bg-primary/15 text-primary'
-                : 'border-border bg-muted/40 text-muted-foreground',
+                : 'border-border bg-muted/40 text-muted-foreground'
             )}
           >
             <SourceIcon className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0 text-start">
-            <h4 className={cn('truncate text-sm font-semibold', active ? 'text-foreground' : 'text-foreground/70')}>
+            <h4
+              className={cn(
+                'truncate text-sm font-semibold',
+                active ? 'text-foreground' : 'text-foreground/70'
+              )}
+            >
               {source.label}
             </h4>
-            <p className={cn('mt-0.5 text-xs', active ? 'text-foreground/70' : 'text-muted-foreground')}>
+            <p
+              className={cn(
+                'mt-0.5 text-xs',
+                active ? 'text-foreground/70' : 'text-muted-foreground'
+              )}
+            >
               {active ? `${toPersianDigits(count)} مورد باز` : 'بدون مورد فعال'}
             </p>
           </div>
@@ -292,17 +293,23 @@ function InboxSourceSection({
             </span>
           ) : null}
           <ChevronDown
-            className={cn('h-4 w-4 text-muted-foreground transition-transform', expanded && 'rotate-180')}
+            className={cn(
+              'h-4 w-4 text-muted-foreground transition-transform',
+              expanded && 'rotate-180'
+            )}
             aria-hidden="true"
           />
         </div>
       </button>
 
       {expanded && (
-        <div id={`inbox-src-${source.source}`} className="border-t border-primary/20 bg-muted/20 px-3.5 pb-3.5 pt-3">
+        <div
+          id={`inbox-src-${source.source}`}
+          className="border-t border-primary/20 bg-muted/20 px-3.5 pb-3.5 pt-3"
+        >
           {items.length === 0 ? (
             <p className="py-2 text-xs text-muted-foreground">
-              {query ? 'موردی با این جستجو یافت نشد.' : 'موردی برای نمایش وجود ندارد.'}
+              {query ? 'موردی با این جستجو یافت نشد.' : 'همه پیام‌های جدید را بررسی کرده‌اید.'}
             </p>
           ) : (
             <ul className="space-y-1">
@@ -317,16 +324,24 @@ function InboxSourceSection({
                         aria-hidden="true"
                         className={cn(
                           'h-1.5 w-1.5 shrink-0 rounded-full',
-                          item.unread ? 'bg-primary' : 'bg-muted-foreground/40',
+                          item.unread ? 'bg-primary' : 'bg-muted-foreground/40'
                         )}
                       />
-                      <span className={cn('truncate', item.unread && 'font-medium text-foreground')}>
+                      <span
+                        className={cn('truncate', item.unread && 'font-medium text-foreground')}
+                      >
                         {item.title}
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2 text-xs">
-                      {item.timestamp && <span className="hidden text-muted-foreground sm:inline">{item.timestamp}</span>}
-                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-foreground/80">{item.status}</span>
+                      {item.timestamp && (
+                        <span className="hidden text-muted-foreground sm:inline">
+                          {item.timestamp}
+                        </span>
+                      )}
+                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-foreground/80">
+                        {item.status}
+                      </span>
                     </span>
                   </Link>
                 </li>
@@ -334,7 +349,7 @@ function InboxSourceSection({
             </ul>
           )}
           <Link
-            href={SOURCE_FALLBACK_HREF[source.source]}
+            href={SOURCE_FALLBACK_HREF[source.source] ?? '/home'}
             className="mt-2 inline-flex items-center gap-1.5 px-2 text-xs font-medium text-primary transition hover:underline"
           >
             مشاهده همه در {source.label}
@@ -346,7 +361,13 @@ function InboxSourceSection({
   );
 }
 
-export function AttentionBody({ context, onCount }: { context: CoreWidgetContext; onCount?: (count: number) => void }) {
+export function AttentionBody({
+  context,
+  onCount,
+}: {
+  context: CoreWidgetContext;
+  onCount?: (count: number) => void;
+}) {
   // The server already applies each source's permission + entitlement gates and
   // scopes every row to the caller; the client issues the ONE aggregated read
   // only when RBAC has settled, exactly like the other gated widgets.
@@ -360,7 +381,7 @@ export function AttentionBody({ context, onCount }: { context: CoreWidgetContext
   const load = React.useCallback(() => loadHomeInbox(), [realtimeVersion]);
   const inbox = useWidgetResource(
     context.enforcePermissions ? load : null,
-    'خطا در دریافت کارتابل',
+    'خطا در دریافت کارتابل'
   );
 
   const [query, setQuery] = React.useState('');
@@ -370,14 +391,9 @@ export function AttentionBody({ context, onCount }: { context: CoreWidgetContext
   // pill row but never the inbox sum (a different dataset, never merged).
   const [mineCount, setMineCount] = React.useState<number | undefined>(undefined);
 
-  const sources = (inbox.value?.sources ?? []).filter(
-    (source) => source.state !== 'FORBIDDEN',
-  );
-  const visible = sources.filter(
-    (source) => filter === 'ALL' || source.category === filter,
-  );
-  const sourceCount = (source: HomeInboxSource) =>
-    source.pendingCount ?? source.unreadCount ?? 0;
+  const sources = (inbox.value?.sources ?? []).filter((source) => source.state !== 'FORBIDDEN');
+  const visible = sources.filter((source) => filter === 'ALL' || source.category === filter);
+  const sourceCount = (source: HomeInboxSource) => source.pendingCount ?? source.unreadCount ?? 0;
   const totalOpen = sources.reduce((sum, source) => sum + sourceCount(source), 0);
   const countFor = (id: KartableFilter): number => {
     if (id === 'MINE') return mineCount ?? 0;
@@ -400,10 +416,18 @@ export function AttentionBody({ context, onCount }: { context: CoreWidgetContext
 
   if (inbox.isLoading) return <CoreLoading label="در حال دریافت کارتابل..." lines={3} />;
   if (inbox.error) {
-    return <div className="flex items-center justify-between gap-2 py-2 text-sm">
-      <span className="truncate text-destructive">{inbox.error}</span>
-      <button type="button" onClick={inbox.reload} className="shrink-0 text-xs font-medium text-primary hover:underline">تلاش مجدد</button>
-    </div>;
+    return (
+      <div className="flex items-center justify-between gap-2 py-2 text-sm">
+        <span className="truncate text-destructive">{inbox.error}</span>
+        <button
+          type="button"
+          onClick={inbox.reload}
+          className="shrink-0 text-xs font-medium text-primary hover:underline"
+        >
+          تلاش مجدد
+        </button>
+      </div>
+    );
   }
   if (sources.length === 0) return <CoreEmpty message="موردی برای نمایش وجود ندارد." />;
 
@@ -414,7 +438,10 @@ export function AttentionBody({ context, onCount }: { context: CoreWidgetContext
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         {filter !== 'MINE' && (
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Search
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <input
               type="search"
               value={query}
@@ -425,7 +452,12 @@ export function AttentionBody({ context, onCount }: { context: CoreWidgetContext
             />
           </div>
         )}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+        {/* `min-w-0` because this row sits in a COLUMN flex parent: `overflow-x-auto` only
+            zeroes the automatic minimum on the MAIN axis, so in the cross axis the row still
+            reports its content's min-content width (measured 436px from the four `whitespace-nowrap`
+            pills) and that leaked up into the card's width. The row is the thing allowed to
+            scroll, so it must be the first thing allowed to shrink. */}
+        <div className="flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
           {KARTABLE_FILTERS.map((f) => {
             const isActive = filter === f.id;
             return (
@@ -438,7 +470,7 @@ export function AttentionBody({ context, onCount }: { context: CoreWidgetContext
                   'flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-medium transition-all',
                   isActive
                     ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'border border-border bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground',
+                    : 'border border-border bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
                 )}
               >
                 {f.label}
@@ -446,7 +478,9 @@ export function AttentionBody({ context, onCount }: { context: CoreWidgetContext
                   <span
                     className={cn(
                       'rounded-full px-1.5 py-0.5 text-[10px] font-bold',
-                      isActive ? 'bg-white/20 text-primary-foreground' : 'bg-muted text-foreground/80',
+                      isActive
+                        ? 'bg-white/20 text-primary-foreground'
+                        : 'bg-muted text-foreground/80'
                     )}
                   >
                     {toPersianDigits(countFor(f.id))}
@@ -494,12 +528,12 @@ const PENDING_MISSION_STATUSES = new Set(['SUBMITTED', 'IN_APPROVAL']);
 
 const loadMyPendingLeave = async () =>
   (await fetchMyHrLeaveRequests({ pageSize: MY_REQUESTS_PAGE_SIZE })).items.filter(
-    (item) => item.status === 'PENDING',
+    (item) => item.status === 'PENDING'
   );
 
 const loadMyPendingMissions = async () =>
   (await fetchMyMissions({ pageSize: MY_REQUESTS_PAGE_SIZE })).items.filter((item) =>
-    PENDING_MISSION_STATUSES.has(item.status),
+    PENDING_MISSION_STATUSES.has(item.status)
   );
 
 function leaveLabel(item: HrLeaveRequest): string {
@@ -550,7 +584,7 @@ function RequestSection<T extends { id: string }>({
       </div>
 
       {isLoading ? (
-        <CoreLoading label={`در حال بارگذاری ${title}...`} lines={2} />
+        <CoreLoading label={`در حال بار‌گذاری ${title}...`} lines={2} />
       ) : error ? (
         <div className="mt-2 flex items-center justify-between gap-2 text-sm">
           <span className="truncate text-destructive">{error}</span>
@@ -570,12 +604,8 @@ function RequestSection<T extends { id: string }>({
             const note = itemNote?.(item) ?? null;
             return (
               <li key={item.id} className="flex items-center gap-3 py-2 text-sm">
-                <span className="min-w-0 flex-1 truncate text-foreground">
-                  {itemLabel(item)}
-                </span>
-                {note && (
-                  <span className="shrink-0 text-[11px] text-muted-foreground">{note}</span>
-                )}
+                <span className="min-w-0 flex-1 truncate text-foreground">{itemLabel(item)}</span>
+                {note && <span className="shrink-0 text-[11px] text-muted-foreground">{note}</span>}
               </li>
             );
           })}
@@ -595,14 +625,20 @@ function RequestSection<T extends { id: string }>({
 }
 
 /* -------------------------------------------------------------------------- */
-/* my-requests («کارهای من»)                                                     */
+/* my-requests («کار‌های من»)                                                     */
 /* -------------------------------------------------------------------------- */
 
 /**
  * The caller's OWN pending leave and mission requests — each section behind its
  * `hr.*.read.self` grant, each linking to the `?tab=mine` workspace tab.
  */
-export function MyRequestsBody({ context, onCount }: { context: CoreWidgetContext; onCount?: (count: number) => void }) {
+export function MyRequestsBody({
+  context,
+  onCount,
+}: {
+  context: CoreWidgetContext;
+  onCount?: (count: number) => void;
+}) {
   const canSelfLeave = canAccess(context, 'hr.leave.read.self');
   const canSelfMission = canAccess(context, 'hr.mission.read.self');
 
@@ -617,7 +653,10 @@ export function MyRequestsBody({ context, onCount }: { context: CoreWidgetContex
   const loadMissions = React.useCallback(() => loadMyPendingMissions(), [realtimeVersion]);
 
   const leave = useWidgetResource(canSelfLeave ? loadLeave : null, 'خطا در دریافت مرخصی‌ها');
-  const missions = useWidgetResource(canSelfMission ? loadMissions : null, 'خطا در دریافت ماموریت‌ها');
+  const missions = useWidgetResource(
+    canSelfMission ? loadMissions : null,
+    'خطا در دریافت ماموریت‌ها'
+  );
 
   const anyGrant = canSelfLeave || canSelfMission;
 
@@ -628,7 +667,14 @@ export function MyRequestsBody({ context, onCount }: { context: CoreWidgetContex
     if (!context.rbac.isLoading && anyGrant && !leave.isLoading && !missions.isLoading) {
       onCount?.(pendingTotal);
     }
-  }, [context.rbac.isLoading, anyGrant, leave.isLoading, missions.isLoading, pendingTotal, onCount]);
+  }, [
+    context.rbac.isLoading,
+    anyGrant,
+    leave.isLoading,
+    missions.isLoading,
+    pendingTotal,
+    onCount,
+  ]);
 
   if (context.rbac.isLoading) return <CoreLoading label="در حال بررسی دسترسی‌ها..." lines={2} />;
   if (!anyGrant) return <CoreEmpty message="درخواستی برای نمایش وجود ندارد." />;
@@ -637,7 +683,7 @@ export function MyRequestsBody({ context, onCount }: { context: CoreWidgetContex
       {canSelfLeave && (
         <RequestSection
           title="مرخصی‌های من"
-          href="/admin/hr/leave?tab=mine"
+          href="/home/hr/leave?tab=mine"
           items={leave.value ?? []}
           isLoading={leave.isLoading}
           error={leave.error}
@@ -650,7 +696,7 @@ export function MyRequestsBody({ context, onCount }: { context: CoreWidgetContex
       {canSelfMission && (
         <RequestSection
           title="ماموریت‌های من"
-          href="/admin/hr/missions?tab=mine"
+          href="/home/hr/missions?tab=mine"
           items={missions.value ?? []}
           isLoading={missions.isLoading}
           error={missions.error}
@@ -673,13 +719,13 @@ export function MyRequestsBody({ context, onCount }: { context: CoreWidgetContex
  * The «کارتابل هوشمند»: a single dashboard card over ONE read.
  *
  * WHAT CHANGED (and what did not): the former three tabs «نیازمند اقدام» /
- * «درخواست‌های من» / «تأییدهای تیم» collapsed because the approvals tab was a
+ * «درخواست‌های من» / «تأیید‌های تیم» collapsed because the approvals tab was a
  * SECOND render of rows `/home/inbox` already serves — the HR_LEAVE/HR_MISSION
  * sources and the old per-queue reads call the same approver-queue services.
  * The old tab carried no approve/reject control of its own: every row was a
  * link to the owning workspace, exactly what an inbox item's `href` is. So the
  * approval queues now live where they always were in the data — inside the
- * kartable — and «تأییدها و اقدامات» filters to them, while «درخواست‌های من»
+ * kartable — and «تأیید‌ها و اقدامات» filters to them, while «درخواست‌های من»
  * swaps the panel to the self-reads dataset that has no inbox source.
  *
  * Counts: the header chip is the inbox's own open total; each pill shows the
@@ -690,14 +736,14 @@ export function ActionCenterWidget({ context }: { context: CoreWidgetContext }) 
   const [attentionTotal, setAttentionTotal] = React.useState<number | undefined>(undefined);
   const reportTotal = React.useCallback(
     (n: number) => setAttentionTotal((prev) => (prev === n ? prev : n)),
-    [],
+    []
   );
 
   return (
     <CoreWidgetCard
       id="action-center"
       title={WIDGET_LABELS['action-center']}
-      subtitle="تأییدها، اقدامات، ارتباطات و درخواست‌های شما در یک کارتابل"
+      subtitle="تأیید‌ها، اقدامات، ارتباطات و درخواست‌های شما در یک کارتابل"
       icon={Inbox}
       wide={isWideWidget('action-center')}
     >

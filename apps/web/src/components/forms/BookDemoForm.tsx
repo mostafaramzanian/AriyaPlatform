@@ -9,7 +9,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { bookDemoFormSchema, type BookDemoFormData } from '@/lib/validation';
 import { Alert } from '@/components/ui/alert';
 
-const EMPTY_FORM: Partial<BookDemoFormData> = { companySize: '11-50', timeline: 'exploring' };
+// Company size starts UNSELECTED: a pre-filled «۱۱ تا ۵۰ نفر» gets submitted unnoticed and poisons
+// the lead record with a size the visitor never chose. The placeholder option forces the choice.
+const EMPTY_FORM = { companySize: '', timeline: 'exploring' } as const;
 
 /**
  * PHASE 8.1 — what this form says when something goes wrong.
@@ -28,7 +30,9 @@ export function BookDemoForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const [formData, setFormData] = useState<Partial<BookDemoFormData>>(EMPTY_FORM);
+  const [formData, setFormData] = useState<
+    Omit<Partial<BookDemoFormData>, 'companySize'> & { companySize?: string }
+  >(EMPTY_FORM);
   /**
    * HONEYPOT. Kept OUTSIDE `formData` on purpose: it is not part of the form's contract, so it must
    * not be validated by the schema and must not appear in `BookDemoFormData`. A human never sees or
@@ -145,28 +149,29 @@ export function BookDemoForm() {
           required
         />
         <Input
-          label="سمت شغلی"
+          label="سمت شغلی (اختیاری)"
           name="jobTitle"
           placeholder="مدیر عملیات"
           value={formData.jobTitle || ''}
           onChange={handleChange}
         />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
         <Input
-          label="صنعت"
+          label="صنعت (اختیاری)"
           name="industry"
           placeholder="تولید / لجستیک / انرژی"
           value={formData.industry || ''}
           onChange={handleChange}
         />
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
         <Select
           label="اندازه شرکت"
           name="companySize"
-          value={formData.companySize || '11-50'}
+          value={formData.companySize || ''}
           onChange={handleChange}
           options={[
+            { value: '', label: 'اندازه شرکت را انتخاب کنید' },
             { value: '1-10', label: '1-10 نفر' },
             { value: '11-50', label: '11-50 نفر' },
             { value: '51-200', label: '51-200 نفر' },
@@ -175,6 +180,9 @@ export function BookDemoForm() {
           ]}
           required
         />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
         <Select
           label="جدول زمانی"
           name="timeline"
@@ -191,9 +199,9 @@ export function BookDemoForm() {
       </div>
 
       <Textarea
-        label="مورد استفاده (اختیاری)"
+        label="نیازها و اولویت‌های سازمان شما (اختیاری)"
         name="useCase"
-        placeholder="نیازهای خاص خود را برای ما شرح دهید..."
+        placeholder="در صورت تمایل، مهم‌ترین چالش‌ها یا قابلیت‌هایی را که مایلید در جلسه دمو بررسی شوند، توضیح دهید."
         value={formData.useCase || ''}
         onChange={handleChange}
         rows={4}
@@ -220,11 +228,7 @@ export function BookDemoForm() {
 
       {error && <Alert type="error" message={error} />}
 
-      <Button
-        type="submit"
-        disabled={loading}
-        className="w-full sm:w-auto"
-      >
+      <Button type="submit" disabled={loading} className="w-full sm:w-auto">
         {loading ? 'در حال ارسال...' : 'ثبت درخواست دمو'}
       </Button>
 

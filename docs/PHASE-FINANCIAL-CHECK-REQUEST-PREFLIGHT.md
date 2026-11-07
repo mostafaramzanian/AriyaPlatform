@@ -318,9 +318,9 @@ task form `btn_True` line 655). Messages are verbatim.
 | V11 | state 3 `MablagheCheck > MandeMojoodi` | «مبلغ چک از مانده موجودی نمی تواند بیشتر باشد.» | **task form only** — 147-149 |
 | V12 | state 4 `BarasiAsnad == ''` | «نظر اسناد مشخص نشده است» | 166-169 |
 | V13 | state 5 `Riyast == ''` | «نظر ریاست مشخص نشده است» | 184-187 |
-| V14 | state 6 cheque-image grid empty (`bb == 0`) | «تصویر چک صادر شده بارگذاری نشده است!» | 206-209 |
+| V14 | state 6 cheque-image grid empty (`bb == 0`) | «تصویر چک صادر شده بار‌گذاری نشده است!» | 206-209 |
 | V15 | state 6 `TaedCheckSaderShode != '1'` | «گزینه تایید چک صادر شده انتخاب نشده است!» | 210-213 |
-| V16 | state 7 receipt grid empty (`cc == 0`) | «تصویر رسید تحویل بارگذاری نشده است!» | 221-225 |
+| V16 | state 7 receipt grid empty (`cc == 0`) | «تصویر رسید تحویل بار‌گذاری نشده است!» | 221-225 |
 | V17 | state 7 `KhatemeSodoorCheck != '1'` | «گزینه خاتمه صدور چک انتخاب نشده است!» | 226-231 |
 | V18 | state 2 `B_NazarModir == ''` | «نظر مدیر مشخص نشده است» | 104-107 |
 
@@ -329,7 +329,7 @@ checks V9/V10 without the amount-vs-balance rule (line 697). `[CONFIRMED]`
 
 ### 6.2 Source-suggested (warn-only) `[CONFIRMED]`
 
-* W1 — zero attachments at st=1 submit: «کاربر گرامی سندی بارگذاری نشده است، آیا از ثبت
+* W1 — zero attachments at st=1 submit: «کاربر گرامی سندی بار‌گذاری نشده است، آیا از ثبت
   اطلاعات مطمئن هستید؟» — user may proceed (task 25-29; request 697).
 * W2 — zero attachments elsewhere: «آیا از ثبت اطلاعات مطمئن هستید؟».
 * W3 — the `hasErr = true` branches for zero attachments are **commented out** (task 36-40,
@@ -503,7 +503,7 @@ Upload grids stamp their own `Section`:
 
 The stage «صدور چک کارشناس مالی» (section 06) contains exactly **two** things:
 
-1. an image attachment — «بارگذاری تصویر چک صادر شده», grid `c_Control5`/`cr_Control5`,
+1. an image attachment — «بار‌گذاری تصویر چک صادر شده», grid `c_Control5`/`cr_Control5`,
    `Section = 06` (lines 709-711 / 492-494);
 2. the checkbox `TaedCheckSaderShode` = «تایید چک صادر شده», text `تایید`
    (lines 359-361 / 490, 496).
@@ -553,7 +553,7 @@ fund account, no multi- cheque splitting. `[NOT ESTABLISHED]`
 
 ### 11.1 What «دریافت رسید تحویل» contains `[CONFIRMED]`
 
-* label «بارگذاری رسید تحویل» + grid `c_Control1`/`cr_Control1`, `Section = 07`
+* label «بار‌گذاری رسید تحویل» + grid `c_Control1`/`cr_Control1`, `Section = 07`
   (lines 418, 379 / 498, 502);
 * checkbox `KhatemeSodoorCheck`, task-form label «خاتمه صدور چک و بسته شدن فرآیند»,
   text `تایید` (363-365 / 500, 504).

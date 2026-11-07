@@ -13,6 +13,10 @@ import { AuditService } from '../common/audit.service';
 import { PermissionService } from '../auth/rbac/services/permission.service';
 import { Permissions } from '../auth/rbac/constants/permissions';
 import { SurveyQueryDto } from './dto/survey-query.dto';
+import { Inject } from '@nestjs/common';
+import { TrashService } from '../trash/trash.service';
+import { TRASH_HANDLERS } from '../trash/trash-handler.contract';
+import { SurveysRealtimeService } from './surveys-realtime.service';
 import {
   ChangeSurveyStatusDto,
   CreateSurveyDto,
@@ -21,11 +25,7 @@ import {
   SurveyQuestionInputDto,
   UpdateSurveyDto,
 } from './dto/survey.dto';
-import {
-  allowedSurveyTransitions,
-  canTransitionSurvey,
-  isSurveyOpen,
-} from './survey-status.util';
+import { allowedSurveyTransitions, canTransitionSurvey, isSurveyOpen } from './survey-status.util';
 
 /**
  * Phase 49H: Core Surveys / Participation domain service.
@@ -145,6 +145,7 @@ export interface SurveyDto {
   updatedAt: Date;
   createdBy: SurveyUserDto;
   questionCount: number;
+  responseCount: number | null;
   /** True when the caller may author/edit this survey. */
   canManage: boolean;
   /** True when the caller may read this survey's aggregated results. */
@@ -236,7 +237,75 @@ export class SurveysService {
     // wiring the audit pipeline, and a missing audit sink must never break business
     // logic.
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly realtime?: SurveysRealtimeService,
+    @Optional() private readonly trash?: TrashService,
+    @Optional()
+    @Inject(TRASH_HANDLERS)
+    private readonly trashHandlers?: {
+      register(t: string, h: import('../trash/trash-handler.contract').TrashHandler): void;
+    }
   ) {}
+
+  onModuleInit() {
+    // Restore handler — clears the soft-delete on OUR OWN table; the trash
+    // service only calls this after ownership/tenant re-verification.
+    this.trashHandlers?.register('SURVEY_DRAFT', {
+      listTrashed: async (limit) => {
+        const rows = await this.prisma.survey.findMany({
+          where: { deletedAt: { not: null }, status: 'DRAFT' },
+          orderBy: { deletedAt: 'asc' },
+          take: limit,
+          select: { id: true, tenantId: true, title: true, deletedByUserId: true },
+        });
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: r.tenantId,
+          deletedById: r.deletedByUserId ?? null,
+          title: r.title,
+        }));
+      },
+      restore: async (actor, id) => {
+        const restored = await this.prisma.survey.updateMany({
+          where: { id, deletedAt: { not: null }, status: 'DRAFT', tenantId: actor.tenantId },
+          data: { deletedAt: null },
+        });
+        if (restored.count === 0) throw new NotFoundException('Survey no longer restorable');
+      },
+      preview: async (actor, id) => {
+        const survey = await this.prisma.survey.findFirst({
+          where: { id, deletedAt: { not: null }, status: 'DRAFT', tenantId: actor.tenantId },
+          select: {
+            title: true,
+            description: true,
+            isAnonymous: true,
+            createdAt: true,
+            questions: {
+              orderBy: { order: 'asc' },
+              select: {
+                text: true,
+                type: true,
+                isRequired: true,
+                options: { select: { label: true }, orderBy: { order: 'asc' } },
+              },
+            },
+          },
+        });
+        if (!survey) throw new NotFoundException('Survey no longer viewable');
+        return {
+          title: survey.title,
+          description: survey.description,
+          isAnonymous: survey.isAnonymous,
+          createdAt: survey.createdAt,
+          questions: survey.questions.map((q) => ({
+            text: q.text,
+            type: q.type,
+            isRequired: q.isRequired,
+            options: q.options.map((o) => o.label),
+          })),
+        };
+      },
+    });
+  }
 
   /**
    * Resolves the caller's own scope and asserts it matches the subject the
@@ -278,11 +347,13 @@ export class SurveysService {
    * database.
    */
   private visibility(scope: Scope): Prisma.SurveyWhereInput {
+    // deletedAt IS NULL everywhere the register looks — a trashed draft is
+    // invisible until restored, never readable through the normal endpoints.
     if (scope.canManage) {
-      return { tenantId: scope.tenantId };
+      return { tenantId: scope.tenantId, deletedAt: null };
     }
 
-    return { tenantId: scope.tenantId, status: { in: ['PUBLISHED', 'CLOSED'] } };
+    return { tenantId: scope.tenantId, status: { in: ['PUBLISHED', 'CLOSED'] }, deletedAt: null };
   }
 
   /**
@@ -361,7 +432,7 @@ export class SurveysService {
         jobTitle: string | null;
       };
     },
-    extras: { questionCount: number; hasResponded: boolean },
+    extras: { questionCount: number; hasResponded: boolean; responseCount: number }
   ): SurveyDto {
     const open = isSurveyOpen(row);
 
@@ -379,6 +450,7 @@ export class SurveysService {
       updatedAt: row.updatedAt,
       createdBy: this.projectUser(row.createdBy),
       questionCount: extras.questionCount,
+      responseCount: scope.canViewResults ? extras.responseCount : null,
       canManage: scope.canManage,
       canViewResults: scope.canViewResults,
       canRespond: open && !extras.hasResponded,
@@ -409,6 +481,19 @@ export class SurveysService {
       ...this.visibility(scope),
       ...(effectiveScope === 'mine' ? { createdById: scope.userId } : {}),
       ...(query.status ? { status: query.status as SurveyStatus } : {}),
+      ...(query.search
+        ? {
+            OR: [
+              { title: { contains: query.search, mode: 'insensitive' } },
+              { description: { contains: query.search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+      ...(query.response === 'answered'
+        ? { responses: { some: { userId: scope.userId } } }
+        : query.response === 'unanswered'
+          ? { responses: { none: { userId: scope.userId } } }
+          : {}),
       // The availability window, expressed in SQL so an expired survey never
       // reaches the "available" page even though its status is still PUBLISHED.
       ...(wantsAvailable
@@ -425,7 +510,7 @@ export class SurveysService {
     // Over-fetch by one to decide `hasMore` without a second COUNT.
     const rows = await this.prisma.survey.findMany({
       where,
-      select: { ...SURVEY_SELECT, _count: { select: { questions: true } } },
+      select: { ...SURVEY_SELECT, _count: { select: { questions: true, responses: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
@@ -436,7 +521,7 @@ export class SurveysService {
 
     const responded = await this.respondedSurveyIds(
       scope.userId,
-      rows.map((row) => row.id),
+      rows.map((row) => row.id)
     );
 
     return {
@@ -444,9 +529,161 @@ export class SurveysService {
         this.projectSurvey(scope, row, {
           questionCount: row._count.questions,
           hasResponded: responded.has(row.id),
-        }),
+          responseCount: row._count.responses,
+        })
       ),
       hasMore,
+    };
+  }
+
+  /**
+   * Tenant-wide register metrics for the list header.
+   *
+   * The same visibility predicate as the list applies — a participant's totals are
+   * computed over the surveys they can see, so the strip cannot leak the existence
+   * of drafts. `audienceSize` is the count of users in this tenant; the UI divides
+   * responseCount by it and labels the result honestly («از کل کاربران سازمان»).
+   */
+  async summarySurveys(userId: string): Promise<{
+    total: number;
+    answerableNow: number;
+    respondedByMe: number;
+    drafts: number;
+    audienceSize: number;
+  }> {
+    const scope = await this.scope(userId);
+    const now = new Date();
+    const visibility = this.visibility(scope);
+
+    const [total, answerableNow, respondedByMe, drafts, audienceSize] = await Promise.all([
+      this.prisma.survey.count({ where: visibility }),
+      this.prisma.survey.count({
+        where: {
+          ...visibility,
+          status: 'PUBLISHED',
+          AND: [
+            { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+            { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+          ],
+        },
+      }),
+      this.prisma.survey.count({
+        where: { ...visibility, responses: { some: { userId: scope.userId } } },
+      }),
+      scope.canManage
+        ? this.prisma.survey.count({ where: { tenantId: scope.tenantId, status: 'DRAFT' } })
+        : Promise.resolve(0),
+      this.prisma.user.count({ where: { tenantId: scope.tenantId } }),
+    ]);
+
+    return { total, answerableNow, respondedByMe, drafts, audienceSize };
+  }
+
+  /**
+   * Sidebar unread counter: surveys in the caller's VISIBLE set (same visibility
+   * predicate as the list — drafts never leak to a participant) that are published
+   * or closed, have NO read-state row for the caller, and NO response from them.
+   * A survey the caller already answered can never be "unread".
+   */
+  async unreadCount(userId: string): Promise<{ unreadCount: number }> {
+    const scope = await this.scope(userId);
+    const count = await this.prisma.survey.count({
+      where: {
+        ...this.visibility(scope),
+        status: { in: ['PUBLISHED', 'CLOSED'] },
+        NOT: {
+          OR: [
+            { responses: { some: { userId: scope.userId } } },
+            { readStates: { some: { userId: scope.userId } } },
+          ],
+        },
+      },
+    });
+    return { unreadCount: count };
+  }
+
+  /**
+   * Explicit per-user read marker, called when the caller OPENS the survey —
+   * never a side effect of a background refetch. Requires the survey to be in
+   * the caller's visible set; an invisible id is a plain 404, identical to a
+   * non-existent one.
+   */
+  async markSurveyRead(userId: string, surveyId: string): Promise<{ read: true }> {
+    const scope = await this.scope(userId);
+    await this.requireVisible(scope, surveyId);
+    await this.prisma.surveyReadState.upsert({
+      where: { surveyId_userId: { surveyId, userId: scope.userId } },
+      create: { surveyId, userId: scope.userId, tenantId: scope.tenantId },
+      update: {},
+    });
+    // Targeted invalidation for the sidebar badge — only the reader's own
+    // sessions need a recount; nobody else's count changed.
+    this.realtime?.readChanged(scope.userId, surveyId);
+    return { read: true };
+  }
+
+  /**
+   * Smart Inbox source rows: VISIBLE, currently-open surveys the caller has not
+   * yet responded to. A read-but-unanswered survey still needs the caller — it
+   * stays listed as «خوانده‌شده»; participation is the only state that removes
+   * the card. Cursor pagination mirrors listSurveys exactly.
+   */
+  async inboxPending(
+    userId: string,
+    cursor?: string
+  ): Promise<{
+    items: Array<{
+      id: string;
+      title: string;
+      status: string;
+      unread: boolean;
+      timestamp: string;
+      href: string;
+    }>;
+    nextCursor: string | null;
+    pendingCount: number;
+  }> {
+    const scope = await this.scope(userId);
+    const now = new Date();
+    const where = {
+      ...this.visibility(scope),
+      status: 'PUBLISHED' as const,
+      AND: [
+        { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+        { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+        { responses: { none: { userId: scope.userId } } },
+      ],
+    };
+
+    const [rows, pendingCount] = await Promise.all([
+      this.prisma.survey.findMany({
+        where,
+        select: {
+          id: true,
+          title: true,
+          publishedAt: true,
+          createdAt: true,
+          readStates: { where: { userId: scope.userId }, select: { id: true } },
+        },
+        orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+        take: 21,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      }),
+      this.prisma.survey.count({ where }),
+    ]);
+
+    const page = rows.slice(0, 20);
+    return {
+      items: page.map((row) => ({
+        id: row.id,
+        title: row.title,
+        status: row.readStates.length > 0 ? 'خوانده‌شده' : 'جدید',
+        unread: row.readStates.length === 0,
+        timestamp: (row.publishedAt ?? row.createdAt).toISOString(),
+        href: `/home/surveys/${row.id}`,
+      })),
+      nextCursor: rows.length > 20 ? (page.at(-1)?.id ?? null) : null,
+      pendingCount,
     };
   }
 
@@ -473,7 +710,7 @@ export class SurveysService {
     const scope = await this.scope(userId);
     const survey = await this.requireVisible(scope, id);
 
-    const [questions, existing] = await Promise.all([
+    const [questions, existing, responseCount] = await Promise.all([
       this.prisma.surveyQuestion.findMany({
         where: { surveyId: id },
         select: QUESTION_SELECT,
@@ -483,12 +720,14 @@ export class SurveysService {
         where: { surveyId_userId: { surveyId: id, userId: scope.userId } },
         select: { id: true },
       }),
+      this.prisma.surveyResponse.count({ where: { surveyId: id } }),
     ]);
 
     return {
       ...this.projectSurvey(scope, survey, {
         questionCount: questions.length,
         hasResponded: Boolean(existing),
+        responseCount,
       }),
       questions,
     };
@@ -521,7 +760,7 @@ export class SurveysService {
       }
       if (options.length > MAX_OPTIONS_PER_QUESTION) {
         throw new BadRequestException(
-          `${at}: at most ${MAX_OPTIONS_PER_QUESTION} options are allowed`,
+          `${at}: at most ${MAX_OPTIONS_PER_QUESTION} options are allowed`
         );
       }
       // Duplicate labels would render as two indistinguishable bars in the result
@@ -537,7 +776,7 @@ export class SurveysService {
     if (question.maxSelections !== undefined && question.maxSelections !== null) {
       if (question.type !== 'MULTIPLE_CHOICE') {
         throw new BadRequestException(
-          `${at}: maxSelections applies only to a MULTIPLE_CHOICE question`,
+          `${at}: maxSelections applies only to a MULTIPLE_CHOICE question`
         );
       }
       if (question.maxSelections > options.length) {
@@ -581,7 +820,7 @@ export class SurveysService {
    * `SurveyOption_questionId_order_key` unviolatable by a malformed payload.
    */
   private buildQuestionCreates(
-    questions: SurveyQuestionInputDto[],
+    questions: SurveyQuestionInputDto[]
   ): Prisma.SurveyQuestionCreateWithoutSurveyInput[] {
     return questions.map((question, index) => {
       this.assertQuestionShape(question, index);
@@ -592,7 +831,7 @@ export class SurveysService {
         isRequired: question.isRequired ?? true,
         order: index + 1,
         maxSelections:
-          question.type === 'MULTIPLE_CHOICE' ? question.maxSelections ?? null : null,
+          question.type === 'MULTIPLE_CHOICE' ? (question.maxSelections ?? null) : null,
         options: question.options?.length
           ? {
               create: question.options.map((option, optionIndex) => ({
@@ -646,6 +885,7 @@ export class SurveysService {
       },
     });
 
+    await this.realtime?.changed(scope, created.id, 'managers');
     return this.getSurvey(userId, created.id);
   }
 
@@ -666,11 +906,7 @@ export class SurveysService {
    * transaction: old rows are deleted and new ones created with fresh 1-based
    * ordering. A draft has no responses, so nothing can be orphaned by the delete.
    */
-  async updateSurvey(
-    userId: string,
-    id: string,
-    dto: UpdateSurveyDto,
-  ): Promise<SurveyDetailDto> {
+  async updateSurvey(userId: string, id: string, dto: UpdateSurveyDto): Promise<SurveyDetailDto> {
     const scope = await this.scope(userId);
     this.requireManager(scope);
 
@@ -732,6 +968,7 @@ export class SurveysService {
       },
     });
 
+    await this.realtime?.changed(scope, id, 'managers');
     return this.getSurvey(userId, id);
   }
 
@@ -753,7 +990,7 @@ export class SurveysService {
   async changeStatus(
     userId: string,
     id: string,
-    dto: ChangeSurveyStatusDto,
+    dto: ChangeSurveyStatusDto
   ): Promise<SurveyDetailDto> {
     const scope = await this.scope(userId);
     this.requireManager(scope);
@@ -762,9 +999,7 @@ export class SurveysService {
     const to = dto.status as SurveyStatus;
 
     if (!canTransitionSurvey(survey.status, to)) {
-      throw new ConflictException(
-        `Cannot move a ${survey.status} survey to ${to}`,
-      );
+      throw new ConflictException(`Cannot move a ${survey.status} survey to ${to}`);
     }
 
     if (to === 'PUBLISHED') {
@@ -794,6 +1029,7 @@ export class SurveysService {
       newValue: { status: to },
     });
 
+    await this.realtime?.changed(scope, id, 'participants');
     return this.getSurvey(userId, id);
   }
 
@@ -823,7 +1059,28 @@ export class SurveysService {
       throw new ConflictException('A survey with responses cannot be deleted');
     }
 
-    await this.prisma.survey.delete({ where: { id } });
+    // Phase 4: soft delete into the centralized Trash instead of a physical
+    // delete — the row stays, the register filters it out via `deletedAt: null`,
+    // and a single TrashItem records who removed it (idempotent by its unique
+    // entityType+entityId key, so a retried delete cannot double-card it).
+    await this.prisma.survey.update({
+      where: { id },
+      data: { deletedAt: new Date(), deletedByUserId: scope.userId ?? null },
+    });
+    try {
+      await this.trash?.registerDeleted(scope, {
+        entityType: 'SURVEY_DRAFT',
+        entityId: id,
+        title: survey.title ?? 'نظر‌سنجی',
+      });
+    } catch (err) {
+      // Compensation: registering the trash card failed AFTER the soft delete
+      // committed — re-show the record rather than strand it invisible.
+      await this.prisma.survey
+        .update({ where: { id }, data: { deletedAt: null } })
+        .catch(() => null);
+      throw err;
+    }
 
     await this.emitAudit({
       action: 'survey.delete',
@@ -832,6 +1089,7 @@ export class SurveysService {
       oldValue: { title: survey.title, status: survey.status },
     });
 
+    await this.realtime?.changed(scope, id, 'managers');
     return { deleted: true, id };
   }
 
@@ -865,7 +1123,7 @@ export class SurveysService {
   async submitResponse(
     userId: string,
     surveyId: string,
-    dto: SubmitSurveyResponseDto,
+    dto: SubmitSurveyResponseDto
   ): Promise<SurveySubmissionResultDto> {
     const scope = await this.scope(userId);
     const survey = await this.requireVisible(scope, surveyId);
@@ -917,12 +1175,19 @@ export class SurveysService {
         return created;
       });
 
+      await this.realtime?.changed(scope, surveyId, 'results');
+
+      // Participation is also a read fact: the submitter can never see this
+      // survey as "unread" again, on any tab. Same upsert shape as markSurveyRead.
+      await this.prisma.surveyReadState.upsert({
+        where: { surveyId_userId: { surveyId, userId: scope.userId } },
+        create: { surveyId, userId: scope.userId, tenantId: scope.tenantId },
+        update: {},
+      });
+      this.realtime?.readChanged(scope.userId, surveyId);
       return { responseId: response.id, surveyId, submittedAt: response.createdAt };
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         // The concurrent loser lands here. Reported as a conflict, not a 500,
         // because the outcome is correct: exactly one response now exists.
         throw new ConflictException('You have already responded to this survey');
@@ -956,8 +1221,13 @@ export class SurveysService {
       maxSelections: number | null;
       options: { id: string }[];
     }[],
-    dto: SubmitSurveyResponseDto,
-  ): { questionId: string; optionId: string | null; textValue: string | null; ratingValue: number | null }[] {
+    dto: SubmitSurveyResponseDto
+  ): {
+    questionId: string;
+    optionId: string | null;
+    textValue: string | null;
+    ratingValue: number | null;
+  }[] {
     const byId = new Map(questions.map((question) => [question.id, question]));
     const seen = new Set<string>();
     const rows: {
@@ -990,25 +1260,25 @@ export class SurveysService {
         case 'MULTIPLE_CHOICE': {
           if (answer.textValue !== undefined || answer.ratingValue !== undefined) {
             throw new BadRequestException(
-              `Question ${question.id} expects option selections, not a text or rating value`,
+              `Question ${question.id} expects option selections, not a text or rating value`
             );
           }
           if (optionIds.length === 0) {
             throw new BadRequestException(`Question ${question.id} requires an option selection`);
           }
           if (question.type === 'SINGLE_CHOICE' && optionIds.length !== 1) {
-            throw new BadRequestException(
-              `Question ${question.id} accepts exactly one option`,
-            );
+            throw new BadRequestException(`Question ${question.id} accepts exactly one option`);
           }
           if (new Set(optionIds).size !== optionIds.length) {
-            throw new BadRequestException(`Question ${question.id} has duplicate option selections`);
+            throw new BadRequestException(
+              `Question ${question.id} has duplicate option selections`
+            );
           }
 
           const limit = question.maxSelections ?? question.options.length;
           if (optionIds.length > limit) {
             throw new BadRequestException(
-              `Question ${question.id} accepts at most ${limit} option(s)`,
+              `Question ${question.id} accepts at most ${limit} option(s)`
             );
           }
 
@@ -1019,7 +1289,7 @@ export class SurveysService {
           for (const optionId of optionIds) {
             if (!allowed.has(optionId)) {
               throw new BadRequestException(
-                `Option ${optionId} does not belong to question ${question.id}`,
+                `Option ${optionId} does not belong to question ${question.id}`
               );
             }
             rows.push({ questionId: question.id, optionId, textValue: null, ratingValue: null });
@@ -1067,7 +1337,7 @@ export class SurveysService {
     const missing = questions.filter((question) => question.isRequired && !seen.has(question.id));
     if (missing.length > 0) {
       throw new BadRequestException(
-        `Missing answers for required question(s): ${missing.map((q) => q.id).join(', ')}`,
+        `Missing answers for required question(s): ${missing.map((q) => q.id).join(', ')}`
       );
     }
 
@@ -1208,8 +1478,8 @@ export class SurveysService {
           text: question.text,
           order: question.order,
           answeredCount: isChoice
-            ? choiceAnsweredBy.get(question.id) ?? 0
-            : scalarAnsweredBy.get(question.id) ?? 0,
+            ? (choiceAnsweredBy.get(question.id) ?? 0)
+            : (scalarAnsweredBy.get(question.id) ?? 0),
           options: isChoice
             ? question.options.map((option) => ({
                 optionId: option.id,
@@ -1226,7 +1496,7 @@ export class SurveysService {
               ? Math.round((ratingSum / ratingTotal) * 100) / 100
               : null,
           ratingDistribution: question.type === 'RATING' ? distribution : [],
-          textAnswers: question.type === 'TEXT' ? textBy.get(question.id) ?? [] : [],
+          textAnswers: question.type === 'TEXT' ? (textBy.get(question.id) ?? []) : [],
         };
       }),
     };
@@ -1272,13 +1542,3 @@ export class SurveysService {
     });
   }
 }
-
-
-
-
-
-
-
-
-
-

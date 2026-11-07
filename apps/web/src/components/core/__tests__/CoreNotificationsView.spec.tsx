@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { CoreNotificationsView } from '../CoreNotificationsView';
 import { CoreApiError } from '@/lib/core-http';
 import {
+  getNotificationSummary,
   getUnreadCount,
   listNotifications,
   markAllNotificationsRead,
@@ -13,7 +14,7 @@ import {
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/notifications',
+  usePathname: () => '/home/notifications',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the module is mocked
@@ -22,12 +23,14 @@ jest.mock('@/lib/notifications-api', () => ({
   ...jest.requireActual('@/lib/notifications-api'),
   listNotifications: jest.fn(),
   getUnreadCount: jest.fn(),
+  getNotificationSummary: jest.fn(),
   markNotificationRead: jest.fn(),
   markAllNotificationsRead: jest.fn(),
 }));
 
 const listMock = listNotifications as jest.MockedFunction<typeof listNotifications>;
 const countMock = getUnreadCount as jest.MockedFunction<typeof getUnreadCount>;
+const summaryMock = getNotificationSummary as jest.MockedFunction<typeof getNotificationSummary>;
 const markReadMock = markNotificationRead as jest.MockedFunction<typeof markNotificationRead>;
 const markAllMock = markAllNotificationsRead as jest.MockedFunction<
   typeof markAllNotificationsRead
@@ -50,6 +53,16 @@ function item(overrides: Partial<NotificationItem> = {}): NotificationItem {
 describe('CoreNotificationsView', () => {
   beforeEach(() => {
     countMock.mockResolvedValue({ count: 1 });
+    summaryMock.mockResolvedValue({
+      unread: 1,
+      read: 0,
+      total: 1,
+      bySourceUnread: {},
+      systemUnread: 0,
+      remindersActive: 0,
+      nextReminderAt: null,
+      latestAt: null,
+    });
   });
 
   afterEach(() => {
@@ -62,7 +75,7 @@ describe('CoreNotificationsView', () => {
     render(<CoreNotificationsView />);
 
     expect(screen.getByTestId('notifications-skeleton')).toBeInTheDocument();
-    expect(screen.getByText('در حال بارگذاری اعلان‌ها...')).toBeInTheDocument();
+    expect(screen.getByText('در حال بار‌گذاری اعلان‌ها...')).toBeInTheDocument();
   });
 
   it('requests the first page with the default limit, no cursor and no state', async () => {
@@ -71,7 +84,7 @@ describe('CoreNotificationsView', () => {
     render(<CoreNotificationsView />);
 
     await waitFor(() => expect(listMock).toHaveBeenCalled());
-    expect(listMock).toHaveBeenCalledWith({ cursor: undefined, limit: 20 });
+    expect(listMock).toHaveBeenCalledWith({ cursor: undefined, limit: 10, order: 'desc' });
   });
 
   it('renders the notification title, body and time as text', async () => {
@@ -153,14 +166,15 @@ describe('CoreNotificationsView', () => {
     render(<CoreNotificationsView />);
     await screen.findByText('اعلان اول');
 
-    await userEvent.click(screen.getByRole('button', { name: 'خوانده‌نشده' }));
+    await userEvent.click(screen.getByRole('button', { name: /خوانده‌نشده/ }));
 
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith({
         cursor: undefined,
-        limit: 20,
+        limit: 10,
+        order: 'desc',
         state: 'unread',
-      }),
+      })
     );
   });
 
@@ -175,7 +189,7 @@ describe('CoreNotificationsView', () => {
 
     expect(markReadMock).toHaveBeenCalledWith('n1');
     await waitFor(() =>
-      expect(screen.getByTestId('notification-row')).toHaveAttribute('data-unread', 'false'),
+      expect(screen.getByTestId('notification-row')).toHaveAttribute('data-unread', 'false')
     );
   });
 
@@ -216,7 +230,9 @@ describe('CoreNotificationsView', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
 
-    await waitFor(() => expect(listMock).toHaveBeenLastCalledWith({ cursor: 'n2', limit: 20 }));
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith({ cursor: 'n2', limit: 10, order: 'desc' })
+    );
   });
 
   it('never sends a userId or tenantId in any request', async () => {

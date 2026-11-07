@@ -61,8 +61,8 @@ async function signIn(page) {
   throw new Error('could not sign in after 3 attempts');
 }
 
-/** Opens any /admin path and waits for the shell chrome to settle. */
-async function gotoShell(page, path = '/admin', dwellMs = 2500) {
+/** Opens any /home path and waits for the shell chrome to settle. */
+async function gotoShell(page, path = '/home', dwellMs = 2500) {
   await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('header', { timeout: 60000 });
   await sleep(dwellMs);
@@ -209,7 +209,7 @@ async function main() {
   // ---------------------------------------------------------------------
   for (const [w, h, out] of DESKTOPS) {
     await page.setViewport({ width: w, height: h });
-    await gotoShell(page, '/admin');
+    await gotoShell(page, '/home');
     const m = await measureRail(page);
 
     check(m.dir === 'rtl', `${w}: RTL remains applied`, `dir=${m.dir}`);
@@ -247,7 +247,7 @@ async function main() {
   // CALENDAR — the date chip is the real alternate entry point (1440).
   // ---------------------------------------------------------------------
   await page.setViewport({ width: 1440, height: 900 });
-  await gotoShell(page, '/admin');
+  await gotoShell(page, '/home');
   await page.click('[data-testid="core-date-chip"]');
   await page.waitForSelector('[data-testid="core-date-chip-surface"]', { timeout: 10000 });
   await sleep(1500);
@@ -256,30 +256,30 @@ async function main() {
   await page.click('[data-testid="jalali-today-button"]');
   await sleep(4000);
   check(
-    page.url().includes('/admin/calendar'),
-    'calendar: chip today button deep-links into /admin/calendar',
+    page.url().includes('/home/calendar'),
+    'calendar: chip today button deep-links into /home/calendar',
     page.url(),
   );
   {
     const title = await page.evaluate(() => document.querySelector('header h1')?.textContent?.trim());
     const hasContent = await page.evaluate(() => Boolean(document.querySelector('main > *')));
-    check(title === 'تقویم', 'calendar: /admin/calendar renders with its own title', title ?? '');
+    check(title === 'تقویم', 'calendar: /home/calendar renders with its own title', title ?? '');
     check(hasContent, 'calendar: calendar view renders');
     await page.screenshot({ path: 'phase49c3-shots/qa-49c3-1440/03-calendar-via-chip.png', fullPage: false });
   }
 
   // Direct URL still works.
-  await gotoShell(page, '/admin/calendar');
+  await gotoShell(page, '/home/calendar');
   {
     const title = await page.evaluate(() => document.querySelector('header h1')?.textContent?.trim());
     const hasContent = await page.evaluate(() => Boolean(document.querySelector('main > *')));
-    check(title === 'تقویم' && hasContent, 'calendar: direct URL /admin/calendar still valid', title ?? '');
+    check(title === 'تقویم' && hasContent, 'calendar: direct URL /home/calendar still valid', title ?? '');
   }
 
   // ---------------------------------------------------------------------
   // NOTIFICATIONS — the header bell remains the canonical entry (1440).
   // ---------------------------------------------------------------------
-  await gotoShell(page, '/admin');
+  await gotoShell(page, '/home');
   await page.click('[data-testid="notification-bell"]');
   await page.waitForSelector('[data-testid="notification-panel"]', { timeout: 10000 });
   await sleep(1500);
@@ -287,7 +287,7 @@ async function main() {
     const panel = await page.evaluate(() => {
       const p = document.querySelector('[data-testid="notification-panel"]');
       const link = [...p.querySelectorAll('a')].find((a) =>
-        a.getAttribute('href')?.startsWith('/admin/notifications'),
+        a.getAttribute('href')?.startsWith('/home/notifications'),
       );
       return {
         present: Boolean(p),
@@ -297,7 +297,7 @@ async function main() {
     });
     check(panel.present, 'notifications: bell opens the existing panel');
     check(
-      panel.footerHref === '/admin/notifications',
+      panel.footerHref === '/home/notifications',
       'notifications: panel footer links to the notifications page',
       `${panel.footerLabel} -> ${panel.footerHref}`,
     );
@@ -306,23 +306,23 @@ async function main() {
     await page.evaluate(() => {
       const p = document.querySelector('[data-testid="notification-panel"]');
       [...p.querySelectorAll('a')]
-        .find((a) => a.getAttribute('href')?.startsWith('/admin/notifications'))
+        .find((a) => a.getAttribute('href')?.startsWith('/home/notifications'))
         .click();
     });
     await sleep(3500);
     check(
-      page.url().includes('/admin/notifications'),
-      'notifications: panel link navigates to /admin/notifications',
+      page.url().includes('/home/notifications'),
+      'notifications: panel link navigates to /home/notifications',
       page.url(),
     );
   }
-  await gotoShell(page, '/admin/notifications');
+  await gotoShell(page, '/home/notifications');
   {
     const title = await page.evaluate(() => document.querySelector('header h1')?.textContent?.trim());
     const hasContent = await page.evaluate(() => Boolean(document.querySelector('main > *')));
     check(
       title === 'اعلان‌ها' && hasContent,
-      'notifications: direct URL /admin/notifications still valid',
+      'notifications: direct URL /home/notifications still valid',
       title ?? '',
     );
     await page.screenshot({ path: 'phase49c3-shots/qa-49c3-1440/05-notifications-direct.png', fullPage: false });
@@ -344,7 +344,7 @@ async function main() {
   // ---------------------------------------------------------------------
   // HEADER ACCOUNT — the user menu remains the canonical entry (1440).
   // ---------------------------------------------------------------------
-  await gotoShell(page, '/admin');
+  await gotoShell(page, '/home');
   {
     const menu = await openUserMenu(page);
     check(Boolean(menu), 'account: user chip opens the existing dropdown');
@@ -365,16 +365,16 @@ async function main() {
     // navigation, which would fake a personalization regression below.
     await sleep(9000);
     check(
-      page.url().includes('/admin/profile'),
-      'account: menu حساب من navigates to /admin/profile',
+      page.url().includes('/home/profile'),
+      'account: menu حساب من navigates to /home/profile',
       page.url(),
     );
   }
-  await gotoShell(page, '/admin/profile', 9000);
+  await gotoShell(page, '/home/profile', 9000);
   {
     const title = await page.evaluate(() => document.querySelector('header h1')?.textContent?.trim());
     const hasContent = await page.evaluate(() => Boolean(document.querySelector('main > *')));
-    check(title === 'حساب من' && hasContent, 'account: direct URL /admin/profile still valid', title ?? '');
+    check(title === 'حساب من' && hasContent, 'account: direct URL /home/profile still valid', title ?? '');
     await page.screenshot({ path: 'phase49c3-shots/qa-49c3-1440/07-profile-direct.png', fullPage: false });
   }
 
@@ -422,8 +422,8 @@ async function main() {
         .then((body) => {
           const d = body.data ?? body;
           if (d) {
-            d.navFavorites = ['/admin/calendar'];
-            d.navRecent = ['/admin', '/admin/profile', '/admin/notifications'];
+            d.navFavorites = ['/home/calendar'];
+            d.navRecent = ['/home', '/home/profile', '/home/notifications'];
           }
           req.respond({
             status: 200,
@@ -524,7 +524,7 @@ async function main() {
   // ---------------------------------------------------------------------
   for (const [w, h, out] of MOBILES) {
     await page.setViewport({ width: w, height: h, isMobile: true, hasTouch: true });
-    await gotoShell(page, '/admin');
+    await gotoShell(page, '/home');
 
     const base = await page.evaluate(() => {
       const doc = document.scrollingElement;

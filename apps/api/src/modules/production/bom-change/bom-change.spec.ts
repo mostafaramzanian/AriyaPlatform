@@ -93,7 +93,7 @@ describe('BOM change error codes', () => {
   it('carries the three refusals the legacy form itself produced', () => {
     // These three are the ones the source printed, so their codes are the contract the UI
     // maps to «اقلامی جهت تغییر ثبت نشده است!», «شما قبلا جزئیات این قطعه …» and «حداقل یکی
-    // از فیلد های افزایش ضریب مصرف … باید مقداردهی گردد».
+    // از فیلد های افزایش ضریب مصرف … باید مقدار‌دهی گردد».
     expect(PRODUCTION_BOM_CHANGE_ERROR_CODES.ITEMS_REQUIRED).toBe(
       'BOM_CHANGE_REQUEST_ITEMS_REQUIRED'
     );

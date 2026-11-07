@@ -38,7 +38,7 @@ const fetchMock = fetchCommercePurchaseDocuments as jest.MockedFunction<
 >;
 
 /**
- * PHASE UI-1: the purchase register (`/admin/commerce/purchases`).
+ * PHASE UI-1: the purchase register (`/home/commerce/purchases`).
  *
  * WHAT THESE SPECS ARE FOR: the register must present exactly what the route supports —
  * server paging with the server's own total, the two server-side filters, real table
@@ -139,7 +139,7 @@ describe('CommercePurchaseListView', () => {
     // UI-2: the row's document number is a real link into the detail route — the detail
     // page exists now, so a row that opened nothing would be the broken promise instead.
     const rowLink = within(table).getByRole('link', { name: 'مشاهدهٔ سند PR-1405-0001' });
-    expect(rowLink).toHaveAttribute('href', '/admin/commerce/purchases/doc-1');
+    expect(rowLink).toHaveAttribute('href', '/home/commerce/purchases/doc-1');
   });
 
   it('offers the create CTA to commerce.manage holders, and hides it without the grant', async () => {
@@ -157,7 +157,7 @@ describe('CommercePurchaseListView', () => {
 
     expect(await screen.findByTestId('commerce-purchase-create-cta')).toHaveAttribute(
       'href',
-      '/admin/commerce/purchases/new'
+      '/home/commerce/purchases/new'
     );
   });
 
@@ -224,9 +224,9 @@ describe('CommercePurchaseListView', () => {
     expect(await screen.findByText('هنوز درخواست خریدی ثبت نشده است.')).toBeInTheDocument();
 
     await user.click(screen.getByLabelText('وضعیت سند'));
-    await user.click(await screen.findByRole('option', { name: 'تأییدشده' }));
+    await user.click(await screen.findByRole('option', { name: 'تأیید‌شده' }));
 
-    expect(await screen.findByText('درخواستی با این فیلترها یافت نشد.')).toBeInTheDocument();
+    expect(await screen.findByText('درخواستی با این فیلتر‌ها یافت نشد.')).toBeInTheDocument();
   });
 
   it('renders a dash for a requester whose profile did not resolve — never a fabricated name', async () => {

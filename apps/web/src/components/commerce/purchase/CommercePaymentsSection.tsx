@@ -93,14 +93,14 @@ export function CommercePaymentsSection({
         ...(invoiceRef.trim() ? { invoiceRef: invoiceRef.trim() } : {}),
         ...(externalReference.trim() ? { externalReference: externalReference.trim() } : {}),
       });
-      setMessage('پرداخت ثبت شد و تاریخچه از سرور بازخوانی شد.');
+      setMessage('پرداخت ثبت شد و تاریخچه از سرور باز‌خوانی شد.');
       setAmount('');
       setInvoiceRef('');
       setExternalReference('');
       onMutated();
     } catch (err: unknown) {
       setError(
-        commerceActionErrorMessage(err, 'ثبت پرداخت انجام نشد؛ مقادیر واردشده حفظ شده است.')
+        commerceActionErrorMessage(err, 'ثبت پرداخت انجام نشد؛ مقادیر وارد‌شده حفظ شده است.')
       );
     } finally {
       setPending(null);
@@ -119,7 +119,7 @@ export function CommercePaymentsSection({
       await compensateCommercePayment(documentId, target.id, {
         ...(trimmed ? { reason: trimmed } : {}),
       });
-      setMessage('رویداد جبرانی ثبت شد؛ تاریخچهٔ پرداخت از سرور بازخوانی شد.');
+      setMessage('رویداد جبرانی ثبت شد؛ تاریخچهٔ پرداخت از سرور باز‌خوانی شد.');
       setTarget(null);
       setCompensationReason('');
       onMutated();

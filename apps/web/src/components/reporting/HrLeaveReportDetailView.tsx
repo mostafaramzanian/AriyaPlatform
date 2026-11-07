@@ -22,7 +22,7 @@ import { HrLeaveReportTimeline } from './HrLeaveReportTimeline';
 
 /**
  * Phase REPORTING-HR-LEAVE-REQUEST: the READ-ONLY detail for ONE register row in
- * the report — `/admin/reporting/hr/leave-requests/[id]`.
+ * the report — `/home/reporting/hr/leave-requests/[id]`.
  *
  * WHAT THIS PAGE IS FOR: understanding and reviewing the record (person identity,
  * leave kind, requested period, status, record/withdrawal instants). WHAT IT IS
@@ -123,7 +123,7 @@ export function HrLeaveReportDetailView({ rowId }: { rowId: string }) {
   if (isLoading) {
     return (
       <div data-testid="hr-leave-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -143,7 +143,7 @@ export function HrLeaveReportDetailView({ rowId }: { rowId: string }) {
     <div data-testid="hr-leave-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/hr/leave-requests"
+          href="/home/reporting/hr/leave-requests"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش درخواست‌های مرخصی

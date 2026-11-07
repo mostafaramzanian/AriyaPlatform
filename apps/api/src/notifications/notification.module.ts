@@ -1,14 +1,17 @@
 import { Module } from '@nestjs/common';
 import { NotificationPublisher } from './notification.publisher';
 import { NotificationService } from './notification.service';
+import { PushSubscriptionController } from './push-subscription.controller';
+import { PushSubscriptionService } from './push-subscription.service';
 import { NotificationController } from './notification.controller';
 import { EmailService } from './email/email.service';
+import { SmsService } from './sms/sms.service';
 import { PrismaModule } from '../database/prisma.module';
 
 /**
  * Core notification module.
  *
- * Holds three independent things that must not be conflated:
+ * Holds four independent things that must not be conflated:
  *
  *  - NotificationPublisher — pre-existing RabbitMQ event infrastructure
  *    (`domain_events` topic exchange). Untouched by Phase 49E.
@@ -20,6 +23,10 @@ import { PrismaModule } from '../database/prisma.module';
  *    password-reset mail was never delivered: nobody could inject it. It has no database
  *    dependency, so registering it in the Core module is safe for every runtime that imports
  *    this module.
+ *  - PHASE PASSWORD-RECOVERY-CHANNELS: `SmsService` — the same seam for the second channel the
+ *    recovery screen offers. Registered beside the mail seam for the same reason: one transport per
+ *    channel, provided once, so a caller cannot end up with a private copy that behaves differently.
+ *    Like `EmailService` it reads only the environment, so every runtime may import it.
  *
  * The Notification Center is a CORE capability, so it is registered here (this
  * module is imported by both AppModule and CoreAppModule) and deliberately NOT
@@ -28,9 +35,20 @@ import { PrismaModule } from '../database/prisma.module';
  */
 @Module({
   imports: [PrismaModule],
-  controllers: [NotificationController],
-  providers: [NotificationPublisher, NotificationService, EmailService],
-  exports: [NotificationPublisher, NotificationService, EmailService],
+  controllers: [NotificationController, PushSubscriptionController],
+  providers: [
+    NotificationPublisher,
+    NotificationService,
+    EmailService,
+    SmsService,
+    PushSubscriptionService,
+  ],
+  exports: [
+    NotificationPublisher,
+    NotificationService,
+    EmailService,
+    SmsService,
+    PushSubscriptionService,
+  ],
 })
 export class NotificationModule {}
-

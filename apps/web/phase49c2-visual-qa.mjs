@@ -58,7 +58,7 @@ async function signIn(page) {
   throw new Error('could not sign in after 3 attempts');
 }
 
-/** Opens /admin/settings and waits until the settings tablist settles. */
+/** Opens /home/settings and waits until the settings tablist settles. */
 async function gotoSettings(page, tab) {
   const query = tab ? `?tab=${tab}` : '';
   await page.goto(`${BASE}/admin/settings${query}`, { waitUntil: 'domcontentloaded' });
@@ -66,8 +66,8 @@ async function gotoSettings(page, tab) {
   await sleep(2000);
 }
 
-/** Opens /admin (any page) and waits for the shell rail. */
-async function gotoShell(page, path = '/admin') {
+/** Opens /home (any page) and waits for the shell rail. */
+async function gotoShell(page, path = '/home') {
   await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-testid="core-sidebar"]', { timeout: 60000 });
   await sleep(2000);
@@ -292,12 +292,12 @@ async function main() {
   // ---------------------------------------------------------------------
   // HEADER DROPDOWN — the ONLY entry point for settings.
   // ---------------------------------------------------------------------
-  await gotoShell(page, '/admin/settings');
+  await gotoShell(page, '/home/settings');
   {
     const menu = await openUserMenu(page);
     check(Boolean(menu), 'user chip opens the existing dropdown');
     const settings = menu?.items.find((i) => i.label.includes('تنظیمات'));
-    check(settings?.href === '/admin/settings', 'dropdown: تنظیمات targets /admin/settings');
+    check(settings?.href === '/home/settings', 'dropdown: تنظیمات targets /home/settings');
     check(menu?.items.some((i) => i.label.includes('حساب من')), 'dropdown: حساب من unchanged');
     check(menu?.items.some((i) => i.label.includes('خروج')), 'dropdown: خروج unchanged');
     check(menu?.fitsViewport === true, 'dropdown: no viewport overflow');
@@ -309,7 +309,7 @@ async function main() {
       item.click();
     });
     await sleep(3000);
-    check(page.url().includes('/admin/settings'), 'menu: تنظیمات navigates to the Settings Center', page.url());
+    check(page.url().includes('/home/settings'), 'menu: تنظیمات navigates to the Settings Center', page.url());
     check(Boolean(await page.$('[role="tablist"][aria-label="بخش‌های تنظیمات"]')), 'menu: Settings Center renders');
     await page.keyboard.press('Escape');
   }
@@ -387,7 +387,7 @@ async function main() {
   // ---------------------------------------------------------------------
   // DIRECT ROUTES — the old platform routes still work as direct URLs.
   // ---------------------------------------------------------------------
-  for (const path of ['/admin/ai', '/admin/integrations', '/admin/modules', '/admin/observability']) {
+  for (const path of ['/home/ai', '/home/integrations', '/home/modules', '/home/observability']) {
     await page.setViewport({ width: 1440, height: 900 });
     await gotoShell(page, path);
     const title = await page.evaluate(() => document.querySelector('header h1')?.textContent?.trim());

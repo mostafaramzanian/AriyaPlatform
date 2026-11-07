@@ -154,7 +154,7 @@ export const ST_SELECT_TRIGGER = `flex items-center justify-between gap-2 pe-10 
 export const ST_ICON_BTN =
   'shrink-0 rounded-lg p-1.5 text-[var(--im-mut2)] transition-colors hover:bg-[var(--im-s3d)] hover:text-[var(--im-fgd)] focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--im-prita4)] disabled:cursor-not-allowed disabled:opacity-50';
 
-/** Secondary action tool — «تازهسازی», «تعدیل موجودی», «خروج کالا». */
+/** Secondary action tool — «تازه‌سازی», «تعدیل موجودی», «خروج کالا». */
 export const ST_TOOL_BTN =
   'group flex items-center gap-1 rounded-xl px-3 py-2.5 text-[0.875rem] leading-[1.25rem] font-semibold shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--im-prita4)] disabled:cursor-not-allowed disabled:opacity-50';
 

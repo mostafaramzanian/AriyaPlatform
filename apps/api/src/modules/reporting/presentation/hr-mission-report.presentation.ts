@@ -34,9 +34,9 @@ export const HR_MISSION_REPORT_STATUS_LABELS: Record<MissionRequestStatus, strin
   SUBMITTED: 'ارسال‌شده',
   IN_APPROVAL: 'در گردش تأیید',
   CORRECTION_REQUIRED: 'نیازمند اصلاح',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
-  CANCELLED: 'لغوشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
+  CANCELLED: 'لغو‌شده',
 };
 
 export function hrMissionReportStatusExportLabel(status: string): string {
@@ -61,7 +61,7 @@ export const HR_MISSION_REPORT_LOCATION_LABELS: Record<string, string> = {
 
 export const HR_MISSION_REPORT_ENGAGEMENT_LABELS: Record<string, string> = {
   PROJECT: 'پروژه‌ای',
-  NON_PROJECT: 'غیرپروژه‌ای',
+  NON_PROJECT: 'غیر‌پروژه‌ای',
 };
 
 export type HrMissionReportExportResult = HrMissionRequestReportPage & {

@@ -56,7 +56,7 @@ jest.mock('@/components/providers/RealtimeProvider', () => ({
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/commerce/purchases/doc-1',
+  usePathname: () => '/home/commerce/purchases/doc-1',
 }));
 
 jest.mock('@/lib/commerce-api', () => ({

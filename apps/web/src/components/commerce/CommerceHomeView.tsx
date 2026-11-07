@@ -36,7 +36,7 @@ import {
 } from './commerce-ui';
 
 /**
- * PHASE UI-1 (Stitch corporate redesign): the module home — `/admin/commerce`.
+ * PHASE UI-1 (Stitch corporate redesign): the module home — `/home/commerce`.
  *
  * WHAT THIS SCREEN MAY CLAIM. `all`/`submitted` and the spend figures come from
  * `GET /commerce/purchase-documents/summary` — server aggregation, never
@@ -279,12 +279,12 @@ export function CommerceHomeView() {
             خانهٔ بازرگانی
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            نمای کلی، جریان عملیات و آمار لحظه‌ای خریدهای بازرگانی سازمان
+            نمای کلی، جریان عملیات و آمار لحظه‌ای خرید‌های بازرگانی سازمان
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Link
-            href="/admin/commerce/purchases"
+            href="/home/commerce/purchases"
             data-testid="commerce-home-cta-register"
             className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow"
           >
@@ -293,7 +293,7 @@ export function CommerceHomeView() {
           </Link>
           {canManage && (
             <Link
-              href="/admin/commerce/purchases/new"
+              href="/home/commerce/purchases/new"
               data-testid="commerce-home-cta-create"
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow"
             >
@@ -358,7 +358,7 @@ export function CommerceHomeView() {
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {canApprove && (
           <Link
-            href="/admin/commerce/tasks"
+            href="/home/commerce/tasks"
             data-testid="commerce-area-tasks"
             className="group flex items-center gap-3 rounded-2xl border border-border bg-card p-4 transition hover:border-primary/40"
           >
@@ -371,7 +371,7 @@ export function CommerceHomeView() {
                 نیازمند اقدام من
               </span>
               <span className="mt-1 block text-xs text-muted-foreground">
-                تصمیم‌های بازرگانی و تأییدهای مالی در انتظار اقدام
+                تصمیم‌های بازرگانی و تأیید‌های مالی در انتظار اقدام
               </span>
             </span>
             <ChevronLeft
@@ -381,7 +381,7 @@ export function CommerceHomeView() {
           </Link>
         )}
         <Link
-          href="/admin/commerce/purchases"
+          href="/home/commerce/purchases"
           data-testid="commerce-area-purchases"
           className="group flex items-center gap-3 rounded-2xl border border-border bg-card p-4 transition hover:border-primary/40"
         >
@@ -489,7 +489,7 @@ export function CommerceHomeView() {
                     >
                       <td className="px-4 py-3">
                         <Link
-                          href={`/admin/commerce/purchases/${document.id}`}
+                          href={`/home/commerce/purchases/${document.id}`}
                           dir="ltr"
                           aria-label={`مشاهدهٔ سند ${document.documentNumber}`}
                           className="text-xs text-primary underline-offset-4 hover:underline"
@@ -515,7 +515,7 @@ export function CommerceHomeView() {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">
                           <Link
-                            href={`/admin/commerce/purchases/${document.id}`}
+                            href={`/home/commerce/purchases/${document.id}`}
                             aria-label={`مشاهدهٔ سند ${document.documentNumber}`}
                             className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
                           >
@@ -523,7 +523,7 @@ export function CommerceHomeView() {
                           </Link>
                           {document.editable && canManage && (
                             <Link
-                              href={`/admin/commerce/purchases/new?edit=${encodeURIComponent(document.id)}`}
+                              href={`/home/commerce/purchases/new?edit=${encodeURIComponent(document.id)}`}
                               aria-label={`ویرایش سند ${document.documentNumber}`}
                               className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
                             >

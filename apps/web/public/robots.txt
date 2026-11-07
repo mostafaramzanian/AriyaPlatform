@@ -1,6 +1,6 @@
 User-agent: *
 Disallow: /api/
-Disallow: /admin/
+Disallow: /home/
 Disallow: /portal/
 Disallow: /partners-portal/
 Allow: /

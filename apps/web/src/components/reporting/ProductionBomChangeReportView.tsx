@@ -35,7 +35,7 @@ import { buildReportChartBuckets } from '@/lib/report-chart';
 /**
  * Phase REPORTING-PRODUCTION-BOM-CHANGE-REPORT: the fifth Reporting workspace —
  * «گزارش وضعیت درخواست‌های تغییر فهرست مواد (BOM)» at
- * `/admin/reporting/production/bom-change-requests`.
+ * `/home/reporting/production/bom-change-requests`.
  *
  * WHAT THIS SCREEN IS: a READ-ONLY analytical surface over Production change-request
  * truth. Structure, top to bottom (the same seven steps the four sibling reports
@@ -76,7 +76,7 @@ import { buildReportChartBuckets } from '@/lib/report-chart';
  *
  * STATES: forbidden (no `production.bom.read`) → validation (bad `bomId`) → error
  * (Persian + retry) → initial loading (skeleton, table height preserved) → empty
- * («برای این فیلترها…») → data. Rows stay visible during a background refetch so the
+ * («برای این فیلتر‌ها…») → data. Rows stay visible during a background refetch so the
  * table never blinks.
  */
 const TONE_CLASSES: Record<ProductionTone, string> = {
@@ -273,7 +273,7 @@ export function ProductionBomChangeReportView() {
       >
         <form
           role="search"
-          aria-label="فیلترهای گزارش"
+          aria-label="فیلتر‌های گزارش"
           className="flex flex-wrap items-end gap-3"
           onSubmit={applyFilters}
         >
@@ -385,7 +385,7 @@ export function ProductionBomChangeReportView() {
             disabled={busy}
             className="h-10 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
-            اعمال فیلترها
+            اعمال فیلتر‌ها
           </button>
 
           {hasActiveFilters && (
@@ -396,7 +396,7 @@ export function ProductionBomChangeReportView() {
               onClick={clearFilters}
               className="h-10 rounded-xl border border-border px-4 text-sm text-foreground transition hover:bg-secondary disabled:opacity-50"
             >
-              پاک‌کردن فیلترها
+              پاک‌کردن فیلتر‌ها
             </button>
           )}
         </form>
@@ -503,7 +503,7 @@ export function ProductionBomChangeReportView() {
           data-testid="production-bom-change-report-loading"
           aria-busy="true"
         >
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={5} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={5} />
         </section>
       ) : items.length === 0 && !error ? (
         <section
@@ -511,7 +511,7 @@ export function ProductionBomChangeReportView() {
           data-testid="production-bom-change-report-table-card"
         >
           <ReportingEmptyState
-            message="برای این فیلترها درخواستی پیدا نشد."
+            message="برای این فیلتر‌ها درخواستی پیدا نشد."
             testId="production-bom-change-report-empty"
           />
         </section>
@@ -557,7 +557,7 @@ export function ProductionBomChangeReportView() {
                   >
                     <td className="px-3 py-3">
                       <Link
-                        href={`/admin/reporting/production/bom-change-requests/${row.id}`}
+                        href={`/home/reporting/production/bom-change-requests/${row.id}`}
                         data-testid={`production-bom-change-report-row-link-${row.id}`}
                         className="font-medium text-foreground underline-offset-4 hover:underline"
                       >
@@ -589,7 +589,7 @@ export function ProductionBomChangeReportView() {
 
                     <td className="hidden px-3 py-3 sm:table-cell">
                       <Link
-                        href={`/admin/reporting/production/bom-change-requests/${row.id}`}
+                        href={`/home/reporting/production/bom-change-requests/${row.id}`}
                         data-testid={`production-bom-change-report-row-details-${row.id}`}
                         className="text-sm text-primary underline-offset-4 hover:underline"
                       >

@@ -65,13 +65,14 @@ const SERVER: UserPreferences = {
   textScale: 125,
   motion: 'REDUCED',
   sidebarCollapsed: true,
-  // Enabled so the «پیوندهای دلخواه» management block under test actually mutates —
+  // Enabled so the «پیوند‌های دلخواه» management block under test actually mutates —
   // the feature is opt-in and `toggleFavorite` is a no-op while it is off.
   navFavoritesEnabled: true,
   navRecentEnabled: false,
   navFavorites: [],
   navRecent: [],
   dashboardLayout: [],
+  windowsNotificationBatchSize: 1,
   customized: true,
   updatedAt: '2026-09-03T10:00:00.000Z',
 };
@@ -84,7 +85,7 @@ const LABELS = {
 } as const;
 
 const ANONYMOUS_NOTICE = /برای ذخیره شدن این تنظیمات وارد حساب خود شوید/;
-const READ_ERROR = 'تنظیمات شخصی‌سازی بارگیری نشد.';
+const READ_ERROR = 'تنظیمات شخصی‌سازی بار‌گیری نشد.';
 const SAVE_ERROR = 'ذخیره تنظیمات با خطا مواجه شد.';
 
 function renderCard() {
@@ -93,7 +94,7 @@ function renderCard() {
       <PreferenceProvider>
         <CoreAppearanceSettings />
       </PreferenceProvider>
-    </ThemeProvider>,
+    </ThemeProvider>
   );
 }
 
@@ -167,7 +168,7 @@ describe('CoreAppearanceSettings', () => {
       fetchMock.mockReturnValue(
         new Promise<UserPreferences>((resolve) => {
           release = resolve;
-        }),
+        })
       );
 
       renderCard();
@@ -260,7 +261,7 @@ describe('CoreAppearanceSettings', () => {
       saveMock.mockReturnValue(
         new Promise<UserPreferences>((_resolve, reject) => {
           fail = reject;
-        }),
+        })
       );
       return { fail };
     }
@@ -385,61 +386,58 @@ describe('CoreAppearanceSettings', () => {
     });
   });
 
-/*
- * The navigation block. It manages the SAME preference the sidebar star writes, and it is
- * the only place a favourite can be removed without hunting for its row in the rail.
- */
-describe('CoreAppearanceSettings navigation favourites', () => {
-  beforeEach(() => {
-    saveMock.mockImplementation(async (patch) => ({ ...SERVER, ...patch }) as UserPreferences);
-    useAuthMock.mockReturnValue(authState({ isAuthenticated: true }));
-  });
-
-  afterEach(() => {
-    jest.clearAllMocks();
-    window.localStorage.clear();
-  });
-
-  it('lists the saved favourites under their catalogue labels', async () => {
-    fetchMock.mockResolvedValue({
-      ...SERVER,
-      navFavorites: ['/admin/calendar', '/admin/notifications'],
+  /*
+   * The navigation block. It manages the SAME preference the sidebar star writes, and it is
+   * the only place a favourite can be removed without hunting for its row in the rail.
+   */
+  describe('CoreAppearanceSettings navigation favourites', () => {
+    beforeEach(() => {
+      saveMock.mockImplementation(async (patch) => ({ ...SERVER, ...patch }) as UserPreferences);
+      useAuthMock.mockReturnValue(authState({ isAuthenticated: true }));
     });
 
-    await ready();
-
-    const entries = await screen.findAllByTestId('favorite-entry');
-    // The label is the nav catalogue's own, so settings and the rail cannot disagree about
-    // what a favourite is called.
-    expect(entries.map((node) => node.textContent?.trim())).toEqual(['تقویم', 'اعلان‌ها']);
-    expect(screen.queryByTestId('favorites-empty')).toBeNull();
-  });
-
-  it('says so when there are none, instead of rendering an empty box', async () => {
-    await ready();
-
-    expect(await screen.findByTestId('favorites-empty')).toBeInTheDocument();
-    expect(screen.queryByTestId('favorites-list')).toBeNull();
-  });
-
-  it('removes one and persists only that field', async () => {
-    fetchMock.mockResolvedValue({
-      ...SERVER,
-      navFavorites: ['/admin/calendar', '/admin/notifications'],
+    afterEach(() => {
+      jest.clearAllMocks();
+      window.localStorage.clear();
     });
 
-    const user = await ready();
-    await screen.findAllByTestId('favorite-entry');
+    it('lists the saved favourites under their catalogue labels', async () => {
+      fetchMock.mockResolvedValue({
+        ...SERVER,
+        navFavorites: ['/home/calendar', '/home/notifications'],
+      });
 
-    await user.click(
-      screen.getByRole('button', { name: 'حذف «تقویم» از پیوندهای دلخواه' }),
-    );
+      await ready();
 
-    // Only `navFavorites`, and only without the removed entry: a helpfully-completed body
-    // would clobber a concurrent change from another tab.
-    expect(saveMock).toHaveBeenCalledWith({ navFavorites: ['/admin/notifications'] });
-    await waitFor(() => expect(screen.getAllByTestId('favorite-entry')).toHaveLength(1));
+      const entries = await screen.findAllByTestId('favorite-entry');
+      // The label is the nav catalogue's own, so settings and the rail cannot disagree about
+      // what a favourite is called.
+      expect(entries.map((node) => node.textContent?.trim())).toEqual(['تقویم', 'اعلان‌ها']);
+      expect(screen.queryByTestId('favorites-empty')).toBeNull();
+    });
+
+    it('says so when there are none, instead of rendering an empty box', async () => {
+      await ready();
+
+      expect(await screen.findByTestId('favorites-empty')).toBeInTheDocument();
+      expect(screen.queryByTestId('favorites-list')).toBeNull();
+    });
+
+    it('removes one and persists only that field', async () => {
+      fetchMock.mockResolvedValue({
+        ...SERVER,
+        navFavorites: ['/home/calendar', '/home/notifications'],
+      });
+
+      const user = await ready();
+      await screen.findAllByTestId('favorite-entry');
+
+      await user.click(screen.getByRole('button', { name: 'حذف «تقویم» از پیوند‌های دلخواه' }));
+
+      // Only `navFavorites`, and only without the removed entry: a helpfully-completed body
+      // would clobber a concurrent change from another tab.
+      expect(saveMock).toHaveBeenCalledWith({ navFavorites: ['/home/notifications'] });
+      await waitFor(() => expect(screen.getAllByTestId('favorite-entry')).toHaveLength(1));
+    });
   });
-});
-
 });

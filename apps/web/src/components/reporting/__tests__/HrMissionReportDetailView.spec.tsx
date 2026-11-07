@@ -3,10 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { HrMissionReportDetailView } from '../HrMissionReportDetailView';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
-import {
-  fetchHrMissionReportRow,
-  fetchHrMissionReportTimeline,
-} from '@/lib/hr-mission-report-api';
+import { fetchHrMissionReportRow, fetchHrMissionReportTimeline } from '@/lib/hr-mission-report-api';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
   useCorePermissions: jest.fn(),
@@ -32,7 +29,7 @@ const timelineMock = fetchHrMissionReportTimeline as jest.MockedFunction<
 
 /**
  * Phase REPORTING-HR-MISSION-REQUEST: the READ-ONLY detail —
- * `/admin/reporting/hr/mission-requests/[id]` — as executable behavior:
+ * `/home/reporting/hr/mission-requests/[id]` — as executable behavior:
  * identity, classification, period with times, status, decision reasons, the
  * authoritative timeline and the forbidden/loading/error states. No mutation
  * exists on this route.
@@ -100,16 +97,14 @@ describe('HrMissionReportDetailView — one register row, read-only', () => {
       'پیش‌نویس'
     );
     expect(screen.getByText('روزانه')).toBeInTheDocument();
-    expect(screen.getByText('غیرپروژه‌ای')).toBeInTheDocument();
+    expect(screen.getByText('غیر‌پروژه‌ای')).toBeInTheDocument();
     expect(screen.getByText('شیراز')).toBeInTheDocument();
-    expect(
-      screen.getByText('برای این درخواست دلیل اصلاحی ثبت نشده است.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('برای این درخواست دلیل اصلاحی ثبت نشده است.')).toBeInTheDocument();
     expect(screen.getByText('برای این درخواست دلیل ردی ثبت نشده است.')).toBeInTheDocument();
     // The only navigation is back to the report — no HR register link exists.
     expect(screen.getByText('بازگشت به گزارش درخواست‌های مأموریت')).toHaveAttribute(
       'href',
-      '/admin/reporting/hr/mission-requests'
+      '/home/reporting/hr/mission-requests'
     );
     expect(rowMock).toHaveBeenCalledWith(ROW_ID);
   });

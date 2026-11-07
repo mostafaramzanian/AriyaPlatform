@@ -7,15 +7,19 @@ import {
   Clock,
   PanelRightClose,
   PanelRightOpen,
-  Sparkles,
   Star,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { AriaLogo } from '@/components/brand/AriaLogo';
 import { useOptionalPreferences } from '@/components/providers/PreferenceProvider';
 import { MAX_NAV_FAVORITES } from '@/lib/preferences-api';
 import { CoreDateChip } from './CoreDateChip';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
+import { getAnnouncementsUnreadCount } from '@/lib/announcements-api';
+import { getUnreadCount as getConversationsUnreadCount } from '@/lib/messaging-api';
+import { fetchSurveyUnreadCount } from '@/lib/surveys-api';
 import {
   activeNavHref,
   flattenNavItems,
@@ -105,7 +109,7 @@ export function CoreSidebar({
 
   const groups: CoreNavGroup[] = React.useMemo(
     () => visibleNavGroups(permissions, enforcePermissions),
-    [permissions, enforcePermissions],
+    [permissions, enforcePermissions]
   );
 
   /*
@@ -137,7 +141,7 @@ export function CoreSidebar({
   const containsActive = React.useCallback(
     (item: CoreNavItem) =>
       flattenNavItems(item.children ?? []).some((child) => isNavItemActive(pathname, child.href)),
-    [pathname],
+    [pathname]
   );
 
   /*
@@ -157,7 +161,7 @@ export function CoreSidebar({
       flattenNavItems(groups.flatMap((group) => group.items))
         .filter(isExpandable)
         .map((item) => item.href),
-    [groups],
+    [groups]
   );
 
   const toggleExpanded = React.useCallback(
@@ -170,7 +174,7 @@ export function CoreSidebar({
         return next;
       });
     },
-    [expandableHrefs, itemsByHref, containsActive],
+    [expandableHrefs, itemsByHref, containsActive]
   );
 
   /*
@@ -203,11 +207,11 @@ export function CoreSidebar({
   // the downstream memos a stable array without changing what they compute.
   const favoriteHrefs = React.useMemo(
     () => (favoritesEnabled ? (preferences?.preferences.navFavorites ?? []) : []),
-    [preferences, favoritesEnabled],
+    [preferences, favoritesEnabled]
   );
   const recentHrefs = React.useMemo(
     () => (recentsEnabled ? (preferences?.preferences.navRecent ?? []) : []),
-    [preferences, recentsEnabled],
+    [preferences, recentsEnabled]
   );
 
   const resolve = React.useCallback(
@@ -221,9 +225,9 @@ export function CoreSidebar({
             // personalization surfaces — its rail rows render no star at all,
             // mirroring the Lovable reference. The stored preference is left
             // untouched on the server; only the rail stops volunteering it.
-            item !== undefined && item.favoriteable !== false,
+            item !== undefined && item.favoriteable !== false
         ),
-    [itemsByHref],
+    [itemsByHref]
   );
 
   const favoriteItems = React.useMemo(() => resolve(favoriteHrefs), [resolve, favoriteHrefs]);
@@ -237,13 +241,13 @@ export function CoreSidebar({
       resolve(recentHrefs)
         .filter((item) => item.href !== pathname && !favoriteHrefs.includes(item.href))
         .slice(0, RECENT_RAIL_LIMIT),
-    [resolve, recentHrefs, pathname, favoriteHrefs],
+    [resolve, recentHrefs, pathname, favoriteHrefs]
   );
 
   /*
    * Phase 51-HR-2: the row that lights up is the MOST SPECIFIC declared target for the
-   * path, so a module row such as `/admin/hr` does not stay selected while one of its own
-   * pages (`/admin/hr/employees`) has a row of its own. The rule, and why it is the same
+   * path, so a module row such as `/home/hr` does not stay selected while one of its own
+   * pages (`/home/hr/employees`) has a row of its own. The rule, and why it is the same
    * defect Phase 50 fixed for a parent and its selected child, is documented on
    * `activeNavHref`.
    *
@@ -278,10 +282,22 @@ export function CoreSidebar({
       data-collapsed={isCollapsed ? 'true' : 'false'}
       className={cn(
         'gradient-sidebar relative flex h-full flex-col border-e border-sidebar-border text-sidebar-foreground transition-[width] duration-300 ease-out',
-        isCollapsed ? 'w-[78px]' : 'w-[280px]',
+        // RESPONSIVE: the DRAWER width is bounded by the viewport (`min(86vw,
+        // 280px)`), so on the narrowest supported phone (320px) it narrows to
+        // ~275px instead of eating 87.5% of the screen, and it can never exceed
+        // the visible viewport on any device. The RAIL stays a literal 280px —
+        // it only exists at `lg` and above, where the viewport is never the
+        // constraint — so the desktop layout is byte-for-byte unchanged.
+        isCollapsed ? 'w-[78px]' : isDrawer ? 'w-[min(86vw,280px)]' : 'w-[280px]',
+        // Drawer-only: keep the panel's own edges clear of the notch / home
+        // indicator. No-op on every Android device (see `.drawer-safe-y`).
+        isDrawer && 'drawer-safe-y'
       )}
     >
-      <div className="pointer-events-none absolute inset-0 hero-glow opacity-60" aria-hidden="true" />
+      <div
+        className="pointer-events-none absolute inset-0 hero-glow opacity-60"
+        aria-hidden="true"
+      />
 
       <div className="relative flex h-full min-h-0 flex-col">
         {/* Brand + collapse/close control */}
@@ -291,24 +307,25 @@ export function CoreSidebar({
             // bar at every density — the two are visually one continuous strip, so
             // they must resolve from the same token rather than two literals.
             'flex h-core-header shrink-0 items-center gap-2 border-b border-sidebar-border px-4',
-            isCollapsed ? 'justify-center px-2' : 'justify-between',
+            isCollapsed ? 'justify-center px-2' : 'justify-between'
           )}
         >
           <Link
-            href="/admin"
+            href="/home"
             onClick={onNavigate}
             className="flex min-w-0 items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow"
           >
-            <span className="gradient-primary grid h-10 w-10 shrink-0 place-items-center rounded-xl shadow-glow">
-              <Sparkles className="h-5 w-5 text-primary-foreground" aria-hidden="true" />
-            </span>
-            {!isCollapsed && (
-              <span className="min-w-0 leading-tight">
-                <span className="block text-lg font-bold text-sidebar-foreground">آریا سیستم</span>
-                <span className="block text-[11px] text-sidebar-foreground/50">
-                  پلتفرم هوش سازمانی
-                </span>
-              </span>
+            {isCollapsed ? (
+              // Collapsed rail: the mark alone still identifies the app, and it is
+              // the only thing that survives at this width.
+              <AriaLogo variant="symbol" size={34} surface="dark" />
+            ) : (
+              <AriaLogo
+                variant="persian"
+                size={36}
+                surface="dark"
+                className="text-sidebar-foreground"
+              />
             )}
           </Link>
 
@@ -319,7 +336,11 @@ export function CoreSidebar({
               aria-label="بستن منوی ناوبری"
               title="بستن منوی ناوبری"
               data-testid="core-drawer-close"
-              className="shrink-0 rounded-lg p-1.5 text-sidebar-foreground/60 transition hover:bg-sidebar-foreground/10 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow"
+              // RESPONSIVE: a 44x44 CSS-pixel hit area (WCAG 2.5.8 / the 44px
+              // touch-target objective). The previous `p-1.5` around a 16px icon
+              // produced a 28px control — comfortably tappable with a mouse and
+              // genuinely miss-hit with a thumb on a Galaxy A55.
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-sidebar-foreground/60 transition hover:bg-sidebar-foreground/10 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -338,7 +359,7 @@ export function CoreSidebar({
           id={isDrawer ? undefined : 'core-sidebar-nav'}
           className={cn(
             'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto py-3',
-            isCollapsed ? 'px-2' : 'px-3',
+            isCollapsed ? 'px-2' : 'px-3'
           )}
         >
           {/*
@@ -348,7 +369,7 @@ export function CoreSidebar({
           {!isCollapsed && favoriteItems.length > 0 && (
             <PinnedGroup
               groupId="favorites"
-              label="پیوندهای دلخواه"
+              label="پیوند‌های دلخواه"
               icon={Star}
               items={favoriteItems}
               pathname={pathname}
@@ -364,7 +385,7 @@ export function CoreSidebar({
           {!isCollapsed && recentItems.length > 0 && (
             <PinnedGroup
               groupId="recent"
-              label="بازدیدهای اخیر"
+              label="بازدید‌های اخیر"
               icon={Clock}
               items={recentItems}
               pathname={pathname}
@@ -405,9 +426,7 @@ export function CoreSidebar({
                         favorite={favoriteHrefs.includes(item.href)}
                         atFavoriteCap={atFavoriteCap}
                         onToggleFavorite={
-                          showStars && toggleFavorite
-                            ? () => toggleFavorite(item.href)
-                            : undefined
+                          showStars && toggleFavorite ? () => toggleFavorite(item.href) : undefined
                         }
                       />
 
@@ -447,14 +466,10 @@ export function CoreSidebar({
         <div
           className={cn(
             'shrink-0 border-t border-sidebar-border py-3',
-            isCollapsed ? 'px-2' : 'px-3',
+            isCollapsed ? 'px-2' : 'px-3'
           )}
         >
-          <CoreDateChip
-            collapsed={isCollapsed}
-            variant={variant}
-            onNavigate={onNavigate}
-          />
+          <CoreDateChip collapsed={isCollapsed} variant={variant} onNavigate={onNavigate} />
         </div>
       </div>
     </nav>
@@ -490,7 +505,7 @@ function CollapseToggle({
       data-action={collapsed ? 'expand' : 'collapse'}
       className={cn(
         'rounded-lg p-1.5 text-sidebar-foreground/60 transition hover:bg-sidebar-foreground/10 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow',
-        className,
+        className
       )}
     >
       <Icon className="h-4 w-4" aria-hidden="true" />
@@ -605,10 +620,10 @@ function NavRow({
    * The row is selected when it is the one `activeNavHref` chose for the path — the most
    * specific declared target, computed by `CoreSidebar` over everything that can render a
    * row. That keeps the earlier rules intact: a detail page with no row of its own still
-   * lights its parent (`/admin/blog/42` still highlights وبلاگ), an expandable parent is a
+   * lights its parent (`/home/blog/42` still highlights وبلاگ), an expandable parent is a
    * SECTION TOGGLE and stays active only on its OWN href rather than inheriting the state
    * from a selected child, and a module row goes dark once one of its own pages has a row
-   * of its own (`/admin/hr` vs `/admin/hr/employees`).
+   * of its own (`/home/hr` vs `/home/hr/employees`).
    */
   const active = activeHref === item.href && (!expandable || pathname === item.href);
   const Icon = item.icon;
@@ -647,12 +662,12 @@ function NavRow({
         active
           ? cn(
               'text-sidebar-foreground',
-              nested ? 'bg-sidebar-foreground/10' : 'bg-sidebar-accent shadow-inner',
+              nested ? 'bg-sidebar-foreground/10' : 'bg-sidebar-accent shadow-inner'
             )
           : cn(
               'hover:bg-sidebar-foreground/5 hover:text-sidebar-foreground',
-              nested ? 'text-sidebar-foreground/55' : 'text-sidebar-foreground/70',
-            ),
+              nested ? 'text-sidebar-foreground/55' : 'text-sidebar-foreground/70'
+            )
       )}
     >
       {/* RTL: `start-0` is the RIGHT edge of the item. `rounded-e-full` rounds the
@@ -692,10 +707,11 @@ function NavRow({
             aria-hidden="true"
           />
           <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          <UnreadBadge badgeKey={item.badgeKey} label={item.label} />
           <ChevronDown
             className={cn(
               'h-4 w-4 shrink-0 text-sidebar-foreground/40 transition-transform duration-200',
-              open && 'rotate-180',
+              open && 'rotate-180'
             )}
             aria-hidden="true"
           />
@@ -710,14 +726,14 @@ function NavRow({
           className={cn(
             'flex h-full min-w-0 flex-1 items-center rounded-xl text-inherit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-glow',
             nested ? 'gap-2.5' : 'gap-3',
-            collapsed && 'justify-center',
+            collapsed && 'justify-center'
           )}
         >
           <Icon
             className={cn(
               'shrink-0',
               nested ? 'h-3.5 w-3.5 opacity-80' : 'h-[18px] w-[18px]',
-              active && !nested && 'text-primary-glow',
+              active && !nested && 'text-primary-glow'
             )}
             aria-hidden="true"
           />
@@ -727,6 +743,7 @@ function NavRow({
           ) : (
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
           )}
+          <UnreadBadge badgeKey={item.badgeKey} label={item.label} collapsed={collapsed} />
         </Link>
       )}
 
@@ -748,10 +765,10 @@ function NavRow({
               aria-disabled={!favorite && atFavoriteCap ? true : undefined}
               aria-label={
                 favorite
-                  ? `حذف «${item.label}» از پیوندهای دلخواه`
+                  ? `حذف «${item.label}» از پیوند‌های دلخواه`
                   : atFavoriteCap
-                    ? `سقف پیوندهای دلخواه تکمیل شده است`
-                    : `افزودن «${item.label}» به پیوندهای دلخواه`
+                    ? `سقف پیوند‌های دلخواه تکمیل شده است`
+                    : `افزودن «${item.label}» به پیوند‌های دلخواه`
               }
               data-testid="core-nav-favorite"
               data-favorite={favorite ? 'true' : 'false'}
@@ -767,7 +784,7 @@ function NavRow({
                   ? 'text-primary-glow'
                   : atFavoriteCap
                     ? 'cursor-not-allowed text-sidebar-foreground/20'
-                    : 'text-sidebar-foreground/35 hover:text-sidebar-foreground/80',
+                    : 'text-sidebar-foreground/35 hover:text-sidebar-foreground/80'
               )}
             >
               <Star className={cn('h-3.5 w-3.5', favorite && 'fill-current')} aria-hidden="true" />
@@ -779,3 +796,70 @@ function NavRow({
   );
 }
 
+/**
+ * Phase SIDEBAR-BADGES: per-row unread counter.
+ *
+ * The count is ALWAYS the authoritative backend aggregate — never a client-side
+ * tally of a loaded page: announcements → GET /announcements/unread-count,
+ * conversations → GET /conversations/unread-count, surveys → /surveys/unread-count.
+ * The matching realtime channel version re-arms the fetch, so a publish/read on
+ * any tab recounts here without polling. Loading failures hide the badge rather
+ * than show a fabricated number; zero hides it too, per the display rules.
+ */
+function UnreadBadge({
+  badgeKey,
+  label,
+  collapsed,
+}: {
+  badgeKey?: 'announcements' | 'conversations' | 'surveys';
+  label: string;
+  collapsed?: boolean;
+}) {
+  const version = useRealtimeVersion(
+    badgeKey === 'conversations' ? 'messaging' : (badgeKey ?? 'shared')
+  );
+  const [count, setCount] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!badgeKey) return;
+    let cancelled = false;
+    const fetcher =
+      badgeKey === 'announcements'
+        ? () => getAnnouncementsUnreadCount().then((r) => r.count)
+        : badgeKey === 'conversations'
+          ? () => getConversationsUnreadCount().then((r) => r.count)
+          : () => fetchSurveyUnreadCount().then((r) => r.unreadCount);
+    fetcher()
+      .then((value) => {
+        if (!cancelled) setCount(value);
+      })
+      .catch(() => {
+        // Badge failure must never break navigation.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [badgeKey, version]);
+
+  if (!badgeKey || count <= 0) return null;
+
+  if (collapsed) {
+    return (
+      <span
+        className="absolute end-1 top-1 h-2.5 w-2.5 rounded-full bg-primary-glow shadow-[0_0_0_2px_hsl(var(--sidebar-background))]"
+        aria-label={`${count > 99 ? 'بیش از ۹۹' : count.toLocaleString('fa-IR')} مورد نخوانده در ${label}`}
+        role="status"
+      />
+    );
+  }
+
+  return (
+    <span
+      className="inline-flex min-w-[1.75rem] shrink-0 items-center justify-center rounded-full bg-primary/20 px-2 py-1 text-xs font-extrabold leading-none text-primary-glow shadow-sm"
+      aria-label={`${count > 99 ? 'بیش از ۹۹' : count.toLocaleString('fa-IR')} مورد نخوانده در ${label}`}
+      role="status"
+    >
+      {count > 99 ? '۹۹+' : count.toLocaleString('fa-IR')}
+    </span>
+  );
+}

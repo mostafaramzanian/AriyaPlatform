@@ -1,4 +1,6 @@
-import { IsEmail, IsString, Matches, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+
+import { PASSWORD_RESET_PHONE_PATTERN } from './forgot-password.dto';
 
 /**
  * The reset form: the address the code was sent to, the six-digit code, and the new password.
@@ -15,8 +17,20 @@ import { IsEmail, IsString, Matches, MinLength } from 'class-validator';
  * the same bound `ResetPasswordDto` always had and `RegisterDto` enforces.
  */
 export class ResetPasswordDto {
+  @IsOptional()
   @IsEmail()
-  email!: string;
+  email?: string;
+
+  /**
+   * The mobile number the code was sent to, when the request was made on the SMS channel.
+   *
+   * Exactly one of `email`/`phone` is required; `resolvePasswordResetIdentifier` owns that rule (and
+   * the 400s that state it), because a cross-field condition cannot be expressed per property here.
+   */
+  @IsOptional()
+  @IsString()
+  @Matches(PASSWORD_RESET_PHONE_PATTERN, { message: 'phone must be a dialable number' })
+  phone?: string;
 
   @IsString()
   @Matches(/^\d{6}$/, { message: 'code must be exactly six digits' })

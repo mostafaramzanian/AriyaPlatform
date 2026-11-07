@@ -17,7 +17,7 @@ import { leaveType, page } from './hr-fixtures';
  * THE CLAIMS ONLY THIS SPEC CAN PIN — the mirror of `CommerceSettingsView.spec.tsx` for the HR
  * domain:
  *
- *   * the two surfaces that used to be HR rail rows («پیکربندی ماموریت‌ها», «سیاست‌های مرخصی»)
+ *   * the two surfaces that used to be HR rail rows («پیکر‌بندی ماموریت‌ها», «سیاست‌های مرخصی»)
  *     are reached through this panel, and each is the REAL, already-verified view — proven by
  *     the mounted screen's own test id and by the fact that its own reads fire;
  *   * the third section, the leave-type CATALOGUE, is the REAL panel that used to be a card in the
@@ -42,9 +42,8 @@ let mockViewParam: string | null = null;
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace }),
-  usePathname: () => '/admin/settings',
-  useSearchParams: () =>
-    new URLSearchParams(mockViewParam === null ? {} : { view: mockViewParam }),
+  usePathname: () => '/home/settings',
+  useSearchParams: () => new URLSearchParams(mockViewParam === null ? {} : { view: mockViewParam }),
 }));
 
 jest.mock('@/components/core/useCorePermissions', () => ({
@@ -193,7 +192,7 @@ describe('HrSettingsView', () => {
 
     await user.click(screen.getByTestId('hr-settings-nav-leave-policies'));
 
-    expect(replace).toHaveBeenCalledWith('/admin/settings?tab=hr&view=leave-policies', {
+    expect(replace).toHaveBeenCalledWith('/home/settings?tab=hr&view=leave-policies', {
       scroll: false,
     });
     expect(await screen.findByTestId('hr-leave-policy-entry')).toBeInTheDocument();
@@ -235,9 +234,7 @@ describe('HrSettingsView', () => {
 
     // Mission was requested by URL but is not offered to this caller, so it is neither shown nor
     // mounted — and its reads are never issued.
-    expect(
-      screen.queryByTestId('hr-settings-nav-mission-configuration')
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hr-settings-nav-mission-configuration')).not.toBeInTheDocument();
     expect(screen.getByTestId('hr-settings-nav-leave-policies')).toHaveAttribute(
       'aria-current',
       'true'
@@ -259,11 +256,11 @@ describe('HrSettingsView', () => {
     const subnav = screen.getByTestId('hr-settings-subnav');
     expect(within(subnav).getByTestId('hr-settings-nav-leave-types')).toHaveAttribute(
       'aria-current',
-      'true',
+      'true'
     );
     // Neither policy section is offered to this caller — and therefore neither is mounted nor read.
     expect(
-      within(subnav).queryByTestId('hr-settings-nav-mission-configuration'),
+      within(subnav).queryByTestId('hr-settings-nav-mission-configuration')
     ).not.toBeInTheDocument();
     expect(within(subnav).queryByTestId('hr-settings-nav-leave-policies')).not.toBeInTheDocument();
 
@@ -285,7 +282,7 @@ describe('HrSettingsView', () => {
 
     expect(screen.getByTestId('hr-settings-nav-leave-types')).toHaveAttribute(
       'aria-current',
-      'true',
+      'true'
     );
     expect(await screen.findByText(/hr\.leave\.read/)).toBeInTheDocument();
     expect(screen.queryByTestId('hr-leave-catalogue')).not.toBeInTheDocument();
@@ -301,7 +298,7 @@ describe('HrSettingsView', () => {
 
     await user.click(screen.getByTestId('hr-settings-nav-leave-types'));
 
-    expect(replace).toHaveBeenCalledWith('/admin/settings?tab=hr&view=leave-types', {
+    expect(replace).toHaveBeenCalledWith('/home/settings?tab=hr&view=leave-types', {
       scroll: false,
     });
     expect(await screen.findByTestId('hr-leave-catalogue')).toBeInTheDocument();
@@ -316,7 +313,7 @@ describe('HrSettingsView', () => {
 
     expect(screen.getByTestId('hr-settings-nav-leave-types')).toHaveAttribute(
       'aria-current',
-      'true',
+      'true'
     );
     expect(await screen.findByTestId('hr-leave-catalogue')).toBeInTheDocument();
     expect(versionsMock).not.toHaveBeenCalled();
@@ -332,7 +329,7 @@ describe('HrSettingsView', () => {
     expect(screen.queryByTestId('hr-settings-nav-leave-types')).not.toBeInTheDocument();
     expect(screen.getByTestId('hr-settings-nav-leave-policies')).toHaveAttribute(
       'aria-current',
-      'true',
+      'true'
     );
     expect(screen.queryByTestId('hr-leave-catalogue')).not.toBeInTheDocument();
   });

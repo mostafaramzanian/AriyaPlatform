@@ -7,7 +7,7 @@ import { fetchDirectory, type DirectoryMember } from '@/lib/directory-api';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/directory',
+  usePathname: () => '/home/directory',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the module is mocked
@@ -54,7 +54,7 @@ describe('CoreDirectoryView', () => {
     render(<CoreDirectoryView />);
 
     expect(screen.getByTestId('directory-skeleton')).toBeInTheDocument();
-    expect(screen.getByText('در حال بارگذاری فهرست همکاران...')).toBeInTheDocument();
+    expect(screen.getByText('در حال بار‌گذاری فهرست همکاران...')).toBeInTheDocument();
   });
 
   it('renders members and their organization attributes', async () => {
@@ -242,7 +242,7 @@ describe('CoreDirectoryView', () => {
     // The 350ms debounce plus a re-fetch can exceed the default 1s poll window
     // on a loaded machine, so the wait is given explicit headroom.
     expect(
-      await screen.findByText('همکاری با این جست‌وجو یا فیلترها یافت نشد.', undefined, {
+      await screen.findByText('همکاری با این جست‌وجو یا فیلتر‌ها یافت نشد.', undefined, {
         timeout: 5000,
       }),
     ).toBeInTheDocument();
@@ -255,7 +255,7 @@ describe('CoreDirectoryView', () => {
     await screen.findAllByText('بهار نوری');
 
     await userEvent.selectOptions(screen.getByLabelText('واحد'), 'مالی');
-    await userEvent.click(await screen.findByRole('button', { name: 'حذف فیلترها' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'حذف فیلتر‌ها' }));
 
     await waitFor(() =>
       expect(fetchDirectoryMock).toHaveBeenLastCalledWith(
@@ -283,6 +283,6 @@ describe('CoreDirectoryView', () => {
     render(<CoreDirectoryView />);
 
     const link = (await screen.findAllByRole('link', { name: /مشاهده پروفایل/ }))[0];
-    expect(link).toHaveAttribute('href', '/admin/directory/u1');
+    expect(link).toHaveAttribute('href', '/home/directory/u1');
   });
 });

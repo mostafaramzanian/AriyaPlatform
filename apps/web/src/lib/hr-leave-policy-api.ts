@@ -495,13 +495,13 @@ export function simulateLeavePolicyVersion(
  *
  * EACH LABEL IS THE STATE'S NAME, and its MEANING travels beside it (`…StatusMeaning`) because §30.4
  * requires the four states to be "visible states with their consequences stated": an operator
- * choosing a version to simulate is deciding which configuration answered, and "منتشرشده" alone does
+ * choosing a version to simulate is deciding which configuration answered, and "منتشر‌شده" alone does
  * not tell them whether it governs today.
  */
 const VERSION_STATUS_LABELS: Record<HrLeavePolicyVersionStatus, string> = {
   DRAFT: 'پیش‌نویس',
-  VALIDATED: 'اعتبارسنجی‌شده',
-  PUBLISHED: 'منتشرشده',
+  VALIDATED: 'اعتبار‌سنجی‌شده',
+  PUBLISHED: 'منتشر‌شده',
   ARCHIVED: 'بایگانی‌شده',
 };
 
@@ -518,7 +518,7 @@ export function hrLeavePolicyVersionStatusLabel(status: HrLeavePolicyVersionStat
  */
 const VERSION_STATUS_MEANINGS: Record<HrLeavePolicyVersionStatus, string> = {
   DRAFT: 'در حال تنظیم است و هنوز بر تصمیم‌های جدید اعمال نمی‌شود.',
-  VALIDATED: 'اعتبارسنجی شده است، اما تا انتشار بر تصمیم‌های جدید اعمال نمی‌شود.',
+  VALIDATED: 'اعتبار‌سنجی شده است، اما تا انتشار بر تصمیم‌های جدید اعمال نمی‌شود.',
   PUBLISHED: 'نسخه‌ای است که تصمیم‌های جدید بر اساس آن گرفته می‌شود.',
   ARCHIVED:
     'نسخه تاریخی است؛ تصمیم‌های گذشته با آن توضیح داده می‌شوند، اما تصمیم جدیدی بر اساس آن گرفته نمی‌شود.',

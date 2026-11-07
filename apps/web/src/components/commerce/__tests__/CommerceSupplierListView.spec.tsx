@@ -115,7 +115,7 @@ describe('CommerceSupplierListView', () => {
     render(<CommerceSupplierListView />);
     expect(await screen.findByTestId('supplier-new-link')).toHaveAttribute(
       'href',
-      '/admin/commerce/suppliers/new'
+      '/home/commerce/suppliers/new'
     );
   });
 

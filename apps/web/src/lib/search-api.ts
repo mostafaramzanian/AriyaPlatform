@@ -78,6 +78,49 @@ export interface SearchResult {
   navigation: SearchNavigation;
 }
 
+/**
+ * PHASE P-INTENT: one intent suggestion.
+ *
+ * A NAVIGATION AFFORDANCE, NOT A RESULT, and the type is separate from `SearchResult` to keep that
+ * distinction structural: there is no `sourceId` to open, no `snippet` to highlight and no score
+ * that is comparable with a retrieval score. `route` is a page the server has already checked
+ * exists and that the caller is allowed to open — the client never builds it.
+ *
+ * THE LABEL, DESCRIPTION AND REASON COME FROM THE SERVER, unlike every other label in this file.
+ * The catalogue is the platform's own vocabulary of its own capabilities (not presentation of
+ * somebody else's data), it must be filterable before it is serialized, and it lives next to the
+ * permission that guards each route. `score` is present for ordering only — it is NOT a
+ * probability, which is why the UI renders `confidence` and never the number.
+ */
+export interface SearchIntentSuggestion {
+  /** Stable catalogue id, e.g. `hr.leave.create`. For analytics and `data-*`; never branched on. */
+  id: string;
+  label: string;
+  description: string;
+  /** In-app route that performs the capability. Server-built, never user input. */
+  route: string;
+  /** The gating module, when the capability is module-scoped. Omitted for personal surfaces. */
+  moduleId?: string;
+  /** Persian explanation: the matched terms, or the catalogue's curated sentence. */
+  reason: string;
+  matchedTerms: string[];
+  score: number;
+  confidence: 'HIGH' | 'MEDIUM';
+  matchedBy: { lexical: boolean; semantic: boolean };
+}
+
+/**
+ * The two confidence words the UI may show.
+ *
+ * TWO, NEVER A PERCENTAGE: a score here is an ordering device built from an overlap ratio and a
+ * cosine similarity, neither of which is a calibrated probability. Presenting "87%" would be a
+ * precision the system does not have.
+ */
+export const INTENT_CONFIDENCE_LABELS: Record<SearchIntentSuggestion['confidence'], string> = {
+  HIGH: 'مطابقت بالا',
+  MEDIUM: 'مطابقت متوسط',
+};
+
 export interface SearchResponse {
   query: string;
   /** The normalized form actually searched. Explains otherwise-surprising hits. */
@@ -153,22 +196,38 @@ export const MAX_SEARCH_QUERY = 120;
 export const SEARCH_SOURCE_LABELS: Record<PlatformSearchSourceType, string> = {
   TICKET: 'تیکت‌ها',
   TICKET_COMMENT: 'پاسخ‌های تیکت',
-  SURVEY: 'نظرسنجی‌ها',
+  SURVEY: 'نظر‌سنجی‌ها',
   MESSAGE: 'پیام‌ها',
-  CONVERSATION: 'گفتگوها',
+  CONVERSATION: 'گفتگو‌ها',
   NOTIFICATION: 'اطلاع‌رسانی‌ها',
-  REMINDER: 'یادآورها',
+  REMINDER: 'یادآور‌ها',
   USER: 'همکاران',
 };
 
 /**
  * Labels for EXTERNAL results, keyed by the registered SOURCE KEY — the same place
  * the eight platform labels live, client-side, with the identifier the server echoes.
- * One entry today (C9, GAP-5): the Commerce purchase document, in the module's own
- * confirmed vocabulary (UI-0 §33 / UI-5-C: the document is «سند درخواست خرید»).
+ * SIX entries today: Commerce's purchase document (C9, GAP-5), HR's FOUR sources — the leave
+ * request (HR-SEARCH-1), the mission request (HR-SEARCH-2), the attendance record (HR-SEARCH-3)
+ * and the employee directory (HR-SEARCH-4) — and Correspondence's letter
+ * (SEARCH-CORRESPONDENCE-1), each in its own surface's confirmed vocabulary.
  */
 export const SEARCH_EXTERNAL_SOURCE_LABELS: Record<string, string> = {
   'commerce.purchase-document': 'سند درخواست خرید',
+  'hr.leave-request': 'درخواست مرخصی',
+  'hr.mission-request': 'درخواست مأموریت',
+  // PHASE HR-SEARCH-3: HR's attendance register, in the register's OWN noun — «رکورد تردد» on the
+  // surface whose title is «حضور و غیاب».
+  'hr.attendance-record': 'رکورد حضور و غیاب',
+  // PHASE HR-SEARCH-4: HR's EMPLOYEE DIRECTORY. The label names the SURFACE («دایرکتوری کارکنان»), not
+  // a person, because the result is a personnel record and its title already says whose it is.
+  'hr.employee-directory': 'دایرکتوری کارکنان',
+  // PHASE SEARCH-CORRESPONDENCE-1: the Correspondence module's FIRST source — the official letter. The
+  // label is the module's own noun for the row, in the plural the platform's other badges use
+  // («تیکت‌ها», «پیام‌ها»), rather than a page title: this source covers letters on every
+  // correspondence page, so no single surface name describes the result. The card's own title carries
+  // the letter number and the subject, which is what identifies ONE letter.
+  'correspondence.letter': 'نامه‌ها',
 };
 
 /** Badge for an external source this client does not know yet — existing vocabulary. */

@@ -5,7 +5,7 @@ import { usePreferences } from '@/components/providers/PreferenceProvider';
 
 /**
  * ui-redesign: «ناوبری» — the platform-settings tab for the two OPT-IN sidebar
- * personalization features, «پیوندهای دلخواه» and «بازدیدهای اخیر».
+ * personalization features, «پیوند‌های دلخواه» and «بازدید‌های اخیر».
  *
  * BOTH DEFAULT TO OFF — at every layer: the Prisma column default, the API's
  * normalization fallback, `PREFERENCE_DEFAULTS` in the client, and the provider's
@@ -93,7 +93,7 @@ export function CoreNavigationSettings() {
         قابلیت‌های ناوبری
       </h2>
       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-        این قابلیت‌ها به‌صورت پیش‌فرض غیرفعال هستند و فقط در صورت تمایل شما روشن می‌شوند.
+        این قابلیت‌ها به‌صورت پیش‌فرض غیر‌فعال هستند و فقط در صورت تمایل شما روشن می‌شوند.
       </p>
 
       {error ? <Alert type="warning" message={error} className="mt-4" /> : null}
@@ -101,7 +101,7 @@ export function CoreNavigationSettings() {
       <div className="mt-4 space-y-2" data-testid="nav-feature-settings">
         <NavFeatureToggle
           testId="nav-favorites-toggle"
-          label="پیوندهای دلخواه"
+          label="پیوند‌های دلخواه"
           description="نشان ستاره کنار هر مسیر فعال می‌شود و صفحات منتخب در بالای نوار کناری نمایش داده می‌شوند."
           checked={preferences.navFavoritesEnabled}
           disabled={loading || !persisted}
@@ -109,7 +109,7 @@ export function CoreNavigationSettings() {
         />
         <NavFeatureToggle
           testId="nav-recent-toggle"
-          label="بازدیدهای اخیر"
+          label="بازدید‌های اخیر"
           description="آخرین صفحاتی که بازدید کرده‌اید در نوار کناری فهرست می‌شوند تا بازگشت به آن‌ها سریع‌تر شود."
           checked={preferences.navRecentEnabled}
           disabled={loading || !persisted}

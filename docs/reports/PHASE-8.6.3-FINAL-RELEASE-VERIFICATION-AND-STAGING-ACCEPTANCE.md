@@ -711,7 +711,7 @@ failures were a parallelism artefact rather than a regression. The real backlog 
 | Suite | Fails | Root cause | Resolution |
 | --- | --- | --- | --- |
 | `CoreCommunicationsCenter.unread.spec.tsx` | 7 | graded a chip for a tab the product **deliberately removed** | replaced by a 3-test **removal guard** (§14.3) |
-| `CoreSidebarPersonalization.spec.tsx` | 5 | `toEqual` on a literal label the product **deliberately renamed** `پیامها` → `پیامها و گفتگوها` | literals updated to the current registry label |
+| `CoreSidebarPersonalization.spec.tsx` | 5 | `toEqual` on a literal label the product **deliberately renamed** `پیام‌ها` → `پیام‌ها و گفتگو‌ها` | literals updated to the current registry label |
 | `hr-api.spec.ts` | 2 | pinned export inventories; 3 attendance exports and a leave-balance client **now exist** | inventories updated to the real routes |
 | `HrAttendanceView.spec.tsx` | 1 | `hr-api.ts:1461` read `process.env` — the `core-http` bypass | bypass removed (§14.4) → passes |
 | `HrTrafficReportView.spec.tsx` | 1 | same offender | same fix → passes |

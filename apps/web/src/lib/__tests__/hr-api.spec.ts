@@ -88,7 +88,7 @@ describe('HR query builders', () => {
   it('trims a filter and encodes it, so a Persian term is a legal request', () => {
     expect(buildEmployeeQuery({ search: '  E-1042 ' })).toBe('?search=E-1042');
     expect(buildPositionQuery({ search: 'کارشناس ارشد' })).toBe(
-      `?search=${encodeURIComponent('کارشناس ارشد')}`,
+      `?search=${encodeURIComponent('کارشناس ارشد')}`
     );
   });
 
@@ -105,7 +105,7 @@ describe('HR query builders', () => {
         positionId: 'pos-1',
         page: 2,
         pageSize: 5,
-      }),
+      })
     ).toBe('?status=ACTIVE&organizationUnitId=unit-1&positionId=pos-1&page=2&pageSize=5');
 
     expect(buildUnitQuery({ parentId: 'unit-1' })).toBe('?parentId=unit-1');
@@ -226,9 +226,9 @@ describe('HR write endpoints', () => {
 describe('HR presentation helpers', () => {
   it('renders every status as a Persian word, never a raw enum', () => {
     expect(hrEmployeeStatusLabel('ACTIVE')).toBe('فعال');
-    expect(hrEmployeeStatusLabel('INACTIVE')).toBe('غیرفعال');
+    expect(hrEmployeeStatusLabel('INACTIVE')).toBe('غیر‌فعال');
     expect(hrEmployeeStatusLabel('TERMINATED')).toBe('خاتمه‌یافته');
-    expect(hrRecordStatusLabel('INACTIVE')).toBe('غیرفعال');
+    expect(hrRecordStatusLabel('INACTIVE')).toBe('غیر‌فعال');
     expect(hrIntervalStatusLabel('ENDED')).toBe('پایان‌یافته');
     expect(hrEmploymentTypeLabel('FULL_TIME')).toBe('تمام‌وقت');
     expect(hrEmploymentTypeLabel('INTERNSHIP')).toBe('کارآموزی');
@@ -242,9 +242,11 @@ describe('HR presentation helpers', () => {
 
   it('never invents a name: an unlinked identity falls back to the employee code', () => {
     expect(hrDisplayName(null, 'E-1')).toBe('E-1');
-    expect(hrDisplayName({ id: 'u1', firstName: null, lastName: null } as never, 'E-1')).toBe('E-1');
+    expect(hrDisplayName({ id: 'u1', firstName: null, lastName: null } as never, 'E-1')).toBe(
+      'E-1'
+    );
     expect(hrDisplayName({ id: 'u1', firstName: 'بهار', lastName: 'نوری' } as never, 'E-1')).toBe(
-      'بهار نوری',
+      'بهار نوری'
     );
   });
 
@@ -336,7 +338,7 @@ describe('HR attendance contract', () => {
 
   it('words the row source as a Persian label with colour as a second channel', () => {
     expect(HR_ATTENDANCE_SOURCES).toEqual(['DEVICE', 'MANUAL']);
-    expect(hrAttendanceSourceLabel('DEVICE')).toBe('پانچ دستگاه');
+    expect(hrAttendanceSourceLabel('DEVICE')).toBe('دستگاه حضور و غیاب');
     expect(hrAttendanceSourceLabel('MANUAL')).toBe('اصلاح دستی');
     expect(hrAttendanceSourceTone('DEVICE')).toBe('ok');
     expect(hrAttendanceSourceTone('MANUAL')).toBe('muted');
@@ -452,9 +454,9 @@ describe('HR leave contract', () => {
     // The approval-queue READ (`fetchMyLeaveApprovals`) is the other arrival, and it is a
     // read of a live flow rather than the approve/reject write this test forbids.
     const exported = Object.keys(hrApi);
-    expect(
-      exported.filter((name) => /approve|reject|duration|entitlement/i.test(name))
-    ).toEqual([]);
+    expect(exported.filter((name) => /approve|reject|duration|entitlement/i.test(name))).toEqual(
+      []
+    );
     expect(exported.filter((name) => /deleteHrLeave|removeHrLeave/i.test(name))).toEqual([]);
 
     // What IS exported as a VALUE, named exhaustively — so a later addition has to be a
@@ -527,10 +529,10 @@ describe('HR leave contract', () => {
     // API states — recorded, and nothing further has happened to it.
     expect(hrLeaveRequestStatusLabel('PENDING')).toBe('ثبت‌شده');
     // The approval flow's own outcome words, since Phase 54-E widened the lifecycle.
-    expect(hrLeaveRequestStatusLabel('APPROVED')).toBe('تأییدشده');
-    expect(hrLeaveRequestStatusLabel('REJECTED')).toBe('ردشده');
+    expect(hrLeaveRequestStatusLabel('APPROVED')).toBe('تأیید‌شده');
+    expect(hrLeaveRequestStatusLabel('REJECTED')).toBe('رد‌شده');
     // The API's own word for the act: `POST :id/cancel` stamps `cancelledAt`.
-    expect(hrLeaveRequestStatusLabel('CANCELLED')).toBe('لغوشده');
+    expect(hrLeaveRequestStatusLabel('CANCELLED')).toBe('لغو‌شده');
     // The WORD carries the meaning; tone is only the second channel. A withdrawal is a
     // legitimate terminal state, `REJECTED` is the one state that asks for a re-submission,
     // and `danger` stays for that.
@@ -540,7 +542,7 @@ describe('HR leave contract', () => {
     expect(hrLeaveRequestStatusTone('CANCELLED')).toBe('muted');
   });
 
-  it('labels a period in the reader\'s calendar and ONE day as a single label', () => {
+  it("labels a period in the reader's calendar and ONE day as a single label", () => {
     // 2026-09-20 → 1405/06/29 and 2026-09-22 → 1405/06/31, both rendered as the calendar days
     // they are (in UTC) so no reader is shown a neighbouring day.
     expect(hrLeavePeriodLabel('2026-09-20', '2026-09-22')).toBe('۱۴۰۵/۰۶/۲۹ – ۱۴۰۵/۰۶/۳۱');

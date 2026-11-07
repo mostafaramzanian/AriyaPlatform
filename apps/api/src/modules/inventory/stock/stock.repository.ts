@@ -462,11 +462,13 @@ export class StockRepository {
       this.prisma.stockMovement.count({
         where: { tenantId, postedAt: { gte: startOfUtcDay } },
       }),
-      this.prisma.stockTransfer.count({ where: { tenantId } }),
-      this.prisma.stockTransfer.count({ where: { tenantId, status: 'DISPATCHED' } }),
-      this.prisma.stockTransfer.count({ where: { tenantId, status: 'DRAFT' } }),
-      this.prisma.stockCount.count({ where: { tenantId, status: 'OPEN' } }),
-      this.prisma.stockCount.count({ where: { tenantId, status: 'POSTED' } }),
+      this.prisma.stockTransfer.count({ where: { tenantId, deletedAt: null } }),
+      this.prisma.stockTransfer.count({
+        where: { tenantId, status: 'DISPATCHED', deletedAt: null },
+      }),
+      this.prisma.stockTransfer.count({ where: { tenantId, status: 'DRAFT', deletedAt: null } }),
+      this.prisma.stockCount.count({ where: { tenantId, status: 'OPEN', deletedAt: null } }),
+      this.prisma.stockCount.count({ where: { tenantId, status: 'POSTED', deletedAt: null } }),
       this.distributionByWarehouse(tenantId),
     ]);
     return {
@@ -597,40 +599,32 @@ export class StockRepository {
     const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
     const zero = new Prisma.Decimal(0);
 
-    const [
-      total,
-      yesterday,
-      inbound,
-      outbound,
-      corrections,
-      outboundByWarehouse,
-      entries,
-      net,
-    ] = await Promise.all([
-      this.prisma.stockMovement.count({
-        where: { tenantId, postedAt: { gte: startOfToday } },
-      }),
-      this.prisma.stockMovement.count({
-        where: { tenantId, postedAt: { gte: startOfYesterday, lt: startOfToday } },
-      }),
-      this.prisma.stockMovement.aggregate({
-        where: { tenantId, postedAt: { gte: startOfToday }, baseQuantity: { gt: zero } },
-        _sum: { baseQuantity: true },
-      }),
-      this.prisma.stockMovement.aggregate({
-        where: { tenantId, postedAt: { gte: startOfToday }, baseQuantity: { lt: zero } },
-        _sum: { baseQuantity: true },
-      }),
-      this.prisma.stockMovement.count({
-        where: { tenantId, postedAt: { gte: startOfToday }, kind: { in: CORRECTION_KINDS } },
-      }),
-      this.prisma.stockMovement.groupBy({
-        by: ['warehouseId'],
-        where: { tenantId, postedAt: { gte: startOfToday }, baseQuantity: { lt: zero } },
-      }),
-      this.prisma.stockMovement.count({ where: { tenantId } }),
-      this.prisma.stockMovement.aggregate({ where: { tenantId }, _sum: { baseQuantity: true } }),
-    ]);
+    const [total, yesterday, inbound, outbound, corrections, outboundByWarehouse, entries, net] =
+      await Promise.all([
+        this.prisma.stockMovement.count({
+          where: { tenantId, postedAt: { gte: startOfToday } },
+        }),
+        this.prisma.stockMovement.count({
+          where: { tenantId, postedAt: { gte: startOfYesterday, lt: startOfToday } },
+        }),
+        this.prisma.stockMovement.aggregate({
+          where: { tenantId, postedAt: { gte: startOfToday }, baseQuantity: { gt: zero } },
+          _sum: { baseQuantity: true },
+        }),
+        this.prisma.stockMovement.aggregate({
+          where: { tenantId, postedAt: { gte: startOfToday }, baseQuantity: { lt: zero } },
+          _sum: { baseQuantity: true },
+        }),
+        this.prisma.stockMovement.count({
+          where: { tenantId, postedAt: { gte: startOfToday }, kind: { in: CORRECTION_KINDS } },
+        }),
+        this.prisma.stockMovement.groupBy({
+          by: ['warehouseId'],
+          where: { tenantId, postedAt: { gte: startOfToday }, baseQuantity: { lt: zero } },
+        }),
+        this.prisma.stockMovement.count({ where: { tenantId } }),
+        this.prisma.stockMovement.aggregate({ where: { tenantId }, _sum: { baseQuantity: true } }),
+      ]);
 
     return {
       today: {
@@ -672,24 +666,26 @@ export class StockRepository {
     });
     const byId = new Map(warehouses.map((warehouse) => [warehouse.id, warehouse]));
 
-    return sums
-      .map((row) => {
-        const warehouse = byId.get(row.warehouseId);
-        // The composite `(tenantId, warehouseId)` foreign key makes a missing
-        // master row impossible; a group without one is DROPPED rather than given
-        // an invented code, because "$warehouseId holds this much" is a claim this
-        // read cannot support.
-        if (!warehouse) return null;
-        return {
-          warehouseId: row.warehouseId,
-          code: warehouse.code,
-          name: warehouse.name,
-          onHand: row._sum.onHand?.toString() ?? '0',
-        };
-      })
-      .filter((cell): cell is StockStatsWarehouseCell => cell !== null)
-      // Deterministic by id; the service re-orders by weight for the donut.
-      .sort((left, right) => left.warehouseId.localeCompare(right.warehouseId));
+    return (
+      sums
+        .map((row) => {
+          const warehouse = byId.get(row.warehouseId);
+          // The composite `(tenantId, warehouseId)` foreign key makes a missing
+          // master row impossible; a group without one is DROPPED rather than given
+          // an invented code, because "$warehouseId holds this much" is a claim this
+          // read cannot support.
+          if (!warehouse) return null;
+          return {
+            warehouseId: row.warehouseId,
+            code: warehouse.code,
+            name: warehouse.name,
+            onHand: row._sum.onHand?.toString() ?? '0',
+          };
+        })
+        .filter((cell): cell is StockStatsWarehouseCell => cell !== null)
+        // Deterministic by id; the service re-orders by weight for the donut.
+        .sort((left, right) => left.warehouseId.localeCompare(right.warehouseId))
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -846,7 +842,9 @@ export class StockRepository {
   }
 
   findTransfer(tenantId: string, id: string, tx?: InventoryTransactionHandle) {
-    return this.client(tx).stockTransfer.findFirst({ where: { tenantId, id } });
+    return this.client(tx).stockTransfer.findFirst({
+      where: { tenantId, id, deletedAt: null },
+    });
   }
 
   listTransfers(
@@ -857,13 +855,11 @@ export class StockRepository {
   ): Promise<{ items: StockTransfer[]; total: number }> {
     const where: Prisma.StockTransferWhereInput = {
       tenantId,
+      deletedAt: null,
       ...(filters.status ? { status: filters.status as StockTransfer['status'] } : {}),
       ...(filters.warehouseId
         ? {
-            OR: [
-              { fromWarehouseId: filters.warehouseId },
-              { toWarehouseId: filters.warehouseId },
-            ],
+            OR: [{ fromWarehouseId: filters.warehouseId }, { toWarehouseId: filters.warehouseId }],
           }
         : {}),
     };
@@ -878,13 +874,58 @@ export class StockRepository {
     ]).then(([items, total]) => ({ items, total }));
   }
 
+  softDeleteTransfer(tenantId: string, id: string, deletedByUserId: string | null) {
+    return this.prisma.stockTransfer.updateMany({
+      where: { tenantId, id, status: 'DRAFT', deletedAt: null },
+      data: { deletedAt: new Date(), deletedByUserId },
+    });
+  }
+
+  /**
+   * Orphan scan for the central-Trash reconciliation sweep: every still-trashed
+   * DRAFT row the module owns. The caller diffs against TrashItem and
+   * re-registers whatever the original cross-database write lost.
+   */
+  listTrashedTransfers(limit: number) {
+    return this.prisma.stockTransfer.findMany({
+      where: { deletedAt: { not: null } },
+      orderBy: { deletedAt: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        tenantId: true,
+        deletedByUserId: true,
+        itemId: true,
+        item: { select: { name: true } },
+      },
+    });
+  }
+
+  restoreTrashedTransfer(tenantId: string, id: string) {
+    return this.prisma.stockTransfer.updateMany({
+      where: { tenantId, id, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    });
+  }
+
+  findTrashedTransfer(tenantId: string, id: string) {
+    return this.prisma.stockTransfer.findFirst({
+      where: { tenantId, id, deletedAt: { not: null } },
+      include: {
+        item: { select: { name: true } },
+        fromWarehouse: { select: { name: true } },
+        toWarehouse: { select: { name: true } },
+      },
+    });
+  }
+
   /**
    * THE TRANSFERS SCREEN'S KPI STRIP — `GET /inventory/stock/transfers/overview`.
    *
    * WHY A SECOND TRANSFER AGGREGATE INSTEAD OF REUSING `stats`. `stats` does count transfers,
    * but its contract is the DASHBOARD's: three tenant-wide figures, no filters, and no room to
    * grow a caption per screen. This read answers the FOUR captions the transfer screen prints
-   * («کل انتقالات ماه جاری», «اقلام در حال ترانزیت», «پیشنویسهای معلق ارسال», «تحویل موفق»)
+   * («کل انتقالات ماه جاری», «اقلام در حال ترانزیت», «پیشنویس‌های معلق ارسال», «تحویل موفق»)
    * from the SAME table with the SAME predicate shape (`tenantId` + `status`), so the dashboard
    * and the transfers screen cannot come to disagree about what «در راه» counts.
    *
@@ -902,20 +943,30 @@ export class StockRepository {
   async transfersOverview(tenantId: string): Promise<TransfersOverviewProjection> {
     const now = new Date();
     const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const startOfPreviousMonth = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)
-    );
+    const startOfPreviousMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
 
     const [total, thisMonth, lastMonth, draft, inTransit, received, cancelled] = await Promise.all([
-      this.prisma.stockTransfer.count({ where: { tenantId } }),
-      this.prisma.stockTransfer.count({ where: { tenantId, createdAt: { gte: startOfMonth } } }),
+      this.prisma.stockTransfer.count({ where: { tenantId, deletedAt: null } }),
       this.prisma.stockTransfer.count({
-        where: { tenantId, createdAt: { gte: startOfPreviousMonth, lt: startOfMonth } },
+        where: { tenantId, deletedAt: null, createdAt: { gte: startOfMonth } },
       }),
-      this.prisma.stockTransfer.count({ where: { tenantId, status: 'DRAFT' } }),
-      this.prisma.stockTransfer.count({ where: { tenantId, status: 'DISPATCHED' } }),
-      this.prisma.stockTransfer.count({ where: { tenantId, status: 'RECEIVED' } }),
-      this.prisma.stockTransfer.count({ where: { tenantId, status: 'CANCELLED' } }),
+      this.prisma.stockTransfer.count({
+        where: {
+          tenantId,
+          deletedAt: null,
+          createdAt: { gte: startOfPreviousMonth, lt: startOfMonth },
+        },
+      }),
+      this.prisma.stockTransfer.count({ where: { tenantId, status: 'DRAFT', deletedAt: null } }),
+      this.prisma.stockTransfer.count({
+        where: { tenantId, status: 'DISPATCHED', deletedAt: null },
+      }),
+      this.prisma.stockTransfer.count({
+        where: { tenantId, status: 'RECEIVED', deletedAt: null },
+      }),
+      this.prisma.stockTransfer.count({
+        where: { tenantId, status: 'CANCELLED', deletedAt: null },
+      }),
     ]);
 
     return { total, thisMonth, lastMonth, draft, inTransit, received, cancelled };
@@ -1127,8 +1178,47 @@ export class StockRepository {
 
   findCount(tenantId: string, id: string, tx?: InventoryTransactionHandle) {
     return this.client(tx).stockCount.findFirst({
-      where: { tenantId, id },
+      where: { tenantId, id, deletedAt: null },
       include: { lines: { include: { item: true } } },
+    });
+  }
+
+  softDeleteCount(tenantId: string, id: string, deletedByUserId: string | null) {
+    return this.prisma.stockCount.updateMany({
+      where: { tenantId, id, status: 'OPEN', deletedAt: null },
+      data: { deletedAt: new Date(), deletedByUserId },
+    });
+  }
+
+  restoreTrashedCount(tenantId: string, id: string) {
+    return this.prisma.stockCount.updateMany({
+      where: { tenantId, id, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    });
+  }
+
+  findTrashedCount(tenantId: string, id: string) {
+    return this.prisma.stockCount.findFirst({
+      where: { tenantId, id, deletedAt: { not: null } },
+      include: {
+        warehouse: { select: { name: true } },
+        _count: { select: { lines: true } },
+      },
+    });
+  }
+
+  /** Orphan scan for the central-Trash reconcile sweep (still-trashed rows only). */
+  listTrashedCounts(limit: number) {
+    return this.prisma.stockCount.findMany({
+      where: { deletedAt: { not: null } },
+      orderBy: { deletedAt: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        tenantId: true,
+        deletedByUserId: true,
+        warehouse: { select: { name: true } },
+      },
     });
   }
 
@@ -1144,6 +1234,7 @@ export class StockRepository {
     const search = filters.search?.trim();
     const where: Prisma.StockCountWhereInput = {
       tenantId,
+      deletedAt: null,
       ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {}),
       ...(filters.status ? { status: filters.status as StockCount['status'] } : {}),
       // THE SEARCH BOX'S SURFACE: the session id, its note, and the warehouse's
@@ -1212,7 +1303,7 @@ export class StockRepository {
     const [grouped, matched, surplus, shortage, sum, lastPosted] = await Promise.all([
       this.prisma.stockCount.groupBy({
         by: ['status'],
-        where: { tenantId },
+        where: { tenantId, deletedAt: null },
         _count: { _all: true },
       }),
       this.prisma.stockCountLine.count({
@@ -1229,7 +1320,7 @@ export class StockRepository {
         _sum: { variance: true },
       }),
       this.prisma.stockCount.findFirst({
-        where: { tenantId, status: 'POSTED' },
+        where: { tenantId, status: 'POSTED', deletedAt: null },
         orderBy: { postedAt: 'desc' },
         include: { warehouse: { select: { id: true, code: true, name: true } } },
       }),

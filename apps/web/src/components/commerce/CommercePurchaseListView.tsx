@@ -10,6 +10,7 @@ import {
   Hourglass,
   ListFilter,
   Pencil,
+  Trash2,
   Printer,
   Receipt,
   RefreshCw,
@@ -31,6 +32,7 @@ import {
   COMMERCE_DOCUMENT_STATUSES,
   COMMERCE_MAX_PAGE_SIZE,
   fetchCommercePurchaseDocuments,
+  trashCommercePurchaseDocument,
   fetchCommercePurchaseSummary,
   type CommerceDocumentStatus,
   type CommercePurchaseDocument,
@@ -43,6 +45,7 @@ import {
   commerceInstantLabel,
   commerceMoneyLabel,
 } from '@/lib/commerce-labels';
+import { CommerceConfirmDialog } from './CommerceConfirmDialog';
 import {
   CommerceCard,
   CommerceDocumentStatusBadge,
@@ -51,7 +54,7 @@ import {
 } from './commerce-ui';
 
 /**
- * PHASE UI-1 (Stitch corporate redesign): the purchase register — `/admin/commerce/purchases`.
+ * PHASE UI-1 (Stitch corporate redesign): the purchase register — `/home/commerce/purchases`.
  *
  * EVERY CONTROL IS A REAL CONTRACT. `GET /commerce/purchase-documents` takes `page`,
  * `pageSize`, `search` (the document NUMBER), `status` and `costCenter`; the register's
@@ -162,6 +165,23 @@ export function CommercePurchaseListView() {
   const enforcePermissions = !rbac.isLoading && !rbac.error;
   const canRead = !enforcePermissions || rbac.permissions.includes('commerce.read');
   const canManage = rbac.permissions.includes('commerce.manage');
+  const [trashTarget, setTrashTarget] = React.useState<CommercePurchaseDocument | null>(null);
+  const [trashPending, setTrashPending] = React.useState(false);
+  const [trashError, setTrashError] = React.useState<string | null>(null);
+  const confirmTrash = async () => {
+    if (!trashTarget) return;
+    setTrashPending(true);
+    setTrashError(null);
+    try {
+      await trashCommercePurchaseDocument(trashTarget.id);
+      setTrashTarget(null);
+      reload();
+    } catch (err) {
+      setTrashError(err instanceof Error ? err.message : 'حذف سند ناموفق بود.');
+    } finally {
+      setTrashPending(false);
+    }
+  };
 
   const [statusFilter, setStatusFilter] = React.useState<CommerceDocumentStatus | ''>('');
   const [costCenterFilter, setCostCenterFilter] = React.useState('');
@@ -206,7 +226,17 @@ export function CommercePurchaseListView() {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, rbac.isLoading, canRead, statusFilter, costCenterFilter, appliedSearch, page, pageSize, reloadToken]);
+  }, [
+    isAuthenticated,
+    rbac.isLoading,
+    canRead,
+    statusFilter,
+    costCenterFilter,
+    appliedSearch,
+    page,
+    pageSize,
+    reloadToken,
+  ]);
 
   // The stat strip + unit options ride the register's own aggregate; its failure
   // is NOT the page's failure (the table still stands on the list route).
@@ -324,14 +354,13 @@ export function CommercePurchaseListView() {
 
   const showInitialLoading = busy && data === null;
   const emptyMessage = hasActiveFilters
-    ? 'درخواستی با این فیلترها یافت نشد.'
+    ? 'درخواستی با این فیلتر‌ها یافت نشد.'
     : 'هنوز درخواست خریدی ثبت نشده است.';
   const pageTotal = data?.page.total ?? null;
-  const rangeStart = data && documents.length > 0 ? (data.page.page - 1) * data.page.pageSize + 1 : 0;
+  const rangeStart =
+    data && documents.length > 0 ? (data.page.page - 1) * data.page.pageSize + 1 : 0;
   const rangeEnd = data && documents.length > 0 ? rangeStart + documents.length - 1 : 0;
-  const circulationMoney = summary
-    ? commerceMoneyLabel(summary.inCirculationTotal, 'IRR')
-    : null;
+  const circulationMoney = summary ? commerceMoneyLabel(summary.inCirculationTotal, 'IRR') : null;
 
   return (
     <div data-testid="commerce-purchase-list">
@@ -367,7 +396,7 @@ export function CommercePurchaseListView() {
           )}
           {canManage && (
             <Link
-              href="/admin/commerce/purchases/new"
+              href="/home/commerce/purchases/new"
               data-testid="commerce-purchase-create-cta"
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
             >
@@ -382,10 +411,7 @@ export function CommercePurchaseListView() {
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {STAT_CARDS.map((card) => {
           const count = summary
-            ? card.statuses.reduce(
-                (acc, status) => acc + (summary.statusCounts[status] ?? 0),
-                0
-              )
+            ? card.statuses.reduce((acc, status) => acc + (summary.statusCounts[status] ?? 0), 0)
             : null;
           const Icon = card.icon;
           const clickable = card.applies !== undefined;
@@ -444,7 +470,11 @@ export function CommercePurchaseListView() {
             </div>
 
             <div className="flex flex-col gap-1">
-              <label id="commerce-status-label" htmlFor="commerce-status" className="text-xs text-muted-foreground">
+              <label
+                id="commerce-status-label"
+                htmlFor="commerce-status"
+                className="text-xs text-muted-foreground"
+              >
                 وضعیت سند
               </label>
               <CoreSelect
@@ -469,7 +499,11 @@ export function CommercePurchaseListView() {
             </div>
 
             <div className="flex flex-col gap-1">
-              <label id="commerce-cost-center-label" htmlFor="commerce-cost-center" className="text-xs text-muted-foreground">
+              <label
+                id="commerce-cost-center-label"
+                htmlFor="commerce-cost-center"
+                className="text-xs text-muted-foreground"
+              >
                 واحد سازمانی
               </label>
               <CoreSelect
@@ -483,7 +517,7 @@ export function CommercePurchaseListView() {
                   setPage(1);
                 }}
                 options={[
-                  { value: '', label: 'تمامی واحدها' },
+                  { value: '', label: 'تمامی واحد‌ها' },
                   ...(summary?.costCenters ?? []).map((center) => ({
                     value: center,
                     label: center,
@@ -496,12 +530,7 @@ export function CommercePurchaseListView() {
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="submit"
-                disabled={busy}
-                aria-label="جستجو"
-                className="gap-2 text-sm"
-              >
+              <Button type="submit" disabled={busy} aria-label="جستجو" className="gap-2 text-sm">
                 <ListFilter className="h-4 w-4" aria-hidden="true" />
                 {busy ? 'در حال جستجو…' : 'اعمال فیلتر'}
               </Button>
@@ -521,7 +550,7 @@ export function CommercePurchaseListView() {
                   data-testid="commerce-clear-filters"
                   className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                 >
-                  حذف فیلترها
+                  حذف فیلتر‌ها
                 </button>
               )}
             </div>
@@ -600,7 +629,7 @@ export function CommercePurchaseListView() {
                     onClick={clearFilters}
                     className="text-sm text-primary underline-offset-4 hover:underline"
                   >
-                    حذف فیلترها
+                    حذف فیلتر‌ها
                   </button>
                 ) : undefined
               }
@@ -637,7 +666,7 @@ export function CommercePurchaseListView() {
                       جمع کل (ریال)
                     </th>
                     <th scope="col" className="py-3 pe-3 text-start font-medium">
-                      آخرین بروزرسانی
+                      آخرین بهروز‌رسانی
                     </th>
                     <th scope="col" className="py-3 text-end font-medium">
                       عملیات
@@ -664,7 +693,7 @@ export function CommercePurchaseListView() {
                       </td>
                       <td className="py-3 pe-3">
                         <Link
-                          href={`/admin/commerce/purchases/${document.id}`}
+                          href={`/home/commerce/purchases/${document.id}`}
                           data-testid={`commerce-purchase-open-${document.documentNumber}`}
                           aria-label={`مشاهدهٔ سند ${document.documentNumber}`}
                           dir="ltr"
@@ -700,7 +729,7 @@ export function CommercePurchaseListView() {
                       <td className="py-3 text-end">
                         <span className="inline-flex items-center gap-1">
                           <Link
-                            href={`/admin/commerce/purchases/${document.id}`}
+                            href={`/home/commerce/purchases/${document.id}`}
                             aria-label={`باز کردن سند ${document.documentNumber}`}
                             className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
                           >
@@ -708,12 +737,27 @@ export function CommercePurchaseListView() {
                           </Link>
                           {canManage && document.status === 'DRAFT' && (
                             <Link
-                              href={`/admin/commerce/purchases/new?edit=${document.id}`}
+                              href={`/home/commerce/purchases/new?edit=${document.id}`}
                               aria-label={`ویرایش سند ${document.documentNumber}`}
                               className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
                             >
                               <Pencil className="h-4 w-4" aria-hidden="true" />
                             </Link>
+                          )}
+                          {canManage && document.status === 'DRAFT' && (
+                            <button
+                              type="button"
+                              title="حذف پیش‌نویس"
+                              aria-label={`حذف سند ${document.documentNumber}`}
+                              data-testid={`commerce-purchase-trash-${document.documentNumber}`}
+                              onClick={() => {
+                                setTrashError(null);
+                                setTrashTarget(document);
+                              }}
+                              className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
                           )}
                         </span>
                       </td>
@@ -732,7 +776,7 @@ export function CommercePurchaseListView() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <Link
-                        href={`/admin/commerce/purchases/${document.id}`}
+                        href={`/home/commerce/purchases/${document.id}`}
                         aria-label={`مشاهدهٔ سند ${document.documentNumber}`}
                         dir="ltr"
                         className="rounded-md bg-muted px-2 py-0.5 text-xs text-primary underline-offset-4 hover:underline"
@@ -740,6 +784,20 @@ export function CommercePurchaseListView() {
                         {document.documentNumber}
                       </Link>
                       <CommerceDocumentStatusBadge status={document.status} />
+                      {canManage && document.status === 'DRAFT' && (
+                        <button
+                          type="button"
+                          aria-label={`حذف سند ${document.documentNumber}`}
+                          data-testid={`commerce-purchase-trash-${document.documentNumber}`}
+                          onClick={() => {
+                            setTrashError(null);
+                            setTrashTarget(document);
+                          }}
+                          className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                     <dl className="grid grid-cols-2 gap-2 text-xs">
                       <div>
@@ -792,6 +850,31 @@ export function CommercePurchaseListView() {
             </div>
           )}
         </CommerceCard>
+      )}
+
+      <CommerceConfirmDialog
+        open={trashTarget !== null}
+        title="انتقال پیش‌نویس خرید به سطل زباله"
+        description={`پیش‌نویس سند «${trashTarget?.documentNumber ?? ''}» به سطل زباله منتقل می‌شود و از فهرست اسناد خرید خارج می‌گردد.`}
+        consequences="رکورد حذف فیزیکی نمی‌شود؛ بازیابی آن از «سطل زباله» ممکن است."
+        confirmLabel="انتقال به سطل زباله"
+        confirmTone="danger"
+        pending={trashPending}
+        testId="commerce-purchase-trash-dialog"
+        onCancel={() => {
+          setTrashTarget(null);
+          setTrashError(null);
+        }}
+        onConfirm={() => void confirmTrash()}
+      />
+      {trashError && (
+        <p
+          className="mt-2 text-sm text-destructive"
+          role="alert"
+          data-testid="commerce-purchase-trash-error"
+        >
+          {trashError}
+        </p>
       )}
     </div>
   );

@@ -4,14 +4,14 @@
 // verifies the authoritative UX decision:
 //   - «پشتیبانی» is gone from the STATIC sidebar rail while the services group
 //     survives with «نظرسنجی‌ها» (no empty group),
-//   - the Settings Center /admin/settings has NO support tab — exactly the five
+//   - the Settings Center /home/settings has NO support tab — exactly the five
 //     pre-49C-5 domains remain, and the removed ?tab=support convention falls back
 //     safely to the first visible tab,
 //   - the EXISTING header user dropdown gains ONE menuitem «پشتیبانی» placed exactly
-//     between «تنظیمات» and «خروج» with its life-buoy icon and href=/admin/support
+//     between «تنظیمات» and «خروج» with its life-buoy icon and href=/home/support
 //     (the ONLY support destination — no Settings query-string dependency),
-//   - clicking it navigates to the EXISTING /admin/support page (title, ticket UI,
-//     refresh, Back) while حساب من → /admin/profile and تنظیمات → /admin/settings
+//   - clicking it navigates to the EXISTING /home/support page (title, ticket UI,
+//     refresh, Back) while حساب من → /home/profile and تنظیمات → /home/settings
 //     remain unchanged and Escape/outside-click still close the menu,
 //   - no horizontal page overflow anywhere, RTL intact.
 //
@@ -66,7 +66,7 @@ async function signIn(page) {
   throw new Error('could not sign in after 3 attempts');
 }
 
-async function gotoShell(page, path = '/admin', dwellMs = 2500) {
+async function gotoShell(page, path = '/home', dwellMs = 2500) {
   await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('header', { timeout: 60000 });
   await sleep(dwellMs);
@@ -146,7 +146,7 @@ async function measureSettings(page) {
         c.textContent.trim(),
       ),
       panelTextHasTicket: panelText.includes('تیکت'),
-      panelHasNewTicketLink: Boolean(document.querySelector('a[href="/admin/support/new"]')),
+      panelHasNewTicketLink: Boolean(document.querySelector('a[href="/home/support/new"]')),
       url: location.href,
     };
   });
@@ -162,7 +162,7 @@ async function measureSupport(page) {
       title: h1,
       horizontalOverflow: doc.scrollWidth > doc.clientWidth + 1,
       hasTicketWord: bodyText.includes('تیکت'),
-      hasNewTicketLink: Boolean(document.querySelector('a[href="/admin/support/new"]')),
+      hasNewTicketLink: Boolean(document.querySelector('a[href="/home/support/new"]')),
       hasTrackingInput: Boolean(document.querySelector('input')),
       url: location.href,
     };
@@ -198,7 +198,7 @@ async function main() {
   for (const [w, h, dir] of [...DESKTOPS, ...MOBILES]) {
     await mkdir(dir, { recursive: true });
     await page.setViewport({ width: w, height: h, isMobile: w < 800, hasTouch: w < 800 });
-    await gotoShell(page, '/admin');
+    await gotoShell(page, '/home');
     const rail = await measureRail(page);
 
     check(rail !== null, `shell ${w}: rail renders`);
@@ -222,7 +222,7 @@ async function main() {
   // ========================================================================
   await page.setViewport({ width: 1440, height: 900 });
   await mkdir('phase49c5-shots/qa-49c5-1440', { recursive: true });
-  await gotoShell(page, '/admin/settings');
+  await gotoShell(page, '/home/settings');
   {
     const m = await measureSettings(page);
     check(m !== null, 'settings 1440: tablist renders');
@@ -255,7 +255,7 @@ async function main() {
   }
 
   // The removed ?tab=support convention falls back safely (no panel, no ticket read).
-  await gotoShell(page, '/admin/settings?tab=support');
+  await gotoShell(page, '/home/settings?tab=support');
   {
     const m = await measureSettings(page);
     check(m.tabs[0]?.selected === 'true', 'settings 1440: ?tab=support falls back to the first visible tab', m.tabs[0]?.label ?? 'none');
@@ -265,7 +265,7 @@ async function main() {
 // ========================================================================
   // HEADER USER MENU — پشتیبانی sits exactly between تنظیمات and خروج (1440).
   // ========================================================================
-  await gotoShell(page, '/admin');
+  await gotoShell(page, '/home');
   {
     const menu = await openUserMenu(page);
     check(menu !== null, 'header 1440: user dropdown opens on the user chip');
@@ -277,15 +277,15 @@ async function main() {
     );
     const support = menu.items.find((i) => i.label === 'پشتیبانی');
     check(Boolean(support), 'header 1440: پشتیبانی menuitem exists');
-    check(support?.href === '/admin/support', 'header 1440: پشتیبانی targets the existing /admin/support', support?.href ?? 'null');
+    check(support?.href === '/home/support', 'header 1440: پشتیبانی targets the existing /home/support', support?.href ?? 'null');
     check(support?.hasIcon && support?.iconAriaHidden === 'true', 'header 1440: life-buoy icon present and decorative');
     check(
-      menu.items.find((i) => i.label === 'حساب من')?.href === '/admin/profile',
-      'header 1440: حساب من unchanged → /admin/profile',
+      menu.items.find((i) => i.label === 'حساب من')?.href === '/home/profile',
+      'header 1440: حساب من unchanged → /home/profile',
     );
     check(
-      menu.items.find((i) => i.label === 'تنظیمات')?.href === '/admin/settings',
-      'header 1440: تنظیمات unchanged → /admin/settings',
+      menu.items.find((i) => i.label === 'تنظیمات')?.href === '/home/settings',
+      'header 1440: تنظیمات unchanged → /home/settings',
     );
     check(menu.fitsViewport === true, 'header 1440: dropdown fits the viewport');
     await page.screenshot({ path: 'phase49c5-shots/qa-49c5-1440/03-user-menu-support.png', fullPage: false });
@@ -309,7 +309,7 @@ async function main() {
   // ========================================================================
   // HEADER → SUPPORT — the menu IS the canonical entry; direct route untouched.
   // ========================================================================
-  await gotoShell(page, '/admin');
+  await gotoShell(page, '/home');
   await openUserMenu(page);
   await page.evaluate(() => {
     [...document.querySelectorAll('[role="menuitem"]')]
@@ -317,7 +317,7 @@ async function main() {
       .click();
   });
   await sleep(2500);
-  check(page.url().includes('/admin/support'), 'header 1440: clicking پشتیبانی navigates to /admin/support', page.url());
+  check(page.url().includes('/home/support'), 'header 1440: clicking پشتیبانی navigates to /home/support', page.url());
   {
     const s = await measureSupport(page);
     check(s.title === 'پشتیبانی', 'support 1440: page title = پشتیبانی', s.title);
@@ -335,14 +335,14 @@ async function main() {
   await sleep(2500);
   {
     const s = await measureSupport(page);
-    check(page.url().includes('/admin/support'), 'support 1440: refresh keeps /admin/support', page.url());
+    check(page.url().includes('/home/support'), 'support 1440: refresh keeps /home/support', page.url());
     check(s.title === 'پشتیبانی', 'support 1440: title survives refresh');
     check(s.hasNewTicketLink, 'support 1440: real view survives refresh');
   }
   // Back returns to the origin page.
   await page.goBack({ waitUntil: 'domcontentloaded' });
   await sleep(2500);
-  check(!page.url().includes('/admin/support'), 'support 1440: Back leaves the support page', page.url());
+  check(!page.url().includes('/home/support'), 'support 1440: Back leaves the support page', page.url());
 
   // حساب من and تنظیمات keep their untouched destinations.
   await openUserMenu(page);
@@ -352,7 +352,7 @@ async function main() {
       .click();
   });
   await sleep(2500);
-  check(page.url().includes('/admin/profile'), 'shell 1440: حساب من still routes to /admin/profile', page.url());
+  check(page.url().includes('/home/profile'), 'shell 1440: حساب من still routes to /home/profile', page.url());
 
   await openUserMenu(page);
   await page.evaluate(() => {
@@ -361,11 +361,11 @@ async function main() {
       .click();
   });
   await sleep(2500);
-  check(page.url().includes('/admin/settings'), 'shell 1440: تنظیمات still routes to /admin/settings', page.url());
+  check(page.url().includes('/home/settings'), 'shell 1440: تنظیمات still routes to /home/settings', page.url());
   }
 
   // Invalid tab still falls back safely (pre-existing convention).
-  await gotoShell(page, '/admin/settings?tab=bogus');
+  await gotoShell(page, '/home/settings?tab=bogus');
   {
     const m = await measureSettings(page);
     check(m.tabs[0]?.selected === 'true', 'settings 1440: ?tab=bogus falls back to the first visible tab', m.tabs[0]?.label ?? 'none');
@@ -375,7 +375,7 @@ async function main() {
   // ========================================================================
   for (const [w, h, dir] of [...DESKTOPS, ...MOBILES]) {
     await page.setViewport({ width: w, height: h, isMobile: w < 800, hasTouch: w < 800 });
-    await gotoShell(page, '/admin');
+    await gotoShell(page, '/home');
     const menu = await openUserMenu(page);
     check(
       menu?.items.some((i) => i.label === 'پشتیبانی'),
@@ -387,8 +387,8 @@ async function main() {
       menu?.items.map((i) => i.label).join(' | ') ?? 'null',
     );
     check(
-      menu?.items.find((i) => i.label === 'پشتیبانی')?.href === '/admin/support',
-      `header ${w}: پشتیبانی targets /admin/support`,
+      menu?.items.find((i) => i.label === 'پشتیبانی')?.href === '/home/support',
+      `header ${w}: پشتیبانی targets /home/support`,
     );
     check(menu?.fitsViewport === true, `header ${w}: dropdown fits the viewport`);
     const overflow = await page.evaluate(() => {
@@ -402,7 +402,7 @@ async function main() {
   for (const [w, h, dir] of MOBILES) {
     // Settings tabs remain unchanged on mobile.
     await page.setViewport({ width: w, height: h, isMobile: true, hasTouch: true });
-    await gotoShell(page, '/admin/settings');
+    await gotoShell(page, '/home/settings');
     const m = await measureSettings(page);
     check(m.tabs.length === 5, `settings ${w}: five tabs intact`, m.tabs.map((t) => t.label).join(' | '));
     check(!m.hasSupportTab, `settings ${w}: no support tab`);
@@ -410,7 +410,7 @@ async function main() {
     await page.screenshot({ path: `${dir}/06-settings-five-tabs.png`, fullPage: true });
 
     // The support PAGE remains usable on mobile (unchanged behavior).
-    await gotoShell(page, '/admin/support');
+    await gotoShell(page, '/home/support');
     const s = await measureSupport(page);
     check(s.title === 'پشتیبانی', `support ${w}: page title intact`);
     check(s.hasNewTicketLink, `support ${w}: real ticket view usable`);

@@ -4,10 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { HrLeaveReportView } from '../HrLeaveReportView';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
-import {
-  fetchHrLeaveReport,
-  type ReportingLeavePage,
-} from '@/lib/hr-leave-report-api';
+import { fetchHrLeaveReport, type ReportingLeavePage } from '@/lib/hr-leave-report-api';
 import { fetchHrLeaveTypes } from '@/lib/hr-api';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
@@ -157,7 +154,7 @@ describe('HrLeaveReportView - report identity and server filters', () => {
     expect(link).toHaveTextContent('E-1042');
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/hr/leave-requests/11111111-1111-4111-8111-111111111111'
+      '/home/reporting/hr/leave-requests/11111111-1111-4111-8111-111111111111'
     );
     expect(screen.getByTestId('hr-leave-report-status-PENDING')).toHaveTextContent('ثبت‌شده');
     expect(screen.getByTestId('hr-leave-report-summary-total')).toHaveTextContent('۱');
@@ -165,7 +162,6 @@ describe('HrLeaveReportView - report identity and server filters', () => {
     expect(screen.getByTestId('hr-leave-report-summary-APPROVED')).toHaveTextContent('۰');
   });
 });
-
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -175,7 +171,6 @@ beforeEach(() => {
   fetchMock.mockResolvedValue(page());
 });
 
-
 describe('HrLeaveReportView - states', () => {
   it('renders the EMPTY state for a filter with no rows - never a fake row', async () => {
     fetchMock.mockResolvedValueOnce(
@@ -184,7 +179,7 @@ describe('HrLeaveReportView - states', () => {
     render(<HrLeaveReportView />);
 
     const empty = await screen.findByTestId('hr-leave-report-empty');
-    expect(empty).toHaveTextContent('برای این فیلترها درخواست مرخصی‌ای یافت نشد.');
+    expect(empty).toHaveTextContent('برای این فیلتر‌ها درخواست مرخصی‌ای یافت نشد.');
     expect(screen.queryByTestId('hr-leave-report-error')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -276,14 +271,7 @@ describe('HrLeaveReportView - scope protection (no speculative surface)', () => 
 
   it('owns no write, scheduling or AI affordance - the backend has none', () => {
     const source = codeOf('HrLeaveReportView.tsx');
-    for (const needle of [
-      'زمان‌بندی',
-      'اشتراک',
-      'ارسال خودکار',
-      'هوش مصنوعی',
-      'csv',
-      'pdf',
-    ]) {
+    for (const needle of ['زمان‌بندی', 'اشتراک', 'ارسال خودکار', 'هوش مصنوعی', 'csv', 'pdf']) {
       expect({ needle, present: source.includes(needle) }).toEqual({ needle, present: false });
     }
   });
@@ -300,7 +288,7 @@ describe('HrLeaveReportView - scope protection (no speculative surface)', () => 
   it('offers no HR mutation - never submits, restates, withdraws or decides', () => {
     const source = codeOf('HrLeaveReportView.tsx');
     const tokens = source.toLowerCase().split(/[^a-z\u0600-\u06ff/]+/);
-    for (const needle of ['/admin/hr/', 'cancelhrleaverequest', 'createhrleaverequest']) {
+    for (const needle of ['/home/hr/', 'cancelhrleaverequest', 'createhrleaverequest']) {
       expect({ needle, present: tokens.includes(needle) }).toEqual({ needle, present: false });
     }
   });

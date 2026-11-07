@@ -20,7 +20,7 @@ import { decimalDisplayLabel } from '@/lib/commerce-decimals';
 
 /**
  * Phase REPORTING-COMMERCE-RECEIVING-STATUS: the READ-ONLY detail for ONE
- * receiving register row — `/admin/reporting/commerce/receiving/[id]`.
+ * receiving register row — `/home/reporting/commerce/receiving/[id]`.
  *
  * THE ROW IS A PURCHASE LINE (scope gate A): the detail answers «which line of
  * which document, in what projected receiving state, ordered how much, received
@@ -100,7 +100,7 @@ export function ReceivingReportDetailView({ lineId }: { lineId: string }) {
   if (isLoading) {
     return (
       <div data-testid="receiving-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -120,7 +120,7 @@ export function ReceivingReportDetailView({ lineId }: { lineId: string }) {
     <div data-testid="receiving-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/commerce/receiving"
+          href="/home/reporting/commerce/receiving"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش وضعیت دریافت‌ها
@@ -149,7 +149,7 @@ export function ReceivingReportDetailView({ lineId }: { lineId: string }) {
             value={row.receivedAt !== null ? commerceInstantLabel(row.receivedAt) : '—'}
           />
           <Field
-            label="رویدادهای جبرانی"
+            label="رویداد‌های جبرانی"
             value={
               <span data-testid="receiving-report-detail-compensations">
                 {row.compensationCount > 0 ? toPersianDigits(row.compensationCount) : '—'}
@@ -160,7 +160,7 @@ export function ReceivingReportDetailView({ lineId }: { lineId: string }) {
       </section>
 
       <p className="text-xs text-muted-foreground" data-testid="receiving-report-detail-note">
-        شناسه ردیف: {row.id} — مقدارها دقیقاً همان رشته‌های ثبت‌شده‌اند ({toPersianDigits(4)} رقم
+        شناسه ردیف: {row.id} — مقدار‌ها دقیقاً همان رشته‌های ثبت‌شده‌اند ({toPersianDigits(4)} رقم
         اعشار) و وضعیت از پروجکشن مقدار دریافتی در برابر مقدار سفارش محاسبه می‌شود.
       </p>
     </div>

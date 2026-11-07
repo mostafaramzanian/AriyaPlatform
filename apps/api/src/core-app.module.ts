@@ -36,6 +36,10 @@ import { ObservabilityInterceptor } from './observability/observability.intercep
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { PrincipalStatusGuard } from './auth/guards/principal-status.guard';
 import { PrincipalRevocationModule } from './auth/principal-revocation.module';
+// PHASE LOGIN-SURFACE: the public sign-in page's bootstrap data, its measured service state and the
+// server-sent stream that keeps that state live. Composed here as well as in the combined root,
+// because either runtime can be the API a browser's sign-in page talks to.
+import { LoginSurfaceModule } from './login-surface/login-surface.module';
 import { RolesGuard } from './auth/rbac/guards/roles.guard';
 import { AuditService } from './common/audit.service';
 import { AuditDispatcherService } from './common/audit-dispatcher.service';
@@ -239,6 +243,11 @@ import { RoiModule } from './roi/roi.module';
     // combined one, and a guarantee that exists in one deployable and not the other is not a
     // guarantee.
     PrincipalRevocationModule,
+    // PHASE LOGIN-SURFACE: what the PUBLIC sign-in page is allowed to know — the measured service
+    // state, the session lifetime, the transport posture, the SSO offer and (outside production)
+    // the demo account. Never a business domain: an unauthenticated surface must be able to
+    // describe the platform without reaching one.
+    LoginSurfaceModule,
   ],
   controllers: [AppController],
   providers: [

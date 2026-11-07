@@ -19,11 +19,27 @@ import { UserDirectoryModule } from '../../../platform/user-directory/user-direc
 import { CmsChangeFanout } from '../cms-realtime';
 import { CmsPublicEventsService, BlogPublicEventsController } from '../cms-public-events';
 import { PrismaModule } from '../../../database/prisma.module';
+import { TrashModule } from '../../../trash/trash.module';
 
 @Module({
-  imports: [UserDirectoryModule, CmsPrismaModule, PrismaModule, CacheModule.register(), NotificationModule],
+  imports: [
+    UserDirectoryModule,
+    CmsPrismaModule,
+    PrismaModule,
+    CacheModule.register(),
+    NotificationModule,
+    TrashModule,
+  ],
   controllers: [BlogController, BlogPublicEventsController],
-  providers: [CmsChangeFanout, CmsPublicEventsService, BlogService, BlogRepository, CacheService, RequestContextService, AuditService],
+  providers: [
+    CmsChangeFanout,
+    CmsPublicEventsService,
+    BlogService,
+    BlogRepository,
+    CacheService,
+    RequestContextService,
+    AuditService,
+  ],
   exports: [BlogService],
 })
 export class BlogModule {}

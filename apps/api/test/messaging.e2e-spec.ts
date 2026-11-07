@@ -23,6 +23,7 @@ import { WebSocket } from 'ws';
 import {
   SocketRunRegistry,
   harnessStats,
+  issueSocketTicket,
   openSocket as openSocketHarness,
   type ClientEventName,
   type SocketHarness,
@@ -290,20 +291,53 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
   type OpenHarness = SocketHarness<SocketPayloads>;
 
   /**
-   * Opens a real WebSocket against the running server, through the run's registry.
+   * Opens a real WebSocket against the running server, through the run's registry, offering
+   * `ticket` — or NOTHING at all when it is undefined, which is the "presented no credential"
+   * case.
    *
    * Resolves as soon as the socket is OPEN — NOT once it is authenticated — so a rejected handshake
    * is observable as a close frame (the 4401 assertions depend on it) rather than as a hang. The
    * socket is registered before the promise settles, so an assertion that fails a millisecond later
    * still leaves it under `destroyAll`.
+   *
+   * The URL is credential-free on purpose. A ticket is a subprotocol token, so nothing about the
+   * handshake ends up in a request line, an access log or a proxy trace.
    */
-  const openSocket = (token?: string): Promise<OpenHarness> => {
-    const query = token === undefined ? '' : `?token=${encodeURIComponent(token)}`;
-    return openSocketHarness<SocketPayloads>({
-      url: `ws://127.0.0.1:${port}/ws/messaging${query}`,
+  const openWithTicket = (ticket?: string): Promise<OpenHarness> =>
+    openSocketHarness<SocketPayloads>({
+      url: `ws://127.0.0.1:${port}/ws/messaging`,
+      ticket,
       registry: sockets,
     });
-  };
+
+  /**
+   * Mints ONE ticket over the same authenticated HTTP path this suite's other calls use.
+   *
+   * `x-user-id` is sent alongside the bearer token because THIS suite's HTTP guard is a stand-in
+   * that resolves the caller from that header (`MessagingTestGuard`); the deployment resolves it
+   * from the token. The exchange is identical either way, and the credential under test is the
+   * one the socket then receives.
+   */
+  const ticketFor = async (userId: string, accessToken?: string): Promise<string> =>
+    issueSocketTicket({
+      port,
+      accessToken: accessToken ?? (await signToken(userId)),
+      extraHeaders: { 'x-user-id': userId },
+    });
+
+  /**
+   * The full browser handshake: exchange an access token for ONE ticket over HTTPS, then spend
+   * that ticket on the socket.
+   *
+   * Every authenticated socket in this suite goes through here — which is the property under
+   * test, stated as code: the access token is presented to the API, and the socket receives a
+   * value that dies with the handshake.
+   */
+  const openAs = async (
+    userId: string,
+    overrides: { tokenVersion?: number } = {},
+  ): Promise<OpenHarness> =>
+    openWithTicket(await ticketFor(userId, await signToken(userId, overrides)));
 
   const emit = (harness: OpenHarness, event: ClientEventName, data: unknown) =>
     harness.socket.send(JSON.stringify({ event, data }));
@@ -1054,79 +1088,109 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
 
   describe('WebSocket handshake', () => {
     /**
-     * The socket is authenticated at handshake time from `?token=`, because the
-     * browser WebSocket API cannot set an Authorization header. Every unverifiable
-     * case must close with 4401 rather than linger in an anonymous state.
+     * The credential is exchanged BEFORE the upgrade: the access token goes to
+     * `POST /messaging/socket-tickets` — an ordinary authenticated HTTPS request — and only the
+     * resulting ONE-USE ticket is offered to the socket, in `Sec-WebSocket-Protocol`.
+     *
+     * A browser cannot set an `Authorization` header on a WebSocket, and putting the access token
+     * in the URL instead would put a reusable credential into every access log and proxy trace on
+     * the way. Every unverifiable case below must close with 4401 rather than linger anonymous.
      */
-    it('accepts a valid token and announces the connection', async () => {
-      const harness = await openSocket(await signToken(userA1Id));
+    it('spends a ticket minted from a valid session and announces the connection', async () => {
+      const accessToken = await signToken(userA1Id);
+      const ticket = await ticketFor(userA1Id, accessToken);
+
+      const harness = await openWithTicket(ticket);
 
       const ready = await harness.waitFor('connection.ready');
       expect(ready).toEqual({ userId: userA1Id });
+      // The credential is consumed by the handshake, so the ticket is dead the moment it arrived.
+      expect(harness.socket.url).not.toContain(ticket);
 
       harness.close();
       await harness.closed;
     });
 
-    const unauthorizedTokens: [string, () => string | undefined][] = [
-      ['no token at all', () => undefined],
-      [
-        'a token signed with material this deployment does not trust',
-        () => {
-          if (TRUST === 'legacy') {
-            return jwt.sign(baseClaims(), 'not-the-real-secret', {
-              expiresIn: 600,
-              audience: policy.audience,
-              issuer: policy.issuer,
-            });
-          }
+    /**
+     * ONE TICKET, ONE SOCKET. The second handshake offers the same string and is refused, which is
+     * the whole reason the credential is a ticket rather than a token: nothing that recorded the
+     * handshake — a log, a trace, a proxy — holds anything that opens another one.
+     */
+    it('refuses a replay of a ticket that was already spent', async () => {
+      const ticket = await ticketFor(userA1Id);
 
-          // A real RSA key this deployment has never seen. It is the asymmetric equivalent of
-          // "signed with the wrong secret": the algorithm is right, the key is not.
-          const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-          return jwt.sign(
-            baseClaims(),
-            privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
-            {
-              algorithm: 'RS256',
-              keyid: policy.activeSigningKeyId ?? 'unknown-kid',
-              expiresIn: 600,
-              audience: policy.audience,
-              issuer: policy.issuer,
-            },
-          );
-        },
-      ],
-      ['a token with the wrong audience', () => signRaw(baseClaims(), { audience: 'someone-else' })],
-      ['an expired token', () => signRaw(baseClaims(), { expiresIn: -1 })],
-    ];
+      const first = await openWithTicket(ticket);
+      await first.waitFor('connection.ready');
 
-    it.each(unauthorizedTokens)('closes a handshake carrying %s with 4401', async (_label, token) => {
-      const harness = await openSocket(token() as string | undefined);
+      const replay = await openWithTicket(ticket);
+      const { code } = await replay.closed;
+      expect(code).toBe(WS_CLOSE_UNAUTHORIZED);
+    });
+
+    it('closes a handshake that presents no ticket at all with 4401', async () => {
+      const harness = await openWithTicket(undefined);
+
       const { code } = await harness.closed;
       expect(code).toBe(WS_CLOSE_UNAUTHORIZED);
+    });
+
+    /**
+     * The issuance route is behind the same guard as the rest of the authenticated API and takes
+     * NO body, so the identity a ticket is bound to is the one the guard resolved — there is no
+     * request field anywhere in this contract that could ask for someone else's ticket.
+     *
+     * (This suite runs a stand-in HTTP guard, so what is asserted here is the CONTRACT: a ticket
+     * is only ever minted for the caller, and the socket it opens is bound to that same caller.
+     * The trust judgment of the token itself is the guard chain's, exercised by the guard's own
+     * suite.)
+     */
+    it('mints a ticket for the authenticated caller, and only them', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/messaging/socket-tickets')
+        .set('x-user-id', userA1Id);
+
+      expect(res.status).toBe(201);
+      expect(res.body.expiresIn).toBe(30);
+      expect(res.body.ticket).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      // A credential in a response body must never be cached, by anything.
+      expect(res.headers['cache-control']).toContain('no-store');
+
+      const harness = await openWithTicket(res.body.ticket);
+      expect(await harness.waitFor('connection.ready')).toEqual({ userId: userA1Id });
+    });
+
+    it('refuses to mint a ticket with no session at all', async () => {
+      // No `x-user-id` and no bearer token: the guard refuses before the handler runs.
+      const res = await request(app.getHttpServer()).post('/messaging/socket-tickets');
+
+      expect(res.status).toBe(401);
+      expect(res.body).not.toHaveProperty('ticket');
     });
 
     /**
      * The signature alone is not the whole story, and WHAT "not the whole story" MEANS depends on
      * the trust level — so both answers are asserted here rather than one being assumed:
      *
-     *   * `legacy` — `tokenVersion` is Core's column and the gateway re-reads it on every handshake,
-     *     so a bumped version closes the socket with 4401.
+     *   * `legacy` — `tokenVersion` is Core's column and the strategy re-reads it on every
+     *     authenticated request, so a bumped version cannot even buy a ticket: the refusal has
+     *     moved to issuance, which is where a credential is presented now.
      *   * `deployment` — `ver` is a claim of an RS256 token signed by this platform, and revocation
      *     is the deny-set's job (ADR-0006 §C1), so a higher `ver` is not by itself a refusal and the
-     *     connection is accepted. No Core read happens at all on this path.
+     *     connection is accepted. No Core read happens on this path.
      */
     it('answers a stale token version the way this trust level defines it', async () => {
-      const stale = await signToken(userA2Id, { tokenVersion: 999 });
-
-      const harness = await openSocket(stale);
-
       if (TRUST === 'legacy') {
-        const { code } = await harness.closed;
-        expect(code).toBe(WS_CLOSE_UNAUTHORIZED);
+        const stale = await signToken(userA2Id, { tokenVersion: 999 });
+        const res = await request(app.getHttpServer())
+          .post('/messaging/socket-tickets')
+          .set('x-user-id', userA2Id)
+          .set('authorization', `Bearer ${stale}`);
+
+        expect(res.status).toBe(401);
         return;
       }
+
+      const harness = await openAs(userA2Id, { tokenVersion: 999 });
 
       expect(await harness.waitFor('connection.ready')).toEqual({ userId: userA2Id });
       harness.close();
@@ -1143,15 +1207,27 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
      *
      * This phase changes the contract on purpose: `PrincipalStatusGuard` (HTTP) and the gateway's
      * handshake/re-validation (socket) now ask the durable row, so a deleted account is refused at
-     * BOTH trust levels with 4401. The assertion is therefore strengthened rather than relaxed — the
-     * pre-7.29 answer is now a failure, and it cannot come back without this test going red.
+     * BOTH trust levels — at issuance where the token is judged, and at the handshake where the
+     * ticket's durable identity is. The assertion is therefore strengthened rather than relaxed:
+     * the pre-7.29 answer is now a failure, and it cannot come back without this test going red.
      */
-    it('refuses a token whose user no longer exists, at BOTH trust levels', async () => {
+    it('refuses a session whose user no longer exists, at BOTH trust levels', async () => {
       const ghost = await makeUser({ tenantId: tenantAId, firstName: 'حذف', lastName: 'شده' });
       const token = await signToken(ghost.id);
       await prisma.user.delete({ where: { id: ghost.id } });
 
-      const harness = await openSocket(token);
+      if (TRUST === 'legacy') {
+        const res = await request(app.getHttpServer())
+          .post('/messaging/socket-tickets')
+          .set('x-user-id', ghost.id)
+          .set('authorization', `Bearer ${token}`);
+        expect(res.status).toBe(401);
+        return;
+      }
+
+      // The ticket is minted from a signature-valid token — the durable row is the only thing that
+      // can refuse it, and the handshake is where it is asked.
+      const harness = await openWithTicket(await ticketFor(ghost.id, token));
 
       const { code } = await harness.closed;
       expect(code).toBe(WS_CLOSE_UNAUTHORIZED);
@@ -1168,7 +1244,7 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
      * handshake even settles.
      */
     const connect = async (userId: string): Promise<OpenHarness> => {
-      const harness = await openSocket(await signToken(userId));
+      const harness = await openAs(userId);
       await harness.waitFor('connection.ready');
       return harness;
     };
@@ -1346,7 +1422,7 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
 
     /** Tracked by the run's registry (Phase 7.28 §B) — see `connect` in the describe above. */
     const connect = async (userId: string): Promise<OpenHarness> => {
-      const harness = await openSocket(await signToken(userId));
+      const harness = await openAs(userId);
       await harness.waitFor('connection.ready');
       return harness;
     };
@@ -1757,7 +1833,7 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
     });
 
     it('leaves a socket it opened tracked, so teardown — not the test body — closes it', async () => {
-      const harness = await openSocket(await signToken(userA1Id));
+      const harness = await openAs(userA1Id);
       await harness.waitFor('connection.ready');
 
       expect(harness.socket.readyState).toBe(WebSocket.OPEN);
@@ -1777,7 +1853,7 @@ describe('Internal Messaging E2E (membership, tenant isolation, idempotency, WS 
       expect(sockets.size).toBe(0);
     });
 it('closes a socket whose frame never arrived, and cancels the waiter with it', async () => {
-      const harness = await openSocket(await signToken(userA2Id));
+      const harness = await openAs(userA2Id);
       await harness.waitFor('connection.ready');
 
       // Presence is not announced on a handshake, so this can only end in a timeout — the exact
@@ -1801,9 +1877,9 @@ it('closes a socket whose frame never arrived, and cancels the waiter with it', 
     });
 
     it('closes every socket of a multi-socket test', async () => {
-      const first = await openSocket(await signToken(userA1Id));
-      const second = await openSocket(await signToken(userA2Id));
-      const third = await openSocket(await signToken(userA2Id));
+      const first = await openAs(userA1Id);
+      const second = await openAs(userA2Id);
+      const third = await openAs(userA2Id);
       await Promise.all([
         first.waitFor('connection.ready'),
         second.waitFor('connection.ready'),
@@ -1834,7 +1910,7 @@ it('closes a socket whose frame never arrived, and cancels the waiter with it', 
     });
 
     it('is idempotent: repeating the run teardown closes nothing and fails nothing', async () => {
-      const harness = await openSocket(await signToken(userA1Id));
+      const harness = await openAs(userA1Id);
       await harness.waitFor('connection.ready');
 
       const first = await sockets.destroyAll();
@@ -1848,7 +1924,7 @@ it('closes a socket whose frame never arrived, and cancels the waiter with it', 
       // The fixture this describe created is real, and the only thing asserted here is that the
       // socket layer is empty: no registry entry, no open socket, no waiter. Timers are covered by
       // the process exiting on its own with `forceExit` off.
-      const harness = await openSocket(await signToken(userA1Id));
+      const harness = await openAs(userA1Id);
       await harness.waitFor('connection.ready');
       await sockets.destroyAll();
 

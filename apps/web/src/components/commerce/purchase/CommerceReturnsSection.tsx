@@ -175,13 +175,13 @@ export function CommerceReturnsSection({
     try {
       if (kind === 'approve') {
         await approveCommerceReturn(documentId, ret.id);
-        setMessage('مرجوعی تأیید شد؛ وضعیت جدید از سرور بازخوانی شد.');
+        setMessage('مرجوعی تأیید شد؛ وضعیت جدید از سرور باز‌خوانی شد.');
       } else if (kind === 'reject') {
         await rejectCommerceReturn(documentId, ret.id);
         setMessage('مرجوعی رد شد؛ سند درخواست خرید دست‌نخورده مانده است.');
       } else {
         await receiveBackCommerceReturn(documentId, ret.id);
-        setMessage('دریافت کالای برگشتی ثبت شد؛ وضعیت جدید از سرور بازخوانی شد.');
+        setMessage('دریافت کالای برگشتی ثبت شد؛ وضعیت جدید از سرور باز‌خوانی شد.');
       }
       onMutated();
     } catch (err: unknown) {
@@ -239,7 +239,7 @@ export function CommerceReturnsSection({
       onMutated();
     } catch (err: unknown) {
       setError(
-        commerceActionErrorMessage(err, 'ثبت مرجوعی انجام نشد؛ مقادیر واردشده حفظ شده است.')
+        commerceActionErrorMessage(err, 'ثبت مرجوعی انجام نشد؛ مقادیر وارد‌شده حفظ شده است.')
       );
     } finally {
       setPending(null);
@@ -249,7 +249,7 @@ export function CommerceReturnsSection({
   const handleRefund = async () => {
     if (!refunding || pending) return;
     if (!refundPaymentId) {
-      setError('برای بازپرداخت، یک پرداخت موردنظر را انتخاب کنید.');
+      setError('برای باز‌پرداخت، یک پرداخت موردنظر را انتخاب کنید.');
       return;
     }
     setPending('refund');
@@ -260,7 +260,7 @@ export function CommerceReturnsSection({
         paymentId: refundPaymentId,
         ...(refundReason.trim() ? { reason: refundReason.trim() } : {}),
       });
-      setMessage('بازپرداخت ثبت شد؛ رویداد جبرانی پرداخت و وضعیت مرجوعی از سرور بازخوانی شدند.');
+      setMessage('باز‌پرداخت ثبت شد؛ رویداد جبرانی پرداخت و وضعیت مرجوعی از سرور باز‌خوانی شدند.');
       setRefunding(null);
       setRefundPaymentId('');
       setRefundReason('');
@@ -268,7 +268,7 @@ export function CommerceReturnsSection({
       onPaymentsMutated();
     } catch (err: unknown) {
       setError(
-        commerceActionErrorMessage(err, 'بازپرداخت انجام نشد؛ وضعیت مرجوعی تغییری نکرده است.')
+        commerceActionErrorMessage(err, 'باز‌پرداخت انجام نشد؛ وضعیت مرجوعی تغییری نکرده است.')
       );
       onMutated();
     } finally {
@@ -505,7 +505,7 @@ export function CommerceReturnsSection({
 
                 <details className="mt-2">
                   <summary className="cursor-pointer text-xs text-primary">
-                    گذارهای ثبت‌شده
+                    گذار‌های ثبت‌شده
                   </summary>
                   <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
                     {ret.transitions.map((transition) => (
@@ -567,7 +567,7 @@ export function CommerceReturnsSection({
                         data-testid={`commerce-return-refund-open-${ret.id}`}
                         className="h-9 px-3 text-xs"
                       >
-                        ثبت بازپرداخت
+                        ثبت باز‌پرداخت
                       </Button>
                     )}
                   </div>
@@ -575,8 +575,8 @@ export function CommerceReturnsSection({
               {refunding?.id === ret.id && (
                 <div className="mt-3 rounded-xl border border-border bg-secondary/30 p-3">
                   <p className="text-xs text-muted-foreground">
-                    بازپرداخت یک رویداد جبرانی روی پرداخت انتخابی ثبت می‌کند و وضعیت مرجوعی را به
-                    «بازپرداخت‌شده» می‌برد؛ اگر جبران پرداخت ممکن نباشد، هیچ تغییری ثبت نمی‌شود.
+                    باز‌پرداخت یک رویداد جبرانی روی پرداخت انتخابی ثبت می‌کند و وضعیت مرجوعی را به
+                    «باز‌پرداخت‌شده» می‌برد؛ اگر جبران پرداخت ممکن نباشد، هیچ تغییری ثبت نمی‌شود.
                   </p>
                   <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
@@ -594,7 +594,7 @@ export function CommerceReturnsSection({
                         className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:border-ring disabled:opacity-60"
                       >
                         {refundablePayments.length === 0 && (
-                          <option value="">پرداخت قابل بازپرداختی موجود نیست</option>
+                          <option value="">پرداخت قابل باز‌پرداختی موجود نیست</option>
                         )}
                         {refundablePayments.map((row) => (
                           <option key={row.id} value={row.id}>
@@ -628,7 +628,7 @@ export function CommerceReturnsSection({
                         aria-busy={pending === 'refund'}
                         data-testid="commerce-refund-submit"
                       >
-                        {pending === 'refund' ? 'در حال ثبت…' : 'ثبت بازپرداخت'}
+                        {pending === 'refund' ? 'در حال ثبت…' : 'ثبت باز‌پرداخت'}
                       </Button>
                       <button
                         type="button"
@@ -664,10 +664,10 @@ export function CommerceReturnsSection({
         }
         consequences={
           command?.kind === 'approve'
-            ? 'مرجوعی به «تأییدشده» می‌رود و مرحلهٔ بعدی آن دریافت کالای برگشتی است؛ سند درخواست خرید تغییری نمی‌کند.'
+            ? 'مرجوعی به «تأیید‌شده» می‌رود و مرحلهٔ بعدی آن دریافت کالای برگشتی است؛ سند درخواست خرید تغییری نمی‌کند.'
             : command?.kind === 'reject'
-              ? 'مرجوعی «ردشده» می‌شود و دیگر ادامه نمی‌یابد؛ سند درخواست خرید دست‌نخورده می‌ماند.'
-              : 'کالای برگشتی دریافت می‌شود و مرجوعی به «کالا برگشت خورد» می‌رود؛ بازپرداخت هنوز ثبت نشده است.'
+              ? 'مرجوعی «رد‌شده» می‌شود و دیگر ادامه نمی‌یابد؛ سند درخواست خرید دست‌نخورده می‌ماند.'
+              : 'کالای برگشتی دریافت می‌شود و مرجوعی به «کالا برگشت خورد» می‌رود؛ باز‌پرداخت هنوز ثبت نشده است.'
         }
         confirmLabel={
           command?.kind === 'approve'

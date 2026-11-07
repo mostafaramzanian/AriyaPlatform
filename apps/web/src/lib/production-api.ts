@@ -315,9 +315,7 @@ export function buildProductionBomQuery(input: ProductionBomQuery = {}): string 
 }
 
 /** One page of the tenant's BOM headers, most recently touched first. `production.bom.read`. */
-export function fetchProductionBoms(
-  query: ProductionBomQuery = {}
-): Promise<ProductionBomPage> {
+export function fetchProductionBoms(query: ProductionBomQuery = {}): Promise<ProductionBomPage> {
   return coreGet<ProductionBomPage>(`/production/boms${buildProductionBomQuery(query)}`);
 }
 
@@ -335,9 +333,7 @@ export function fetchProductionBom(id: string): Promise<ProductionBom> {
 }
 
 /** Author a BOM header. It is created as a DRAFT. `production.bom.manage`. */
-export function createProductionBom(
-  input: CreateProductionBomInput
-): Promise<ProductionBom> {
+export function createProductionBom(input: CreateProductionBomInput): Promise<ProductionBom> {
   return corePost<ProductionBom>('/production/boms', input);
 }
 
@@ -350,6 +346,11 @@ export function updateProductionBom(
 }
 
 /** DRAFT → SUBMITTED. The route takes NO body: the approver is the row's own snapshot. */
+/** Central-Trash delete — DRAFT BOMs only; a 409 means the row moved on (re-read). */
+export function deleteProductionBom(id: string): Promise<void> {
+  return coreDelete(`/production/boms/${encodeURIComponent(id)}`);
+}
+
 export function submitProductionBom(id: string): Promise<ProductionBom> {
   return corePost<ProductionBom>(`/production/boms/${encodeURIComponent(id)}/submit`);
 }
@@ -366,10 +367,7 @@ export function decideProductionBom(
   action: 'approve' | 'reject' | 'request-correction',
   input: ProductionBomDecisionInput
 ): Promise<ProductionBom> {
-  return corePost<ProductionBom>(
-    `/production/boms/${encodeURIComponent(id)}/${action}`,
-    input
-  );
+  return corePost<ProductionBom>(`/production/boms/${encodeURIComponent(id)}/${action}`, input);
 }
 
 /**
@@ -389,9 +387,7 @@ export function decideProductionBom(
  * and this function lets that error reach the caller, so a screen can tell "nothing was
  * recorded" apart from "we could not ask".
  */
-export function buildProductionBomTimelineQuery(
-  input: ProductionBomTimelineQuery = {}
-): string {
+export function buildProductionBomTimelineQuery(input: ProductionBomTimelineQuery = {}): string {
   return queryString([
     ['page', input.page],
     ['pageSize', cappedPageSize(input.pageSize)],
@@ -445,10 +441,7 @@ export function createProductionBomItem(
   bomId: string,
   input: CreateProductionBomItemInput
 ): Promise<ProductionBomItem> {
-  return corePost<ProductionBomItem>(
-    `/production/boms/${encodeURIComponent(bomId)}/items`,
-    input
-  );
+  return corePost<ProductionBomItem>(`/production/boms/${encodeURIComponent(bomId)}/items`, input);
 }
 
 /** Change an item while its BOM is a DRAFT. 409 once it is submitted. */
@@ -469,8 +462,6 @@ export function deleteProductionBomItem(bomId: string, itemId: string): Promise<
     `/production/boms/${encodeURIComponent(bomId)}/items/${encodeURIComponent(itemId)}`
   );
 }
-
-
 
 // =============================================================================
 // BOM CHANGE REQUEST — Phase PRODUCTION-BOM-CHANGE («ثبت درخواست تغییر BOM»)
@@ -620,7 +611,6 @@ export function fetchProductionBomChangeRequest(id: string): Promise<ProductionB
   );
 }
 
-
 /** The CREATE payload. `projectRef` / `productTreeRef` are NOT here: they come off the BOM. */
 export interface CreateProductionBomChangeInput {
   bomId: string;
@@ -701,10 +691,7 @@ export function updateProductionBomChangeItem(
 }
 
 /** Remove one detail row from a DRAFT request. ONLY the detail — the BOM item is untouched. */
-export function deleteProductionBomChangeItem(
-  id: string,
-  itemId: string
-): Promise<{ id: string }> {
+export function deleteProductionBomChangeItem(id: string, itemId: string): Promise<{ id: string }> {
   return coreDelete<{ id: string }>(
     `/production/bom-change-requests/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`
   );
@@ -751,4 +738,3 @@ export function fetchProductionBomChangeTimeline(
     `/production/bom-change-requests/${encodeURIComponent(id)}/timeline${buildProductionBomTimelineQuery(query)}`
   );
 }
-

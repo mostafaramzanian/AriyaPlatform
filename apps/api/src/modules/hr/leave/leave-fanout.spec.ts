@@ -71,7 +71,7 @@ describe('leave fan-out — request.created on submit', () => {
     expect(registry.publishToUsers).toHaveBeenCalledWith(
       [MANAGER_USER_ID],
       'request.created',
-      { id: 'leave-1', kind: 'leave', status: 'PENDING' },
+      { id: 'leave-1', kind: 'leave', status: 'PENDING', v: expect.any(String) },
     );
   });
 
@@ -116,7 +116,7 @@ describe('leave fan-out — request.status_changed on cancel', () => {
     expect(registry.publishToUsers).toHaveBeenCalledTimes(1);
     const [users, event, payload] = registry.publishToUsers.mock.calls[0];
     expect(event).toBe('request.status_changed');
-    expect(payload).toMatchObject({ id: 'leave-1', kind: 'leave', status: 'CANCELLED' });
+    expect(payload).toMatchObject({ id: 'leave-1', kind: 'leave', status: 'CANCELLED', v: expect.any(String) });
     expect(new Set(users).size).toBe(users.length); // deduped
     expect(users).toContain('user-owner');
     expect(users).toContain(MANAGER_USER_ID);

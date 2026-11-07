@@ -466,7 +466,7 @@ export const LIFECYCLE_LABELS: Record<ModuleLifecycle, string> = {
   ACTIVE: 'فعال',
   DEGRADED: 'با کارکرد محدود',
   UNAVAILABLE: 'در دسترس نیست',
-  DISABLED: 'غیرفعال',
+  DISABLED: 'غیر‌فعال',
   DEREGISTERED: 'خارج‌شده',
   INCOMPATIBLE: 'ناسازگار',
 };
@@ -485,7 +485,7 @@ export const HEALTH_PRESENTATION: Record<
   HEALTHY: { symbol: '🟢', label: 'سالم', className: 'text-emerald-600 dark:text-emerald-400' },
   DEGRADED: { symbol: '🟡', label: 'با اختلال', className: 'text-amber-600 dark:text-amber-400' },
   UNAVAILABLE: { symbol: '🔴', label: 'در دسترس نیست', className: 'text-destructive' },
-  DISABLED: { symbol: '⚪', label: 'غیرفعال', className: 'text-muted-foreground' },
+  DISABLED: { symbol: '⚪', label: 'غیر‌فعال', className: 'text-muted-foreground' },
   UNKNOWN: { symbol: '⚪', label: 'نامشخص', className: 'text-muted-foreground' },
 };
 
@@ -508,8 +508,8 @@ export const HEALTH_ERROR_LABELS: Record<string, string> = {
   UNKNOWN_INSTANCE: 'این نمونه در فهرست ثبت نشده است.',
   PROTOCOL_MISMATCH: 'نسخه پروتکل پلتفرم سازگار نیست.',
   CONTRACT_MISSING: 'قرارداد پایه پلتفرم را ارائه نمی‌کند.',
-  CONTRACT_MALFORMED: 'یکی از قراردادهای اعلام‌شده معتبر نیست.',
-  CAPABILITY_MALFORMED: 'یکی از توانمندی‌های اعلام‌شده معتبر نیست.',
+  CONTRACT_MALFORMED: 'یکی از قرارداد‌های اعلام‌شده معتبر نیست.',
+  CAPABILITY_MALFORMED: 'یکی از توان‌مندی‌های اعلام‌شده معتبر نیست.',
 };
 
 export function healthErrorLabel(code: string | null | undefined): string {
@@ -533,10 +533,10 @@ export function healthErrorLabel(code: string | null | undefined): string {
  */
 export const ENTITLEMENT_FAILURE_LABELS: Record<EntitlementFailureCode, string> = {
   MODULE_NOT_FOUND: 'ماژول درخواستی در این سامانه ثبت نشده است.',
-  MODULE_DISABLED: 'ماژول درخواستی غیرفعال است.',
+  MODULE_DISABLED: 'ماژول درخواستی غیر‌فعال است.',
   MODULE_FORBIDDEN: 'ماژول درخواستی برای این سازمان فعال نشده است.',
   FEATURE_NOT_FOUND: 'قابلیت درخواستی در این ماژول تعریف نشده است.',
-  FEATURE_DISABLED: 'این قابلیت در سطح سامانه غیرفعال است.',
+  FEATURE_DISABLED: 'این قابلیت در سطح سامانه غیر‌فعال است.',
   FEATURE_NOT_GRANTED: 'این قابلیت برای سازمان شما فعال نشده است.',
   ENTITLEMENT_NOT_DECLARED: 'این مسیر دسترسی تعریف نشده است و درخواست بسته رد شد.',
 };
@@ -562,7 +562,7 @@ export function entitlementFailureLabel(code: string | null | undefined): string
  * "serving" are seven different situations with seven different next actions.
  */
 export function moduleStatusLabel(module: ModuleRegistration): string {
-  if (!module.enabled) return 'غیرفعال';
+  if (!module.enabled) return 'غیر‌فعال';
   if (!module.hasCredential) return 'کلید دسترسی صادر نشده';
   if (module.instances.length === 0) return 'در انتظار ثبت نمونه';
   if (module.derivedLifecycle === 'INCOMPATIBLE') return 'ناسازگار با پلتفرم';
@@ -598,8 +598,8 @@ export function credentialStatusLabel(
 export function tenantScopeLabel(
   module: Pick<ModuleRegistration, 'tenantScope' | 'tenantIds'>
 ): string {
-  if (module.tenantScope === 'ALL') return 'همه مستأجرها';
-  if (module.tenantScope === 'RESTRICTED_MEMBERS') return 'مستأجرهای عضو (فهرست جدا)';
+  if (module.tenantScope === 'ALL') return 'همه مستأجر‌ها';
+  if (module.tenantScope === 'RESTRICTED_MEMBERS') return 'مستأجر‌های عضو (فهرست جدا)';
 
   return `${module.tenantIds.length} مستأجر مشخص`;
 }

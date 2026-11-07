@@ -371,7 +371,7 @@ describe('InventoryMovementsView — the ledger', () => {
 
     await waitFor(() =>
       expect(screen.getByTestId('inventory-mov-empty')).toHaveTextContent(
-        'گردشی با این فیلترها یافت نشد'
+        'گردشی با این فیلتر‌ها یافت نشد'
       )
     );
   });

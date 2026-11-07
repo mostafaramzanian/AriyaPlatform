@@ -16,7 +16,7 @@ import type { RoiScenarioView } from '@/lib/roi';
  * PHASE 8.3 §10/§11 — the honesty gate for the ROI UI, and the display rules it rests on.
  *
  * WHY A SOURCE SCAN. The defects this phase must not ship are not logic errors a unit test would
- * catch: a hardcoded "۳۰٪ صرفهجویی", a "تضمین بازگشت سرمایه", a "$99", a response-time promise. Each
+ * catch: a hardcoded "۳۰٪ صرفه‌جویی", a "تضمین بازگشت سرمایه", a "$99", a response-time promise. Each
  * is a STRING in a page, and the way to stop them coming back is to make the strings fail the build —
  * the technique PHASE 8.1 established for the pricing page.
  *
@@ -46,7 +46,7 @@ const UNSUPPORTED_LITERALS: Array<[string, RegExp]> = [
 /** Claims a calculator may not make, whatever the numbers say. */
 const CLAIM_PATTERNS: Array<[string, RegExp]> = [
   ['guaranteed return', /تضمین\s*(بازگشت|سود|صرفه)/],
-  ['guaranteed saving', /صرفهجویی\s*تضمین/],
+  ['guaranteed saving', /صرفه‌جویی\s*تضمین/],
   ['unlimited anything', /نامحدود/],
   ['free anything', /رایگان/],
   ['response-time promise', /در\s*طی\s*[0-9۰-۹]+\s*(ساعت|روز)/],
@@ -147,7 +147,7 @@ describe('ROI amount display (PHASE 8.3 §7/§11)', () => {
 
     expect(
       formatPayback(scenario({ status: 'NOT_REACHED_WITHIN_EVALUATION_PERIOD', months: null, reason: 'x' })),
-    ).toContain('جبران نمیشود');
+    ).toContain('جبران نمی‌شود');
 
     expect(formatPayback(scenario({ status: 'NOT_APPLICABLE', months: null, reason: 'x' }))).toBe(UNKNOWN_AMOUNT);
   });

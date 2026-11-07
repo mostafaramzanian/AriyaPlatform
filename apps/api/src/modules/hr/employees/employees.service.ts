@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   EmployeeRepository,
@@ -32,13 +33,14 @@ import { PositionRepository } from '../positions/positions.repository';
 import { EmploymentService, EmploymentRecordView } from '../employment/employment.service';
 import { HrIdentityGateway } from '../hr-identity.gateway';
 import type { DirectoryUserProfile } from '../hr-identity.gateway';
+import { EmployeeDirectorySearchSourceService } from './employee-directory-search-source.service';
 
 /** The export window — one round trip answers «this filter, whole file». */
 const EXPORT_TAKE = 2000;
 
 const HR_STATUS_LABELS: Record<string, string> = {
   ACTIVE: 'فعال',
-  INACTIVE: 'غیرفعال',
+  INACTIVE: 'غیر‌فعال',
   TERMINATED: 'خاتمه‌یافته',
 };
 
@@ -133,7 +135,17 @@ export class EmployeesService {
     private readonly positions: PositionRepository,
     private readonly employment: EmploymentService,
     private readonly audit: HrAuditGateway,
-    private readonly identity: HrIdentityGateway
+    private readonly identity: HrIdentityGateway,
+    /**
+     * PHASE HR-SEARCH-4: the module's FOURTH search source, injected OPTIONAL for the same reason
+     * `AttendanceService` injects its own that way — a unit test that instantiates this service without a
+     * Nest container must keep working, and a search projection is a CACHE whose absence can never change
+     * the answer of a personnel write. Every call site is guarded by `refreshSearchProjection`, so a `null`
+     * here means "no index in this composition", never "skip silently in production": `HrModule` always
+     * provides it.
+     */
+    @Optional()
+    private readonly directorySearch?: EmployeeDirectorySearchSourceService
   ) {}
 
   // -------------------------------------------------------------------------
@@ -350,7 +362,7 @@ export class EmployeesService {
   }
 
   /**
-   * «بارگذاری گروهی» — a bounded batch create driven by the SCREEN's parsed CSV rows
+   * «بار‌گذاری گروهی» — a bounded batch create driven by the SCREEN's parsed CSV rows
    * (ui-redesign). Each row is resolved to the real `create` path, so duplicate codes
    * are 409s per row, code-lookup misses are per-row errors, and every successful row
    * is audited exactly like the single-create form — there is no lower-privilege bulk
@@ -510,6 +522,12 @@ export class EmployeesService {
         },
       },
     });
+
+// PHASE HR-SEARCH-4: a new personnel record is a new DIRECTORY document. Awaited exactly as HR's
+    // other three sources await theirs (`LeaveService`, `MissionService`, `AttendanceService`): `refresh`
+    // re-reads the authoritative row and never throws, so a search failure cannot change the answer of a
+    // write that already committed.
+    await this.refreshSearchProjection(actor.tenantId, employee.id);
 
     return this.getOne(actor, employee.id);
   }
@@ -736,6 +754,12 @@ export class EmployeesService {
       ],
     });
 
+    // PHASE HR-SEARCH-4: the code, the status, the identity link AND the personal-profile name are all
+    // indexed fields, so ANY successful PATCH refreshes the document. Refreshing unconditionally is
+    // deliberate: deciding "did this edit touch an indexed field" here would be a second copy of the
+    // projection's allowlist, and the copy is what drifts.
+    await this.refreshSearchProjection(actor.tenantId, id);
+
     return this.getOne(actor, id);
   }
 
@@ -788,7 +812,32 @@ export class EmployeesService {
       changedFields: ['status'],
     });
 
+    // PHASE HR-SEARCH-4: the status is NOT indexed, but the record's `updatedAt` and its whole projection
+    // are — and a status change is a real directory-relevant act. The refresh keeps `sourceUpdatedAt`
+    // truthful rather than letting the index describe a version that never existed.
+    await this.refreshSearchProjection(actor.tenantId, id);
+
     return this.getOne(actor, id);
+  }
+
+  // -------------------------------------------------------------------------
+  // Search projection (PHASE HR-SEARCH-4)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Refreshes the DIRECTORY search document of one personnel record.
+   *
+   * AWAITED, exactly as HR's other three sources do it (`LeaveService`, `MissionService`,
+   * `AttendanceService`): `refresh` re-reads the authoritative row and NEVER throws, so awaiting it costs
+   * one bounded read and cannot change the answer of a write that already committed. A search index is a
+   * rebuildable cache; the row is the truth.
+   *
+   * `?.` is the whole guard: in a composition without the search source (a unit test that builds this
+   * service directly) there is nothing to refresh, and a personnel write must not depend on the index
+   * existing.
+   */
+  private async refreshSearchProjection(tenantId: string, employeeId: string): Promise<void> {
+    await this.directorySearch?.refresh(tenantId, employeeId);
   }
 
   // -------------------------------------------------------------------------

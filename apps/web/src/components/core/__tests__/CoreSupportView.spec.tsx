@@ -7,7 +7,7 @@ import { getTicketByTrackingNumber, listTickets, type Ticket } from '@/lib/suppo
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/support',
+  usePathname: () => '/home/support',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the module is mocked
@@ -60,7 +60,7 @@ describe('CoreSupportView', () => {
     render(<CoreSupportView />);
 
     expect(screen.getByTestId('tickets-skeleton')).toBeInTheDocument();
-    expect(screen.getByText('در حال بارگذاری تیکت‌ها...')).toBeInTheDocument();
+    expect(screen.getByText('در حال بار‌گذاری تیکت‌ها...')).toBeInTheDocument();
   });
 
   it('requests the first page with the default limit and no filters', async () => {
@@ -130,7 +130,7 @@ describe('CoreSupportView', () => {
     render(<CoreSupportView />);
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(1));
 
-    await userEvent.click(screen.getByRole('button', { name: 'حل‌شده' }));
+    await userEvent.click(screen.getByRole('button', { name: 'رفع‌شده' }));
 
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith({
@@ -179,7 +179,7 @@ describe('CoreSupportView', () => {
 
     expect(await screen.findByTestId('ticket-tracking-hit')).toHaveAttribute(
       'href',
-      '/admin/support/t1',
+      '/home/support/t1',
     );
   });
 

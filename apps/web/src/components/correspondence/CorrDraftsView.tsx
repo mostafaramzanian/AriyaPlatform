@@ -269,7 +269,7 @@ export function CorrDraftsView() {
             />
           ) : (
             <div className="py-6 text-center text-xs text-muted-foreground">
-              {todayError || 'در حال بارگذاری تقویم…'}
+              {todayError || 'در حال بار‌گذاری تقویم…'}
             </div>
           )}
         </DropdownPanel>
@@ -299,7 +299,7 @@ export function CorrDraftsView() {
     try {
       await sendLetter(letter.id, newCorrKey());
       setItems((prev) => prev.filter((item) => item.id !== letter.id));
-      router.push('/admin/correspondence/sent');
+      router.push('/home/correspondence/sent');
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'ارسال نامه ناموفق بود.');
     }
@@ -320,14 +320,14 @@ export function CorrDraftsView() {
       {/* ---------- Header ---------- */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+          <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-300">
             <FileText className="size-5" aria-hidden="true" />
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-bold text-foreground">پیش‌نویس‌ها</h1>
               {summary && (
-                <span className="inline-flex items-center rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 tabular-nums">
+                <span className="inline-flex items-center rounded-full border border-blue-400/25 bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-blue-600 dark:text-blue-300 tabular-nums">
                   {toPersianDigits(summary.total)} پیش‌نویس فعال
                 </span>
               )}
@@ -339,7 +339,7 @@ export function CorrDraftsView() {
         </div>
         <button
           type="button"
-          onClick={() => router.push('/admin/correspondence/new')}
+          onClick={() => router.push('/home/correspondence/new')}
           className="gradient-primary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
         >
           <PenLine className="size-4" aria-hidden="true" />
@@ -396,7 +396,7 @@ export function CorrDraftsView() {
               className={cn(
                 'rounded-full border px-3 py-1.5 text-[11px] font-medium transition',
                 chip === item.key
-                  ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                  ? 'border-blue-400/40 bg-blue-500/15 text-blue-600 dark:text-blue-300'
                   : 'border-border bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground',
               )}
             >
@@ -456,7 +456,7 @@ export function CorrDraftsView() {
           </div>
         ) : isLoading ? (
           <div className="grid place-items-center p-14">
-            <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="در حال بارگذاری" />
+            <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="در حال بار‌گذاری" />
           </div>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center gap-3 p-14 text-center">
@@ -465,11 +465,11 @@ export function CorrDraftsView() {
             </span>
             <p className="text-sm font-semibold text-foreground">پیش‌نویسی یافت نشد</p>
             <p className="text-xs text-muted-foreground">
-              با تغییر فیلترها دوباره جستجو کنید یا پیش‌نویس تازه‌ای بسازید.
+              با تغییر فیلتر‌ها دوباره جستجو کنید یا پیش‌نویس تازه‌ای بسازید.
             </p>
             <button
               type="button"
-              onClick={() => router.push('/admin/correspondence/new')}
+              onClick={() => router.push('/home/correspondence/new')}
               className="gradient-primary mt-1 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white"
             >
               <PenLine className="size-4" aria-hidden="true" />
@@ -494,7 +494,7 @@ export function CorrDraftsView() {
                 {items.map((letter) => (
                   <tr key={letter.id} className="transition hover:bg-secondary/30">
                     <td className="px-4 py-3">
-                      <span className="inline-flex items-center rounded-md border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 font-sans text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                      <span className="inline-flex items-center rounded-md border border-blue-400/25 bg-blue-500/10 px-2 py-1 font-sans text-[11px] font-semibold text-blue-600 dark:text-blue-300">
                         {letter.letterNumber ?? '—'}
                       </span>
                     </td>
@@ -552,13 +552,13 @@ export function CorrDraftsView() {
                       <div className="flex items-center justify-center gap-1">
                         <ActionIcon
                           label={`مشاهده ${letter.subject}`}
-                          onClick={() => router.push(`/admin/correspondence/${letter.id}`)}
+                          onClick={() => router.push(`/home/correspondence/${letter.id}`)}
                         >
                           <Eye className="size-4" aria-hidden="true" />
                         </ActionIcon>
                         <ActionIcon
                           label={`ویرایش ${letter.subject}`}
-                          onClick={() => router.push(`/admin/correspondence/new/${letter.id}`)}
+                          onClick={() => router.push(`/home/correspondence/new/${letter.id}`)}
                         >
                           <PenLine className="size-4" aria-hidden="true" />
                         </ActionIcon>
@@ -658,7 +658,7 @@ function KpiCard({
   value: number | undefined;
 }) {
   const tones = {
-    indigo: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300',
+    indigo: 'bg-blue-500/10 text-blue-600 dark:text-blue-300',
     rose: 'bg-rose-500/10 text-rose-600 dark:text-rose-300',
     emerald: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
   };

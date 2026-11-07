@@ -37,7 +37,7 @@ import {
 import { HrBadge, HrCard, HrEmployeeStatusBadge, HrField, HrNotice, HrPageHeading } from './hr-ui';
 
 /**
- * Phase 51-HR-2: the personnel file — `/admin/hr/employees/:id`.
+ * Phase 51-HR-2: the personnel file — `/home/hr/employees/:id`.
  *
  * THE FILE IS APPEND-ONLY BY DESIGN, AND THIS SCREEN MIRRORS THAT. Nothing here edits an
  * employment interval: a transfer or a promotion APPENDS a new interval and closes the
@@ -550,7 +550,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
     if (code !== employee.employeeCode) {
       if (!EMPLOYEE_CODE_PATTERN.test(code)) {
         setActionError(
-          'کد کارمندی باید با حرف یا رقم شروع شود و فقط شامل A-Z، 0-9 و . _ / - باشد.',
+          'کد کار‌مندی باید با حرف یا رقم شروع شود و فقط شامل A-Z، 0-9 و . _ / - باشد.',
         );
         return;
       }
@@ -622,7 +622,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
 
     try {
       await setHrEmployeeStatus(employee.id, status);
-      setNotice(status === 'ACTIVE' ? 'وضعیت کارمند فعال شد.' : 'وضعیت کارمند غیرفعال شد.');
+      setNotice(status === 'ACTIVE' ? 'وضعیت کارمند فعال شد.' : 'وضعیت کارمند غیر‌فعال شد.');
       reload();
     } catch (err: unknown) {
       setActionError(messageOf(err));
@@ -672,9 +672,9 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
   if (!isPermissionsLoading && !canRead) {
     return (
       <div data-testid="hr-employee-detail">
-        <CoreForbidden message="شما به پروندههای پرسنلی دسترسی ندارید." />
+        <CoreForbidden message="شما به پرونده‌های پرسنلی دسترسی ندارید." />
         <Link
-          href="/admin/hr/employees"
+          href="/home/hr/employees"
           data-testid="hr-detail-back"
           className="mt-4 inline-block text-sm text-primary hover:underline"
         >
@@ -687,7 +687,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
   if (isLoading) {
     return (
       <div data-testid="hr-employee-detail">
-        <CoreLoading label="در حال بارگذاری پرونده پرسنلی..." lines={6} />
+        <CoreLoading label="در حال بار‌گذاری پرونده پرسنلی..." lines={6} />
       </div>
     );
   }
@@ -697,7 +697,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
       <div data-testid="hr-employee-detail">
         <CoreError message={error.message} onRetry={reload} />
         <Link
-          href="/admin/hr/employees"
+          href="/home/hr/employees"
           data-testid="hr-detail-back"
           className="mt-4 inline-block text-sm text-primary hover:underline"
         >
@@ -739,7 +739,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
   return (
     <div data-testid="hr-employee-detail">
       <Link
-        href="/admin/hr/employees"
+        href="/home/hr/employees"
         data-testid="hr-detail-back"
         className="mb-4 inline-block text-sm text-primary hover:underline"
       >
@@ -748,7 +748,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
 
       <HrPageHeading
         title={hrDisplayName(employee.identity, employee.employeeCode)}
-        description={`پرونده پرسنلی — کد کارمندی ${employee.employeeCode}`}
+        description={`پرونده پرسنلی — کد کار‌مندی ${employee.employeeCode}`}
         actions={<HrEmployeeStatusBadge status={employee.status} />}
       />
 
@@ -779,7 +779,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
               onClick={() => applyStatus('INACTIVE')}
               className="bg-muted text-foreground hover:bg-muted/80 disabled:opacity-40"
             >
-              غیرفعال‌سازی
+              غیر‌فعال‌سازی
             </Button>
           ) : employee.status === 'INACTIVE' ? (
             <Button
@@ -841,7 +841,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
       <div className="mb-6 grid gap-4 lg:grid-cols-2">
         <HrCard title="اطلاعات پرسنلی" testId="hr-detail-summary">
           <dl className="grid gap-4 sm:grid-cols-2">
-            <HrField label="کد کارمندی">{employee.employeeCode}</HrField>
+            <HrField label="کد کار‌مندی">{employee.employeeCode}</HrField>
             <HrField label="حساب کاربری متصل">
               {/*
                 `userId` is an opaque identifier and the API exposes no id→profile lookup on
@@ -922,7 +922,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
               </HrField>
               <HrField label="آخرین مدرک تحصیلی">
                 {employee.profile.educationDegree
-                  ? { DIPLOMA: 'دیپلم', ASSOCIATE: 'کاردانی', BACHELOR: 'کارشناسی', MASTER: 'کارشناسی ارشد', DOCTORATE: 'دکتری', OTHER: 'سایر' }[
+                  ? { DIPLOMA: 'دیپلم', ASSOCIATE: 'کاردانی', BACHELOR: 'کار‌شناسی', MASTER: 'کار‌شناسی ارشد', DOCTORATE: 'دکتری', OTHER: 'سایر' }[
                       employee.profile.educationDegree
                     ]
                   : '—'}
@@ -963,7 +963,7 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
           <p className="mb-4 text-xs text-muted-foreground">
             {mode === 'rehire'
               ? 'یک بازه استخدامی جدید پس از بازه خاتمه‌یافته ثبت می‌شود.'
-              : 'بازه جاری بسته و بازه‌ای جدید از تاریخ انتخابی آغاز میشود. تاریخچه حذف نمی‌شود.'}
+              : 'بازه جاری بسته و بازه‌ای جدید از تاریخ انتخابی آغاز می‌شود. تاریخچه حذف نمی‌شود.'}
           </p>
 
           {/* A picker with no catalogue behind it would be a control that can only fail. */}
@@ -1126,13 +1126,13 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
       {mode === 'settings' && (
         <HrCard title="ویرایش اطلاعات کارمند" testId="hr-detail-settings-panel">
           <p className="mb-4 text-xs text-muted-foreground">
-            کد کارمندی، پیوند حساب کاربری و اطلاعات شخصی قابل ویرایش است. واحد، سمت و نوع همکاری بخشی از
+            کد کار‌مندی، پیوند حساب کاربری و اطلاعات شخصی قابل ویرایش است. واحد، سمت و نوع همکاری بخشی از
             تاریخچه‌اند و از طریق «انتقال / ارتقا» تغییر می‌کنند.
           </p>
 
           <form onSubmit={submitSettings} className="grid gap-4 sm:grid-cols-2">
             <Input
-              label="کد کارمندی"
+              label="کد کار‌مندی"
               name="employeeCode"
               data-testid="hr-settings-code"
               value={settingsForm.employeeCode}
@@ -1229,8 +1229,8 @@ export function HrEmployeeDetailView({ employeeId }: { employeeId: string }) {
                 { value: '', label: 'بدون مقدار' },
                 { value: 'DIPLOMA', label: 'دیپلم' },
                 { value: 'ASSOCIATE', label: 'کاردانی' },
-                { value: 'BACHELOR', label: 'کارشناسی' },
-                { value: 'MASTER', label: 'کارشناسی ارشد' },
+                { value: 'BACHELOR', label: 'کار‌شناسی' },
+                { value: 'MASTER', label: 'کار‌شناسی ارشد' },
                 { value: 'DOCTORATE', label: 'دکتری' },
                 { value: 'OTHER', label: 'سایر' },
               ]}

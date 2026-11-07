@@ -536,7 +536,7 @@ function MissionApprovalDefinitionRow({
                     className="text-xs text-muted-foreground"
                     data-testid={`hr-mission-definition-step-role-${step.id}`}
                   >
-                    نقش (غیراجرایی): {step.approverRole}
+                    نقش (غیر‌اجرایی): {step.approverRole}
                   </span>
                 )}
                 {!step.required && (
@@ -746,7 +746,7 @@ export function MissionApprovalDefinitionPanel({ canWrite }: { canWrite: boolean
   if (!canWrite) {
     return (
       <HrCard testId="hr-mission-approval-definitions-forbidden">
-        <CoreEmpty message="برای پیکربندی تعریف‌های گردش تأیید ماموریت به مجوز hr.mission.policy نیاز دارید." />
+        <CoreEmpty message="برای پیکر‌بندی تعریف‌های گردش تأیید ماموریت به مجوز hr.mission.policy نیاز دارید." />
       </HrCard>
     );
   }

@@ -246,10 +246,10 @@ const INSTANCE_STATUS_LABELS: Record<HrLeaveApprovalInstanceStatus, string> = {
 const STEP_STATUS_LABELS: Record<HrLeaveApprovalStepStatus, string> = {
   PENDING: 'در انتظار',
   ACTIVE: 'در نوبت تصمیم',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
   SKIPPED: 'عبورکرده',
-  CANCELLED: 'لغوشده',
+  CANCELLED: 'لغو‌شده',
 };
 
 /** Total map from resolution reason to the Persian phrase naming WHY this approver was chosen. */
@@ -265,7 +265,7 @@ const RESOLUTION_REASON_LABELS: Record<HrLeaveApprovalResolutionReason, string> 
  * the reader, because `decidableByActor: false` also covers a plain permission gap.
  */
 const UNDECIDABLE_REASON_LABELS: Record<'NOT_RESOLVED' | 'AWAITING_OTHER', string> = {
-  NOT_RESOLVED: 'برای این مرحله تصمیمگیرندهای تعیین نشده است.',
+  NOT_RESOLVED: 'برای این مرحله تصمیم‌گیرندهای تعیین نشده است.',
   AWAITING_OTHER: 'این مرحله در نوبت تصمیم کاربر دیگری است.',
 };
 

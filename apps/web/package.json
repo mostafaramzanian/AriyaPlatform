@@ -5,12 +5,16 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "validate:public-env": "node scripts/validate-public-env.mjs",
+    "prebuild": "node scripts/validate-public-env.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "jest",
     "test:watch": "jest --watch",
+    "qa:responsive": "node qa-responsive-sweep.mjs",
+    "qa:probe": "node qa-drawer-probe.mjs",
     "type-check": "tsc --noEmit",
     "format": "prettier --write \"**/*.{ts,tsx,json,css}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,json,css}\""

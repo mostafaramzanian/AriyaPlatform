@@ -34,6 +34,12 @@ export interface PrintLetterViewProps {
   signerName: string | null;
   /** Tenant/organization display label from real context; null renders nothing fake. */
   organizationName: string | null;
+  /**
+   * Short-lived URL of the signature ACTUALLY attached to this letter, resolved through the
+   * letter-scoped endpoint (never a guessed id). `null` renders the honest unsigned block —
+   * no fake mark, no stock glyph.
+   */
+  signatureUrl?: string | null;
 }
 
 export function PrintLetterView(props: PrintLetterViewProps) {
@@ -63,7 +69,11 @@ export function PrintLetterView(props: PrintLetterViewProps) {
   const ccRows = props.recipients.filter((row) => row.kind === 'CC');
 
   return (
-    <div dir="rtl" className="corr-print-overlay fixed inset-0 z-[100] overflow-auto bg-neutral-200/95" {...backdropProps}>
+    <div
+      dir="rtl"
+      className="corr-print-overlay fixed inset-0 z-[100] overflow-auto bg-neutral-200/95"
+      {...backdropProps}
+    >
       <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-neutral-300 bg-white/95 px-6 py-3 shadow-sm">
         <button
           type="button"
@@ -97,6 +107,7 @@ export function PrintLetterView(props: PrintLetterViewProps) {
           ccRows={ccRows}
           signerName={props.signerName}
           organizationName={props.organizationName}
+          signatureUrl={props.signatureUrl ?? null}
           isConfidential={isConfidential}
         />
       </div>
@@ -130,6 +141,7 @@ function PrintSheet({
   ccRows,
   signerName,
   organizationName,
+  signatureUrl,
   isConfidential,
 }: {
   letter: CorrLetter;
@@ -138,12 +150,19 @@ function PrintSheet({
   ccRows: CorrRecipient[];
   signerName: string | null;
   organizationName: string | null;
+  signatureUrl: string | null;
   isConfidential: boolean;
 }) {
   return (
-    <article className="corr-print-sheet relative flex flex-col bg-white text-neutral-900 shadow-2xl" lang="fa">
+    <article
+      className="corr-print-sheet relative flex flex-col bg-white text-neutral-900 shadow-2xl"
+      lang="fa"
+    >
       {isConfidential && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 grid place-items-center"
+        >
           <span className="rotate-[-30deg] text-[110px] font-extrabold tracking-widest text-rose-600/5">
             {CLASSIFICATION_LABELS[letter.classification]}
           </span>
@@ -151,13 +170,17 @@ function PrintSheet({
       )}
 
       <header className="corr-header-block border-b-2 border-neutral-900 pb-3 text-center">
-        {organizationName && <p className="text-sm font-bold text-neutral-900">{organizationName}</p>}
+        {organizationName && (
+          <p className="text-sm font-bold text-neutral-900">{organizationName}</p>
+        )}
         <div className="mt-2 flex items-center justify-center gap-3 text-[10.5px] text-neutral-600">
           <span>
             شماره: <strong className="font-sans tabular-nums">{letter.letterNumber ?? '—'}</strong>
           </span>
           <span aria-hidden="true">|</span>
-          <span>تاریخ: {formatCorrDate(letter.letterDate ?? letter.sentAt ?? letter.createdAt)}</span>
+          <span>
+            تاریخ: {formatCorrDate(letter.letterDate ?? letter.sentAt ?? letter.createdAt)}
+          </span>
           <span aria-hidden="true">|</span>
           <span className="inline-flex items-center gap-1">
             {isConfidential ? (
@@ -212,7 +235,20 @@ function PrintSheet({
             {letter.sender.jobTitle && (
               <div className="text-[10px] text-neutral-600">{letter.sender.jobTitle}</div>
             )}
-            <div className="mt-8 border-t border-neutral-400 px-5 pt-1 text-[9px] text-neutral-500">
+            {signatureUrl && (
+              /* The REAL stored signature, above the line — fixed height so a tall asset can
+                 never push the name or overlap the body. unoptimized: a signed URL, not an asset. */
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={signatureUrl}
+                alt="امضای درج‌شده در نامه"
+                data-testid="corr-print-signature-img"
+                className="mx-auto -mb-1 mt-1 h-14 max-w-[44mm] object-contain"
+              />
+            )}
+            <div
+              className={`border-t border-neutral-400 px-5 pt-1 text-[9px] text-neutral-500 ${signatureUrl ? 'mt-1' : 'mt-8'}`}
+            >
               مهر و امضاء
             </div>
           </div>

@@ -180,7 +180,7 @@ export function CommerceCommercialSection({
         groupId,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
       });
-      setMessage('واگذاری ردیف ثبت شد و وضعیت از سرور بازخوانی شد.');
+      setMessage('واگذاری ردیف ثبت شد و وضعیت از سرور باز‌خوانی شد.');
       setAssigning(null);
       setGroupId('');
       setReason('');
@@ -363,7 +363,7 @@ export function CommerceCommercialSection({
                       </select>
                       {groupsState.status === 'loading' && (
                         <p className="mt-1 text-xs text-muted-foreground">
-                          در حال بارگذاری گروه‌ها…
+                          در حال بار‌گذاری گروه‌ها…
                         </p>
                       )}
                     </div>
@@ -431,7 +431,7 @@ export function CommerceCommercialSection({
 
       <div className="mt-6">
         <CommerceSectionHeading
-          title="تأییدهای بازرگانی"
+          title="تأیید‌های بازرگانی"
           description="وضعیت ثبت‌شدهٔ هر تأیید؛ تصمیم‌گیری در بخشی جداگانه انجام می‌شود."
         />
         {approvalsState.status === 'loading' ? (

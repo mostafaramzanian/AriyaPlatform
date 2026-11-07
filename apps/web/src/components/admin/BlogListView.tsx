@@ -2,51 +2,56 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import {
+  BookOpen,
+  CheckCircle2,
+  Clock3,
+  Eye,
+  FileText,
+  Plus,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
-import { Alert } from '@/components/ui/alert';
 import { CoreForbidden } from '@/components/core/CoreStates';
 import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useReloadToken } from '@/hooks/use-reload-token';
 import {
   AdminBlogListItem,
+  AdminBlogStats,
   BLOG_STATUSES,
   BLOG_STATUS_LABELS,
-  BlogStatus,
+  BlogCategory,
+  BlogStatusFilter,
   CmsApiError,
   archivePost,
   canArchive,
   deletePost,
   formatAdminDate,
+  getAdminBlogStats,
   listAdminPosts,
+  listBlogCategories,
   listTrashedPosts,
   restorePost,
 } from '@/lib/cms-api';
+import { cn } from '@/lib/utils';
 
 /**
- * GET /blog/admin requires an explicit `status` (the backend rejects anything
- * outside the enum and exposes no "ALL" value), so a valid status must always
- * be selected. DRAFT is the default because BlogService.createPost() always
- * creates posts as DRAFT — this is the status an editor lands on after
- * creating content.
+ * GET /blog/admin accepts an explicit status or ALL, while trash is a separate
+ * endpoint because archived/deleted rows carry deletedAt. PUBLISHED is the
+ * default: it matches the management surface in the Stitch reference and shows
+ * the visible content inventory before workflow-specific queues.
  */
-const DEFAULT_STATUS: BlogStatus = 'DRAFT';
-
-/**
- * Phase 34H: an extra pseudo-status for the same filter control, backed by
- * GET /blog/admin/trash instead of GET /blog/admin?status=.
- *
- * It is not a real BlogStatus. Archive stamps `deletedAt` alongside
- * `status = ARCHIVED` and delete stamps `deletedAt` alone, so those rows leave
- * every `status`-based list (all of which filter `deletedAt: null`) —
- * `status=ARCHIVED` is therefore always empty in practice. This view is the
- * only place a removed post can be found and restored after a page reload.
- */
+const DEFAULT_STATUS: BlogStatusFilter = 'PUBLISHED';
 const TRASH_VIEW = 'TRASH' as const;
-
-type ListView = BlogStatus | typeof TRASH_VIEW;
+type ListView = BlogStatusFilter | typeof TRASH_VIEW;
+type RowAction = 'archive' | 'delete' | 'restore';
 
 const statusOptions = [
+  { value: 'ALL', label: 'همه وضعیت‌ها' },
   ...BLOG_STATUSES.map((value) => ({
     value: value as string,
     label: BLOG_STATUS_LABELS[value] ?? value,
@@ -54,96 +59,247 @@ const statusOptions = [
   { value: TRASH_VIEW, label: 'بایگانی/حذف‌شده (قابل بازگردانی)' },
 ];
 
-/**
- * Only the payload-free workflow actions are exposed inline. Publish and
- * schedule stay on the edit page because publishPost() needs an SEO title and
- * schedulePost() needs a future `scheduledAt`, neither of which is present in
- * the admin list projection.
- *
- * `restore` is only offered in the trash view, since POST /blog/:id/restore
- * rejects a post that is not soft-deleted with 400.
- */
-type RowAction = 'archive' | 'delete' | 'restore';
+const STATUS_STYLES: Record<string, string> = {
+  PUBLISHED: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  DRAFT: 'border-muted-foreground/20 bg-muted text-muted-foreground',
+  REVIEW: 'border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  SCHEDULED: 'border-sky-500/25 bg-sky-500/10 text-sky-600 dark:text-sky-400',
+  ARCHIVED: 'border-slate-500/25 bg-slate-500/10 text-slate-600 dark:text-slate-400',
+};
+
+function StatusBadge({ status }: { status: string }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold',
+        STATUS_STYLES[status] ?? STATUS_STYLES.DRAFT
+      )}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+      {BLOG_STATUS_LABELS[status as keyof typeof BLOG_STATUS_LABELS] ?? status}
+    </span>
+  );
+}
+
+function MetricCard({
+  title,
+  value,
+  caption,
+  icon: Icon,
+  tone,
+}: {
+  title: string;
+  value: string;
+  caption: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: 'emerald' | 'amber' | 'sky' | 'violet';
+}) {
+  const tones = {
+    emerald: 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    amber: 'border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    sky: 'border-sky-500/20 bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    violet: 'border-violet-500/20 bg-violet-500/10 text-violet-600 dark:text-violet-400',
+  };
+  return (
+    <section className="card-panel rounded-2xl p-4 shadow-sm transition-colors hover:border-primary/25">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium text-muted-foreground">{title}</p>
+          <p className="mt-3 text-2xl font-extrabold tracking-tight text-foreground">{value}</p>
+          <p className="mt-2 text-[11px] font-medium text-muted-foreground">{caption}</p>
+        </div>
+        <span
+          className={cn(
+            'grid h-10 w-10 shrink-0 place-items-center rounded-xl border',
+            tones[tone]
+          )}
+        >
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function RowActions({
+  post,
+  isTrashView,
+  pending,
+  onArchive,
+  onDelete,
+  onRestore,
+}: {
+  post: AdminBlogListItem;
+  isTrashView: boolean;
+  pending: { id: string; action: RowAction } | null;
+  onArchive: (post: AdminBlogListItem) => void;
+  onDelete: (post: AdminBlogListItem) => void;
+  onRestore: (post: AdminBlogListItem) => void;
+}) {
+  const busy = pending !== null;
+  if (isTrashView) {
+    return (
+      <button
+        type="button"
+        onClick={() => onRestore(post)}
+        disabled={busy}
+        className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:text-emerald-400"
+      >
+        {pending?.id === post.id && pending.action === 'restore'
+          ? 'در حال بازگردانی...'
+          : 'بازگردانی'}
+      </button>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-1">
+      <Link
+        href={`/home/blog/${post.id}/edit`}
+        className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        ویرایش
+      </Link>
+      {post.status === 'PUBLISHED' && post.slug && (
+        <Link
+          href={`/blog/${post.slug}`}
+          target="_blank"
+          className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          مشاهده
+        </Link>
+      )}
+      {canArchive(post.status) && (
+        <button
+          type="button"
+          onClick={() => onArchive(post)}
+          disabled={busy}
+          className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-600 transition hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:text-amber-400"
+        >
+          {pending?.id === post.id && pending.action === 'archive'
+            ? 'در حال بایگانی...'
+            : 'بایگانی'}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => onDelete(post)}
+        disabled={busy}
+        className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-destructive transition hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+      >
+        {pending?.id === post.id && pending.action === 'delete' ? 'در حال حذف...' : 'حذف'}
+      </button>
+    </div>
+  );
+}
 
 export function BlogListView() {
   const [view, setView] = React.useState<ListView>(DEFAULT_STATUS);
+  const [query, setQuery] = React.useState('');
+  const [categoryId, setCategoryId] = React.useState('');
+  const [categories, setCategories] = React.useState<BlogCategory[]>([]);
   const [items, setItems] = React.useState<AdminBlogListItem[]>([]);
+  const [stats, setStats] = React.useState<AdminBlogStats | null>(null);
   const [hasMore, setHasMore] = React.useState(false);
-  // Cursor stack: index i holds the cursor used to fetch page i (undefined = first page).
   const [cursors, setCursors] = React.useState<Array<string | undefined>>([undefined]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<CmsApiError | null>(null);
-  // Re-arms loading/cleared in the retry/row-action handler (same commit as
-  // the token bump); filter and pagination handlers re-arm directly below, so
-  // the fetch effect needs no in-effect setter resets. First mount is covered
-  // by the initial `isLoading: true`.
   const { token: reloadToken, reload } = useReloadToken(setIsLoading, setError);
-  // Shared-data invalidation: a `cms.changed` frame bumps this channel; the
-  // list re-runs its authorized read.
   const sharedVersion = useRealtimeVersion('shared');
   const [pending, setPending] = React.useState<{ id: string; action: RowAction } | null>(null);
   const [actionError, setActionError] = React.useState<CmsApiError | null>(null);
   const [actionNotice, setActionNotice] = React.useState<string | null>(null);
-
   const currentCursor = cursors[cursors.length - 1];
   const isTrashView = view === TRASH_VIEW;
+  const isCompact = useMediaQuery('(max-width: 767px)');
 
   React.useEffect(() => {
     let cancelled = false;
+    const filters: { cursor?: string; q?: string; categoryId?: string } = {
+      cursor: currentCursor,
+    };
+    if (query) filters.q = query;
+    if (categoryId) filters.categoryId = categoryId;
+    const list = isTrashView
+      ? listTrashedPosts(filters)
+      : listAdminPosts({ ...filters, status: view as BlogStatusFilter });
+    const stats = isTrashView ? Promise.resolve(null) : getAdminBlogStats().catch(() => null);
 
-    // The trash view uses a different endpoint (GET /blog/admin/trash), because
-    // GET /blog/admin?status= can only ever return rows with `deletedAt: null`.
-    const load =
-      view === TRASH_VIEW
-        ? listTrashedPosts({ cursor: currentCursor })
-        : listAdminPosts({ status: view, cursor: currentCursor });
-
-    load
-      .then((result) => {
+    Promise.all([list, stats])
+      .then(([result, statsResult]) => {
         if (cancelled) return;
         setItems(result.items);
         setHasMore(result.hasMore);
+        setStats(statsResult);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
         setItems([]);
         setHasMore(false);
+        setStats(null);
         setError(
           err instanceof CmsApiError
             ? err
-            : new CmsApiError(0, 'UNKNOWN', 'بارگذاری فهرست مطالب ناموفق بود.'),
+            : new CmsApiError(0, 'UNKNOWN', 'بار‌گذاری فهرست مطالب ناموفق بود.')
         );
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
       });
-
     return () => {
       cancelled = true;
     };
-  }, [view, currentCursor, reloadToken, sharedVersion]);
+  }, [view, query, categoryId, currentCursor, reloadToken, sharedVersion, isTrashView]);
 
-  function handleStatusChange(next: string) {
-    setView(next as ListView);
+  React.useEffect(() => {
+    let cancelled = false;
+    listBlogCategories()
+      .then((result) => {
+        if (!cancelled) setCategories(result);
+      })
+      .catch(() => {
+        // The list itself remains usable when the optional category facet fails.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function resetList() {
     setCursors([undefined]);
     setActionError(null);
     setActionNotice(null);
-    // Same-commit re-arm that the removed in-effect setters used to provide.
     setIsLoading(true);
     setError(null);
   }
 
-  /**
-   * Archive/delete both soft-delete the row, so it leaves every admin status
-   * list and appears in the trash view; restore does the reverse. The list is
-   * re-fetched afterwards rather than mutated in place, which also keeps
-   * `hasMore` and the cursor page honest.
-   */
+  function handleStatusChange(next: string) {
+    if (next === view) return;
+    setView(next as ListView);
+    resetList();
+  }
+
+  function handleSearchChange(value: string) {
+    setQuery(value);
+    resetList();
+  }
+
+  function handleCategoryChange(value: string) {
+    setCategoryId(value);
+    resetList();
+  }
+
+  function resetFilters() {
+    setQuery('');
+    setCategoryId('');
+    setView(DEFAULT_STATUS);
+    resetList();
+  }
+
   async function runRowAction(
     post: AdminBlogListItem,
     action: RowAction,
     call: () => Promise<unknown>,
-    notice: string,
+    notice: string
   ) {
     setActionError(null);
     setActionNotice(null);
@@ -156,7 +312,7 @@ export function BlogListView() {
       setActionError(
         err instanceof CmsApiError
           ? err
-          : new CmsApiError(0, 'UNKNOWN', 'انجام این عملیات ناموفق بود.'),
+          : new CmsApiError(0, 'UNKNOWN', 'انجام این عملیات ناموفق بود.')
       );
     } finally {
       setPending(null);
@@ -173,12 +329,6 @@ export function BlogListView() {
     void runRowAction(post, 'delete', () => deletePost(post.id), 'مطلب حذف شد.');
   }
 
-  /**
-   * POST /blog/:id/restore only clears `deletedAt`; it never changes `status`.
-   * The row therefore returns to whatever status it had (ARCHIVED after an
-   * archive, the original status after a delete) and leaves this view, so the
-   * list is re-fetched instead of being patched locally.
-   */
   function handleRestore(post: AdminBlogListItem) {
     if (!window.confirm(`«${post.title}» بازگردانی شود؟`)) return;
     void runRowAction(post, 'restore', () => restorePost(post.id), 'مطلب بازگردانی شد.');
@@ -198,168 +348,360 @@ export function BlogListView() {
     setError(null);
   }
 
-  // A server-side 403 on the list read replaces the WHOLE surface (no access → no partial UI).
-  if (error !== null && error.status === 403) {
-    return <CoreForbidden message={error.message} />;
-  }
+  if (error !== null && error.status === 403) return <CoreForbidden message={error.message} />;
+
+  const publishedPercent =
+    stats && stats.total > 0 ? Math.round((stats.published / stats.total) * 100) : 0;
+  const categoryOptions = [
+    { value: '', label: 'همه دسته‌ها' },
+    ...categories.map((category) => ({ value: category.id, label: category.name })),
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-col gap-4 border-b border-border pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">مدیریت وبلاگ</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isTrashView
-              ? 'مطالب بایگانی‌شده و حذف‌شده — قابل بازگردانی'
-              : 'فهرست مطالب بر اساس وضعیت انتخاب‌شده'}
+          <nav aria-label="مسیر صفحه" className="mb-2 flex items-center gap-2 text-xs text-primary">
+            <span>سامانه محتوا</span>
+            <span aria-hidden="true">/</span>
+            <span className="text-muted-foreground">فهرست و انتشارات</span>
+          </nav>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+              مدیریت وبلاگ
+            </h1>
+            {stats && (
+              <span className="rounded-full border border-border bg-muted/50 px-3 py-1 text-xs font-medium text-muted-foreground">
+                کل مطالب: {stats.total.toLocaleString('fa-IR')} مورد
+              </span>
+            )}
+          </div>
+          <p className="mt-2 text-sm leading-7 text-muted-foreground">
+            نظارت، بازبینی کیفیت و مدیریت وضعیت انتشار مطالب پلتفرم
           </p>
         </div>
-        <Link href="/admin/blog/new" className="btn-primary">
+        <Link
+          href="/home/blog/new"
+          className="btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold shadow-sm transition active:scale-[0.98]"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
           مطلب جدید
         </Link>
-      </div>
+      </header>
 
-      <div className="max-w-xs">
-        <Select
-          label="وضعیت"
-          name="status"
-          id="status"
-          value={view}
-          options={statusOptions}
-          onChange={(event) => handleStatusChange(event.target.value)}
-          disabled={isLoading}
-        />
-      </div>
+      {!isTrashView && (
+        <section
+          aria-label="شاخص‌های مدیریت وبلاگ"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        >
+          <MetricCard
+            title="مطالب منتشرشده"
+            value={stats ? stats.published.toLocaleString('fa-IR') : '—'}
+            caption={`${publishedPercent.toLocaleString('fa-IR')}٪ از کل مطالب`}
+            icon={CheckCircle2}
+            tone="emerald"
+          />
+          <MetricCard
+            title="پیش‌نویس و در دست بررسی"
+            value={stats ? stats.inProgress.toLocaleString('fa-IR') : '—'}
+            caption="نیاز به پیگیری نویسندگی یا تأیید"
+            icon={Clock3}
+            tone="amber"
+          />
+          <MetricCard
+            title="مجموع بازدید"
+            value={stats ? stats.totalViews.toLocaleString('fa-IR') : '—'}
+            caption="از شمارندهٔ واقعی بازدید مطالب"
+            icon={Eye}
+            tone="sky"
+          />
+          <MetricCard
+            title="میانگین زمان مطالعه"
+            value={
+              stats
+                ? stats.averageReadingTimeMin.toLocaleString('fa-IR', { maximumFractionDigits: 1 })
+                : '—'
+            }
+            caption="دقیقه برای هر مطلب"
+            icon={BookOpen}
+            tone="violet"
+          />
+        </section>
+      )}
+
+      <section aria-label="فیلترهای فهرست وبلاگ" className="card-panel rounded-2xl p-4 shadow-sm">
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_190px_190px_auto] lg:items-end">
+          <label className="block">
+            <span className="mb-1.5 block text-[11px] font-semibold text-muted-foreground">
+              جستجو در عنوان، نامک یا خلاصه
+            </span>
+            <span className="relative block">
+              <Search
+                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => handleSearchChange(event.target.value)}
+                disabled={isLoading}
+                placeholder="جستجو در عنوان، شناسه یا نامک (slug)..."
+                aria-label="جستجو در مطالب وبلاگ"
+                className="w-full rounded-xl border border-border bg-background py-2.5 pe-4 ps-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+              />
+            </span>
+          </label>
+          <Select
+            label="وضعیت"
+            name="status"
+            id="status"
+            value={view}
+            options={statusOptions}
+            onChange={(event) => handleStatusChange(event.target.value)}
+            disabled={isLoading}
+          />
+          <Select
+            label="دسته‌بندی"
+            name="category"
+            id="category"
+            value={categoryId}
+            options={categoryOptions}
+            onChange={(event) => handleCategoryChange(event.target.value)}
+            disabled={isLoading || isTrashView}
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={reload}
+              disabled={isLoading}
+              aria-label="تازه‌سازی فهرست"
+              title="تازه‌سازی فهرست"
+              className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-muted/40 text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <RefreshCw
+                className={cn('h-4 w-4', isLoading && 'animate-spin')}
+                aria-hidden="true"
+              />
+            </button>
+            <button
+              type="button"
+              onClick={resetFilters}
+              disabled={isLoading}
+              className="rounded-xl border border-border bg-muted/40 px-3 py-2.5 text-xs font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              حذف فیلترها
+            </button>
+          </div>
+        </div>
+      </section>
 
       {error && <Alert type="error" message={error.message} />}
-
       {actionNotice && <Alert type="success" message={actionNotice} />}
-
       {actionError && (
         <Alert
           type={actionError.status === 403 ? 'warning' : 'error'}
           message={
-            actionError.status === 404 ? 'این مطلب یافت نشد یا پیش‌تر حذف شده است.' : actionError.message
+            actionError.status === 404
+              ? 'این مطلب یافت نشد یا پیش‌تر حذف شده است.'
+              : actionError.message
           }
         />
       )}
 
       {isLoading && (
-        <div className="card-panel p-8 text-center" role="status" aria-live="polite">
-          <p className="text-sm text-muted-foreground">در حال بارگذاری مطالب...</p>
+        <div className="card-panel rounded-2xl p-10 text-center" role="status" aria-live="polite">
+          <p className="text-sm text-muted-foreground">در حال بار‌گذاری مطالب...</p>
         </div>
       )}
 
       {!isLoading && !error && items.length === 0 && (
-        <div className="card-panel p-8 text-center">
-          <p className="text-sm text-muted-foreground">
+        <div className="card-panel rounded-2xl p-10 text-center">
+          <FileText className="mx-auto h-10 w-10 text-muted-foreground/50" aria-hidden="true" />
+          <h2 className="mt-4 text-sm font-bold text-foreground">مطلبی یافت نشد</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
             {isTrashView
               ? 'مطلب بایگانی‌شده یا حذف‌شده‌ای وجود ندارد.'
-              : `مطلبی با وضعیت «${BLOG_STATUS_LABELS[view] ?? view}» یافت نشد.`}
+              : 'با فیلترهای فعلی مطلبی وجود ندارد. جستجو یا فیلترها را تغییر دهید.'}
           </p>
         </div>
       )}
 
       {!isLoading && !error && items.length > 0 && (
-        <div className="card-panel overflow-x-auto p-0">
-          <table className="w-full text-right text-sm">
-            <caption className="sr-only">فهرست مطالب وبلاگ</caption>
-            <thead className="border-b border-border/70 text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th scope="col" className="px-4 py-3 font-medium">عنوان</th>
-                <th scope="col" className="px-4 py-3 font-medium">نامک</th>
-                <th scope="col" className="px-4 py-3 font-medium">وضعیت</th>
-                <th scope="col" className="px-4 py-3 font-medium">تاریخ انتشار</th>
-                <th scope="col" className="px-4 py-3 font-medium">مدت مطالعه</th>
-                <th scope="col" className="px-4 py-3 font-medium">عملیات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((post) => (
-                <tr key={post.id} className="border-b border-border/50 last:border-0">
-                  <td className="px-4 py-3 font-medium text-foreground">{post.title}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{post.slug}</td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {BLOG_STATUS_LABELS[post.status] ?? post.status}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {formatAdminDate(post.publishedAt)}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">{post.readingTimeMin} دقیقه</td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-3">
-                      {/*
-                        In the trash view the row is soft-deleted, so
-                        GET /blog/admin/:id returns 404 and the edit page cannot
-                        load it; archive/delete are rejected as well
-                        ("Cannot archive deleted post" / "Post already
-                        deleted"). Restore is the only action the backend
-                        accepts, so it is the only one offered.
-                      */}
-                      {isTrashView ? (
-                        <button
-                          type="button"
-                          onClick={() => handleRestore(post)}
-                          disabled={pending !== null}
-                          className="text-primary hover:underline disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          {pending?.id === post.id && pending.action === 'restore'
-                            ? 'در حال بازگردانی...'
-                            : 'بازگردانی'}
-                        </button>
-                      ) : (
-                        <>
-                          <Link
-                            href={`/admin/blog/${post.id}/edit`}
-                            className="text-primary hover:underline"
-                          >
-                            ویرایش
-                          </Link>
-
-                          {canArchive(post.status) && (
-                            <button
-                              type="button"
-                              onClick={() => handleArchive(post)}
-                              disabled={pending !== null}
-                              className="text-warning hover:underline disabled:pointer-events-none disabled:opacity-50"
+        <section
+          aria-label="فهرست مطالب وبلاگ"
+          className="card-panel overflow-hidden rounded-2xl p-0 shadow-sm"
+        >
+          {!isCompact ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] text-right text-sm">
+                <caption className="sr-only">فهرست مطالب وبلاگ</caption>
+                <thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-4 py-3.5 font-semibold">
+                      عنوان مطلب
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 font-semibold">
+                      نامک
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 font-semibold">
+                      وضعیت
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 font-semibold">
+                      تاریخ انتشار
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 text-center font-semibold">
+                      مدت مطالعه
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 text-center font-semibold">
+                      آمار بازدید
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 text-center font-semibold">
+                      عملیات
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {items.map((post, index) => (
+                    <tr key={post.id} className="transition-colors hover:bg-muted/30">
+                      <td className="px-4 py-4">
+                        <div className="flex items-center gap-3">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-xs font-black text-primary">
+                            {(index + 1).toLocaleString('fa-IR', { minimumIntegerDigits: 2 })}
+                          </span>
+                          <div className="min-w-0">
+                            <Link
+                              href={`/home/blog/${post.id}/edit`}
+                              className="block truncate font-bold text-foreground transition hover:text-primary"
                             >
-                              {pending?.id === post.id && pending.action === 'archive'
-                                ? 'در حال بایگانی...'
-                                : 'بایگانی'}
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(post)}
-                            disabled={pending !== null}
-                            className="text-destructive hover:underline disabled:pointer-events-none disabled:opacity-50"
-                          >
-                            {pending?.id === post.id && pending.action === 'delete'
-                              ? 'در حال حذف...'
-                              : 'حذف'}
-                          </button>
-                        </>
-                      )}
+                              {post.title}
+                            </Link>
+                            <p className="mt-1 max-w-md truncate text-[11px] text-muted-foreground">
+                              {post.excerpt || `نویسنده: ${post.authorId ?? 'نامشخص'}`}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-4">
+                        <code
+                          className="inline-block max-w-[220px] truncate rounded-md border border-border bg-muted/50 px-2 py-1 text-left font-mono text-[11px] text-muted-foreground"
+                          dir="ltr"
+                        >
+                          {post.slug || '—'}
+                        </code>
+                      </td>
+                      <td className="px-4 py-4">
+                        <StatusBadge status={post.status} />
+                      </td>
+                      <td className="px-4 py-4 text-muted-foreground">
+                        {formatAdminDate(post.publishedAt)}
+                      </td>
+                      <td className="px-4 py-4 text-center">
+                        <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+                          {post.readingTimeMin.toLocaleString('fa-IR')} دقیقه
+                        </span>
+                      </td>
+                      <td className="px-4 py-4 text-center font-semibold text-foreground">
+                        {(post.viewCount ?? 0).toLocaleString('fa-IR')}
+                      </td>
+                      <td className="px-4 py-4">
+                        <RowActions
+                          post={post}
+                          isTrashView={isTrashView}
+                          pending={pending}
+                          onArchive={handleArchive}
+                          onDelete={handleDelete}
+                          onRestore={handleRestore}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="divide-y divide-border">
+              {items.map((post, index) => (
+                <article key={post.id} className="space-y-4 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-xs font-black text-primary">
+                        {(index + 1).toLocaleString('fa-IR', { minimumIntegerDigits: 2 })}
+                      </span>
+                      <div className="min-w-0">
+                        <Link
+                          href={`/home/blog/${post.id}/edit`}
+                          className="font-bold text-foreground"
+                        >
+                          {post.title}
+                        </Link>
+                        <p className="mt-1 text-xs leading-6 text-muted-foreground">
+                          {post.excerpt || 'بدون خلاصه'}
+                        </p>
+                      </div>
                     </div>
-                  </td>
-                </tr>
+                    <StatusBadge status={post.status} />
+                  </div>
+                  <dl className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                    <div className="rounded-xl bg-muted/40 p-2">
+                      <dt>نامک</dt>
+                      <dd className="mt-1 truncate font-mono text-foreground" dir="ltr">
+                        {post.slug || '—'}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl bg-muted/40 p-2">
+                      <dt>انتشار</dt>
+                      <dd className="mt-1 text-foreground">{formatAdminDate(post.publishedAt)}</dd>
+                    </div>
+                    <div className="rounded-xl bg-muted/40 p-2">
+                      <dt>مدت مطالعه</dt>
+                      <dd className="mt-1 text-foreground">
+                        {post.readingTimeMin.toLocaleString('fa-IR')} دقیقه
+                      </dd>
+                    </div>
+                    <div className="rounded-xl bg-muted/40 p-2">
+                      <dt>بازدید</dt>
+                      <dd className="mt-1 text-foreground">
+                        {(post.viewCount ?? 0).toLocaleString('fa-IR')}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="flex justify-end">
+                    <RowActions
+                      post={post}
+                      isTrashView={isTrashView}
+                      pending={pending}
+                      onArchive={handleArchive}
+                      onDelete={handleDelete}
+                      onRestore={handleRestore}
+                    />
+                  </div>
+                </article>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </div>
+          )}
 
-      {!error && (cursors.length > 1 || hasMore) && (
-        <div className="flex items-center justify-between gap-3">
-          <Button type="button" onClick={goPrevious} disabled={cursors.length === 1 || isLoading}>
-            صفحه قبل
-          </Button>
-          <span className="text-xs text-muted-foreground">صفحه {cursors.length}</span>
-          <Button type="button" onClick={goNext} disabled={!hasMore || isLoading}>
-            صفحه بعد
-          </Button>
-        </div>
+          <footer className="flex flex-col gap-3 border-t border-border bg-muted/20 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <p>
+              نمایش{' '}
+              <strong className="text-foreground">{items.length.toLocaleString('fa-IR')}</strong>{' '}
+              مطلب در صفحه {cursors.length.toLocaleString('fa-IR')}
+            </p>
+            {!error && (cursors.length > 1 || hasMore) && (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={goPrevious}
+                  disabled={cursors.length === 1 || isLoading}
+                >
+                  صفحه قبل
+                </Button>
+                <Button type="button" onClick={goNext} disabled={!hasMore || isLoading}>
+                  صفحه بعد
+                </Button>
+              </div>
+            )}
+          </footer>
+        </section>
       )}
     </div>
   );

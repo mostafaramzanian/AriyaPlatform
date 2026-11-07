@@ -6,13 +6,15 @@ import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/blog/post-1/edit',
+  usePathname: () => '/home/blog/post-1/edit',
 }));
 
 jest.mock('@/lib/cms-api', () => ({
   ...jest.requireActual('@/lib/cms-api'),
   getAdminPost: jest.fn(),
   updatePost: jest.fn(),
+  listBlogCategories: jest.fn().mockResolvedValue([]),
+  listBlogTags: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock('@/components/providers/RealtimeProvider', () => ({
@@ -26,7 +28,7 @@ const post = (title = 'عنوان موجود'): cmsApi.AdminBlogPost => ({
   id: 'post-1',
   title,
   slug: 'existing-post',
-  content: 'محتوای موجود که به‌اندازه کافی طولانی است برای عبور از اعتبارسنجی.',
+  content: 'محتوای موجود که به‌اندازه کافی طولانی است برای عبور از اعتبار‌سنجی.',
   excerpt: 'خلاصه موجود',
   status: 'DRAFT',
   publishedAt: null,

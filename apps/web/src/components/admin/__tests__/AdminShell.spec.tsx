@@ -7,7 +7,7 @@ const replace = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace }),
-  usePathname: () => '/admin/blog',
+  usePathname: () => '/home/blog',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the modules are
@@ -103,7 +103,7 @@ describe('AdminShell', () => {
 
     expect(await screen.findByText('admin@test.local')).toBeInTheDocument();
     expect(screen.getByText('محتوا')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /وبلاگ/ })).toHaveAttribute('href', '/admin/blog');
+    expect(screen.getByRole('link', { name: /وبلاگ/ })).toHaveAttribute('href', '/home/blog');
     expect(replace).not.toHaveBeenCalled();
   });
 });

@@ -13,6 +13,7 @@ import { MissionRepository } from './mission.repository';
 import { MissionApprovalRepository } from './mission-approval.repository';
 import { MissionPolicyService } from './mission-policy.service';
 import { MissionApprovalService } from './mission-approval.service';
+import { MissionSearchSourceService } from './mission-search-source.service';
 import { EmployeeRepository } from '../employees/employees.repository';
 import { EmploymentRepository } from '../employment/employment.repository';
 import { HrAuditGateway } from '../hr-audit.gateway';
@@ -111,7 +112,22 @@ export class MissionService {
     private readonly audit: HrAuditGateway,
     private readonly notifications: HrNotificationGateway,
     /** Live fan-out; optional so the service still resolves where no registry is bound. */
-    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    /**
+     * THE PLATFORM SEARCH PROJECTION (Phase HR-SEARCH-2), refreshed AFTER a committed write.
+     *
+     * OPTIONAL, like the live fan-out above and for the same reason: the projection is a CACHE of a
+     * fact `hr_db` already holds, so a service that resolves without it (a unit test, a runtime that
+     * does not host the platform search seam) must still work. It is also WHY every call site is
+     * `this.search?.refresh(...)`: the index is a rebuildable cache and must never change the answer
+     * of a write that committed — `refresh` re-reads the authoritative row and never throws.
+     *
+     * WHY IT IS REFRESHED HERE RATHER THAN BY A GLOBAL INTERCEPTOR: only this service knows which
+     * writes change an INDEXED field (`status`, `employeeCode`, the mission-type labels) and which do
+     * not (a catalogue label edit happens in `MissionService.updateOption`, which changes no
+     * request's projection until the next lifecycle act re-reads it).
+     */
+    @Optional() private readonly search?: MissionSearchSourceService
   ) {}
 
   private static throwIfNull<T>(value: T | null, message: string): T {
@@ -265,6 +281,11 @@ export class MissionService {
         endDate: toDayKey(request.endDate),
       },
     });
+
+    // THE SEARCH PROJECTION IS REFRESHED LAST (Phase HR-SEARCH-2): the row committed and the trail was
+    // written BEFORE this line, and `refresh` re-reads the row so the `status` a searcher sees is the
+    // one `hr_db` holds. A projection failure is reported by the adapter and cannot fail this write.
+    await this.search?.refresh(actor.tenantId, request.id);
 
     return this.serializeRequest(request, { includeApproval: false });
   }
@@ -531,6 +552,10 @@ export class MissionService {
       },
     });
 
+    // `status` is INDEXED and a restatement can change the request's restatable state, so the
+    // projection is refreshed FROM THE ROW that was just written (Phase HR-SEARCH-2).
+    await this.search?.refresh(actor.tenantId, updated.id);
+
     return this.serializeRequest(updated, { includeApproval: false });
   }
 
@@ -569,6 +594,10 @@ export class MissionService {
       kind: 'mission',
       status: cancelled.status,
     });
+    // `status` is INDEXED and a withdrawal changes it (`→ CANCELLED`), so the projection is refreshed
+    // from the row that was just written, after the trail and the fan-out (Phase HR-SEARCH-2).
+    await this.search?.refresh(actor.tenantId, cancelled.id);
+
     return this.serializeRequest(refreshed, { includeApproval: false });
   }
 
@@ -749,6 +778,11 @@ export class MissionService {
         [request.employeeId],
         missionNotificationContent('mission.approved', approved.id)
       );
+      // THE SUBMISSION CHANGED AN INDEXED FIELD (`status` → `APPROVED`/`REJECTED`/`IN_APPROVAL`), so
+      // the projection is refreshed from the AUTHORITATIVE row after the transition committed and
+      // after the flow's own notifications (Phase HR-SEARCH-2).
+      await this.search?.refresh(actor.tenantId, approved.id);
+
       return this.serializeRequest(approved, { includeApproval: true });
     }
 
@@ -792,6 +826,9 @@ export class MissionService {
         [request.employeeId],
         missionNotificationContent('mission.rejected', rejected.id, decision.reasonCode)
       );
+      // The same indexed-field refresh as the auto-approve branch above, from the row that committed.
+      await this.search?.refresh(actor.tenantId, rejected.id);
+
       return this.serializeRequest(rejected, { includeApproval: true });
     }
 
@@ -887,6 +924,10 @@ export class MissionService {
         kind: 'mission',
         status: 'IN_APPROVAL',
       });
+      // The routing transition wrote SUBMITTED then IN_APPROVAL; the projection follows the row that
+      // committed, after the notifications and the live fan-out (Phase HR-SEARCH-2).
+      await this.search?.refresh(actor.tenantId, inApproval.id);
+
       return this.serializeRequest(inApproval, { includeApproval: true });
     }
 

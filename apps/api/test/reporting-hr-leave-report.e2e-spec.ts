@@ -376,7 +376,7 @@ describe('Reporting - HR Leave Request Report (sixth vertical slice)', () => {
         leaveTypeId,
         startDate: new Date(Date.UTC(2026, 10, 7)),
         endDate: new Date(Date.UTC(2026, 10, 8)),
-        reason: `تأییدشده در e2e ${RUN_ID}`,
+        reason: `تأیید‌شده در e2e ${RUN_ID}`,
         status: 'APPROVED',
         approvedAt: now,
       },
@@ -390,7 +390,7 @@ describe('Reporting - HR Leave Request Report (sixth vertical slice)', () => {
         leaveTypeId,
         startDate: new Date(Date.UTC(2026, 10, 9)),
         endDate: new Date(Date.UTC(2026, 10, 9)),
-        reason: `ردشده در e2e ${RUN_ID}`,
+        reason: `رد‌شده در e2e ${RUN_ID}`,
         status: 'REJECTED',
         rejectedAt: now,
       },
@@ -799,7 +799,7 @@ describe('Reporting - HR Leave Request Report (sixth vertical slice)', () => {
     );
     // Every state word the lifecycle declares appears in the exported status column.
     expect(sheet.data.map((row) => row[4])).toEqual(
-      expect.arrayContaining(['ثبت‌شده', 'تأییدشده', 'ردشده', 'لغوشده'])
+      expect.arrayContaining(['ثبت‌شده', 'تأیید‌شده', 'رد‌شده', 'لغو‌شده'])
     );
     // The metadata block above the table exists: «خلاصه» heads the summary counts.
     expect(sheet.firstColumn).toContain('خلاصه');

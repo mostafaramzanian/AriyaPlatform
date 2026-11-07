@@ -1,4 +1,14 @@
-import { Injectable, Optional, BadRequestException, NotFoundException, ConflictException, InternalServerErrorException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Optional,
+  BadRequestException,
+  NotFoundException,
+  ConflictException,
+  InternalServerErrorException,
+  Inject,
+  Logger,
+} from '@nestjs/common';
+import { TRASH_HANDLERS } from '../../../trash/trash-handler.contract';
 import { BlogRepository } from './blog.repository';
 import { CreateBlogDto } from './dto/create-blog.dto';
 import { UpdateBlogDto } from './dto/update-blog.dto';
@@ -30,8 +40,46 @@ export class BlogService {
     // instead of the module graph failing to resolve.
     @Optional() private readonly auditService?: AuditService,
     @Optional() private readonly fanout?: CmsChangeFanout,
-    @Optional() private readonly publicEvents?: CmsPublicEventsService
+    @Optional() private readonly publicEvents?: CmsPublicEventsService,
+    @Optional() private readonly trash?: import('../../../trash/trash.service').TrashService,
+    @Optional()
+    @Inject(TRASH_HANDLERS)
+    private readonly trashHandlers?: {
+      register(t: string, h: import('../../../trash/trash-handler.contract').TrashHandler): void;
+    }
   ) {}
+
+  onModuleInit() {
+    // Central Trash handler for BLOG_POST — restores by clearing the owning
+    // module's soft-delete flag; preview returns a display-safe projection.
+    this.trashHandlers?.register('BLOG_POST', {
+      listTrashed: async (limit) => {
+        const rows = await this.repo.listTrashedPosts(limit);
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: null,
+          deletedById: r.authorId ?? null,
+          title: r.title,
+        }));
+      },
+      restore: async (_actor, id) => {
+        const restored = await this.repo.restoreIfTrashed(id);
+        if (!restored) throw new NotFoundException('Post no longer restorable');
+      },
+      preview: async (_actor, id) => {
+        const post = await this.repo.findTrashedById(id);
+        if (!post) throw new NotFoundException('Post no longer viewable');
+        return {
+          title: post.title,
+          slug: post.slug,
+          excerpt: post.excerpt,
+          status: post.status,
+          viewCount: post.viewCount,
+          createdAt: post.createdAt,
+        };
+      },
+    });
+  }
 
   private getAuditContext() {
     const ctx = RequestContextService.get();
@@ -44,7 +92,13 @@ export class BlogService {
     };
   }
 
-  async list(opts: { cursor?: string; limit?: number; filter?: { status?: string; tagId?: string; categoryId?: string; deleted?: boolean } } = {}) {
+  async list(
+    opts: {
+      cursor?: string;
+      limit?: number;
+      filter?: { status?: string; tagId?: string; categoryId?: string; deleted?: boolean };
+    } = {}
+  ) {
     const limit = Math.min(Math.max(opts.limit || 20, 1), 100);
     const result = await this.repo.list({ cursor: opts.cursor, limit, filter: opts.filter });
     // sanitize output fields
@@ -91,6 +145,10 @@ export class BlogService {
     return this.repo.listTags();
   }
 
+  async adminStats() {
+    return this.repo.adminStats();
+  }
+
   async getTagBySlug(slug: string) {
     const tag = await this.repo.findTagBySlug(slug);
     if (!tag) throw new NotFoundException('Tag not found');
@@ -116,15 +174,23 @@ export class BlogService {
   async getLatestPosts(limit = 10) {
     const cacheKey = `blog:latest:${limit}`;
     try {
-      return await this.cacheService.wrap(cacheKey, 60 * 10, ['blog:latest', 'blog:list'], async () => {
-        return this.repo.list({
-          limit: Math.min(Math.max(limit, 1), 100),
-          filter: { status: 'PUBLISHED' },
-        });
-      });
+      return await this.cacheService.wrap(
+        cacheKey,
+        60 * 10,
+        ['blog:latest', 'blog:list'],
+        async () => {
+          return this.repo.list({
+            limit: Math.min(Math.max(limit, 1), 100),
+            filter: { status: 'PUBLISHED' },
+          });
+        }
+      );
     } catch (error) {
       // Temporary debug logging to capture root cause of 500 during load testing
-      this.logger.error({ err: error && (error as any).stack ? (error as any).stack : error }, 'getLatestPosts failed');
+      this.logger.error(
+        { err: error && (error as any).stack ? (error as any).stack : error },
+        'getLatestPosts failed'
+      );
       throw error;
     }
   }
@@ -165,7 +231,9 @@ export class BlogService {
         data.authorId = userId;
       }
       if (dto.featuredImageId) {
-        (data as Prisma.BlogPostCreateInput & { featuredImage?: { connect: { id: string } } }).featuredImage = { connect: { id: dto.featuredImageId } };
+        (
+          data as Prisma.BlogPostCreateInput & { featuredImage?: { connect: { id: string } } }
+        ).featuredImage = { connect: { id: dto.featuredImageId } };
       }
 
       // Create SeoMetadata if provided
@@ -207,7 +275,11 @@ export class BlogService {
 
       // Publish notification (non-critical, don't fail if publisher unavailable)
       try {
-        await this.publisher.publish('blog.created', { id: created.id, slug: created.slug, authorId: userId });
+        await this.publisher.publish('blog.created', {
+          id: created.id,
+          slug: created.slug,
+          authorId: userId,
+        });
         this.logger.debug(`Published blog.created event for ${created.id}`);
       } catch (e) {
         this.logger.warn({ err: e }, 'Failed to publish blog.created event');
@@ -236,7 +308,9 @@ export class BlogService {
     await this.assertOptimisticLock(existing, dto.expectedUpdatedAt);
 
     if (dto.status && !this.isValidTransition(existing.status, dto.status)) {
-      throw new BadRequestException(`Invalid status transition from ${existing.status} to ${dto.status}`);
+      throw new BadRequestException(
+        `Invalid status transition from ${existing.status} to ${dto.status}`
+      );
     }
 
     const updateData: Prisma.BlogPostUpdateInput = {};
@@ -249,12 +323,35 @@ export class BlogService {
     if (dto.excerpt !== undefined) updateData.excerpt = sanitizeText(dto.excerpt);
     if (dto.slug !== undefined) updateData.slug = normalizeSlug(dto.slug);
     if (dto.featuredImageId !== undefined) {
-      updateData.featuredImage = dto.featuredImageId ? { connect: { id: dto.featuredImageId } } : { disconnect: true };
+      updateData.featuredImage = dto.featuredImageId
+        ? { connect: { id: dto.featuredImageId } }
+        : { disconnect: true };
     }
-    if (dto.status !== undefined) updateData.status = dto.status as Prisma.BlogPostUpdateInput['status'];
+    if (dto.status !== undefined)
+      updateData.status = dto.status as Prisma.BlogPostUpdateInput['status'];
+    if (
+      dto.metaTitle !== undefined ||
+      dto.metaDescription !== undefined ||
+      dto.canonicalUrl !== undefined
+    ) {
+      const seo = {
+        metaTitle: dto.metaTitle,
+        metaDescription: dto.metaDescription,
+        canonicalUrl: dto.canonicalUrl,
+      };
+      updateData.seoMetadata = {
+        upsert: {
+          create: seo,
+          update: seo,
+        },
+      };
+    }
 
     try {
-      const updated = await this.repo.update(id, updateData, userId);
+      const updated = await this.repo.update(id, updateData, userId, {
+        categories: dto.categories,
+        tags: dto.tags,
+      });
       if (!updated) {
         await this.invalidateCaches(existing.slug);
         return existing;
@@ -306,6 +403,16 @@ export class BlogService {
     if (!existing) throw new NotFoundException('Post not found');
     if (existing.deletedAt) throw new BadRequestException('Post already deleted');
     const deleted = await this.repo.softDelete(id);
+    // Central Trash registration — idempotent upsert keyed on (BLOG_POST, id).
+    try {
+      const ctx = RequestContextService.get();
+      await this.trash?.registerDeleted(
+        { userId: ctx?.userId ?? userId ?? '', tenantId: ctx?.tenantId ?? null },
+        { entityType: 'BLOG_POST', entityId: deleted.id, title: deleted.title }
+      );
+    } catch (e) {
+      this.logger.warn({ err: e }, 'Failed to register blog post in central trash');
+    }
     try {
       const ctx = this.getAuditContext();
       await this.auditService?.log({
@@ -375,13 +482,19 @@ export class BlogService {
     if (!post) throw new NotFoundException('Post not found');
     if (post.deletedAt) throw new BadRequestException('Cannot publish deleted post');
     await this.assertOptimisticLock(post, dto.expectedUpdatedAt);
-    if (!post.title || !post.content) throw new BadRequestException('Title and content are required before publishing');
-    if (!post.seoMetadata?.metaTitle && !dto.metaTitle) throw new BadRequestException('SEO title is required before publishing');
+    if (!post.title || !post.content)
+      throw new BadRequestException('Title and content are required before publishing');
+    if (!post.seoMetadata?.metaTitle && !dto.metaTitle)
+      throw new BadRequestException('SEO title is required before publishing');
     if (!this.isValidTransition(post.status, 'PUBLISHED')) {
       throw new BadRequestException(`Cannot publish from status ${post.status}`);
     }
     const publishedAt = dto.scheduledAt ? new Date(dto.scheduledAt) : new Date();
-    const published = await this.repo.publish(id, { metaTitle: dto.metaTitle ?? post.seoMetadata?.metaTitle, metaDescription: dto.metaDescription ?? post.seoMetadata?.metaDescription, publishedAt });
+    const published = await this.repo.publish(id, {
+      metaTitle: dto.metaTitle ?? post.seoMetadata?.metaTitle,
+      metaDescription: dto.metaDescription ?? post.seoMetadata?.metaDescription,
+      publishedAt,
+    });
     try {
       const ctx = this.getAuditContext();
       await this.auditService?.log({
@@ -408,7 +521,8 @@ export class BlogService {
     const post = await this.repo.findById(id);
     if (!post) throw new NotFoundException('Post not found');
     if (post.deletedAt) throw new BadRequestException('Cannot unpublish deleted post');
-    if (post.status !== 'PUBLISHED') throw new BadRequestException('Only published posts can be unpublished');
+    if (post.status !== 'PUBLISHED')
+      throw new BadRequestException('Only published posts can be unpublished');
     const unpub = await this.repo.unpublish(id);
     try {
       const ctx = this.getAuditContext();
@@ -436,7 +550,8 @@ export class BlogService {
     const post = await this.repo.findById(id);
     if (!post) throw new NotFoundException('Post not found');
     if (post.deletedAt) throw new BadRequestException('Cannot schedule deleted post');
-    if (!this.isValidTransition(post.status, 'SCHEDULED')) throw new BadRequestException(`Cannot schedule from ${post.status}`);
+    if (!this.isValidTransition(post.status, 'SCHEDULED'))
+      throw new BadRequestException(`Cannot schedule from ${post.status}`);
     const scheduledDate = new Date(scheduledAt);
     if (Number.isNaN(scheduledDate.getTime()) || scheduledDate.getTime() <= Date.now()) {
       throw new BadRequestException('scheduledAt must be a valid future date');
@@ -468,7 +583,8 @@ export class BlogService {
     if (!post) throw new NotFoundException('Post not found');
     if (post.deletedAt) throw new BadRequestException('Cannot archive deleted post');
     if (post.status === 'ARCHIVED') throw new BadRequestException('Post already archived');
-    if (!this.isValidTransition(post.status, 'ARCHIVED')) throw new BadRequestException(`Cannot archive from ${post.status}`);
+    if (!this.isValidTransition(post.status, 'ARCHIVED'))
+      throw new BadRequestException(`Cannot archive from ${post.status}`);
     const archived = await this.repo.archive(id);
     try {
       const ctx = this.getAuditContext();
@@ -504,10 +620,14 @@ export class BlogService {
     return false;
   }
 
-  private async assertOptimisticLock(existing: { updatedAt: Date | null }, expectedUpdatedAt?: string) {
+  private async assertOptimisticLock(
+    existing: { updatedAt: Date | null },
+    expectedUpdatedAt?: string
+  ) {
     if (!expectedUpdatedAt) return;
     const expectedDate = new Date(expectedUpdatedAt);
-    if (Number.isNaN(expectedDate.getTime())) throw new BadRequestException('expectedUpdatedAt must be a valid ISO8601 date');
+    if (Number.isNaN(expectedDate.getTime()))
+      throw new BadRequestException('expectedUpdatedAt must be a valid ISO8601 date');
     const currentValue = existing.updatedAt ? existing.updatedAt.toISOString() : null;
     const expectedValue = expectedDate.toISOString();
     if (currentValue !== expectedValue) {
@@ -521,7 +641,12 @@ export class BlogService {
   }
 
   private isPrismaConflict(error: unknown): boolean {
-    return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === 'P2002';
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: string }).code === 'P2002'
+    );
   }
 
   private async invalidateCaches(slug?: string) {

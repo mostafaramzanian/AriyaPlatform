@@ -59,7 +59,9 @@ const CHART = tree([
         headcount: 34,
         positionsCount: 2,
         managerName: 'مهندس احمدی',
-        children: [node({ id: 'u-3', code: 'ARCH', name: 'معماری', parentId: 'u-2', headcount: 8 })],
+        children: [
+          node({ id: 'u-3', code: 'ARCH', name: 'معماری', parentId: 'u-2', headcount: 8 }),
+        ],
       }),
       node({ id: 'u-4', code: 'FIN-02', name: 'مالی', parentId: 'u-1', headcount: 22 }),
     ],
@@ -80,9 +82,7 @@ describe('HrOrganizationChartStudio', () => {
 
     render(<HrOrganizationChartStudio />);
 
-    expect(
-      screen.getByText(/مجوز hr\.organization\.read نیاز دارید/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/مجوز hr\.organization\.read نیاز دارید/)).toBeInTheDocument();
     expect(treeMock).not.toHaveBeenCalled();
   });
 
@@ -142,7 +142,7 @@ describe('HrOrganizationChartStudio', () => {
 
     await userEvent.selectOptions(
       document.getElementById('studio-depth') as HTMLSelectElement,
-      '2',
+      '2'
     );
     // Depth cap 2 keeps roots + first level, hides ARCH at depth 2.
     expect(screen.getByTestId('studio-node-DEV-01')).toBeInTheDocument();

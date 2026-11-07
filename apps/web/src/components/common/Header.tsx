@@ -1,177 +1,120 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { Menu, X, ChevronDown } from 'lucide-react';
+import { LayoutDashboard } from 'lucide-react';
+
+import { SITE_ROUTES } from '@/lib/site-routes';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { Button } from '@/components/ui/button';
+import { LoginSurfaceProvider } from '@/components/auth/LoginSurfaceProvider';
 
-type NavItem = 
-  | { label: string; href: string; submenu?: never }
-  | { label: string; href: string; submenu: Array<{ label: string; href: string }> };
+import { SiteHeader } from './SiteHeader';
 
-function HeaderAuth() {
+/**
+ * THE PUBLIC SITE'S HEADER — the sign-in page's obsidian bar, plus the one thing a shop window needs
+ * that a sign-in page does not: a door.
+ *
+ * WHY THIS IS A WRAPPER AND NOT A BAR. The operator's request was «کل سایت را با تم دارک مثل صفحه
+ * لاگین بازطراحی کن … بعد هدر کل سایت را مشابه صفحه لاگین کن». The bar itself therefore lives in ux-copy:allow verbatim operator quotation, not UI copy
+ * `components/common/SiteHeader` and is rendered by the auth flow too, so the two surfaces cannot
+ * drift apart by one edit. What this file adds is exactly the surface-specific part:
+ *
+ *  1. THE SIGN-IN DOOR, in the bar. It used to sit in the drawer too, until the operator asked the
+ *     drawer's own «ورود» removed (see `HeaderAuth` below).
+ *  2. THE CONTACT DOOR, which the old desktop cluster carried as a bare text link. It now lives in
+ *     the drawer only: the bar is the sign-in bar's geometry (lockup + six entries + badge + CTA),
+ *     and every width from `sm` to `xl` is already 566–660px of a 592–720px row. `/contact` stays
+ *     reachable from the drawer, from the footer, from the hero and from every closing band on the
+ *     site, so nothing was removed from the site — one entry left a crowded row.
+ *  3. THE PROVIDER. The badge is live: it is the platform's own sentence, streamed while the page is
+ *     open (`lib/login-surface-api`), so it needs `LoginSurfaceProvider`. The auth pages mount that
+ *     provider themselves and never render THIS component, and the marketing pages have nothing else
+ *     that wraps the header — so mounting it here is one bootstrap read per public page, never two.
+ */
+
+/**
+ * Sign-in state, in the shop window.
+ *
+ * `variant` exists because the same fact has two right shapes: a quiet inline link beside the
+ * badge on the desktop bar, and a full-width row inside the mobile drawer, where the drawer's other
+ * actions are full width and a hairline link under a primary pill is the one element a thumb misses.
+ *
+ * The drawer's own copy was removed on the operator's later request («ورود را که مشخص کردم حذف
+ * کن»); the bar copy stays.
+ */
+function HeaderAuth({ variant = 'inline' }: { variant?: 'inline' | 'block' }) {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
 
   if (isLoading) {
-    return <span className="text-sm text-muted-foreground">...</span>;
+    return <span className="text-sm text-slate-500">...</span>;
   }
 
   if (isAuthenticated && user) {
     return (
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground truncate max-w-[120px]">{user.email}</span>
-        <Button
+      <div
+        className={cn('flex items-center gap-2', variant === 'block' && 'w-full justify-between')}
+      >
+        <Link
+          href="/home"
+          title={user.email}
+          className={cn(
+            'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-blue-400/30 bg-blue-500/15 px-4 py-2 text-sm font-semibold text-blue-100 shadow-sm transition-all hover:border-blue-400/60 hover:bg-blue-500/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950',
+            variant === 'block' && 'flex-1'
+          )}
+        >
+          <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
+          پیشخوان
+        </Link>
+        <button
           type="button"
-          onClick={() => { logout().catch(() => undefined); }}
-          className="text-sm text-primary hover:underline"
+          onClick={() => {
+            logout().catch(() => undefined);
+          }}
+          className="whitespace-nowrap rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
         >
           خروج
-        </Button>
+        </button>
       </div>
     );
   }
 
   return (
-    <Link href="/login" className="text-sm font-medium text-foreground transition hover:text-primary">
+    <Link
+      href={SITE_ROUTES.login}
+      className={cn(
+        'inline-flex items-center justify-center whitespace-nowrap rounded-xl border border-blue-400/30 bg-blue-500/15 px-4 py-2 text-sm font-semibold text-blue-100 shadow-sm transition-all hover:border-blue-400/60 hover:bg-blue-500/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950',
+        variant === 'block' &&
+          'flex w-full items-center justify-center rounded-xl border border-slate-700 bg-slate-800/40 px-4 py-2 hover:border-slate-500 hover:text-white'
+      )}
+    >
       ورود
     </Link>
   );
 }
 
-const navigation: NavItem[] = [
-  {
-    label: 'محصول',
-    href: '/product',
-    submenu: [
-      { label: 'نمای کلی', href: '/product' },
-      { label: 'پلتفرم هوش', href: '/ai-platform' },
-      { label: 'عامل‌ها', href: '/ai-agents' },
-    ],
-  },
-  {
-    label: 'فناوری',
-    href: '/architecture',
-    submenu: [
-      { label: 'معماری و امنیت', href: '/architecture' },
-      { label: 'یکپارچگی و توسعه‌دهندگان', href: '/integrations' },
-    ],
-  },
-  { label: 'منابع', href: '/resources' },
-  // PHASE 8.3: the ROI calculator. It sits in the main navigation because the page is a
-  // decision-maker's instrument rather than a buried tool — and because PHASE 8.1's honesty rule
-  // applies to it too: it links to a page that states assumptions, never a page that states a price.
-  { label: 'محاسبهگر بازگشت سرمایه', href: '/roi' },
-  { label: 'وبلاگ', href: '/blog' },
-  { label: 'درباره', href: '/about' },
-];
+/** The contact door, in the drawer — a route, so it is a link, not a button. */
+function ContactDoor() {
+  return (
+    <Link
+      href={SITE_ROUTES.contact}
+      className="flex w-full items-center justify-center rounded-xl border border-slate-700/70 px-4 py-2 text-sm font-medium text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
+    >
+      تماس
+    </Link>
+  );
+}
 
 export function Header() {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
-
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/70 bg-background/85 backdrop-blur-xl">
-      <div className="container-shell flex h-16 items-center justify-between">
-        <Link href="/" className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary text-sm font-semibold text-primary-foreground shadow-soft">
-                      آ
-          </div>
-          <div className="leading-tight">
-                      <div className="text-sm font-semibold tracking-[0.24em] text-foreground">آریا</div>
-                      <div className="text-xs text-muted-foreground">پلتفرم هوش سازمانی</div>
-          </div>
-        </Link>
-
-        <nav className="hidden items-center gap-1 md:flex">
-          {navigation.map((item) => (
-            <div key={item.label} className="relative group">
-              <Link
-                href={item.href}
-                className="flex items-center gap-1 px-3 py-2 text-sm font-medium text-muted-foreground transition hover:text-primary"
-              >
-                {item.label}
-                {item.submenu && (
-                  <ChevronDown className="h-4 w-4 opacity-50 transition-transform duration-200 group-hover:rotate-180" />
-                )}
-              </Link>
-              {item.submenu && (
-                <div className="absolute top-full right-0 hidden group-hover:block bg-background border border-border/70 rounded-lg shadow-lg py-2 w-56">
-                  {item.submenu.map((subitem) => (
-                    <Link
-                      key={subitem.label}
-                      href={subitem.href}
-                      className="block px-4 py-2 text-sm text-muted-foreground hover:text-primary hover:bg-surface/50"
-                    >
-                      {subitem.label}
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </nav>
-
-        <div className="hidden items-center gap-3 md:flex">
-          <Link href="/contact" className="text-sm font-medium text-muted-foreground transition hover:text-primary">
-                      تماس
-          </Link>
-          <Link href="/request-demo" className="btn-primary">
-                      درخواست دموی سازمانی
-          </Link>
-          <HeaderAuth />
-        </div>
-
-        <button
-          className="rounded-full p-2 text-foreground transition hover:bg-surface-muted md:hidden"
-          onClick={() => setIsMenuOpen(!isMenuOpen)}
-          aria-label="باز کردن منو"
-        >
-          {isMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
-      </div>
-
-      {isMenuOpen && (
-        <div className="border-t border-border/80 bg-background/95 md:hidden">
-          <nav className="container-shell flex flex-col gap-1 px-6 py-5">
-            {navigation.map((item) => (
-              <div key={item.label}>
-                <button
-                  onClick={() => setOpenSubmenu(openSubmenu === item.label ? null : item.label)}
-                  className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium text-muted-foreground hover:text-primary transition"
-                >
-                  <span>{item.label}</span>
-                  {item.submenu && (
-                    <ChevronDown
-                      className={`h-4 w-4 transition-transform duration-200 ${openSubmenu === item.label ? 'rotate-180' : ''}`}
-                    />
-                  )}
-                </button>
-                {item.submenu && openSubmenu === item.label && (
-                <div className="pr-4 space-y-2">
-                    {item.submenu.map((subitem) => (
-                      <Link
-                        key={subitem.label}
-                        href={subitem.href}
-                        onClick={() => setIsMenuOpen(false)}
-                        className="block px-3 py-2 text-sm text-muted-foreground hover:text-primary"
-                      >
-                        {subitem.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-            <Link href="/contact" className="px-3 py-2 text-sm font-medium text-muted-foreground transition hover:text-primary">
-                          تماس
-            </Link>
-            <Link href="/request-demo" className="btn-primary w-full mt-2">
-                          درخواست دموی سازمانی
-            </Link>
-          </nav>
-        </div>
-      )}
-    </header>
+    <LoginSurfaceProvider>
+      <SiteHeader
+        extraActions={<HeaderAuth />}
+        drawerExtraActions={
+          <>
+            <ContactDoor />
+          </>
+        }
+      />
+    </LoginSurfaceProvider>
   );
 }

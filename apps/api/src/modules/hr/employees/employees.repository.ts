@@ -24,6 +24,111 @@ export type EmployeeProfilePatchData = {
 };
 
 /**
+ * PHASE HR-SEARCH-4: the row the EMPLOYEE DIRECTORY search read returns — declared STRUCTURALLY, so
+ * the search source and its tests can name the shape without reaching into the generated client.
+ *
+ * WHAT IT CAN CARRY, AND WHAT IT CANNOT. It holds exactly what the directory source needs to build a
+ * PROJECTION at write time and a TITLE and SNIPPET at authorization time, and nothing else:
+ *
+ *   * the personnel record's identity (`id`), tenant and lifecycle key (`employeeCode`);
+ *   * the APPROVED NAME the personnel file holds (`EmployeeProfile.firstName` / `lastName`);
+ *   * the CURRENT assignment — the OPEN interval's position title and organization-unit name.
+ *
+ * FOUR FAMILIES ARE ABSENT ON PURPOSE, AND THE ABSENCE IS A TYPE:
+ *   * every other `EmployeeProfile` column — `nationalCode`, `fatherName`, `motherName`, `birthDate`,
+ *     `maritalStatus`, `educationDegree`, `phoneLandline`, `phoneMobile`, `homeAddress`. These are
+ *     HR-domain PERSONAL data captured at registration, not organization-directory attributes, and a
+ *     shared search index is the wrong place to hold any of them;
+ *   * `userId` — the Core login link. It is an identity edge, not directory information: whether a
+ *     colleague happens to have a system account is not a fact this source publishes, and the field
+ *     is deliberately not even FETCHED (see `directorySearchRows` below, whose `select` names six
+ *     columns and no more);
+ *   * `status` — the personnel file's lifecycle (ACTIVE / INACTIVE / TERMINATED). The directory page
+ *     filters by it; the SEARCH source must not, because a repeated «فعال» in every active
+ *     employee's document is exactly the kind of generic filler that makes a shared index return
+ *     arbitrary people (and a lifecycle label is not a searchable directory attribute anyway);
+ *   * everything OUTSIDE the employee — the unit's `code` / `location` / `monthlyBudget` /
+ *     `managerName` / `responsibility`, the position's `code` / `grade` / `seniorityBand` /
+ *     `capacity`, and the interval's `managerEmployeeId`. None of them is a fact about the PERSON,
+ *     and the manager edge in particular is a reporting relationship this source must not present
+ *     as a directory attribute.
+ *
+ * A type that cannot carry them is one more place the privacy decision holds rather than being
+ * remembered. Nothing here prevents a future phase from adding a field — it just has to add it HERE
+ * first, which is a review.
+ */
+export interface EmployeeDirectorySearchRow {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly employeeCode: string;
+  readonly firstName: string | null;
+  readonly lastName: string | null;
+  readonly positionTitle: string | null;
+  readonly organizationUnitName: string | null;
+  readonly updatedAt: Date;
+}
+
+/**
+ * The ONE reduction from a selected database row to the directory search row — an EXPLICIT mapper,
+ * never a spread.
+ *
+ * A spread would be the defect this function exists to prevent: `{ ...row }` on a Prisma result
+ * copies whatever the `select` happens to include TODAY, so a later edit that widened the allowlist
+ * would silently start projecting a private column into a shared index. Here every field is named,
+ * and the two that are nested are read one level at a time.
+ *
+ * THE CURRENT ASSIGNMENT IS THE OPEN INTERVAL, and `[0]` is honest rather than arbitrary:
+ * `EmploymentRecord_no_overlapping_intervals_excl` makes "at most one open interval per employee" a
+ * database guarantee, so the array has either one element or none. NO INTERVAL IS A REAL STATE — it
+ * is what a terminated employee's file looks like — so the two labels travel as `null` and the
+ * projection drops them, rather than the row being suppressed.
+ */
+function toDirectorySearchRow(row: {
+  id: string;
+  tenantId: string;
+  employeeCode: string;
+  updatedAt: Date;
+  profile: { firstName: string | null; lastName: string | null } | null;
+  employmentRecords: Array<{
+    position: { title: string } | null;
+    organizationUnit: { name: string } | null;
+  }>;
+}): EmployeeDirectorySearchRow {
+  const current = row.employmentRecords[0];
+
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    employeeCode: row.employeeCode,
+    firstName: row.profile?.firstName ?? null,
+    lastName: row.profile?.lastName ?? null,
+    positionTitle: current?.position?.title ?? null,
+    organizationUnitName: current?.organizationUnit?.name ?? null,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/**
+ * PHASE HR-SEARCH-5: the ACCOUNT LINK of one personnel record — the only fact this module hands to the
+ * platform's result-composition stage, and it is read in exactly one statement.
+ *
+ * WHY IT IS NOT DECLARED NEXT TO `EmployeeDirectorySearchRow`, AND NOT A FIELD ON IT. That type is the
+ * DIRECTORY row: the projection reads it, the title is composed from it, and it is deliberately unable to
+ * hold the account link — `hr-application-boundaries.spec.ts` asserts that in the type AND in the search
+ * read's allowlist, in the same assertion block that pins the nine private profile columns. Adding the link
+ * there would put it inside the object that gets INDEXED, one `{ ...row }` away from being published, to
+ * answer a question the projection must never ask. The separation is structural: the rows this file selects
+ * for the search carry what the search SHOWS, and this type carries what composition COMPARES.
+ *
+ * `userId` is NULLABLE because §16 makes the login link optional: a personnel record can exist before (or
+ * without) a Core account, and such a record simply contributes no identity.
+ */
+export interface EmployeeDirectoryAccountRow {
+  readonly id: string;
+  readonly userId: string | null;
+}
+
+/**
  * Phase 51-HR-ARCH-1: the `Employee` PERSISTENCE boundary.
  *
  * WHAT THIS FILE OWNS. Every Prisma call for the personnel record: the paged list, the
@@ -207,6 +312,137 @@ export class EmployeeRepository {
     });
   }
 
+  /**
+   * PHASE HR-SEARCH-4: the DIRECTORY READ — the one source of truth for "what a directory search may
+   * see about these personnel records".
+   *
+   * A SELECT, NOT AN INCLUDE. `findById` uses `include: { profile: true }` because the personnel file
+   * screen renders the whole profile; this read does the opposite and names its columns, so the nine
+   * private profile columns have no path into a search projection. The nested `employmentRecords`
+   * select is pinned to the OPEN interval (`endDate: null`, plus the tenant — the same nested-tenant
+   * predicate `listPage` established) so a historical transfer can never supply a stale unit or
+   * position.
+   *
+   * THREE CALLERS, ONE STATEMENT SHAPE, and the `filter` union is why they share it:
+   *   * `ids` — the query path (`authorize`) and the per-employee lifecycle refresh;
+   *   * `organizationUnitIds` — a UNIT RENAME, which changes the organization-unit field of every
+   *     employee currently assigned to it;
+   *   * `positionIds` — a POSITION RENAME, the same problem for the position title.
+   * The last two are what make §10's "if an organization-unit or position label changes, refresh the
+   * affected employee projections" true rather than aspirational; both are ONE bounded query rather
+   * than a scan of the tenant's directory.
+   *
+   * `tenantId` IS THE FIRST PREDICATE of the outer `where` and is repeated inside BOTH nested
+   * predicates, which is the rule `hr-isolation.spec.ts` asserts for every read in this layer. An
+   * empty `filter` is deliberately not a "read everything" mode: each method below supplies exactly
+   * one clause, so an empty call cannot happen by accident.
+   */
+  private async directorySearchRows(
+    tenantId: string,
+    filter: {
+      ids?: readonly string[];
+      organizationUnitIds?: readonly string[];
+      positionIds?: readonly string[];
+    }
+  ): Promise<EmployeeDirectorySearchRow[]> {
+    const intervalWhere = {
+      tenantId,
+      endDate: null,
+      ...(filter.organizationUnitIds
+        ? { organizationUnitId: { in: [...filter.organizationUnitIds] } }
+        : {}),
+      ...(filter.positionIds ? { positionId: { in: [...filter.positionIds] } } : {}),
+    };
+
+    const rows = await this.prisma.employee.findMany({
+      where: {
+        tenantId,
+        ...(filter.ids ? { id: { in: [...filter.ids] } } : {}),
+        ...(filter.organizationUnitIds || filter.positionIds
+          ? { employmentRecords: { some: intervalWhere } }
+          : {}),
+      },
+      select: {
+        id: true,
+        tenantId: true,
+        employeeCode: true,
+        updatedAt: true,
+        profile: { select: { firstName: true, lastName: true } },
+        employmentRecords: {
+          where: { tenantId, endDate: null },
+          select: {
+            position: { select: { title: true } },
+            organizationUnit: { select: { name: true } },
+          },
+        },
+      },
+    });
+
+    return rows.map(toDirectorySearchRow);
+  }
+
+  /**
+   * The directory search rows for a batch of personnel-record ids.
+   *
+   * BATCHED BY CONSTRUCTION — the platform asks about a whole candidate set in ONE call, and a read
+   * per candidate is the N+1 the search contract forbids. Ids that do not exist, or belong to another
+   * tenant, are simply ABSENT from the answer; the caller treats absence as "nothing", which is the
+   * fail-closed reading.
+   */
+  async findDirectorySearchRows(
+    tenantId: string,
+    ids: readonly string[]
+  ): Promise<EmployeeDirectorySearchRow[]> {
+    return this.directorySearchRows(tenantId, { ids });
+  }
+
+  /** The directory rows of everyone CURRENTLY assigned to these units — the unit-rename refresh. */
+  async findDirectorySearchRowsByOrganizationUnits(
+    tenantId: string,
+    organizationUnitIds: readonly string[]
+  ): Promise<EmployeeDirectorySearchRow[]> {
+    return this.directorySearchRows(tenantId, { organizationUnitIds });
+  }
+
+  /** The directory rows of everyone CURRENTLY holding one of these positions — the position-rename refresh. */
+  async findDirectorySearchRowsByPositions(
+    tenantId: string,
+    positionIds: readonly string[]
+  ): Promise<EmployeeDirectorySearchRow[]> {
+    return this.directorySearchRows(tenantId, { positionIds });
+  }
+
+  /**
+   * PHASE HR-SEARCH-5: the account link of a batch of personnel records.
+   *
+   * WHAT IT IS FOR, AND WHAT IT IS NOT. The platform's result-composition stage compares an OPAQUE token
+   * derived from one fact that both sides hold. For this source that fact is the account id
+   * (`Employee.userId`), so the platform needs it — and ONLY it — for the ids HR has just AUTHORIZED. The
+   * answer never reaches a projection, a snippet, a title or a response: it is compared, server-side,
+   * inside one search request and then discarded with the request.
+   *
+   * WHY A SECOND READ RATHER THAN A WIDER FIRST ONE. The directory search read is allowlisted to the six
+   * columns the projection and the title need, and it is asserted that way. Widening it would make that
+   * assertion weaker for every future reader of the row in exchange for one column used by one caller.
+   * This read is two columns, is reached only from `deduplicationIdentities`, and is scoped to the ids the
+   * caller's own authorization already approved.
+   *
+   * TENANT-SCOPED LIKE EVERY OTHER STATEMENT HERE, so an id from another tenancy is ABSENT rather than
+   * answered — the same fail-closed reading `findDirectorySearchRows` documents. A record whose link is
+   * `null` is present with a `null` link, which is a real state (§16) and not an error.
+   */
+  async findDirectorySearchAccountIds(
+    tenantId: string,
+    ids: readonly string[]
+  ): Promise<EmployeeDirectoryAccountRow[]> {
+    if (ids.length === 0) return [];
+
+    return this.prisma.employee.findMany({
+      where: { tenantId, id: { in: [...ids] } },
+      select: { id: true, userId: true },
+    });
+  }
+
   /** The pre-check for a duplicate code on create. The unique index is the arbiter. */
   async findIdByCode(tenantId: string, employeeCode: string) {
     return this.prisma.employee.findFirst({
@@ -293,11 +529,7 @@ export class EmployeeRepository {
    * `data` is written as given — `null` values are REAL clears, which is what
    * PATCH semantics mean for a one-to-one profile row.
    */
-  async upsertProfile(
-    tenantId: string,
-    employeeId: string,
-    data: EmployeeProfilePatchData
-  ) {
+  async upsertProfile(tenantId: string, employeeId: string, data: EmployeeProfilePatchData) {
     return this.prisma.employeeProfile.upsert({
       where: { tenantId_employeeId: { tenantId, employeeId } },
       create: { tenantId, employeeId, ...data },

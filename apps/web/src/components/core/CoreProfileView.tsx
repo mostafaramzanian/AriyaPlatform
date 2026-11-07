@@ -1,4 +1,4 @@
- 'use client';
+'use client';
 
 import * as React from 'react';
 import Image from 'next/image';
@@ -80,7 +80,7 @@ function formatDate(value?: string | null): string {
  *   whole view) are the same markup inside the panels.
  *
  * WHAT DID CHANGE: presentation only. The active tab is URL-addressable
- * (`/admin/profile?tab=sessions`, and since 49C-4 `?tab=modules`) so refresh and
+ * (`/home/profile?tab=sessions`, and since 49C-4 `?tab=modules`) so refresh and
  * back/forward restore it.
  */
 type AccountTabId = 'profile' | 'sessions' | 'login-history' | 'modules';
@@ -169,9 +169,9 @@ export function CoreProfileView() {
     (id: AccountTabId) => {
       if (id === activeTab) return;
       setActiveTab(id);
-      router.replace(`${pathname ?? '/admin/profile'}?tab=${id}`, { scroll: false });
+      router.replace(`${pathname ?? '/home/profile'}?tab=${id}`, { scroll: false });
     },
-    [activeTab, pathname, router],
+    [activeTab, pathname, router]
   );
 
   /*
@@ -207,7 +207,11 @@ export function CoreProfileView() {
   React.useEffect(() => {
     let active = true;
 
-    Promise.all([fetchMyProfile(), fetchSessions().catch(() => []), fetchLoginHistory().catch(() => [])])
+    Promise.all([
+      fetchMyProfile(),
+      fetchSessions().catch(() => []),
+      fetchLoginHistory().catch(() => []),
+    ])
       .then(([data, sessionData, historyData]) => {
         if (!active) return;
         setProfile(data);
@@ -275,7 +279,7 @@ export function CoreProfileView() {
       reload();
     } catch (err) {
       setError({
-        message: err instanceof Error ? err.message : 'آپلود تصویر پروفایل با خطا مواجه شد.',
+        message: err instanceof Error ? err.message : 'بارگذاری تصویر پروفایل با خطا مواجه شد.',
         status: err instanceof CoreApiError ? err.status : null,
       });
     } finally {
@@ -304,7 +308,9 @@ export function CoreProfileView() {
   const onRevokeSession = async (sessionId: string) => {
     try {
       await revokeSession(sessionId);
-      setSessions((items) => items.map((item) => (item.id === sessionId ? { ...item, revoked: true } : item)));
+      setSessions((items) =>
+        items.map((item) => (item.id === sessionId ? { ...item, revoked: true } : item))
+      );
     } catch (err) {
       setError({
         message: err instanceof Error ? err.message : 'لغو نشست با خطا مواجه شد.',
@@ -316,7 +322,7 @@ export function CoreProfileView() {
   if (isLoading) {
     return (
       <div className="core-card p-core-card">
-        <CoreLoading label="در حال بارگذاری اطلاعات حساب..." />
+        <CoreLoading label="در حال بار‌گذاری اطلاعات حساب..." />
       </div>
     );
   }
@@ -347,20 +353,45 @@ export function CoreProfileView() {
       }).length
     : 0;
 
-  const fieldRows: Array<{ icon: LucideIcon; label: string; value: React.ReactNode; meta?: React.ReactNode }> = [];
+  const fieldRows: Array<{
+    icon: LucideIcon;
+    label: string;
+    value: React.ReactNode;
+    meta?: React.ReactNode;
+  }> = [];
   if (name) fieldRows.push({ icon: User, label: 'نام و نام خانوادگی', value: name });
   fieldRows.push({ icon: Mail, label: 'ایمیل', value: profile.email });
   if (profile.phone) fieldRows.push({ icon: Phone, label: 'تلفن', value: profile.phone });
   if (profile.status) {
-    fieldRows.push({ icon: BadgeCheck, label: 'وضعیت حساب', value: STATUS_LABELS[profile.status] ?? profile.status });
+    fieldRows.push({
+      icon: BadgeCheck,
+      label: 'وضعیت حساب',
+      value: STATUS_LABELS[profile.status] ?? profile.status,
+    });
   }
   if (typeof profile.emailVerified === 'boolean') {
-    fieldRows.push({ icon: CheckCircle2, label: 'تأیید ایمیل', value: profile.emailVerified ? 'تأیید شده' : 'تأیید نشده' });
+    fieldRows.push({
+      icon: CheckCircle2,
+      label: 'تأیید ایمیل',
+      value: profile.emailVerified ? 'تأیید شده' : 'تأیید نشده',
+    });
   }
-  if (highestRole) fieldRows.push({ icon: ShieldCheck, label: 'نقش اصلی', value: highestRole.displayName });
-  if (roles.length > 1) fieldRows.push({ icon: KeyRound, label: 'همه نقش‌ها', value: roles.map((r) => r.displayName).join('، ') });
-  if (profile.tenantId) fieldRows.push({ icon: Building2, label: 'شناسه مستأجر', value: profile.tenantId });
-  if (profile.createdAt) fieldRows.push({ icon: CalendarDays, label: 'تاریخ ایجاد', value: formatDate(profile.createdAt) });
+  if (highestRole)
+    fieldRows.push({ icon: ShieldCheck, label: 'نقش اصلی', value: highestRole.displayName });
+  if (roles.length > 1)
+    fieldRows.push({
+      icon: KeyRound,
+      label: 'همه نقش‌ها',
+      value: roles.map((r) => r.displayName).join('، '),
+    });
+  if (profile.tenantId)
+    fieldRows.push({ icon: Building2, label: 'شناسه مستأجر', value: profile.tenantId });
+  if (profile.createdAt)
+    fieldRows.push({
+      icon: CalendarDays,
+      label: 'تاریخ ایجاد',
+      value: formatDate(profile.createdAt),
+    });
 
   const openEditor = () => {
     if (activeTab !== 'profile') selectTab('profile');
@@ -369,7 +400,7 @@ export function CoreProfileView() {
 
   return (
     <div className="space-y-6">
-      {/* Hero — the reference's «پیکربندی هویت سازمانی» header with the real id chip. */}
+      {/* Hero — the reference's «پیکر‌بندی هویت سازمانی» header with the real id chip. */}
       <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-6 shadow-sm md:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -379,9 +410,11 @@ export function CoreProfileView() {
                 شناسه کاربر: <span dir="ltr">{profile.id}</span>
               </span>
             </p>
-            <h1 className="mt-3 text-xl font-bold text-foreground md:text-2xl">مشخصات و امنیت حساب کاربری</h1>
+            <h1 className="mt-3 text-xl font-bold text-foreground md:text-2xl">
+              مشخصات و امنیت حساب کاربری
+            </h1>
             <p className="mt-1.5 max-w-xl text-sm text-muted-foreground">
-              اطلاعات هویتی، نشست‌های فعال، سابقهٔ ورود و مجوزهای دسترسی حساب شما در سامانه آریا
+              اطلاعات هویتی، نشست‌های فعال، سابقهٔ ورود و مجوز‌های دسترسی حساب شما در سامانه آریا
             </p>
           </div>
           <button
@@ -432,13 +465,13 @@ export function CoreProfileView() {
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   active
                     ? 'border-primary/40 bg-primary/5 text-primary shadow-sm'
-                    : 'border-border bg-card text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                    : 'border-border bg-card text-muted-foreground hover:bg-muted/40 hover:text-foreground'
                 )}
               >
                 <span
                   className={cn(
                     'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
-                    active ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
+                    active ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'
                   )}
                 >
                   <TabIcon className="h-4 w-4" aria-hidden />
@@ -446,7 +479,10 @@ export function CoreProfileView() {
                 <span className="min-w-0 flex-1 truncate">{tab.label}</span>
                 {tab.id === 'sessions' && activeSessions.length > 0 ? (
                   // aria-hidden so the count never leaks into the tab's accessible name.
-                  <span aria-hidden="true" className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
+                  <span
+                    aria-hidden="true"
+                    className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300"
+                  >
                     {activeSessions.length} برخط
                   </span>
                 ) : null}
@@ -465,18 +501,34 @@ export function CoreProfileView() {
               className="space-y-6"
             >
               {/* Identity card — real avatar, name, role, status. */}
-              <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-labelledby="profile-identity-heading">
-                <div className="h-16 bg-gradient-to-l from-primary/15 via-primary/5 to-transparent" aria-hidden />
+              <section
+                className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
+                aria-labelledby="profile-identity-heading"
+              >
+                <div
+                  className="h-16 bg-gradient-to-l from-primary/15 via-primary/5 to-transparent"
+                  aria-hidden
+                />
                 <div className="flex flex-col gap-4 p-5 pt-0 md:flex-row md:items-center md:gap-5">
                   <div className="-mt-8 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-card bg-muted text-xl font-bold text-foreground shadow-sm">
                     {profile.avatarUrl ? (
-                      <Image src={profile.avatarUrl} alt="avatar" unoptimized width={80} height={80} className="h-full w-full object-cover" />
+                      <Image
+                        src={profile.avatarUrl}
+                        alt="avatar"
+                        unoptimized
+                        width={80}
+                        height={80}
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
                       (name ?? profile.email[0] ?? 'U').toUpperCase()
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h2 id="profile-identity-heading" className="flex flex-wrap items-center gap-2 text-base font-bold text-foreground">
+                    <h2
+                      id="profile-identity-heading"
+                      className="flex flex-wrap items-center gap-2 text-base font-bold text-foreground"
+                    >
                       {name ?? profile.email}
                       {highestRole ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
@@ -489,7 +541,10 @@ export function CoreProfileView() {
                     <p className="mt-0.5 truncate text-sm text-muted-foreground">{profile.email}</p>
                     {profile.status ? (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        <CheckCircle2 className="me-1 inline h-3.5 w-3.5 text-emerald-500" aria-hidden />
+                        <CheckCircle2
+                          className="me-1 inline h-3.5 w-3.5 text-emerald-500"
+                          aria-hidden
+                        />
                         {STATUS_LABELS[profile.status] ?? profile.status}
                       </p>
                     ) : null}
@@ -497,8 +552,13 @@ export function CoreProfileView() {
                   <div className="flex flex-wrap gap-2">
                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm transition hover:bg-muted/40">
                       <Upload className="h-4 w-4" aria-hidden />
-                      {avatarBusy ? 'در حال آپلود...' : 'آپلود تصویر'}
-                      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={onAvatarChange} />
+                      {avatarBusy ? 'در حال بارگذاری…' : 'بارگذاری تصویر'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        className="hidden"
+                        onChange={onAvatarChange}
+                      />
                     </label>
                     {profile.avatarUrl ? (
                       <button
@@ -516,9 +576,17 @@ export function CoreProfileView() {
               </section>
 
               {isEditing ? (
-                <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="profile-edit-heading">
+                <section
+                  className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6"
+                  aria-labelledby="profile-edit-heading"
+                >
                   <div className="flex items-center justify-between gap-4">
-                    <h2 id="profile-edit-heading" className="text-base font-semibold text-foreground">ویرایش اطلاعات حساب</h2>
+                    <h2
+                      id="profile-edit-heading"
+                      className="text-base font-semibold text-foreground"
+                    >
+                      ویرایش اطلاعات حساب
+                    </h2>
                     <button
                       type="button"
                       onClick={() => setIsEditing(false)}
@@ -531,29 +599,56 @@ export function CoreProfileView() {
                   <div className="mt-5 grid gap-4 md:grid-cols-2">
                     <label className="space-y-2 text-sm">
                       <span className="font-medium text-foreground">نام</span>
-                      <input value={draft.firstName} onChange={(e) => setDraft((d) => ({ ...d, firstName: e.target.value }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring" />
+                      <input
+                        value={draft.firstName}
+                        onChange={(e) => setDraft((d) => ({ ...d, firstName: e.target.value }))}
+                        className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring"
+                      />
                     </label>
                     <label className="space-y-2 text-sm">
                       <span className="font-medium text-foreground">نام خانوادگی</span>
-                      <input value={draft.lastName} onChange={(e) => setDraft((d) => ({ ...d, lastName: e.target.value }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring" />
+                      <input
+                        value={draft.lastName}
+                        onChange={(e) => setDraft((d) => ({ ...d, lastName: e.target.value }))}
+                        className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring"
+                      />
                     </label>
                     <label className="space-y-2 text-sm md:col-span-2">
                       <span className="font-medium text-foreground">تلفن</span>
-                      <input value={draft.phone} onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring" />
+                      <input
+                        value={draft.phone}
+                        onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))}
+                        className="w-full rounded-lg border border-border bg-background px-3 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-ring"
+                      />
                     </label>
                     <div className="flex items-center gap-2 md:col-span-2">
-                      <button onClick={saveProfile} disabled={isSaving} className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50">
+                      <button
+                        onClick={saveProfile}
+                        disabled={isSaving}
+                        className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                      >
                         {isSaving ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
                       </button>
-                      <button onClick={() => setIsEditing(false)} className="rounded-lg border border-border px-4 py-2.5 text-sm transition hover:bg-muted/40">
+                      <button
+                        onClick={() => setIsEditing(false)}
+                        className="rounded-lg border border-border px-4 py-2.5 text-sm transition hover:bg-muted/40"
+                      >
                         انصراف
                       </button>
                     </div>
                   </div>
                 </section>
               ) : (
-                <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="profile-fields-heading">
-                  <h2 id="profile-fields-heading" className="text-base font-semibold text-foreground">اطلاعات شناسنامه‌ای و سازمانی</h2>
+                <section
+                  className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6"
+                  aria-labelledby="profile-fields-heading"
+                >
+                  <h2
+                    id="profile-fields-heading"
+                    className="text-base font-semibold text-foreground"
+                  >
+                    اطلاعات شناسنامه‌ای و سازمانی
+                  </h2>
                   <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
                     {fieldRows.map((row) => {
                       const RowIcon = row.icon;
@@ -564,7 +659,9 @@ export function CoreProfileView() {
                           </span>
                           <div className="min-w-0">
                             <dt className="text-[11px] text-muted-foreground">{row.label}</dt>
-                            <dd className="mt-0.5 break-words text-sm font-medium text-foreground">{row.value}</dd>
+                            <dd className="mt-0.5 break-words text-sm font-medium text-foreground">
+                              {row.value}
+                            </dd>
                           </div>
                         </div>
                       );
@@ -575,8 +672,14 @@ export function CoreProfileView() {
 
               {/* Security summary — every figure real: last success, verified flag,
                   30-day successes. */}
-              <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="profile-security-heading">
-                <h2 id="profile-security-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
+              <section
+                className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6"
+                aria-labelledby="profile-security-heading"
+              >
+                <h2
+                  id="profile-security-heading"
+                  className="flex items-center gap-2 text-base font-semibold text-foreground"
+                >
                   <ShieldCheck className="h-4 w-4 text-primary" aria-hidden />
                   وضعیت امنیت و احراز هویت
                 </h2>
@@ -587,18 +690,26 @@ export function CoreProfileView() {
                       {lastLogin ? formatDate(lastLogin.createdAt) : '—'}
                     </p>
                     {lastLogin?.ipAddress ? (
-                      <p className="mt-1 truncate text-[11px] text-muted-foreground" dir="ltr">IP: {lastLogin.ipAddress}</p>
+                      <p className="mt-1 truncate text-[11px] text-muted-foreground" dir="ltr">
+                        IP: {lastLogin.ipAddress}
+                      </p>
                     ) : null}
                   </div>
                   <div className="rounded-xl border border-border bg-muted/30 p-4">
                     <p className="text-[11px] text-muted-foreground">تأیید ایمیل</p>
                     <p className="mt-1.5 text-sm font-medium text-foreground">
-                      {typeof profile.emailVerified === 'boolean' ? (profile.emailVerified ? 'تأیید شده' : 'تأیید نشده') : '—'}
+                      {typeof profile.emailVerified === 'boolean'
+                        ? profile.emailVerified
+                          ? 'تأیید شده'
+                          : 'تأیید نشده'
+                        : '—'}
                     </p>
                   </div>
                   <div className="rounded-xl border border-border bg-muted/30 p-4">
-                    <p className="text-[11px] text-muted-foreground">ورودهای موفق ۳۰ روز اخیر</p>
-                    <p className="mt-1.5 text-sm font-medium text-foreground">{recentLogins} عملیات</p>
+                    <p className="text-[11px] text-muted-foreground">ورود‌های موفق ۳۰ روز اخیر</p>
+                    <p className="mt-1.5 text-sm font-medium text-foreground">
+                      {recentLogins} عملیات
+                    </p>
                   </div>
                 </div>
                 <button
@@ -617,9 +728,15 @@ export function CoreProfileView() {
               aria-labelledby="account-tab-sessions"
               tabIndex={0}
             >
-              <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="account-sessions-heading">
+              <section
+                className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6"
+                aria-labelledby="account-sessions-heading"
+              >
                 <div className="flex items-center justify-between gap-4">
-                  <h2 id="account-sessions-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <h2
+                    id="account-sessions-heading"
+                    className="flex items-center gap-2 text-base font-semibold text-foreground"
+                  >
                     <MonitorSmartphone className="h-4 w-4 text-primary" aria-hidden />
                     نشست‌های فعال کاربر
                   </h2>
@@ -632,14 +749,28 @@ export function CoreProfileView() {
                     <p className="text-sm text-muted-foreground">هیچ نشست فعالی ثبت نشده است.</p>
                   ) : (
                     sessions.map((session) => (
-                      <div key={session.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5 text-sm transition hover:bg-muted/20">
+                      <div
+                        key={session.id}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5 text-sm transition hover:bg-muted/20"
+                      >
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', session.revoked ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary')}>
+                          <span
+                            className={cn(
+                              'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                              session.revoked
+                                ? 'bg-muted text-muted-foreground'
+                                : 'bg-primary/10 text-primary'
+                            )}
+                          >
                             <MonitorSmartphone className="h-4 w-4" aria-hidden />
                           </span>
                           <div className="min-w-0">
-                            <div className="font-medium text-foreground">ایجاد: {formatDate(session.createdAt)}</div>
-                            <div className="mt-0.5 text-xs text-muted-foreground">انقضا: {formatDate(session.expiresAt)}</div>
+                            <div className="font-medium text-foreground">
+                              ایجاد: {formatDate(session.createdAt)}
+                            </div>
+                            <div className="mt-0.5 text-xs text-muted-foreground">
+                              انقضا: {formatDate(session.expiresAt)}
+                            </div>
                           </div>
                         </div>
                         <button
@@ -662,8 +793,14 @@ export function CoreProfileView() {
               aria-labelledby="account-tab-login-history"
               tabIndex={0}
             >
-              <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="account-history-heading">
-                <h2 id="account-history-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
+              <section
+                className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6"
+                aria-labelledby="account-history-heading"
+              >
+                <h2
+                  id="account-history-heading"
+                  className="flex items-center gap-2 text-base font-semibold text-foreground"
+                >
                   <ShieldCheck className="h-4 w-4 text-primary" aria-hidden />
                   تاریخچه ورود و امنیت
                 </h2>
@@ -677,17 +814,35 @@ export function CoreProfileView() {
                           aria-hidden
                           className={cn(
                             'absolute -start-[26px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-card',
-                            item.success ? 'bg-emerald-500' : 'bg-red-500',
+                            item.success ? 'bg-emerald-500' : 'bg-red-500'
                           )}
                         />
                         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                          <span className={cn('inline-flex items-center gap-1.5 font-medium', item.success ? 'text-emerald-600 dark:text-emerald-300' : 'text-red-600 dark:text-red-300')}>
-                            {item.success ? 'موفق' : 'ناموفق'} — {item.action === 'login' ? 'ورود موفق' : 'ورود ناموفق'}
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1.5 font-medium',
+                              item.success
+                                ? 'text-emerald-600 dark:text-emerald-300'
+                                : 'text-red-600 dark:text-red-300'
+                            )}
+                          >
+                            {item.success ? 'موفق' : 'ناموفق'} —{' '}
+                            {item.action === 'login' ? 'ورود موفق' : 'ورود ناموفق'}
                           </span>
-                          <span className="text-xs text-muted-foreground">{formatDate(item.createdAt)}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatDate(item.createdAt)}
+                          </span>
                         </div>
-                        {item.ipAddress ? <div className="mt-1 text-xs text-muted-foreground" dir="ltr">IP: {item.ipAddress}</div> : null}
-                        {item.userAgent ? <div className="mt-0.5 truncate text-xs text-muted-foreground" dir="ltr">{item.userAgent}</div> : null}
+                        {item.ipAddress ? (
+                          <div className="mt-1 text-xs text-muted-foreground" dir="ltr">
+                            IP: {item.ipAddress}
+                          </div>
+                        ) : null}
+                        {item.userAgent ? (
+                          <div className="mt-0.5 truncate text-xs text-muted-foreground" dir="ltr">
+                            {item.userAgent}
+                          </div>
+                        ) : null}
                       </li>
                     ))}
                   </ol>
@@ -701,8 +856,14 @@ export function CoreProfileView() {
               aria-labelledby="account-tab-modules"
               tabIndex={0}
             >
-              <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6" aria-labelledby="account-modules-heading">
-                <h2 id="account-modules-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
+              <section
+                className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6"
+                aria-labelledby="account-modules-heading"
+              >
+                <h2
+                  id="account-modules-heading"
+                  className="flex items-center gap-2 text-base font-semibold text-foreground"
+                >
                   <KeyRound className="h-4 w-4 text-primary" aria-hidden />
                   ماژول‌های در دسترس
                 </h2>

@@ -93,7 +93,7 @@ Aria ERP has been successfully initialized as a production-ready, enterprise-gra
 
 **Protected Routes** (Ready for implementation):
 - `/portal/*`: Customer portal structure
-- `/admin/*`: Admin dashboard structure
+- `/home/*`: Admin dashboard structure
 - `/partners-portal/*`: Partner portal structure
 
 ### ✅ Core Components

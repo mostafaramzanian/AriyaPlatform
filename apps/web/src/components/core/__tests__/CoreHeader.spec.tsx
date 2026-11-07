@@ -11,7 +11,7 @@ import { CoreHeader } from '../CoreHeader';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin',
+  usePathname: () => '/home',
 }));
 
 describe('CoreHeader user menu', () => {
@@ -19,7 +19,7 @@ describe('CoreHeader user menu', () => {
 
   function renderHeader() {
     return render(
-      <CoreHeader email="admin@test.local" onLogout={onLogout} onOpenMobileNav={jest.fn()} />,
+      <CoreHeader email="admin@test.local" onLogout={onLogout} onOpenMobileNav={jest.fn()} />
     );
   }
 
@@ -51,7 +51,7 @@ describe('CoreHeader user menu', () => {
 
     const menu = await openMenu(user);
     const link = within(menu).getByRole('menuitem', { name: /حساب من/ });
-    expect(link).toHaveAttribute('href', '/admin/profile');
+    expect(link).toHaveAttribute('href', '/home/profile');
   });
 
   it('reaches the settings destination from تنظیمات with its gear icon', async () => {
@@ -60,7 +60,7 @@ describe('CoreHeader user menu', () => {
 
     const menu = await openMenu(user);
     const link = within(menu).getByRole('menuitem', { name: /تنظیمات/ });
-    expect(link).toHaveAttribute('href', '/admin/settings');
+    expect(link).toHaveAttribute('href', '/home/settings');
     // The gear icon is decorative (aria-hidden), matching the menu's icon pattern.
     const icon = link.querySelector('svg');
     expect(icon).toHaveAttribute('aria-hidden', 'true');
@@ -82,7 +82,7 @@ describe('CoreHeader user menu', () => {
    * Phase 49C-5 CORRECTION: support belongs to the personal/service access actions in
    * THIS user menu — exactly between تنظیمات and خروج — and must never move back into
    * the platform Settings Center. The life-buoy icon matches the menu's icon pattern,
-   * the item is a plain link like its siblings, and /admin/support is the ONLY support
+   * the item is a plain link like its siblings, and /home/support is the ONLY support
    * destination (the route's server-side authorization is untouched).
    */
   it('reaches the support page from پشتیبانی with its life-buoy icon', async () => {
@@ -91,7 +91,7 @@ describe('CoreHeader user menu', () => {
 
     const menu = await openMenu(user);
     const link = within(menu).getByRole('menuitem', { name: /پشتیبانی/ });
-    expect(link).toHaveAttribute('href', '/admin/support');
+    expect(link).toHaveAttribute('href', '/home/support');
     // The icon is decorative (aria-hidden), matching the menu's existing icon pattern.
     const icon = link.querySelector('svg');
     expect(icon).toHaveAttribute('aria-hidden', 'true');
@@ -106,8 +106,19 @@ describe('CoreHeader user menu', () => {
       .getAllByRole('menuitem')
       .map((item) => item.textContent?.trim() ?? '');
     // Exact order, matching the user's authoritative placement:
-    // حساب من → تنظیمات → پشتیبانی → خروج.
-    expect(labels).toEqual(['حساب من', 'تنظیمات', 'پشتیبانی', 'خروج']);
+    // حساب من → تنظیمات → پشتیبانی → سطل بازیافت → خروج.
+    expect(labels).toEqual(['حساب من', 'تنظیمات', 'پشتیبانی', 'سطل بازیافت', 'خروج']);
+  });
+
+  it('reaches the central trash from سطل بازیافت, placed under پشتیبانی', async () => {
+    const user = userEvent.setup();
+    renderHeader();
+
+    const menu = await openMenu(user);
+    const link = within(menu).getByRole('menuitem', { name: /سطل بازیافت/ });
+    expect(link).toHaveAttribute('href', '/home/trash');
+    const icon = link.querySelector('svg');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('closes the menu when پشتیبانی is chosen, like every other item', async () => {

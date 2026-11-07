@@ -13,8 +13,13 @@ jest.mock('@/lib/core-http', () => ({
 
 const grant = (permissions: string[]) => {
   jest.mocked(useCorePermissions).mockReturnValue({
-    permissions, roles: [], highestRole: null, isLoading: false,
-    error: null, status: null, reload: jest.fn(),
+    permissions,
+    roles: [],
+    highestRole: null,
+    isLoading: false,
+    error: null,
+    status: null,
+    reload: jest.fn(),
   });
 };
 
@@ -23,7 +28,16 @@ beforeEach(() => {
   grant(['hr.attendance.scope.manage']);
   jest.mocked(coreGet).mockImplementation(async (path) => {
     if (path === '/hr/organization') return { roots: [], total: 0 };
-    return [{ userId: 'user-1', scope: 'SELF', organizationUnitId: null, includeDescendants: false, canExport: false, updatedAt: '2026-10-25' }];
+    return [
+      {
+        userId: 'user-1',
+        scope: 'SELF',
+        organizationUnitId: null,
+        includeDescendants: false,
+        canExport: false,
+        updatedAt: '2026-10-25',
+      },
+    ];
   });
   jest.mocked(corePut).mockResolvedValue({});
 });
@@ -50,9 +64,13 @@ it('PUTs the chosen policy and shows save confirmation', async () => {
   await user.click(screen.getByRole('option', { name: 'کل سازمان' }));
   await user.click(screen.getByLabelText('اجازه خروجی'));
   await user.click(screen.getByRole('button', { name: 'ذخیره سیاست' }));
-  await waitFor(() => expect(corePut).toHaveBeenCalledWith('/hr/attendance-visibility-policies/user-2', {
-    scope: 'TENANT', includeDescendants: false, canExport: true,
-  }));
+  await waitFor(() =>
+    expect(corePut).toHaveBeenCalledWith('/hr/attendance-visibility-policies/user-2', {
+      scope: 'TENANT',
+      includeDescendants: false,
+      canExport: true,
+    })
+  );
   expect(await screen.findByText('سیاست با موفقیت ذخیره شد.')).toBeInTheDocument();
 });
 

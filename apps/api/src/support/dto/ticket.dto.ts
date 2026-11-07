@@ -31,6 +31,8 @@ export const MAX_TICKET_COMMENT_BODY = 4000;
 export const MAX_TICKET_STATUS_NOTE = 500;
 export const MAX_TICKET_SATISFACTION_COMMENT = 1000;
 export const MAX_ATTACHMENTS_PER_COMMENT = 5;
+/** Hard ceiling on CC recipients per ticket — applied in the DTO and re-checked in the service. */
+export const MAX_TICKET_CC_RECIPIENTS = 10;
 
 export class CreateTicketDto {
   @IsIn(['BUG', 'SUPPORT', 'SUGGESTION', 'CRITICISM', 'COMPLAINT', 'FEATURE_REQUEST'])
@@ -56,6 +58,17 @@ export class CreateTicketDto {
   @MinLength(1)
   @MaxLength(MAX_TICKET_BODY)
   body!: string;
+
+  /**
+   * Optional read-only participants copied on the request. Every id is validated
+   * against the caller's tenant and the directory's active membership; a bad id
+   * fails the WHOLE create, so a ticket can never carry recipients nobody checked.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_TICKET_CC_RECIPIENTS)
+  @IsUUID('4', { each: true })
+  ccUserIds?: string[];
 }
 
 

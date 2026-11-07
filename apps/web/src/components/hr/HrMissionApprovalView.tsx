@@ -18,7 +18,7 @@ import { MissionApprovalPanel } from './MissionApprovalPanel';
 import { HrBadge, HrCard, HrPageHeading } from './hr-ui';
 
 /**
- * Phase 55 Step 8C: the MANAGER's Mission approval QUEUE (`/admin/hr/missions/approvals`).
+ * Phase 55 Step 8C: the MANAGER's Mission approval QUEUE (`/home/hr/missions/approvals`).
  *
  * WHY THIS IS A QUEUE AND NOT A FILTERED REGISTER
  * ----------------------------------------------
@@ -28,7 +28,7 @@ import { HrBadge, HrCard, HrPageHeading } from './hr-ui';
  * the screen has no employee picker, no status filter and no paging: it renders what the queue
  * returned, in the order the server gave it.
  *
- * The register at `/admin/hr/missions` answers the opposite question ("what missions exist?") under
+ * The register at `/home/hr/missions` answers the opposite question ("what missions exist?") under
  * `hr.mission.read`; this screen answers "what must I decide?" under `hr.mission.approve`. Two
  * questions, two grants, two reads — which is why they are two screens rather than one with a tab.
  *

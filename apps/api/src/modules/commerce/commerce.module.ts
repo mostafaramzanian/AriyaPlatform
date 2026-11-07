@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { NotificationModule } from '../../notifications/notification.module';
+import { TrashModule } from '../../trash/trash.module';
 import { RbacModule } from '../../auth/rbac/rbac.module';
 import { StorageModule } from '../../storage/storage.module';
 import { PlatformAuditModule } from '../../platform/audit/platform-audit.module';
@@ -184,6 +185,7 @@ import { SupplierService } from './supplier/supplier.service';
     PlatformAuditModule,
     PlatformEntitlementModule,
     NotificationModule,
+    TrashModule,
     // GAP-6 follow-up 3.3 (owner-authorized I19 boundary revision): the platform's
     // object-storage seam, reached EXACTLY the way Financial/Correspondence reach it
     // (StorageModule → 'IStorageProvider' → MinioProvider) and consumed by exactly

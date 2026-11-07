@@ -35,7 +35,7 @@ import { ReportSummaryChart } from './ReportSummaryChart';
 
 /**
  * Phase REPORTING-HR-MISSION-REQUEST: the seventh Reporting workspace —
- * «گزارش وضعیت درخواست‌های مأموریت» at `/admin/reporting/hr/mission-requests`.
+ * «گزارش وضعیت درخواست‌های مأموریت» at `/home/reporting/hr/mission-requests`.
  *
  * A READ-ONLY surface over the mission register HR owns, in the same order as
  * the six siblings: identity → filters → summary → status chart → export →
@@ -212,15 +212,15 @@ export function HrMissionReportView() {
           گزارش وضعیت درخواست‌های مأموریت
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          هر درخواست مأموریت ثبت‌شده، بازه روزهای مأموریت، طبقه‌بندی آن، وضعیت فعلی و گردش
-          تأییدش — با همان فیلترهای دفتر مأموریت، روی یک پرسش واحد.
+          هر درخواست مأموریت ثبت‌شده، بازه روز‌های مأموریت، طبقه‌بندی آن، وضعیت فعلی و گردش
+          تأییدش — با همان فیلتر‌های دفتر مأموریت، روی یک پرسش واحد.
         </p>
       </div>
 
       <section
         className="rounded-2xl border border-border bg-card p-4"
         data-testid="hr-mission-report-filters"
-        aria-label="فیلترهای گزارش"
+        aria-label="فیلتر‌های گزارش"
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Select
@@ -266,7 +266,7 @@ export function HrMissionReportView() {
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            بازه تاریخ، روزهای <strong>مأموریت</strong> را می‌سنجد: هر درخواستی که با این بازه
+            بازه تاریخ، روز‌های <strong>مأموریت</strong> را می‌سنجد: هر درخواستی که با این بازه
             هم‌پوشانی داشته باشد — نه تاریخ ثبت و نه تاریخ تصمیم.
           </p>
           {hasFilters && (
@@ -279,7 +279,7 @@ export function HrMissionReportView() {
               }}
               className="bg-muted text-foreground hover:bg-muted/80"
             >
-              بازنشانی فیلترها
+              باز‌نشانی فیلتر‌ها
             </Button>
           )}
         </div>
@@ -291,7 +291,7 @@ export function HrMissionReportView() {
         </div>
       ) : isLoading && !data ? (
         <div data-testid="hr-mission-report-loading" aria-busy="true">
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={6} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={6} />
         </div>
       ) : data ? (
         <>
@@ -354,7 +354,7 @@ export function HrMissionReportView() {
             {data.items.length === 0 ? (
               <ReportingEmptyState
                 testId="hr-mission-report-empty"
-                message="برای این فیلترها درخواست مأموریتی یافت نشد."
+                message="برای این فیلتر‌ها درخواست مأموریتی یافت نشد."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -396,7 +396,7 @@ export function HrMissionReportView() {
                       >
                         <td className="px-3 py-3">
                           <Link
-                            href={`/admin/reporting/hr/mission-requests/${row.id}`}
+                            href={`/home/reporting/hr/mission-requests/${row.id}`}
                             data-testid={`hr-mission-report-row-link-${row.id}`}
                             className="font-medium text-foreground underline-offset-4 hover:underline"
                           >
@@ -423,7 +423,7 @@ export function HrMissionReportView() {
                         </td>
                         <td className="hidden px-3 py-3 sm:table-cell">
                           <Link
-                            href={`/admin/reporting/hr/mission-requests/${row.id}`}
+                            href={`/home/reporting/hr/mission-requests/${row.id}`}
                             data-testid={`hr-mission-report-row-details-${row.id}`}
                             className="text-sm text-primary underline-offset-4 hover:underline"
                           >

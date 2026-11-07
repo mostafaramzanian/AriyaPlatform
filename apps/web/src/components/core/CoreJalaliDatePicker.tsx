@@ -160,7 +160,7 @@ export function CoreJalaliDatePicker({
         برو به امروز
       </button>
 
-      {isLoading && <CoreLoading label="در حال بارگذاری تقویم..." lines={4} className="mt-3" />}
+      {isLoading && <CoreLoading label="در حال بار‌گذاری تقویم..." lines={4} className="mt-3" />}
 
       {!isLoading && error && (
         <div className="mt-3">

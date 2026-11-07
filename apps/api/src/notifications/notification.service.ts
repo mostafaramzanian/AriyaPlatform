@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { PushSubscriptionService } from './push-subscription.service';
 import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../messaging/connection-registry';
 import { NotificationType, Prisma } from '../generated/core-client';
 import { PrismaService } from '../database/prisma.service';
@@ -63,6 +64,7 @@ export interface NotificationDto {
 export interface NotificationListResult {
   items: NotificationDto[];
   hasMore: boolean;
+  total: number;
 }
 
 export interface UnreadCountResult {
@@ -88,6 +90,14 @@ export interface CreateNotificationInput {
   body: string;
   sourceType?: string | null;
   sourceId?: string | null;
+  /**
+   * Idempotency guard: when TRUE and both `sourceType`+`sourceId` are set, a
+   * second call for the same recipient+source returns the existing row without
+   * creating (or re-publishing) a duplicate. One user can still hold rows for
+   * DIFFERENT events on the same source only when the caller varies sourceId —
+   * e.g. `leave:42:approved` — so domain callers compose the event key into it.
+   */
+  dedupe?: boolean;
 }
 
 @Injectable()
@@ -101,6 +111,7 @@ export class NotificationService {
      * persisted and the client picks it up on its next read.
      */
     @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    @Optional() private readonly pushSubscriptions?: PushSubscriptionService
   ) {}
 
   /**
@@ -131,24 +142,45 @@ export class NotificationService {
 
   async listNotifications(
     userId: string,
-    query: NotificationQueryDto,
+    query: NotificationQueryDto
   ): Promise<NotificationListResult> {
     const limit = Math.min(
       Math.max(query.limit ?? DEFAULT_NOTIFICATION_LIMIT, 1),
-      MAX_NOTIFICATION_LIMIT,
+      MAX_NOTIFICATION_LIMIT
     );
 
     const where: Prisma.NotificationWhereInput = this.ownership(userId);
 
     if (query.state === 'unread') where.readAt = null;
     if (query.state === 'read') where.readAt = { not: null };
+    if (query.sourceType) {
+      // Comma-separated list = OR over producer ids; `none` selects the
+      // source-less system notifications (sourceType IS NULL).
+      const parts = query.sourceType
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const hasNone = parts.includes('none');
+      const named = parts.filter((p) => p !== 'none');
+      if (hasNone && named.length === 0) where.sourceType = null;
+      else if (hasNone) where.OR = [{ sourceType: null }, { sourceType: { in: named } }];
+      else if (named.length === 1) where.sourceType = named[0];
+      else where.sourceType = { in: named };
+    }
+    if (query.q) {
+      where.OR = ['title', 'body', 'sourceId'].map((field) => ({
+        [field]: { contains: query.q, mode: 'insensitive' as const },
+      }));
+    }
+
+    const direction = query.order === 'asc' ? 'asc' : 'desc';
 
     // Over-fetch by one to decide `hasMore` without a second COUNT query. The
     // ordering is deterministic (id breaks ties) so the cursor is stable.
     const rows = await this.prisma.notification.findMany({
       where,
       select: NOTIFICATION_SELECT,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ createdAt: direction }, { id: direction }],
       take: limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
@@ -156,7 +188,67 @@ export class NotificationService {
     const hasMore = rows.length > limit;
     if (hasMore) rows.pop();
 
-    return { items: rows, hasMore };
+    const total = await this.prisma.notification.count({ where });
+
+    return { items: rows, hasMore, total };
+  }
+
+  /**
+   * Aggregate counts for the KPI strip on the notification page. All figures
+   * share the same ownership predicate as the list itself — the summary can
+   * never aggregate another user's rows, and reminder counts exclude soft-
+   * deleted rows (Trashed reminders are not "active").
+   */
+  async getSummary(userId: string) {
+    const scope = this.scope(userId);
+    const ownership: Prisma.NotificationWhereInput = {
+      userId: scope.userId,
+      tenantId: scope.tenantId,
+    };
+    const reminderScope: Prisma.ReminderWhereInput = {
+      userId: scope.userId,
+      tenantId: scope.tenantId,
+    };
+    const [unread, total, bySource, remindersActive, nextReminder, latest] = await Promise.all([
+      this.prisma.notification.count({ where: { ...ownership, readAt: null } }),
+      this.prisma.notification.count({ where: ownership }),
+      this.prisma.notification.groupBy({
+        by: ['sourceType'],
+        where: { ...ownership, readAt: null },
+        _count: { _all: true },
+      }),
+      this.prisma.reminder.count({
+        where: { ...reminderScope, enabled: true, deliveredAt: null, deletedAt: null },
+      }),
+      this.prisma.reminder.findFirst({
+        where: { ...reminderScope, enabled: true, deliveredAt: null, deletedAt: null },
+        orderBy: { dueAt: 'asc' },
+        select: { dueAt: true },
+      }),
+      this.prisma.notification.findFirst({
+        where: ownership,
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      }),
+    ]);
+
+    const bySourceUnread: Record<string, number> = {};
+    let systemUnread = 0;
+    for (const row of bySource) {
+      if (row.sourceType === null) systemUnread += row._count._all;
+      else bySourceUnread[row.sourceType] = row._count._all;
+    }
+
+    return {
+      unread,
+      read: total - unread,
+      total,
+      bySourceUnread,
+      systemUnread,
+      remindersActive,
+      nextReminderAt: nextReminder?.dueAt ?? null,
+      latestAt: latest?.createdAt ?? null,
+    };
   }
 
   /**
@@ -197,6 +289,11 @@ export class NotificationService {
     const readAt = new Date();
     await this.prisma.notification.updateMany({ where, data: { readAt } });
 
+    // Cross-tab read-state sync: the OTHER open tabs of this same user must
+    // re-read the unread count and list — the frame carries only an
+    // invalidation hint, never state a client would trust over the API.
+    this.registry?.publishToUsers([userId], 'notification.read', { id: existing.id });
+
     return { id: existing.id, readAt };
   }
 
@@ -210,6 +307,10 @@ export class NotificationService {
       where: { ...this.ownership(userId), readAt: null },
       data: { readAt: new Date() },
     });
+
+    if (result.count > 0) {
+      this.registry?.publishToUsers([userId], 'notification.read-all', {});
+    }
 
     return { updated: result.count };
   }
@@ -237,19 +338,52 @@ export class NotificationService {
       throw new ForbiddenException('Notification tenant does not match the recipient');
     }
 
-    const created = await this.prisma.notification.create({
-      data: {
-        userId: user.id,
-        // Always the recipient's own tenant — never the caller-supplied value.
-        tenantId: user.tenantId,
-        type: input.type,
-        title: this.assertPlainText(input.title, 'title', MAX_TITLE_LENGTH),
-        body: this.assertPlainText(input.body, 'body', MAX_BODY_LENGTH),
-        sourceType: this.assertSourceRef(input.sourceType, 'sourceType'),
-        sourceId: this.assertSourceRef(input.sourceId, 'sourceId'),
-      },
-      select: NOTIFICATION_SELECT,
-    });
+    if (input.dedupe && input.sourceType && input.sourceId) {
+      const existing = await this.prisma.notification.findFirst({
+        where: { userId: user.id, sourceType: input.sourceType, sourceId: input.sourceId },
+        select: NOTIFICATION_SELECT,
+      });
+      if (existing) return existing;
+    }
+
+    let created: Prisma.NotificationGetPayload<{ select: typeof NOTIFICATION_SELECT }>;
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.notification.create({
+          data: {
+            userId: user.id,
+            // Always the recipient's own tenant — never the caller-supplied value.
+            tenantId: user.tenantId,
+            type: input.type,
+            title: this.assertPlainText(input.title, 'title', MAX_TITLE_LENGTH),
+            body: this.assertPlainText(input.body, 'body', MAX_BODY_LENGTH),
+            sourceType: this.assertSourceRef(input.sourceType, 'sourceType'),
+            sourceId: this.assertSourceRef(input.sourceId, 'sourceId'),
+          },
+          select: NOTIFICATION_SELECT,
+        });
+        // Durable push intent in the SAME transaction: a crash after commit can
+        // no longer lose the delivery — the PushOutbox dispatcher retries it.
+        if (this.pushSubscriptions) {
+          await this.pushSubscriptions.enqueue(tx, row.id, user.id);
+        }
+        return row;
+      });
+    } catch (err) {
+      // A concurrent request may win the insert between the lookup above and
+      // this create. The partial unique index on (userId, sourceType, sourceId)
+      // turns that race into a P2002; the loser's correct result is the row the
+      // winner already wrote — same logical event, same recipient.
+      const isUniqueConflict =
+        err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+      if (!isUniqueConflict || !input.dedupe || !input.sourceType || !input.sourceId) throw err;
+      const existing = await this.prisma.notification.findFirst({
+        where: { userId: user.id, sourceType: input.sourceType, sourceId: input.sourceId },
+        select: NOTIFICATION_SELECT,
+      });
+      if (!existing) throw err;
+      return existing;
+    }
 
     // Fan out AFTER the row exists: the event is a hint, Postgres is the truth.
     // Audience is the single recipient — the event never leaves their own
@@ -262,6 +396,27 @@ export class NotificationService {
       sourceId: created.sourceId,
       createdAt: created.createdAt,
     });
+
+    // WEB PUSH — best-effort fast path after persistence + realtime fanout.
+    // The durable outbox row already exists; a complete immediate delivery
+    // drains it, anything else is retried by the dispatcher. A delivery
+    // failure can never undo the committed row.
+    if (this.pushSubscriptions) {
+      void this.pushSubscriptions
+        .sendToUser(user.id, {
+          id: created.id,
+          title: created.title,
+          type: created.type,
+        })
+        .then(async (result) => {
+          if (result.retryable === 0) {
+            await this.prisma.pushOutbox.deleteMany({ where: { notificationId: created.id } });
+          }
+        })
+        .catch(() => {
+          /* delivery failure must not touch the committed row */
+        });
+    }
 
     return created;
   }
@@ -301,7 +456,9 @@ export class NotificationService {
     if (trimmed.length === 0) return null;
 
     if (trimmed.length > MAX_SOURCE_LENGTH) {
-      throw new BadRequestException(`Notification ${field} exceeds ${MAX_SOURCE_LENGTH} characters`);
+      throw new BadRequestException(
+        `Notification ${field} exceeds ${MAX_SOURCE_LENGTH} characters`
+      );
     }
 
     if (!/^[A-Za-z0-9._:-]+$/.test(trimmed)) {

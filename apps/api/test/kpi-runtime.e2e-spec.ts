@@ -450,7 +450,7 @@ describe('KPI historical intelligence — history, comparison, drill-down (real 
 
     // The drill-down names the SOURCE report — not another KPI.
     expect(body.supportingReport).toMatchObject({
-      href: '/admin/reporting/production',
+      href: '/home/reporting/production',
       titleFa: 'گزارش عملیات تولید',
     });
   });
@@ -559,7 +559,7 @@ describe('KPI historical intelligence — history, comparison, drill-down (real 
   });
 
   it('resolves the drill-down to a real report route this reader is entitled to', async () => {
-    // The link is /admin/reporting/production → its API: same tenant, same remit.
+    // The link is /home/reporting/production → its API: same tenant, same remit.
     const res: SupertestResponse = await api()
       .get(`${API_PREFIX}/reporting/production/boms`)
       .set('Authorization', `Bearer ${adminK.token}`)

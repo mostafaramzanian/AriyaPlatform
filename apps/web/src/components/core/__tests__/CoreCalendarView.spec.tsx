@@ -28,7 +28,7 @@ const replaceMock = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: replaceMock }),
-  usePathname: () => '/admin/calendar',
+  usePathname: () => '/home/calendar',
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
 
@@ -191,7 +191,7 @@ describe('CoreCalendarView', () => {
 
     await user.click(day);
 
-    expect(replaceMock).toHaveBeenCalledWith('/admin/calendar?date=1405%2F08%2F20');
+    expect(replaceMock).toHaveBeenCalledWith('/home/calendar?date=1405%2F08%2F20');
   });
 
   describe('day list states', () => {
@@ -233,7 +233,7 @@ describe('CoreCalendarView', () => {
       const item = await screen.findByTestId('reminder-item');
 
       expect(item).toHaveAttribute('data-enabled', 'false');
-      expect(within(item).getByTestId('reminder-disabled-label')).toHaveTextContent('غیرفعال');
+      expect(within(item).getByTestId('reminder-disabled-label')).toHaveTextContent('غیر‌فعال');
     });
 
     it('marks a delivered reminder', async () => {

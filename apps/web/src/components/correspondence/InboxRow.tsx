@@ -26,28 +26,28 @@ import { InboxStamp } from './InboxStamp';
 
 const WORKSPACE_SHORTCUTS = [
   {
-    href: '/admin/correspondence/drafts',
+    href: '/home/correspondence/drafts',
     icon: FileEdit,
     label: 'پیش‌نویس‌ها',
     hint: 'ادامه و ارسال نامه‌های ناتمام',
     cta: 'ورود به کارتابل پیش‌نویس',
   },
   {
-    href: '/admin/correspondence/sent',
+    href: '/home/correspondence/sent',
     icon: Send,
     label: 'نامه‌های ارسالی',
-    hint: 'پیگیری نامه‌های صادرشده',
+    hint: 'پیگیری نامه‌های صادر‌شده',
     cta: 'مشاهدهٔ تاریخچهٔ صادره',
   },
   {
-    href: '/admin/correspondence/search',
+    href: '/home/correspondence/search',
     icon: Search,
     label: 'جستجو و رهگیری',
     hint: 'یافتن نامه با موضوع یا شماره',
     cta: 'رهگیری با شمارهٔ اندیکاتور',
   },
   {
-    href: '/admin/correspondence/archive',
+    href: '/home/correspondence/archive',
     icon: Archive,
     label: 'بایگانی اسناد',
     hint: 'پوشه‌ها و نامه‌های بایگانی‌شده',
@@ -117,7 +117,7 @@ export function InboxSurface({
       icon: Send,
       label: 'نامه‌های ارسالی',
       value: summary?.sentTotal ?? null,
-      sub: 'صادرشده از طرف شما',
+      sub: 'صادر‌شده از طرف شما',
       tone: 'text-emerald-500',
     },
     {
@@ -165,7 +165,7 @@ export function InboxSurface({
             تازه‌سازی
           </button>
           <Link
-            href="/admin/correspondence/new"
+            href="/home/correspondence/new"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg gradient-primary px-4 text-xs font-semibold text-primary-foreground shadow-glow transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <FilePlus className="size-4" aria-hidden="true" />
@@ -367,7 +367,7 @@ export function InboxSurface({
             aria-live="polite"
             className="py-10 text-center text-xs text-muted-foreground"
           >
-            در حال بارگذاری…
+            در حال بار‌گذاری…
           </div>
         )}
 

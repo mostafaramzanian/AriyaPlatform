@@ -785,7 +785,7 @@ export function CommerceWorkflowStepEditor({
         <section className="space-y-3">
           <h3 className="text-sm font-semibold text-foreground">جزئیات فنی</h3>
           <p className="text-xs text-muted-foreground">
-            این مقادیر بخشی از پیکربندی ثبت‌شده هستند و در حال حاضر فقط برای مطالعه نمایش داده
+            این مقادیر بخشی از پیکر‌بندی ثبت‌شده هستند و در حال حاضر فقط برای مطالعه نمایش داده
             می‌شوند.
           </p>
 
@@ -818,7 +818,7 @@ export function CommerceWorkflowStepEditor({
                   : undefined;
               return Array.isArray(visibleFields) && visibleFields.length > 0 ? (
                 <li>
-                  فیلدهای نمایشی:{' '}
+                  فیلد‌های نمایشی:{' '}
                   {visibleFields
                     .filter((field): field is string => typeof field === 'string')
                     .join('، ')}

@@ -9,6 +9,7 @@ import {
   Palette,
   ScrollText,
   ShoppingCart,
+  Trash2,
   Users2,
   Workflow,
   type LucideIcon,
@@ -25,6 +26,7 @@ import { CoreModulesView } from './CoreModulesView';
 import { CoreObservabilityView } from './CoreObservabilityView';
 import { CommerceSettingsView } from '@/components/commerce/settings/CommerceSettingsView';
 import { HrSettingsView } from '@/components/hr/settings/HrSettingsView';
+import { CoreTrashView } from './CoreTrashView';
 
 /**
  * Phase 49C-2: the unified Settings Center — ONE surface for personal AND platform
@@ -40,7 +42,7 @@ import { HrSettingsView } from '@/components/hr/settings/HrSettingsView';
  *
  * CONFIGURATION BRIEF (platform-wide): the SAME rule now covers the module configuration
  * surfaces, which are settings rather than primary navigation. The HR domain is the first
- * arrival — «پیکربندی ماموریت‌ها» and «سیاست‌های مرخصی» left the HR rail sub-tree (their
+ * arrival — «پیکر‌بندی ماموریت‌ها» and «سیاست‌های مرخصی» left the HR rail sub-tree (their
  * hrefs stay declared nav targets in `CORE_NAV`, so direct URLs, titles, favourites and
  * recent visits are untouched) and are mounted here as the `hr` tab's sections. The tab is
  * the ONE place a caller holding only a configuration grant still has a path, which is
@@ -65,7 +67,7 @@ import { HrSettingsView } from '@/components/hr/settings/HrSettingsView';
  * tab mounts the SAME card the account page used to host, over the SAME single
  * `PreferenceProvider`.
  *
- * TAB STATE: URL-addressable (`/admin/settings?tab=modules`), same mechanism and
+ * TAB STATE: URL-addressable (`/home/settings?tab=modules`), same mechanism and
  * conventions as the account tabs from 49C-1: `replace` navigation, unknown or
  * unauthorized values fall back to the first visible tab, refresh restores it.
  */
@@ -77,7 +79,8 @@ type SettingsTabId =
   | 'modules'
   | 'observability'
   | 'commerce'
-  | 'hr';
+  | 'hr'
+  | 'trash';
 
 interface SettingsTab {
   id: SettingsTabId;
@@ -100,7 +103,7 @@ const SETTINGS_TABS: ReadonlyArray<SettingsTab> = [
   { id: 'appearance', label: 'ظاهر و دسترس‌پذیری', group: 'personal' },
   /*
    * ui-redesign: «اطلاعیه‌های سازمان» moved out of settings — it is now a
-   * first-class sidebar destination at /admin/announcements (permission-aware:
+   * first-class sidebar destination at /home/announcements (permission-aware:
    * managers see the composer; employees see their feed).
    */
   /*
@@ -126,7 +129,7 @@ const SETTINGS_TABS: ReadonlyArray<SettingsTab> = [
   },
   {
     id: 'observability',
-    label: 'لاگ‌ها و رخدادها',
+    label: 'لاگ‌ها و رخداد‌ها',
     group: 'platform',
     permission: 'admin.observability.read',
   },
@@ -152,7 +155,7 @@ const SETTINGS_TABS: ReadonlyArray<SettingsTab> = [
    * CONFIGURATION BRIEF: the HR configuration domain, moved out of the HR rail sub-tree into
    * this center — the same product decision as the Commerce tab above, applied to a module whose
    * configuration rows were already in the sidebar. It owns NO rail row: its two destinations
-   * («پیکربندی ماموریت‌ها», «سیاست‌های مرخصی») are declared in the rail-hidden `platform` bucket
+   * («پیکر‌بندی ماموریت‌ها», «سیاست‌های مرخصی») are declared in the rail-hidden `platform` bucket
    * of `CORE_NAV` so their hrefs stay nav targets, and they are mounted as this tab's sections by
    * `HrSettingsView`.
    *
@@ -172,8 +175,20 @@ const SETTINGS_TABS: ReadonlyArray<SettingsTab> = [
     id: 'hr',
     label: 'منابع انسانی',
     group: 'platform',
-    anyOfPermissions: ['hr.mission.policy', 'hr.leave.policy', 'hr.leave.manage', 'hr.attendance.scope.manage'],
+    anyOfPermissions: [
+      'hr.mission.policy',
+      'hr.leave.policy',
+      'hr.leave.manage',
+      'hr.attendance.scope.manage',
+    ],
   },
+  /*
+   * CENTRAL TRASH (platform-wide): «سطل زباله» lives under system management — the
+   * SAME destination as /home/trash, mounted here rather than as a module rail row.
+   * UNGATED like the personal surfaces: the page serves every user's OWN deleted
+   * items and tenant-wide management is enforced server-side by admin.trash.manage.
+   */
+  { id: 'trash', label: 'سطل زباله', group: 'platform' },
 ];
 
 const TAB_ICONS: Record<SettingsTabId, LucideIcon> = {
@@ -185,6 +200,7 @@ const TAB_ICONS: Record<SettingsTabId, LucideIcon> = {
   observability: ScrollText,
   commerce: ShoppingCart,
   hr: Users2,
+  trash: Trash2,
 };
 
 const GROUP_LABELS: Record<SettingsTab['group'], string> = {
@@ -195,7 +211,7 @@ const GROUP_LABELS: Record<SettingsTab['group'], string> = {
 /** Unknown or unauthorized tab params fall back to the first visible tab. */
 function resolveSettingsTab(
   raw: string | null,
-  visible: ReadonlyArray<SettingsTab>,
+  visible: ReadonlyArray<SettingsTab>
 ): SettingsTabId | null {
   return visible.find((tab) => tab.id === raw)?.id ?? visible[0]?.id ?? null;
 }
@@ -228,7 +244,7 @@ export function CoreSettingsCenter() {
         if (tab.permission) return permissions.includes(tab.permission);
         return tab.anyOfPermissions!.some((permission) => permissions.includes(permission));
       }),
-    [enforcePermissions, permissions],
+    [enforcePermissions, permissions]
   );
 
   /*
@@ -238,7 +254,7 @@ export function CoreSettingsCenter() {
   if (permissionsLoading) {
     return (
       <div className="core-card p-core-card" data-testid="settings-center-loading">
-        <CoreLoading label="در حال بارگذاری تنظیمات..." />
+        <CoreLoading label="در حال بار‌گذاری تنظیمات..." />
       </div>
     );
   }
@@ -263,7 +279,7 @@ interface LoadedProps {
 function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router }: LoadedProps) {
   const tabParam = searchParams.get('tab');
   const [activeTab, setActiveTab] = React.useState<SettingsTabId | null>(() =>
-    resolveSettingsTab(tabParam, visibleTabs),
+    resolveSettingsTab(tabParam, visibleTabs)
   );
 
   /*
@@ -288,9 +304,9 @@ function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router 
     (id: SettingsTabId) => {
       if (id === activeTab) return;
       setActiveTab(id);
-      router.replace(`${pathname ?? '/admin/settings'}?tab=${id}`, { scroll: false });
+      router.replace(`${pathname ?? '/home/settings'}?tab=${id}`, { scroll: false });
     },
-    [activeTab, pathname, router],
+    [activeTab, pathname, router]
   );
 
   /*
@@ -324,7 +340,7 @@ function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router 
   };
 
   if (activeTab === null) {
-    return <CoreLoading label="در حال بارگذاری تنظیمات..." />;
+    return <CoreLoading label="در حال بار‌گذاری تنظیمات..." />;
   }
 
   return (
@@ -338,11 +354,12 @@ function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-medium tracking-wider text-muted-foreground">
-              سامانه مرکزی / پیکربندی هسته / <span className="text-foreground">تنظیمات</span>
+              سامانه مرکزی / پیکر‌بندی هسته / <span className="text-foreground">تنظیمات</span>
             </p>
             <h2 className="mt-2 text-xl font-bold text-foreground md:text-2xl">تنظیمات سامانه</h2>
             <p className="mt-1.5 max-w-xl text-sm text-muted-foreground">
-              مدیریت شخصی‌سازی تجربه کاربری، کنترل رابط‌های تعاملی و دسترسی‌پذیری بصری سامانه — تغییرات به‌صورت آنی اعمال و ذخیره می‌شوند.
+              مدیریت شخصی‌سازی تجربه کاربری، کنترل رابط‌های تعاملی و دسترسی‌پذیری بصری سامانه —
+              تغییرات به‌صورت آنی اعمال و ذخیره می‌شوند.
             </p>
           </div>
         </div>
@@ -374,7 +391,7 @@ function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router 
                     className={cn(
                       'shrink-0 select-none px-2 text-xs font-medium text-muted-foreground',
                       index === 0 ? 'lg:mb-1' : 'lg:mt-4 lg:mb-1',
-                      'self-center lg:self-start',
+                      'self-center lg:self-start'
                     )}
                   >
                     {GROUP_LABELS[tab.group]}
@@ -398,7 +415,7 @@ function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router 
                     activeTab === tab.id
                       ? 'border-primary/40 bg-primary/5 text-primary shadow-sm'
                       : 'border-border bg-card text-muted-foreground hover:bg-muted/40 hover:text-foreground',
-                    'lg:whitespace-normal lg:text-start',
+                    'lg:whitespace-normal lg:text-start'
                   )}
                 >
                   <TabIcon className="h-4 w-4 shrink-0" aria-hidden />
@@ -409,108 +426,121 @@ function CoreSettingsCenterLoaded({ visibleTabs, pathname, searchParams, router 
           })}
         </div>
         <div className="min-w-0">
-
-      {/*
+          {/*
         ONE mounted panel at a time. The personal panel keeps the 49C-1 max width so
         the preference card stays a comfortable settings column; the platform panels
         render the SAME full-width views that used to live behind the sidebar links.
       */}
-      {/* announcements tab removed — /admin/announcements is the dedicated destination. */}
-      {activeTab === 'appearance' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-appearance"
-          aria-labelledby="settings-tab-appearance"
-          tabIndex={0}
-          className="w-full"
-        >
-          <CoreAppearanceSettings />
-        </div>
-      ) : null}
-      {activeTab === 'navigation' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-navigation"
-          aria-labelledby="settings-tab-navigation"
-          tabIndex={0}
-          className="w-full"
-        >
-          <CoreNavigationSettings />
-        </div>
-      ) : null}
-      {activeTab === 'ai' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-ai"
-          aria-labelledby="settings-tab-ai"
-          tabIndex={0}
-        >
-          <CoreAIProvidersView />
-        </div>
-      ) : null}
-      {activeTab === 'integrations' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-integrations"
-          aria-labelledby="settings-tab-integrations"
-          tabIndex={0}
-        >
-          <CoreIntegrationsView />
-        </div>
-      ) : null}
-      {activeTab === 'modules' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-modules"
-          aria-labelledby="settings-tab-modules"
-          tabIndex={0}
-        >
-          <CoreModulesView />
-        </div>
-      ) : null}
-      {activeTab === 'observability' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-observability"
-          aria-labelledby="settings-tab-observability"
-          tabIndex={0}
-        >
-          <CoreObservabilityView />
-        </div>
-      ) : null}
-      {/*
+          {/* announcements tab removed — /home/announcements is the dedicated destination. */}
+          {activeTab === 'appearance' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-appearance"
+              aria-labelledby="settings-tab-appearance"
+              tabIndex={0}
+              className="w-full"
+            >
+              <CoreAppearanceSettings />
+            </div>
+          ) : null}
+          {activeTab === 'navigation' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-navigation"
+              aria-labelledby="settings-tab-navigation"
+              tabIndex={0}
+              className="w-full"
+            >
+              <CoreNavigationSettings />
+            </div>
+          ) : null}
+          {activeTab === 'ai' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-ai"
+              aria-labelledby="settings-tab-ai"
+              tabIndex={0}
+            >
+              <CoreAIProvidersView />
+            </div>
+          ) : null}
+          {activeTab === 'integrations' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-integrations"
+              aria-labelledby="settings-tab-integrations"
+              tabIndex={0}
+            >
+              <CoreIntegrationsView />
+            </div>
+          ) : null}
+          {activeTab === 'modules' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-modules"
+              aria-labelledby="settings-tab-modules"
+              tabIndex={0}
+            >
+              <CoreModulesView />
+            </div>
+          ) : null}
+          {activeTab === 'observability' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-observability"
+              aria-labelledby="settings-tab-observability"
+              tabIndex={0}
+            >
+              <CoreObservabilityView />
+            </div>
+          ) : null}
+          {/*
         PHASE UI-4: the Commerce configuration panel. It is mounted like every other
         platform panel — one at a time, no prefetch — and it owns its own internal
-        navigation (نمای کلی / فرآیندهای خرید / تنظیمات بازرگانی) behind a `?view=`
+        navigation (نمای کلی / فرآیند‌های خرید / تنظیمات بازرگانی) behind a `?view=`
         param, which extends this center's established `?tab=` convention rather than
         introducing a second settings route.
       */}
-      {activeTab === 'commerce' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-commerce"
-          aria-labelledby="settings-tab-commerce"
-          tabIndex={0}
-        >
-          <CommerceSettingsView />
-        </div>
-      ) : null}
-      {/*
+          {activeTab === 'commerce' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-commerce"
+              aria-labelledby="settings-tab-commerce"
+              tabIndex={0}
+            >
+              <CommerceSettingsView />
+            </div>
+          ) : null}
+          {/*
         CONFIGURATION BRIEF: the HR configuration domain. Mounted exactly like the panels above —
-        one at a time, nothing prefetched — and it owns its own internal navigation (پیکربندی
+        one at a time, nothing prefetched — and it owns its own internal navigation (پیکر‌بندی
         ماموریت‌ها / انواع و سیاست‌های مرخصی) behind the same extended `?view=` param, so the two
         surfaces that used to be HR rail rows are reached without a second settings route.
       */}
-      {activeTab === 'hr' ? (
-        <div
-          role="tabpanel"
-          id="settings-panel-hr"
-          aria-labelledby="settings-tab-hr"
-          tabIndex={0}
-        >
-          <HrSettingsView />
-        </div>
-      ) : null}
+          {activeTab === 'hr' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-hr"
+              aria-labelledby="settings-tab-hr"
+              tabIndex={0}
+            >
+              <HrSettingsView />
+            </div>
+          ) : null}
+          {/*
+        CENTRAL TRASH: the SAME CoreTrashView mounted at /home/trash — one feature,
+        one route, reached here under the platform group rather than a module menu.
+      */}
+          {activeTab === 'trash' ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-trash"
+              aria-labelledby="settings-tab-trash"
+              tabIndex={0}
+            >
+              <CoreTrashView />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

@@ -35,7 +35,7 @@ import {
 } from './commerce-ui';
 
 /**
- * One supplier's detail — `/admin/commerce/suppliers/[id]`.
+ * One supplier's detail — `/home/commerce/suppliers/[id]`.
  *
  * THE BANKING CARD IS THE POINT OF THIS SCREEN. The ordinary
  * `GET /commerce/suppliers/:id` carries NO banking facts, so the five
@@ -91,7 +91,7 @@ export function CommerceSupplierDetailView({ supplierId }: { supplierId: string 
       } catch (err) {
         if (!cancelled) {
           setLoadError(
-            err instanceof CoreApiError ? err.message : 'بارگذاری تأمین‌کننده ناموفق بود.'
+            err instanceof CoreApiError ? err.message : 'بار‌گذاری تأمین‌کننده ناموفق بود.'
           );
         }
       }
@@ -185,7 +185,7 @@ export function CommerceSupplierDetailView({ supplierId }: { supplierId: string 
         </div>
         <div className="flex items-center gap-2">
           <Link
-            href="/admin/commerce/suppliers"
+            href="/home/commerce/suppliers"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border px-4 text-sm font-medium text-foreground transition hover:bg-secondary"
           >
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -193,7 +193,7 @@ export function CommerceSupplierDetailView({ supplierId }: { supplierId: string 
           </Link>
           {canManage && (
             <Link
-              href={`/admin/commerce/suppliers/${supplier.id}/edit`}
+              href={`/home/commerce/suppliers/${supplier.id}/edit`}
               data-testid="supplier-edit-link"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border px-4 text-sm font-medium text-foreground transition hover:bg-secondary"
             >
@@ -354,7 +354,7 @@ export function CommerceSupplierDetailView({ supplierId }: { supplierId: string 
                     >
                       <td className="px-3 py-3">
                         <Link
-                          href={`/admin/commerce/purchases/${row.id}`}
+                          href={`/home/commerce/purchases/${row.id}`}
                           className="font-medium text-primary hover:underline"
                         >
                           {row.documentNumber}

@@ -152,7 +152,7 @@ describe('request shape', () => {
 
 describe('presentation helpers', () => {
   it('distinguishes all five connection states', () => {
-    expect(integrationStatusLabel({ ...CONFIG, enabled: false })).toBe('غیرفعال');
+    expect(integrationStatusLabel({ ...CONFIG, enabled: false })).toBe('غیر‌فعال');
     expect(integrationStatusLabel({ ...CONFIG, hasSecret: false })).toBe('کلید امضا تنظیم نشده');
     expect(
       integrationStatusLabel({ ...CONFIG, lastTestStatus: null, lastTestedAt: null }),
@@ -167,7 +167,7 @@ describe('presentation helpers', () => {
     // A row that WAS connected and has since been switched off must not read "connected".
     expect(
       integrationStatusLabel({ ...CONFIG, enabled: false, lastTestStatus: 'SUCCESS' }),
-    ).toBe('غیرفعال');
+    ).toBe('غیر‌فعال');
   });
 
   it('reports secret presence without ever implying a value', () => {

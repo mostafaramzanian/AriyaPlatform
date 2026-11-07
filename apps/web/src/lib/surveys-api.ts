@@ -63,6 +63,8 @@ export interface Survey {
   updatedAt: string;
   createdBy: SurveyUser;
   questionCount: number;
+  /** Response count — present only when the caller may read results; null otherwise. */
+  responseCount: number | null;
   /** True when the caller may author/edit this survey. */
   canManage: boolean;
   /** True when the caller may read this survey's aggregated results. */
@@ -135,6 +137,18 @@ export interface SurveyQuery {
   limit?: number;
   scope?: 'available' | 'mine' | 'all';
   status?: SurveyStatus;
+  search?: string;
+  response?: 'answered' | 'unanswered';
+}
+
+/** Register-header metrics over exactly the caller's visible set. */
+export interface SurveySummary {
+  total: number;
+  answerableNow: number;
+  respondedByMe: number;
+  drafts: number;
+  /** Count of users in the caller's tenant — the participation-rate denominator. */
+  audienceSize: number;
 }
 
 /** Backend defaults, caps and bounds, mirrored so the UI never asks for more. */
@@ -165,7 +179,7 @@ export function surveyQuestionTypeLabel(type: SurveyQuestionType): string {
 /** Persian status labels. Presentation only; the server owns the lifecycle. */
 const SURVEY_STATUS_LABELS: Record<SurveyStatus, string> = {
   DRAFT: 'پیش‌نویس',
-  PUBLISHED: 'منتشرشده',
+  PUBLISHED: 'منتشر‌شده',
   CLOSED: 'بسته‌شده',
 };
 
@@ -197,6 +211,8 @@ function buildSurveyQuery(query: SurveyQuery): string {
   }
   if (query.scope) params.set('scope', query.scope);
   if (query.status) params.set('status', query.status);
+  if (query.search) params.set('search', query.search);
+  if (query.response) params.set('response', query.response);
 
   const serialized = params.toString();
   return serialized ? `?${serialized}` : '';
@@ -204,6 +220,20 @@ function buildSurveyQuery(query: SurveyQuery): string {
 
 export function listSurveys(query: SurveyQuery = {}): Promise<PageResult<Survey>> {
   return coreGet<PageResult<Survey>>(`/surveys${buildSurveyQuery(query)}`);
+}
+
+export function fetchSurveySummary(): Promise<SurveySummary> {
+  return coreGet<SurveySummary>('/surveys/summary');
+}
+
+/** Sidebar badge: visible published/closed surveys the caller has neither read nor answered. */
+export function fetchSurveyUnreadCount(): Promise<{ unreadCount: number }> {
+  return coreGet<{ unreadCount: number }>('/surveys/unread-count');
+}
+
+/** Explicit read marker — only fired when the caller OPENS the survey page. */
+export function markSurveyRead(surveyId: string): Promise<{ read: true }> {
+  return corePost<{ read: true }>(`/surveys/${encodeURIComponent(surveyId)}/read`);
 }
 
 export function getSurvey(id: string): Promise<SurveyDetail> {

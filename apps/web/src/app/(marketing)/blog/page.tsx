@@ -26,6 +26,7 @@ export default async function BlogListPage() {
     <PublicLayout>
       <BlogLiveRefresh />
       <HeroSection
+        eyebrow="وبلاگ"
         title="وبلاگ آریا"
         description="آخرین مقالات، به‌روزرسانی‌های محصول و دیدگاه‌های تیم آریا."
       />
@@ -35,7 +36,7 @@ export default async function BlogListPage() {
           {result === null && (
             <div className="card-panel p-8 text-center">
               <p className="text-muted-foreground">
-                در حال حاضر امکان بارگذاری مقالات وجود ندارد. لطفاً بعداً دوباره تلاش کنید.
+                در حال حاضر امکان بار‌گذاری مقالات وجود ندارد. لطفاً بعداً دوباره تلاش کنید.
               </p>
             </div>
           )}

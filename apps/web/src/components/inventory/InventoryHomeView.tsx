@@ -66,7 +66,7 @@ import {
 import { InventoryChip, InventoryMovementKindChip } from './inventory-ui';
 
 /**
- * Phase W1-UI (Stitch port): the inventory dashboard — `/admin/inventory`, screen _1
+ * Phase W1-UI (Stitch port): the inventory dashboard — `/home/inventory`, screen _1
  * of the warehouse design.
  *
  * ONE REQUEST, ONE TRUTH: every figure on this page comes from `GET /inventory/stats`
@@ -115,7 +115,7 @@ interface InventoryTileDefinition {
 const TILES: readonly InventoryTileDefinition[] = [
   {
     key: 'stock',
-    href: '/admin/inventory/stock',
+    href: '/home/inventory/stock',
     icon: Package,
     accent: 'primary',
     title: 'موجودی انبار',
@@ -128,11 +128,11 @@ const TILES: readonly InventoryTileDefinition[] = [
   },
   {
     key: 'counts',
-    href: '/admin/inventory/counts',
+    href: '/home/inventory/counts',
     icon: ClipboardCheck,
     accent: 'secondary',
     title: 'شمارش موجودی',
-    description: 'انبارگردانی دورهای، ثبت شمارش، محاسبه کسری یا مازاد و تأیید اسناد تسویه',
+    description: 'انبارگردانی دور‌های، ثبت شمارش، محاسبه کسری یا مازاد و تأیید اسناد تسویه',
     footnote: (stats) => ({
       left: `سرفصل‌های شمارش باز: ${formatCount(stats?.counts.open ?? null)}`,
       right: `ثبت‌شده: ${formatCount(stats?.counts.posted ?? null)}`,
@@ -140,7 +140,7 @@ const TILES: readonly InventoryTileDefinition[] = [
   },
   {
     key: 'movements',
-    href: '/admin/inventory/movements',
+    href: '/home/inventory/movements',
     icon: History,
     accent: 'tertiary',
     title: 'دفتر گردش کالا',
@@ -152,11 +152,11 @@ const TILES: readonly InventoryTileDefinition[] = [
   },
   {
     key: 'warehouses',
-    href: '/admin/inventory/warehouses',
+    href: '/home/inventory/warehouses',
     icon: Building2,
     accent: 'primary',
     title: 'انبار‌ها و موقعیت‌ها',
-    description: 'پیکربندی ساختار فیزیکی انبار‌ها، راهرو‌ها، قفسه‌بندی و تفکیک سالن‌های نگهداری',
+    description: 'پیکر‌بندی ساختار فیزیکی انبار‌ها، راهرو‌ها، قفسه‌بندی و تفکیک سالن‌های نگهداری',
     footnote: (stats) => ({
       left: `موقعیت‌های فیزیکی: ${formatCount(stats?.locations.total ?? null)} بخش`,
       right: `${formatCount(stats?.warehouses.active ?? null)} انبار فعال`,
@@ -164,7 +164,7 @@ const TILES: readonly InventoryTileDefinition[] = [
   },
   {
     key: 'transfers',
-    href: '/admin/inventory/transfers',
+    href: '/home/inventory/transfers',
     icon: ArrowLeftRight,
     accent: 'secondary',
     title: 'انتقال بین انبار‌ها',
@@ -176,7 +176,7 @@ const TILES: readonly InventoryTileDefinition[] = [
   },
   {
     key: 'items',
-    href: '/admin/inventory/items',
+    href: '/home/inventory/items',
     icon: PackageOpen,
     accent: 'tertiary',
     title: 'کالا‌ها و واحد‌ها',
@@ -288,11 +288,11 @@ export function InventoryHomeView() {
         description="مدیریت یکپارچه انبار‌ها، کالا‌ها، ردگیری موجودی و نظارت بر دفتر گردش اسناد رسمی"
         actions={
           <>
-            <Link href="/admin/inventory/warehouses" className={IM_BTN.tool}>
+            <Link href="/home/inventory/warehouses" className={IM_BTN.tool}>
               <Wrench className="h-5 w-5 text-[var(--im-cyn)]" aria-hidden="true" />
-              پیکربندی انبار‌ها
+              پیکر‌بندی انبار‌ها
             </Link>
-            <Link href="/admin/inventory/stock" className={IM_BTN.primary}>
+            <Link href="/home/inventory/stock" className={IM_BTN.primary}>
               <Plus className="h-5 w-5" aria-hidden="true" />
               سند گردش جدید
             </Link>
@@ -356,7 +356,7 @@ export function InventoryHomeView() {
                 {formatCount(nonStockedItems)} قلم غیر‌انبارداری و خدماتی
               </span>
               <Link
-                href="/admin/inventory/items"
+                href="/home/inventory/items"
                 className={`${IM_TYPE.labelSm} ${IM_ACCENT.primary.text} hover:underline`}
               >
                 شناسنامه کالا‌ها
@@ -450,7 +450,7 @@ export function InventoryHomeView() {
             title="آخرین گردش‌های ثبت‌شده در انبار"
             trailing={
               <Link
-                href="/admin/inventory/movements"
+                href="/home/inventory/movements"
                 className={`${IM_TYPE.labelSm} ${IM_ACCENT.primary.text} hover:underline`}
               >
                 مشاهده کاردکس کامل
@@ -506,10 +506,10 @@ export function InventoryHomeView() {
               نمایش {formatCount(movements.length)} سند از مجموع {formatCount(movementTotal)} سند گردش
             </span>
             <Link
-              href="/admin/inventory/movements"
+              href="/home/inventory/movements"
               className={`${IM_TYPE.labelSm} inline-flex items-center gap-1 font-semibold ${IM_ACCENT.secondary.text} hover:underline`}
             >
-              بارگذاری اسناد بیشتر
+              بار‌گذاری اسناد بیشتر
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           </div>
@@ -553,7 +553,7 @@ export function InventoryHomeView() {
               </>
             }
             footerEnd={
-              <Link href="/admin/inventory/stock" className={`${IM_ACCENT.primary.text} hover:underline`}>
+              <Link href="/home/inventory/stock" className={`${IM_ACCENT.primary.text} hover:underline`}>
                 بررسی آستانه‌ها
               </Link>
             }

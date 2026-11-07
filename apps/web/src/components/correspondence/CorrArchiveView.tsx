@@ -52,7 +52,8 @@ type ViewMode = 'grid' | 'list';
 type SortOrder = 'archivedAt_desc' | 'archivedAt_asc' | 'subject_asc';
 
 function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024 * 1024) return `${toPersianDigits((bytes / 1024 / 1024 / 1024).toFixed(1))} گیگابایت`;
+  if (bytes >= 1024 * 1024 * 1024)
+    return `${toPersianDigits((bytes / 1024 / 1024 / 1024).toFixed(1))} گیگابایت`;
   if (bytes >= 1024 * 1024) return `${toPersianDigits((bytes / 1024 / 1024).toFixed(1))} مگابایت`;
   if (bytes >= 1024) return `${toPersianDigits(Math.round(bytes / 1024))} کیلوبایت`;
   return `${toPersianDigits(bytes)} بایت`;
@@ -236,7 +237,7 @@ export function CorrArchiveView() {
         folderName(entry.folderId),
         formatCorrDate(entry.archivedAt),
         String(entry.letter.attachmentCount),
-      ].join(','),
+      ].join(',')
     );
     const blob = new Blob([`﻿${header}\n${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -254,7 +255,7 @@ export function CorrArchiveView() {
 
   const unfiledCount = Math.max(
     0,
-    (summary?.total ?? entries.length) - folders.reduce((sum, folder) => sum + folder.entryCount, 0),
+    (summary?.total ?? entries.length) - folders.reduce((sum, folder) => sum + folder.entryCount, 0)
   );
 
   const entryCard = (entry: CorrArchiveEntry) => {
@@ -267,7 +268,7 @@ export function CorrArchiveView() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-md border border-indigo-400/25 bg-indigo-500/10 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-indigo-600 dark:text-indigo-300 tabular-nums">
+              <span className="rounded-md border border-blue-400/25 bg-blue-500/10 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-blue-600 dark:text-blue-300 tabular-nums">
                 {entry.letter.letterNumber ?? '—'}
               </span>
               {entry.letter.classification !== 'NORMAL' && (
@@ -288,7 +289,9 @@ export function CorrArchiveView() {
         </div>
         <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground">
           <span>فرستنده: {corrUserName(entry.letter.sender)}</span>
-          <span className="text-left tabular-nums">تاریخ بایگانی: {formatCorrDate(entry.archivedAt)}</span>
+          <span className="text-left tabular-nums">
+            تاریخ بایگانی: {formatCorrDate(entry.archivedAt)}
+          </span>
           {entry.letter.firstAttachment && (
             <span className="col-span-2 inline-flex items-center gap-1.5 tabular-nums">
               <Paperclip className="size-3 text-rose-400" aria-hidden="true" />
@@ -336,7 +339,7 @@ export function CorrArchiveView() {
           <div className="mt-3 flex items-center gap-2 border-t border-border/60 pt-3">
             <button
               type="button"
-              onClick={() => router.push(`/admin/correspondence/${entry.letterId}`)}
+              onClick={() => router.push(`/home/correspondence/${entry.letterId}`)}
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/15 px-3 py-2 text-[11px] font-semibold text-primary transition hover:bg-primary/25"
             >
               مشاهده سند
@@ -442,7 +445,7 @@ export function CorrArchiveView() {
                 <span className="text-xs font-normal text-muted-foreground">سند</span>
               </div>
             </div>
-            <span className="grid size-10 place-items-center rounded-xl bg-indigo-500/15 text-indigo-400">
+            <span className="grid size-10 place-items-center rounded-xl bg-blue-500/15 text-blue-400">
               <FileText className="size-5" aria-hidden="true" />
             </span>
           </div>
@@ -463,12 +466,14 @@ export function CorrArchiveView() {
                 <span className="text-xs font-normal text-muted-foreground">پوشه کاری</span>
               </div>
             </div>
-            <span className="grid size-10 place-items-center rounded-xl bg-purple-500/15 text-purple-400">
+            <span className="grid size-10 place-items-center rounded-xl bg-amber-500/15 text-amber-400">
               <FolderOpen className="size-5" aria-hidden="true" />
             </span>
           </div>
           <div className="mt-2 text-[10.5px] text-muted-foreground tabular-nums">
-            {summary ? `شامل ${toPersianDigits(summary.confidentialFolderCount)} پوشه محرمانه` : '—'}
+            {summary
+              ? `شامل ${toPersianDigits(summary.confidentialFolderCount)} پوشه محرمانه`
+              : '—'}
           </div>
         </div>
         <div className="rounded-2xl border border-border bg-card p-4">
@@ -495,7 +500,7 @@ export function CorrArchiveView() {
             className="mt-3 h-1.5 overflow-hidden rounded-full bg-secondary"
           >
             <div
-              className="h-full rounded-full bg-gradient-to-l from-indigo-400 to-purple-400 transition-all"
+              className="h-full rounded-full bg-gradient-to-l from-blue-400 to-cyan-400 transition-all"
               style={{ width: `${storagePct}%` }}
             />
           </div>
@@ -513,11 +518,9 @@ export function CorrArchiveView() {
               <Archive className="size-5" aria-hidden="true" />
             </span>
           </div>
-          <div className="mt-2 inline-flex items-center gap-1 text-[10.5px] text-indigo-400">
+          <div className="mt-2 inline-flex items-center gap-1 text-[10.5px] text-blue-400">
             <ShieldCheck className="size-3.5" aria-hidden="true" />
-            {summary
-              ? `${toPersianDigits(summary.signedLast7Days)} فقره با امضای دیجیتال`
-              : '—'}
+            {summary ? `${toPersianDigits(summary.signedLast7Days)} فقره با امضای ترسیمی` : '—'}
           </div>
         </div>
       </div>
@@ -553,7 +556,7 @@ export function CorrArchiveView() {
                   'flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-xs transition',
                   activeFolder === null
                     ? 'bg-primary font-semibold text-primary-foreground'
-                    : 'text-foreground hover:bg-secondary/50',
+                    : 'text-foreground hover:bg-secondary/50'
                 )}
               >
                 <span className="inline-flex items-center gap-2">
@@ -563,7 +566,7 @@ export function CorrArchiveView() {
                 <span
                   className={cn(
                     'grid size-5 place-items-center rounded-full text-[10px] tabular-nums',
-                    activeFolder === null ? 'bg-white/20' : 'bg-secondary',
+                    activeFolder === null ? 'bg-white/20' : 'bg-secondary'
                   )}
                 >
                   {toPersianDigits(unfiledCount)}
@@ -579,7 +582,7 @@ export function CorrArchiveView() {
                       'flex flex-1 items-center justify-between rounded-lg px-3 py-2.5 text-xs transition',
                       activeFolder === folder.id
                         ? 'bg-primary font-semibold text-primary-foreground'
-                        : 'text-foreground hover:bg-secondary/50',
+                        : 'text-foreground hover:bg-secondary/50'
                     )}
                   >
                     <span className="inline-flex min-w-0 items-center gap-2">
@@ -598,7 +601,7 @@ export function CorrArchiveView() {
                     <span
                       className={cn(
                         'grid size-5 shrink-0 place-items-center rounded-full text-[10px] tabular-nums',
-                        activeFolder === folder.id ? 'bg-white/20' : 'bg-secondary',
+                        activeFolder === folder.id ? 'bg-white/20' : 'bg-secondary'
                       )}
                     >
                       {toPersianDigits(folder.entryCount)}
@@ -638,7 +641,10 @@ export function CorrArchiveView() {
             </div>
             <div className="space-y-3 border-t border-border/60 p-4">
               <div className="flex items-center justify-between">
-                <label htmlFor="corr-new-folder" className="text-[11px] font-medium text-muted-foreground">
+                <label
+                  htmlFor="corr-new-folder"
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
                   پوشه جدید
                 </label>
                 <span className="text-[9.5px] text-muted-foreground/70">حداکثر ۲۵ کاراکتر</span>
@@ -670,7 +676,7 @@ export function CorrArchiveView() {
               {summary && summary.topCategories.length > 0 && (
                 <div>
                   <div className="mb-2 text-[10.5px] font-medium text-muted-foreground">
-                    پرچسب‌های پرتکرار در بایگانی:
+                    پرچسب‌های پر‌تکرار در بایگانی:
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {summary.topCategories.map((tag) => (
@@ -686,7 +692,7 @@ export function CorrArchiveView() {
                           'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10px] transition',
                           tagFilter === tag
                             ? 'border-primary/50 bg-primary/15 text-primary'
-                            : 'border-border bg-secondary/40 text-muted-foreground hover:text-foreground',
+                            : 'border-border bg-secondary/40 text-muted-foreground hover:text-foreground'
                         )}
                       >
                         <Hash className="size-3" aria-hidden="true" />
@@ -699,14 +705,14 @@ export function CorrArchiveView() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-indigo-400/20 bg-indigo-500/5 p-4">
+          <div className="rounded-2xl border border-blue-400/20 bg-blue-500/5 p-4">
             <div className="flex items-start gap-2">
-              <Info className="mt-0.5 size-4 shrink-0 text-indigo-400" aria-hidden="true" />
+              <Info className="mt-0.5 size-4 shrink-0 text-blue-400" aria-hidden="true" />
               <div>
-                <div className="text-xs font-bold text-indigo-300">نکته امنیت بایگانی:</div>
+                <div className="text-xs font-bold text-blue-300">نکته امنیت بایگانی:</div>
                 <p className="mt-1 text-[10.5px] leading-5 text-muted-foreground">
-                  پوشه‌هایی که علامت قفل دارند برای حساب کاربری شما قفل محرمانه
-                  قابل‌مشاهده‌اند و در جستجوی عمومی دبیرخانه مرکزی نمایش داده نمی‌شوند.
+                  پوشه‌هایی که علامت قفل دارند برای حساب کاربری شما قفل محرمانه قابل‌مشاهده‌اند و در
+                  جستجوی عمومی دبیرخانه مرکزی نمایش داده نمی‌شوند.
                 </p>
               </div>
             </div>
@@ -717,7 +723,10 @@ export function CorrArchiveView() {
         <section className="space-y-4 xl:order-1 xl:col-span-8">
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4">
             <div className="relative min-w-[200px] flex-1">
-              <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Search
+                className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
               <input
                 type="search"
                 value={search}
@@ -745,12 +754,19 @@ export function CorrArchiveView() {
                   </option>
                 ))}
               </select>
-              <ChevronDown className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <ChevronDown
+                className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
             </div>
             <span className="hidden text-[11px] text-muted-foreground md:inline">
               نمایش: <span className="font-semibold text-foreground">{activeFolderName}</span>
             </span>
-            <div className="mr-auto flex items-center rounded-lg border border-border p-0.5" role="group" aria-label="حالت نمایش">
+            <div
+              className="mr-auto flex items-center rounded-lg border border-border p-0.5"
+              role="group"
+              aria-label="حالت نمایش"
+            >
               <button
                 type="button"
                 aria-label="نمایش شبکه‌ای"
@@ -758,7 +774,9 @@ export function CorrArchiveView() {
                 onClick={() => setViewMode('grid')}
                 className={cn(
                   'grid size-8 place-items-center rounded-md transition',
-                  viewMode === 'grid' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+                  viewMode === 'grid'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
                 )}
               >
                 <LayoutGrid className="size-4" aria-hidden="true" />
@@ -770,7 +788,9 @@ export function CorrArchiveView() {
                 onClick={() => setViewMode('list')}
                 className={cn(
                   'grid size-8 place-items-center rounded-md transition',
-                  viewMode === 'list' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+                  viewMode === 'list'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
                 )}
               >
                 <List className="size-4" aria-hidden="true" />
@@ -811,7 +831,10 @@ export function CorrArchiveView() {
             </div>
 
             {error && (
-              <div role="alert" className="m-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
+              <div
+                role="alert"
+                className="m-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive"
+              >
                 {error}
                 <button
                   type="button"
@@ -829,7 +852,10 @@ export function CorrArchiveView() {
 
             {isLoading && (
               <div className="grid place-items-center p-16">
-                <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="در حال بارگذاری" />
+                <Loader2
+                  className="size-6 animate-spin text-muted-foreground"
+                  aria-label="در حال بار‌گذاری"
+                />
               </div>
             )}
 
@@ -846,14 +872,14 @@ export function CorrArchiveView() {
                     در «{activeFolderName}» نامه‌ای بایگانی نشده است.
                   </p>
                   <p className="mx-auto mt-2 max-w-md text-[11.5px] leading-6 text-muted-foreground">
-                    می‌توانید با کشیدن و رها کردن مکاتبات، یا از طریق منوی کارتابل ورودی و
-                    خروجی، نامه‌های مورد نظر را به این بایگانی اضافه کنید.
+                    می‌توانید با کشیدن و رها کردن مکاتبات، یا از طریق منوی کارتابل ورودی و خروجی،
+                    نامه‌های مورد نظر را به این بایگانی اضافه کنید.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => router.push('/admin/correspondence')}
+                    onClick={() => router.push('/home/correspondence')}
                     className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-semibold text-foreground transition hover:bg-secondary"
                   >
                     <ArrowLeft className="size-3.5" aria-hidden="true" />
@@ -867,7 +893,7 @@ export function CorrArchiveView() {
               <div
                 className={cn(
                   'p-4',
-                  viewMode === 'grid' ? 'grid grid-cols-1 gap-4 md:grid-cols-2' : 'space-y-3',
+                  viewMode === 'grid' ? 'grid grid-cols-1 gap-4 md:grid-cols-2' : 'space-y-3'
                 )}
               >
                 {entries.map((entry) => entryCard(entry))}

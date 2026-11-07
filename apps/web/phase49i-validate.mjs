@@ -1,5 +1,5 @@
 // Phase 49I browser validation harness: the Jalali date chip, the Jalali date picker,
-// the /admin/calendar surface, personal reminders, and exactly-once in-app notification
+// the /home/calendar surface, personal reminders, and exactly-once in-app notification
 // delivery.
 //
 // Exercises the real stack rather than mocks: it logs in, compares the chip against the
@@ -159,7 +159,7 @@ async function signIn(page) {
   }
 }
 
-/** Navigates inside /admin, tolerating one hydration miss. */
+/** Navigates inside /home, tolerating one hydration miss. */
 async function gotoAdmin(page, path) {
   await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
@@ -230,7 +230,7 @@ async function main() {
   check('login succeeded', !page.url().includes('/login'), page.url());
 
   // ---- The sidebar chip ---------------------------------------------------
-  await gotoAdmin(page, '/admin');
+  await gotoAdmin(page, '/home');
   await sleep(800);
   await page.screenshot({ path: `${OUT}/01-chip.png` });
 
@@ -408,14 +408,14 @@ async function main() {
   await page.click('[data-testid="jalali-today-button"]');
   await sleep(3000);
   check(
-    'the today button selects today and deep links into /admin/calendar',
-    page.url().includes('/admin/calendar') &&
+    'the today button selects today and deep links into /home/calendar',
+    page.url().includes('/home/calendar') &&
       decodeURIComponent(page.url()).includes(serverToday.date),
     page.url(),
   );
 
   // Escape closes the picker and returns focus to the chip.
-  await gotoAdmin(page, '/admin');
+  await gotoAdmin(page, '/home');
   await page.click('[data-testid="core-date-chip"]');
   await page.waitForSelector('[data-testid="jalali-date-picker"]', { timeout: 10000 });
   await sleep(600);
@@ -436,7 +436,7 @@ async function main() {
   );
 
   // ---- The calendar surface ------------------------------------------------
-  await gotoAdmin(page, '/admin/calendar');
+  await gotoAdmin(page, '/home/calendar');
   await page.waitForSelector('[data-testid="selected-day"]', { timeout: 20000 });
   await page.waitForSelector('[data-testid="jalali-day"]', { timeout: 20000 });
   await sleep(1500);
@@ -455,7 +455,7 @@ async function main() {
         ?.getAttribute('data-date') ?? null,
   }));
   check(
-    '/admin/calendar renders the month grid, the selected day and the create control',
+    '/home/calendar renders the month grid, the selected day and the create control',
     surface.days >= 29 && !!surface.heading && surface.hasCreate,
     JSON.stringify(surface),
   );
@@ -802,7 +802,7 @@ async function main() {
   );
 
   // ---- Dark mode ----------------------------------------------------------
-  await gotoAdmin(page, '/admin/calendar');
+  await gotoAdmin(page, '/home/calendar');
   await page.waitForSelector('[data-testid="jalali-day"]', { timeout: 20000 });
   await page.evaluate(() => document.documentElement.classList.add('dark'));
   await sleep(1000);

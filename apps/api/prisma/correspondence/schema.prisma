@@ -238,8 +238,11 @@ model Letter {
   tracking    LetterTrackingEvent[]
   archives    LetterArchive[]
 
-  /// Optional signature (drawn or uploaded PNG) attached to the letter.
-  signatureId String?          @unique
+  /// Optional signature (drawn or uploaded PNG) attached to the letter. NOT unique:
+  /// a person's reusable signature may legitimately appear on many of their letters;
+  /// historical integrity is enforced in the service (a referenced signature can no
+  /// longer be deleted), not by a one-letter-per-signature rule.
+  signatureId String?
   signature   LetterSignature? @relation(fields: [signatureId], references: [id])
   /// The dispatcher's due scan (`status = 'SCHEDULED' AND scheduledAt <= now`) is
   /// served by the PARTIAL index `Letter_scheduled_due_idx`, declared in the
@@ -430,7 +433,8 @@ model LetterSignature {
 
   createdAt DateTime @default(now())
 
-  letter Letter?
+  /// One reusable signature may back MANY letters.
+  letters Letter[]
 }
 
 /// Attachments uploaded before a draft exists. Moved into LetterAttachment when the

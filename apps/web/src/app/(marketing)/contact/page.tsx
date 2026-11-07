@@ -5,7 +5,7 @@ import { ContactForm } from '@/components/forms/ContactForm';
 
 export const metadata: Metadata = {
   title: 'تماس با ما',
-  description: 'برای گفتگو دربارهٔ هوش سازمانی، تناسب محصول و برنامه‌ریزی پیاده‌سازی با تیم آریا تماس بگیرید.',
+  description: 'برای گفتگو درباره پلتفرم یکپارچه کسب‌وکار، تناسب آن با سازمان شما و برنامه استقرار، با تیم آریا تماس بگیرید.',
 };
 
 /**
@@ -36,6 +36,7 @@ export default function ContactPage() {
   return (
     <PublicLayout>
       <HeroSection
+        eyebrow="تماس با ما"
         title="در مورد مدل عملیاتی خود گفتگو کنیم."
         description="چه در حال ارزیابی آمادگی هوش، تناسب پلتفرم یا یکپارچه‌سازی فنی باشید، تیم آریا آماده است تا گام بعدی را با شما بررسی کند."
       />

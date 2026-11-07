@@ -60,7 +60,7 @@ const run = async () => {
     // The correspondence parent is a single toggle BUTTON spanning the row — clicking
     // it (anywhere) opens/closes the sub-tree; the chevron is a decorative icon inside.
     // The «کارتابل» child was removed: the sub-tree holds exactly the five Lovable
-    // items and carries NO href to /admin/correspondence itself.
+    // items and carries NO href to /home/correspondence itself.
     await page.setViewport({ width: 1440, height: 900 });
     await sleep(1500);
     const sidebar = await page.evaluate(() => {
@@ -69,14 +69,14 @@ const run = async () => {
       const toggle = [...rail.querySelectorAll('[data-testid="core-nav-toggle"]')].find((el) =>
         el.textContent?.includes('مکاتبات'),
       );
-      const corrLinks = [...rail.querySelectorAll('a[href^="/admin/correspondence"]')].map((a) =>
+      const corrLinks = [...rail.querySelectorAll('a[href^="/home/correspondence"]')].map((a) =>
         a.getAttribute('href'),
       );
       // ISSUE B6 guard: the parent row's label must hug the icon like every leaf. A
       // `<button>` computes `text-align: center` from the UA sheet, so without the
       // explicit `text-start` class the label floats MID-ROW while each leaf `<Link>`
       // stays start-aligned. Assert the real computed style, not the class list.
-      const leaf = [...rail.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/admin');
+      const leaf = [...rail.querySelectorAll('a')].find((a) => a.getAttribute('href') === '/home');
       return {
         present: true,
         togglePresent: Boolean(toggle),
@@ -86,7 +86,7 @@ const run = async () => {
         toggleTextAlign: toggle ? getComputedStyle(toggle).textAlign : null,
         leafTextAlign: leaf ? getComputedStyle(leaf).textAlign : null,
         corrLinks,
-        hasCartableChild: corrLinks.includes('/admin/correspondence'),
+        hasCartableChild: corrLinks.includes('/home/correspondence'),
       };
     });
     check(sidebar.present, 'ISSUE B: sidebar present');
@@ -130,7 +130,7 @@ const run = async () => {
         ...rail.querySelectorAll('[data-testid="core-nav-item"][data-active="true"]'),
       ];
       const draftsLink = [...rail.querySelectorAll('a')].find(
-        (a) => a.getAttribute('href') === '/admin/correspondence/drafts',
+        (a) => a.getAttribute('href') === '/home/correspondence/drafts',
       );
       return {
         ariaExpanded: toggle?.getAttribute('aria-expanded'),
@@ -146,7 +146,7 @@ const run = async () => {
     check(expandedState.childVisible, 'ISSUE B3: active child visible');
     check(
       expandedState.activeCount === 1 &&
-        expandedState.activeHrefs[0] === '/admin/correspondence/drafts' &&
+        expandedState.activeHrefs[0] === '/home/correspondence/drafts' &&
         expandedState.parentActive === 'false',
       'ISSUE B4: ONLY the selected child row lights up (parent toggle is not)',
       JSON.stringify(expandedState),
@@ -171,7 +171,7 @@ const run = async () => {
       );
       return {
         ariaExpanded: toggle?.getAttribute('aria-expanded'),
-        corrLinksAfter: [...rail.querySelectorAll('a[href^="/admin/correspondence"]')].map((a) =>
+        corrLinksAfter: [...rail.querySelectorAll('a[href^="/home/correspondence"]')].map((a) =>
           a.getAttribute('href'),
         ),
       };
@@ -188,7 +188,7 @@ const run = async () => {
         el.textContent?.includes('مکاتبات'),
       );
       const draftsLink = [...rail.querySelectorAll('a')].find(
-        (a) => a.getAttribute('href') === '/admin/correspondence/drafts',
+        (a) => a.getAttribute('href') === '/home/correspondence/drafts',
       );
       return {
         ariaExpanded: toggle?.getAttribute('aria-expanded'),

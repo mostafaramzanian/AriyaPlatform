@@ -26,6 +26,10 @@ import { TenantContextInterceptor } from '../src/tenant/tenant-context.intercept
 import { TenantModule } from '../src/tenant/tenant.module';
 import { TokenAuthModule } from '../src/platform/auth/token-auth.module';
 import { TOKEN_AUDIENCE, TOKEN_ISSUER } from '../src/platform/auth/token-contract';
+import {
+  issueSocketTicket,
+  socketProtocols,
+} from './support/messaging-socket-harness';
 
 /**
  * Phase 7.26 — S13-B: `lastSeenAt` OUTLIVES THE PROCESS THAT WROTE IT.
@@ -227,11 +231,19 @@ describe('Phase 7.26 — S13-B: lastSeenAt survives an API process restart', () 
     fixture = value;
   };
 
-  /** Opens a real RFC 6455 socket and resolves only once the gateway acknowledges it. */
-  const openSocket = (accessTokenValue: string): Promise<WebSocket> =>
-    new Promise((resolve, reject) => {
+  /**
+   * Opens a real RFC 6455 socket and resolves only once the gateway acknowledges it.
+   *
+   * The access token is exchanged for ONE ticket over HTTPS first, exactly as a browser does:
+   * the socket never sees the token, and the ticket it offers is spent by this handshake.
+   */
+  const openSocket = async (accessTokenValue: string): Promise<WebSocket> => {
+    const ticket = await issueSocketTicket({ port, accessToken: accessTokenValue });
+
+    return new Promise((resolve, reject) => {
       const socket = new WebSocket(
-        `ws://127.0.0.1:${port}/ws/messaging?token=${encodeURIComponent(accessTokenValue)}`,
+        `ws://127.0.0.1:${port}/ws/messaging`,
+        socketProtocols(ticket),
       );
       const onMessage = (raw: unknown) => {
         let event: string | undefined;
@@ -251,7 +263,9 @@ describe('Phase 7.26 — S13-B: lastSeenAt survives an API process restart', () 
       socket.on('error', reject);
       socket.on('close', onClose);
     });
+  };
 
+  /** Closes a socket and resolves once the close completed. */
   const closeSocket = (socket: WebSocket): Promise<string> =>
     new Promise((resolve) => {
       socket.once('close', () => resolve(new Date().toISOString()));

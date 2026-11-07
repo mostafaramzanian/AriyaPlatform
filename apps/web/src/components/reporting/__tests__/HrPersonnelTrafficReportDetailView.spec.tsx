@@ -105,10 +105,10 @@ describe('HrPersonnelTrafficReportDetailView — one register row, read-only', (
     expect(screen.getByText('E-1042')).toBeInTheDocument();
     expect(
       screen.getByTestId('hr-personnel-traffic-report-detail-source-DEVICE')
-    ).toHaveTextContent('پانچ دستگاه');
+    ).toHaveTextContent('دستگاه حضور و غیاب');
     expect(screen.getByText('به‌صورت دستگاهی ثبت شده است.')).toBeInTheDocument();
     const back = screen.getByText('بازگشت به گزارش تردد پرسنل');
-    expect(back).toHaveAttribute('href', '/admin/reporting/hr/personnel-traffic');
+    expect(back).toHaveAttribute('href', '/home/reporting/hr/personnel-traffic');
   });
 
   it('renders an open day’s null clock-out as a fact — never a blank', async () => {

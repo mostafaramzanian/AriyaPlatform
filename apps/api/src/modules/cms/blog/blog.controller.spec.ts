@@ -10,6 +10,7 @@ const mockService = () => ({
   schedulePost: jest.fn(),
   archivePost: jest.fn(),
   restorePost: jest.fn(),
+  adminStats: jest.fn(),
 });
 
 describe('BlogController (unit)', () => {
@@ -72,5 +73,41 @@ describe('BlogController (unit)', () => {
   it('adminList rejects an unknown status', async () => {
     await expect(controller.adminList('TRASH', undefined, '20')).rejects.toThrow(/Invalid status/);
     expect(service.list).not.toHaveBeenCalled();
+  });
+
+  it('adminList supports ALL with text and taxonomy filters', async () => {
+    service.list.mockResolvedValue({ items: [], hasMore: false });
+    await controller.adminList('ALL', 'cursor-1', '10', 'sample', 'cat-1', 'tag-1');
+    expect(service.list).toHaveBeenCalledWith({
+      cursor: 'cursor-1',
+      limit: 10,
+      filter: {
+        allStatuses: true,
+        query: 'sample',
+        categoryId: 'cat-1',
+        tagId: 'tag-1',
+      },
+    });
+  });
+
+  it('adminTrashList forwards text and taxonomy filters', async () => {
+    service.list.mockResolvedValue({ items: [], hasMore: false });
+    await controller.adminTrashList('cursor-1', '10', 'sample', 'cat-1', 'tag-1');
+    expect(service.list).toHaveBeenCalledWith({
+      cursor: 'cursor-1',
+      limit: 10,
+      filter: {
+        deleted: true,
+        query: 'sample',
+        categoryId: 'cat-1',
+        tagId: 'tag-1',
+      },
+    });
+  });
+
+  it('adminStats delegates to the service', async () => {
+    service.adminStats.mockResolvedValue({ total: 1 });
+    await expect(controller.adminStats()).resolves.toEqual({ total: 1 });
+    expect(service.adminStats).toHaveBeenCalledTimes(1);
   });
 });

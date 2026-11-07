@@ -328,7 +328,7 @@ const definitionV1: ProcessDefinition = {
       permission: Permissions.FINANCIAL_CHECK_MANAGE,
     },
     // Section 6 — the cheque image grid («تصویر چک صادر شده»), gated ONTO `issue` exactly
-    // as the task script refuses with «تصویر چک صادر شده بارگذاری نشده است!». No type
+    // as the task script refuses with «تصویر چک صادر شده بار‌گذاری نشده است!». No type
     // vocabulary: the source's grid never asked for «نوع سند» (null, not []).
     {
       section: 6,
@@ -340,7 +340,7 @@ const definitionV1: ProcessDefinition = {
       permission: Permissions.FINANCIAL_CHECK_ISSUE,
     },
     // Section 7 — the delivery-receipt grid, gated ONTO `deliver`
-    // («تصویر رسید تحویل بارگذاری نشده است!»).
+    // («تصویر رسید تحویل بار‌گذاری نشده است!»).
     {
       section: 7,
       key: 'delivery-receipt',

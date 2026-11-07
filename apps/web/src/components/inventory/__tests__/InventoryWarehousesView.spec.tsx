@@ -49,7 +49,7 @@ const setStatusMock = setWarehouseStatus as jest.MockedFunction<typeof setWareho
 const createLocationMock = createLocation as jest.MockedFunction<typeof createLocation>;
 
 /**
- * PHASE W1-UI (Stitch port): the warehouse register (`/admin/inventory/warehouses`).
+ * PHASE W1-UI (Stitch port): the warehouse register (`/home/inventory/warehouses`).
  *
  * The redesign's cells are the SERVER's, not the mock's: «مسئول» is the creator's
  * directory profile on the row, «اشغال فیزیکی» is occupied/total locations, and

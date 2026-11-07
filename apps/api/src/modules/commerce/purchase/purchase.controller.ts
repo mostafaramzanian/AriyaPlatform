@@ -1,5 +1,6 @@
 import {
   Body,
+  Delete,
   Controller,
   Get,
   HttpCode,
@@ -150,6 +151,13 @@ export class PurchaseController {
    * the answer is the document. A caller that retried a `201` and re-submitted would be
    * the double-routing the repository's conditional write exists to refuse.
    */
+  /** CENTRAL-TRASH DELETE — DRAFT documents only; later states are refused. */
+  @Delete(':id')
+  @Roles(Permissions.COMMERCE_MANAGE)
+  deleteDocument(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.purchases.deleteDocument(resolveCommerceActor(req), id);
+  }
+
   @Post(':id/submit')
   @HttpCode(200)
   @Roles(Permissions.COMMERCE_MANAGE)

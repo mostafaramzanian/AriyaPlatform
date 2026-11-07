@@ -134,7 +134,7 @@ This document outlines the phased migration strategy from static HTML to a produ
 - Certificates
 - Deal registration
 
-**Admin Dashboard** (`/admin`):
+**Admin Dashboard** (`/home`):
 - Analytics dashboard
 - Lead management
 - Customer management

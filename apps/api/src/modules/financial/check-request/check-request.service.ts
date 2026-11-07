@@ -21,10 +21,7 @@ import {
 import { FinancialAuditGateway } from '../financial-audit.gateway';
 import { FINANCIAL_AUDIT_RESOURCE } from '../financial.constants';
 import { CheckRequestRepository } from './check-request.repository';
-import type {
-  CheckRequestRecord,
-  CheckRequestWithStages,
-} from './check-request.repository';
+import type { CheckRequestRecord, CheckRequestWithStages } from './check-request.repository';
 import {
   checkRequestStatusAfter,
   checkRequestStatusName,
@@ -36,12 +33,24 @@ import {
   type ManagerDecision,
   type RequesterOpinion,
 } from './check-request-status';
-import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
+import {
+  CONNECTION_REGISTRY,
+  ConnectionRegistryPort,
+} from '../../../messaging/connection-registry';
 import {
   CHECK_REQUEST_AUDIT_ACTION,
   CHECK_REQUEST_ERROR_CODES,
   buildCheckRequestTitle,
 } from './check-request';
+import { NotificationService } from '../../../notifications/notification.service';
+import { TRASH_HANDLERS } from '../../../trash/trash-handler.contract';
+import { TrashService } from '../../../trash/trash.service';
+import { CHECK_REQUEST_STATUS } from './check-request-status';
+import {
+  requestNotificationTitle,
+  requestNotificationBody,
+  requestNotificationSourceId,
+} from '../../../notifications/request-notification-copy';
 import {
   resolveFinancialPageWindow,
   resolveFinancialTimelineWindow,
@@ -314,19 +323,155 @@ export class CheckRequestService {
     @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
     /** Phase RT-4.2: permission→userIds reverse lookup for submit's approvers; optional
      *  so spec constructors stay positional-safe. Unbound → submit emits nothing. */
-    @Optional() @Inject(PERMISSION_AUDIENCE) private readonly audience?: PermissionAudienceContract
+    @Optional() @Inject(PERMISSION_AUDIENCE) private readonly audience?: PermissionAudienceContract,
+    /** Unified persistent-notification gateway; optional so spec constructors stay positional-safe. */
+    @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly trash?: TrashService,
+    @Optional()
+    @Inject(TRASH_HANDLERS)
+    private readonly trashHandlers?: {
+      register(t: string, h: import('../../../trash/trash-handler.contract').TrashHandler): void;
+    }
   ) {}
+
+  onModuleInit() {
+    this.trashHandlers?.register('CHECK_REQUEST_DRAFT', {
+      restore: async (actor, id) => {
+        const res = await this.repository.restoreTrashedRequest(actor.tenantId ?? '', id);
+        if (res.count === 0) throw new NotFoundException('Check request no longer restorable.');
+      },
+      preview: async (actor, id) => {
+        const row = await this.repository.findTrashedRequest(actor.tenantId ?? '', id);
+        if (!row) throw new NotFoundException('Check request no longer viewable.');
+        return {
+          title: row.title,
+          checkIssueType: row.checkIssueType,
+          status: row.status,
+          requestDate: row.requestDate,
+          attachmentCount: row._count?.attachments ?? 0,
+          /** Rial integer — NULL is honest "not stated": a DRAFT almost never has an
+           *  allocation yet (it is written at stage 3), so missing ≠ zero. */
+          checkAmount: row.allocation?.checkAmount?.toString() ?? null,
+          payableTo: row.allocation?.payableTo ?? null,
+          checkDescription: row.allocation?.checkDescription ?? null,
+          checkDate: row.allocation?.checkDate ?? null,
+          createdAt: row.createdAt,
+        };
+      },
+      listTrashed: async (limit) => {
+        const rows = await this.repository.listTrashedRequests(limit);
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: r.tenantId,
+          deletedById: r.deletedByUserId ?? null,
+          title: r.title,
+        }));
+      },
+    });
+  }
+
+  /**
+   * CENTRAL-TRASH SOFT DELETE — DRAFT (0) check requests only. A draft was
+   * never submitted, reviewed, approved, issued or allocated, so hiding it is
+   * reversible bookkeeping; every later stage carries workflow/financial
+   * evidence and is refused. The guarded updateMany keeps a concurrent
+   * submit/delete race honest; cross-database Trash registration is
+   * best-effort + retry + reconcile, with the durable deletedByUserId.
+   */
+  async deleteRequest(actor: CheckRequestActor, id: string) {
+    const row = await this.repository.findById(actor.tenantId, id);
+    if (!row) throw new NotFoundException('Check request not found.');
+    if (row.status !== CHECK_REQUEST_STATUS.DRAFT) {
+      throw new ConflictException(
+        `Check request is ${row.status}; only a DRAFT can be moved to trash.`
+      );
+    }
+    const res = await this.repository.softDeleteRequest(actor.tenantId, id, actor.userId ?? null);
+    if (res.count === 0)
+      throw new ConflictException(
+        'Check request state changed concurrently; deletion not repeated.'
+      );
+    await this.audit.record(actor, {
+      action: 'financial.check.trash',
+      resource: FINANCIAL_AUDIT_RESOURCE.CHECK_REQUEST,
+      resourceId: id,
+      newValue: { deletedAt: new Date() },
+    });
+    try {
+      await this.trash?.registerDeleted(
+        { userId: actor.userId ?? '', tenantId: actor.tenantId },
+        {
+          entityType: 'CHECK_REQUEST_DRAFT',
+          entityId: id,
+          title: row.title,
+        }
+      );
+    } catch {
+      try {
+        await this.trash?.registerDeleted(
+          { userId: actor.userId ?? '', tenantId: actor.tenantId },
+          {
+            entityType: 'CHECK_REQUEST_DRAFT',
+            entityId: id,
+            title: row.title,
+          }
+        );
+      } catch {
+        /* reconcile sweep heals the card */
+      }
+    }
+  }
 
   /**
    * One minimal frame to each live socket of the listed users — post-commit
    * only, deduped, and never to the actor who just performed the change. The
    * payload is a hint: the client re-reads through the authorized endpoint.
    */
-  private fanout(actor: CheckRequestActor, userIds: (string | null | undefined)[], payload: unknown): void {
+  private fanout(
+    actor: CheckRequestActor,
+    userIds: (string | null | undefined)[],
+    payload: unknown
+  ): void {
     if (!this.registry) return;
-    const audience = new Set(userIds.filter((id): id is string => typeof id === 'string' && id.length > 0));
+    const audience = new Set(
+      userIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    );
     if (actor.userId) audience.delete(actor.userId);
-    if (audience.size > 0) this.registry.publishToUsers([...audience], 'request.status_changed', payload);
+    if (audience.size > 0)
+      this.registry.publishToUsers([...audience], 'request.status_changed', payload);
+    void this.persistNotifications(audience, payload);
+  }
+
+  /**
+   * Persistent counterpart of the realtime frame: the SAME post-commit audience
+   * gets one deduped bell entry per transition, so the request.* socket hint is
+   * never the only trace of a status change.
+   */
+  private persistNotifications(audience: ReadonlySet<string>, payload: unknown): void {
+    if (!this.notifications || audience.size === 0) return;
+    const { id, kind, status, v } = payload as {
+      id?: string;
+      kind?: string;
+      status?: string;
+      v?: string;
+    };
+    if (!id || !kind || !status) return;
+    for (const userId of audience) {
+      void this.notifications
+        .createForUser({
+          userId,
+          type: 'INFORMATION',
+          title: requestNotificationTitle(kind),
+          body: requestNotificationBody(kind, status),
+          sourceType: kind,
+          sourceId: requestNotificationSourceId(kind, id, status, v),
+          dedupe: true,
+        })
+        .catch(() => {
+          // best-effort per recipient — the realtime frame and the record itself
+          // remain the authoritative paths
+        });
+    }
   }
 
   /**
@@ -394,6 +539,10 @@ export class CheckRequestService {
     return toCheckRequestView(row);
   }
 
+  registerSummary(actor: CheckRequestActor) {
+    return this.repository.registerSummary(actor.tenantId);
+  }
+
   /** One page of the acting tenant's requests, newest first. */
   async list(
     actor: CheckRequestActor,
@@ -406,10 +555,40 @@ export class CheckRequestService {
       take: window.take,
       status: query.status,
       search: query.search,
+      ...(query.checkIssueType !== undefined ? { checkIssueType: query.checkIssueType } : {}),
     });
+    const ids = [
+      ...new Set(items.map((row) => row.decidedByUserId).filter((id): id is string => Boolean(id))),
+    ];
+    const profiles = ids.length
+      ? await this.directory.findProfiles(
+          await this.directory.filterTenantMembers(actor.tenantId, ids)
+        )
+      : [];
+    const people = new Map(profiles.map((profile) => [profile.id, profile]));
 
     return {
-      items: items.map(toCheckRequestView),
+      items: items.map((row) => {
+        const person = people.get(row.decidedByUserId ?? '');
+        return {
+          ...toCheckRequestView(row),
+          allocationSummary: row.allocation
+            ? {
+                checkAmount: row.allocation.checkAmount.toString(),
+                payableTo: row.allocation.payableTo,
+                checkDescription: row.allocation.checkDescription,
+              }
+            : null,
+          decisionMaker: person
+            ? {
+                id: person.id,
+                firstName: person.firstName,
+                lastName: person.lastName,
+                jobTitle: person.jobTitle,
+              }
+            : null,
+        };
+      }),
       total,
       page: window.page,
       pageSize: window.pageSize,
@@ -633,9 +812,7 @@ export class CheckRequestService {
       changedFields: ['status'],
     });
 
-    const updated = await this.repository.submit(
-      actor.tenantId, id, current.status, outbox,
-    );
+    const updated = await this.repository.submit(actor.tenantId, id, current.status, outbox);
 
     if (!updated) {
       const now = await this.requireRow(actor.tenantId, id);
@@ -649,7 +826,12 @@ export class CheckRequestService {
     const approvers = this.audience
       ? await this.audience.userIdsWithPermission(actor.tenantId, 'financial.check.approve')
       : [];
-    this.fanout(actor, approvers, { id, kind: 'check-request', status: next });
+    this.fanout(actor, approvers, {
+      id,
+      kind: 'check-request',
+      status: next,
+      v: String(updated?.updatedAt ?? ''),
+    });
 
     return toCheckRequestView(updated);
   }
@@ -723,12 +905,18 @@ export class CheckRequestService {
       ],
     });
 
-    const updated = await this.repository.decide(actor.tenantId, id, current.status, {
-      status: next,
-      managerDecision: expected,
-      managerComment: dto.comment ?? null,
-      decidedByUserId: actor.userId,
-    }, outbox);
+    const updated = await this.repository.decide(
+      actor.tenantId,
+      id,
+      current.status,
+      {
+        status: next,
+        managerDecision: expected,
+        managerComment: dto.comment ?? null,
+        decidedByUserId: actor.userId,
+      },
+      outbox
+    );
 
     if (!updated) {
       const now = await this.requireRow(actor.tenantId, id);
@@ -741,6 +929,7 @@ export class CheckRequestService {
       id,
       kind: 'check-request',
       status: next,
+      v: String(updated?.updatedAt ?? ''),
     });
 
     return toCheckRequestView(updated);
@@ -817,21 +1006,29 @@ export class CheckRequestService {
       changedFields: ['status', 'allocation'],
     });
 
-    const updated = await this.repository.allocate(actor.tenantId, id, current.status, next, {
-      allocationPlace,
-      balance: dto.balance && dto.balance.length > 0 ? dto.balance : null,
-      checkDate: dto.checkDate ? new Date(`${dto.checkDate}T00:00:00.000Z`) : null,
-      checkDescription: dto.checkDescription?.trim() || null,
-      checkAmount: dto.checkAmount,
-      payableTo: dto.payableTo?.trim() || null,
-      recordedByUserId: actor.userId,
-    }, outbox);
+    const updated = await this.repository.allocate(
+      actor.tenantId,
+      id,
+      current.status,
+      next,
+      {
+        allocationPlace,
+        balance: dto.balance && dto.balance.length > 0 ? dto.balance : null,
+        checkDate: dto.checkDate ? new Date(`${dto.checkDate}T00:00:00.000Z`) : null,
+        checkDescription: dto.checkDescription?.trim() || null,
+        checkAmount: dto.checkAmount,
+        payableTo: dto.payableTo?.trim() || null,
+        recordedByUserId: actor.userId,
+      },
+      outbox
+    );
 
     if (updated !== null) {
       this.fanout(actor, [current.requesterUserId], {
         id,
         kind: 'check-request',
         status: next,
+        v: String(updated?.updatedAt ?? ''),
       });
     }
     if (updated === null) {
@@ -885,13 +1082,18 @@ export class CheckRequestService {
         comment: dto.comment?.trim() || null,
         recordedByUserId: actor.userId,
       },
-      outbox,
+      outbox
     );
     if (updated === null) {
       throw this.stateConflict((await this.requireRow(actor.tenantId, id)).status, 'reviewed');
     }
 
-    this.fanout(actor, [current.requesterUserId], { id, kind: 'check-request', status: next });
+    this.fanout(actor, [current.requesterUserId], {
+      id,
+      kind: 'check-request',
+      status: next,
+      v: String(updated?.updatedAt ?? ''),
+    });
     return CheckRequestService.toDetailView(await this.requireDetail(actor.tenantId, id));
   }
 
@@ -938,7 +1140,7 @@ export class CheckRequestService {
         comment: dto.comment?.trim() || null,
         recordedByUserId: actor.userId,
       },
-      outbox,
+      outbox
     );
     if (updated === null) {
       throw this.stateConflict(
@@ -947,13 +1149,18 @@ export class CheckRequestService {
       );
     }
 
-    this.fanout(actor, [current.requesterUserId], { id, kind: 'check-request', status: next });
+    this.fanout(actor, [current.requesterUserId], {
+      id,
+      kind: 'check-request',
+      status: next,
+      v: String(updated?.updatedAt ?? ''),
+    });
     return CheckRequestService.toDetailView(await this.requireDetail(actor.tenantId, id));
   }
 
   /**
    * Stage 6 — «صدور چک کارشناس مالی». The source's two gates, in the script's OWN
-   * order (task 205-218): the cheque image first («تصویر چک صادر شده بارگذاری نشده
+   * order (task 205-218): the cheque image first («تصویر چک صادر شده بار‌گذاری نشده
    * است!»), then the confirmation («گزینه تایید چک صادر شده انتخاب نشده است!»).
    *
    * The IMAGE GATE is read from the pinned definition's document policy
@@ -993,21 +1200,33 @@ export class CheckRequestService {
       changedFields: ['status', 'issue'],
     });
 
-    const updated = await this.repository.confirmIssue(actor.tenantId, id, current.status, next, {
-      confirmed: true,
-      recordedByUserId: actor.userId,
-    }, outbox);
+    const updated = await this.repository.confirmIssue(
+      actor.tenantId,
+      id,
+      current.status,
+      next,
+      {
+        confirmed: true,
+        recordedByUserId: actor.userId,
+      },
+      outbox
+    );
     if (updated === null) {
       throw this.stateConflict((await this.requireRow(actor.tenantId, id)).status, 'issued');
     }
 
-    this.fanout(actor, [current.requesterUserId], { id, kind: 'check-request', status: next });
+    this.fanout(actor, [current.requesterUserId], {
+      id,
+      kind: 'check-request',
+      status: next,
+      v: String(updated?.updatedAt ?? ''),
+    });
     return CheckRequestService.toDetailView(await this.requireDetail(actor.tenantId, id));
   }
 
   /**
    * Stage 7 — «دریافت رسید تحویل». The source's two gates, in the script's OWN order
-   * (task 220-236): the receipt image first («تصویر رسید تحویل بارگذاری نشده است!»),
+   * (task 220-236): the receipt image first («تصویر رسید تحویل بار‌گذاری نشده است!»),
    * then the completion («گزینه خاتمه صدور چک انتخاب نشده است!»). Landing state 8 is
    * TERMINAL — the task button is disabled at `cr_status >= 8` (Preflight E11), so this
    * is the last action the process ever offers.
@@ -1053,13 +1272,18 @@ export class CheckRequestService {
         confirmed: true,
         recordedByUserId: actor.userId,
       },
-      outbox,
+      outbox
     );
     if (updated === null) {
       throw this.stateConflict((await this.requireRow(actor.tenantId, id)).status, 'delivered');
     }
 
-    this.fanout(actor, [current.requesterUserId], { id, kind: 'check-request', status: next });
+    this.fanout(actor, [current.requesterUserId], {
+      id,
+      kind: 'check-request',
+      status: next,
+      v: String(updated?.updatedAt ?? ''),
+    });
     return CheckRequestService.toDetailView(await this.requireDetail(actor.tenantId, id));
   }
 
@@ -1215,7 +1439,12 @@ export class CheckRequestService {
         processVersion: row.processVersion,
         terminal: isTerminalState(definition, row.status),
         step: step
-          ? { key: step.key, title: step.title, progressLabel: step.progressLabel, order: step.order }
+          ? {
+              key: step.key,
+              title: step.title,
+              progressLabel: step.progressLabel,
+              order: step.order,
+            }
           : null,
       },
       stages: {
@@ -1287,10 +1516,7 @@ export class CheckRequestService {
    * so the restriction applies to every configured decision act): the row's own
    * requester may not decide it, no matter which permission they hold.
    */
-  private ensureNotSelfActor(
-    requesterUserId: string,
-    actorUserId: string | null
-  ): void {
+  private ensureNotSelfActor(requesterUserId: string, actorUserId: string | null): void {
     if (actorUserId !== null && requesterUserId === actorUserId) {
       throw new ForbiddenException({
         code: CHECK_REQUEST_ERROR_CODES.SELF_APPROVAL,
@@ -1303,8 +1529,8 @@ export class CheckRequestService {
    * The configuration-driven document gate (brief §27): for `actionKey`, the pinned
    * definition's document sections that list it in `requiredForActions` must hold at
    * least one document, or a 409 carries the source's own sentence. The source's TASK
-   * SCRIPT messages become the stable error codes («تصویر چک صادر شده بارگذاری نشده
-   * است!» / «تصویر رسید تحویل بارگذاری نشده است!») — the web maps code → Persian.
+   * SCRIPT messages become the stable error codes («تصویر چک صادر شده بار‌گذاری نشده
+   * است!» / «تصویر رسید تحویل بار‌گذاری نشده است!») — the web maps code → Persian.
    */
   private async requireSectionEvidence(
     row: CheckRequestRecord,
@@ -1465,10 +1691,7 @@ export class CheckRequestService {
    * field, never a stored pointer into data this tenant cannot see. Runs only
    * on the `PURCHASE` issue type, the sole type whose facts carry the field.
    */
-  private async assertOrderReference(
-    tenantId: string,
-    facts: CheckRequestFacts
-  ): Promise<void> {
+  private async assertOrderReference(tenantId: string, facts: CheckRequestFacts): Promise<void> {
     if (facts.checkIssueType !== 'PURCHASE' || !facts.orderReference) return;
     const resolved = await this.orderReferences.resolve(tenantId, facts.orderReference);
     if (!resolved) {

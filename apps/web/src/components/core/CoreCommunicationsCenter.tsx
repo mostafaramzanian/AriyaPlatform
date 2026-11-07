@@ -18,12 +18,12 @@ import type { CoreWidgetContext } from './CoreDashboardWidgets';
 import { cn } from '@/lib/utils';
 
 /**
- * «اطلاعیه‌ها و یادآورها» — the side card beside «کارتابل هوشمند», two lazy
+ * «اطلاعیه‌ها و یادآور‌ها» — the side card beside «کارتابل هوشمند», two lazy
  * tabs over two DIFFERENT contracts:
  *
  *  - «اطلاعیه‌ها» → `AnnouncementList` / `GET /announcements` (audience scoping,
  *    read state and attachments enforced server-side);
- *  - «یادآورها» → `GET /calendar/reminders/upcoming` — calendar `Reminder`
+ *  - «یادآور‌ها» → `GET /calendar/reminders/upcoming` — calendar `Reminder`
  *    rows, NOT notifications. A delivered reminder's notification lives in the
  *    kartable; this tab shows upcoming schedule rows only.
  *
@@ -31,7 +31,7 @@ import { cn } from '@/lib/utils';
  * «اعلان‌ها» filter read the SAME `Notification` rows twice on one screen —
  * `GET /notifications` here and `GET /home/inbox`'s NOTIFICATION source in
  * «کارتابل هوشمند». The kartable is the single home for personal
- * notifications; the bell and `/admin/notifications` keep history and
+ * notifications; the bell and `/home/notifications` keep history and
  * mark-as-read exactly as before.
  *
  * ONE NUMBER PER FACT (B-724-1 / F-724-19 / D-722-2). The announcements chip
@@ -46,7 +46,7 @@ const COMM_TABS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'announcements', label: 'اطلاعیه‌ها', icon: Megaphone },
-  { id: 'reminders', label: 'یادآورها', icon: CalendarClock },
+  { id: 'reminders', label: 'یادآور‌ها', icon: CalendarClock },
 ];
 
 /**
@@ -90,11 +90,11 @@ export function CommunicationsCenterWidget({ context }: { context: CoreWidgetCon
     <CoreWidgetCard
       id="communications-center"
       title={WIDGET_LABELS['communications-center']}
-      subtitle="اطلاعیه‌های منتشرشده برای شما و یادآورهای پیش رو"
+      subtitle="اطلاعیه‌های منتشر‌شده برای شما و یادآور‌های پیش رو"
       icon={Bell}
       wide={isWideWidget('communications-center')}
     >
-      <div role="tablist" aria-label="بخش‌های اطلاعیه‌ها و یادآورها" className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-muted/40 p-1">
+      <div role="tablist" aria-label="بخش‌های اطلاعیه‌ها و یادآور‌ها" className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-muted/40 p-1">
         {COMM_TABS.map((t) => {
           const TabIcon = t.icon;
           // The announcements chip keeps the BELL rule: the aggregate renders

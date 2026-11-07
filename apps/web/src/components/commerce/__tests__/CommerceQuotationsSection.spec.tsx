@@ -67,11 +67,11 @@ describe('CommerceQuotationsSection', () => {
     render(
       <CommerceQuotationsSection
         {...PROPS}
-        state={{ status: 'error', data: null, error: 'بارگذاری ناموفق' }}
+        state={{ status: 'error', data: null, error: 'بار‌گذاری ناموفق' }}
       />
     );
 
-    expect(screen.getByText('بارگذاری ناموفق')).toBeInTheDocument();
+    expect(screen.getByText('بار‌گذاری ناموفق')).toBeInTheDocument();
     expect(screen.queryByTestId('commerce-quotation-create-submit')).not.toBeInTheDocument();
   });
 
@@ -304,7 +304,7 @@ describe('CommerceQuotationsSection', () => {
     await waitFor(() => expect(uploadMock).toHaveBeenCalledWith('quotation-1', file));
     expect(onMutated).toHaveBeenCalled();
     expect(await screen.findByTestId('commerce-quotations-message')).toHaveTextContent(
-      /بارگذاری شد/
+      /بار‌گذاری شد/
     );
   });
 
@@ -333,7 +333,7 @@ describe('CommerceQuotationsSection', () => {
     await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(1));
 
     expect(await screen.findByTestId('commerce-quotations-error')).toHaveTextContent(
-      /not an allowed attachment type|بارگذاری/
+      /not an allowed attachment type|بار‌گذاری/
     );
     expect(onMutated).not.toHaveBeenCalled();
   });

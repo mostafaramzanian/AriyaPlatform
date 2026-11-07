@@ -30,7 +30,7 @@ describe('hr-ui primitives', () => {
   it('renders a record status through the record label, never the employee one', () => {
     render(<HrRecordStatusBadge status="INACTIVE" />);
 
-    expect(screen.getByTestId('hr-record-status-INACTIVE')).toHaveTextContent('غیرفعال');
+    expect(screen.getByTestId('hr-record-status-INACTIVE')).toHaveTextContent('غیر‌فعال');
   });
 
   it('tints a badge by tone and keeps an untoned badge neutral', () => {
@@ -42,7 +42,7 @@ describe('hr-ui primitives', () => {
         <HrBadge tone="muted" testId="b-muted">
           b
         </HrBadge>
-      </>,
+      </>
     );
 
     expect(screen.getByTestId('b-ok').className).toContain('emerald');
@@ -54,7 +54,7 @@ describe('hr-ui primitives', () => {
       <>
         <HrNotice tone="error" message="ثبت نشد." />
         <HrNotice tone="ok" message="ثبت شد." />
-      </>,
+      </>
     );
 
     expect(screen.getByTestId('hr-notice-error')).toHaveAttribute('role', 'alert');
@@ -72,7 +72,7 @@ describe('hr-ui primitives', () => {
         title="کارکنان"
         description="توضیح"
         actions={<button type="button">عمل</button>}
-      />,
+      />
     );
 
     expect(screen.getByText('توضیح')).toBeInTheDocument();
@@ -83,14 +83,14 @@ describe('hr-ui primitives', () => {
     render(
       <HrCard title="عنوان" testId="card-1">
         <dl>
-          <HrField label="کد کارمندی">E-1</HrField>
+          <HrField label="کد کار‌مندی">E-1</HrField>
         </dl>
-      </HrCard>,
+      </HrCard>
     );
 
     expect(screen.getByTestId('card-1')).toBeInTheDocument();
     expect(screen.getByText('عنوان')).toBeInTheDocument();
-    expect(screen.getByText('کد کارمندی')).toBeInTheDocument();
+    expect(screen.getByText('کد کار‌مندی')).toBeInTheDocument();
     expect(screen.getByText('E-1')).toBeInTheDocument();
   });
 });

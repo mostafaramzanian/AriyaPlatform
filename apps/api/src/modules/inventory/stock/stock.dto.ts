@@ -318,7 +318,7 @@ export class StockOverviewQueryDto {
 /**
  * THE TRANSFERS TABLE'S FILTER (`GET /inventory/transfers`).
  *
- * The design puts four chips above that table — «همه وضعیت‌ها», «پیشنویس», «در راه», «تکمیلشده»
+ * The design puts four chips above that table — «همه وضعیت‌ها», «پیشنویس», «در راه», «تکمیل‌شده»
  * — and the predicate the datastore already knows how to apply is the transfer's own lifecycle
  * `status`, so that is the ONE parameter, validated against the same four values the lifecycle
  * writes. It is deliberately not a free-text field: the register has no searchable column yet,
@@ -337,7 +337,7 @@ export class ListTransfersQueryDto extends InventoryPageQueryDto {
  * THE COUNTS TABLE'S FILTERS (`GET /inventory/stock-counts`).
  *
  * The design's filter bar above the sessions table asks for three things — a status
- * («همه وضعیت‌ها / در حال شمارش / ثبت‌شده»), a warehouse («همه انبارها») and a free-text
+ * («همه وضعیت‌ها / در حال شمارش / ثبت‌شده»), a warehouse («همه انبار‌ها») and a free-text
  * search («نام انبار، شناسه جلسه یا مجری»). All three are applied by the DATABASE, so
  * the row count and the pagination the table prints always describe the filtered
  * register rather than the page it happens to be standing on.

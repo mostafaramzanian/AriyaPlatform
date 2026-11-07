@@ -141,7 +141,7 @@ export function LeavePolicySimulationPanel({
       <p className="mb-4 text-xs text-muted-foreground" data-testid="hr-policy-simulation-help">
         شبیه‌سازی هیچ داده‌ای را تغییر نمی‌دهد: هیچ درخواست مرخصی ساخته یا تغییر نمی‌کند، هیچ
         نسخه‌ای را منتشر نمی‌کند، و هیچ رویداد کسب‌وکاری ثبت نمی‌کند. اگر نسخه‌ای انتخاب نکنید، نسخه
-        منتشرشده‌ای که اکنون اعمال می‌شود بررسی می‌شود.
+        منتشر‌شده‌ای که اکنون اعمال می‌شود بررسی می‌شود.
       </p>
 
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2" noValidate>
@@ -156,7 +156,7 @@ export function LeavePolicySimulationPanel({
             value={versionId}
             onChange={(event) => setVersionId(event.target.value)}
           >
-            <option value="">نسخه منتشرشده فعلی</option>
+            <option value="">نسخه منتشر‌شده فعلی</option>
             {versions.map((version) => (
               <option key={version.id} value={version.id}>
                 {version.versionLabel} — {hrLeavePolicyVersionStatusLabel(version.status)}
@@ -164,7 +164,7 @@ export function LeavePolicySimulationPanel({
             ))}
           </select>
           <p className="text-xs text-muted-foreground">
-            انتخاب یک نسخه مشخص، بررسی یک پیکربندی است و بر تصمیم‌های جدید اثری ندارد.
+            انتخاب یک نسخه مشخص، بررسی یک پیکر‌بندی است و بر تصمیم‌های جدید اثری ندارد.
           </p>
         </div>
 
@@ -360,12 +360,12 @@ function SimulationResultPanel({ result }: { result: HrLeavePolicySimulationResu
 
       <HrNotice tone="ok" message={explanation.explanationText} />
 
-      <HrField label="اعتبارسنجی پیکربندی">
+      <HrField label="اعتبار‌سنجی پیکر‌بندی">
         {simulation.validation.valid ? (
-          <span data-testid="hr-sim-validation-valid">پیکربندی معتبر است.</span>
+          <span data-testid="hr-sim-validation-valid">پیکر‌بندی معتبر است.</span>
         ) : (
           <span data-testid="hr-sim-validation-invalid" role="alert">
-            پیکربندی این نسخه معتبر نیست و قابل انتشار نخواهد بود.
+            پیکر‌بندی این نسخه معتبر نیست و قابل انتشار نخواهد بود.
           </span>
         )}
       </HrField>

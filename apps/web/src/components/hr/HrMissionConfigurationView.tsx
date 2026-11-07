@@ -17,7 +17,7 @@ import { MissionApprovalDefinitionPanel } from './MissionApprovalDefinitionPanel
 import { MissionOptionCataloguePanel } from './MissionOptionCataloguePanel';
 
 /**
- * Phase 55 Step 8D: the Mission ADMIN CONFIGURATION surface (`/admin/hr/missions/configuration`).
+ * Phase 55 Step 8D: the Mission ADMIN CONFIGURATION surface (`/home/hr/missions/configuration`).
  *
  * ONE GRANT GOVERNS ALL THREE DOMAINS. `mission.controller.ts` decorates every catalogue route, every
  * approval-definition route and every policy-version route with `@Roles(Permissions.HR_MISSION_POLICY)`
@@ -73,7 +73,7 @@ const MISSION_RULE_SET_ID = 'hr.mission.approval';
 const MISSION_RULE_FACTS = [
   { key: 'durationMode', label: 'مدت (ساعتی/روزانه)' },
   { key: 'locationType', label: 'محل (درون‌شهری/برون‌شهری)' },
-  { key: 'engagementType', label: 'ماهیت (پروژه‌ای/غیرپروژه‌ای)' },
+  { key: 'engagementType', label: 'ماهیت (پروژه‌ای/غیر‌پروژه‌ای)' },
 ] as const;
 
 /** The API's own message when it gave one, and this screen's Persian sentence otherwise. */
@@ -92,7 +92,7 @@ const POLICY_VERSION_ACTION_LABELS: readonly {
   flag: keyof HrMissionPolicyVersionActions;
   label: string;
 }[] = [
-  { flag: 'canValidate', label: 'اعتبارسنجی' },
+  { flag: 'canValidate', label: 'اعتبار‌سنجی' },
   { flag: 'canPublish', label: 'انتشار' },
   { flag: 'canArchive', label: 'بایگانی' },
 ];
@@ -111,7 +111,7 @@ function describeAllowedTransitions(actions: HrMissionPolicyVersionActions): str
 
   return allowed.length === 0
     ? 'گذار بعدی برای این نسخه مجاز نیست.'
-    : `گذارهای مجاز: ${allowed.join('، ')}`;
+    : `گذار‌های مجاز: ${allowed.join('، ')}`;
 }
 
 /**
@@ -192,7 +192,7 @@ function MissionPolicyVersionsCard() {
                   مجموعه قواعد: {version.ruleSetId}
                 </span>
               </div>
-              {/* The consequence sentence travels WITH the badge, because «منتشرشده» alone does not
+              {/* The consequence sentence travels WITH the badge, because «منتشر‌شده» alone does not
                   tell an operator whether the version governs today's decisions. */}
               <p
                 className="text-xs text-muted-foreground"
@@ -218,7 +218,7 @@ function MissionPolicyVersionsCard() {
       <div className="mt-4 flex flex-col gap-2 rounded-xl border border-border bg-muted/60 p-3">
         <p className="text-xs text-muted-foreground" data-testid="hr-mission-policy-scope">
           این نسخه‌ها بر سه واقعیت ماموریت اعمال می‌شوند که از گزینه‌های انتخاب‌شده استخراج می‌شوند؛
-          مقدار هر واقعیت از پیکربندی «فهرست گزینه‌ها» تعیین می‌شود، نه با ورود دستی در این صفحه.
+          مقدار هر واقعیت از پیکر‌بندی «فهرست گزینه‌ها» تعیین می‌شود، نه با ورود دستی در این صفحه.
         </p>
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {MISSION_RULE_FACTS.map((fact) => (
@@ -228,8 +228,8 @@ function MissionPolicyVersionsCard() {
           ))}
         </ul>
         <p className="text-xs text-muted-foreground" data-testid="hr-mission-policy-editor-gap">
-          شکل سند پیکربندی مشخص است، اما فرم ایجاد یا ویرایش نسخه در این رابط کاربری ارائه نمی‌شود؛
-          تا آن زمان، گذارهای مجاز هر نسخه همان است که سرور گزارش می‌کند.
+          شکل سند پیکر‌بندی مشخص است، اما فرم ایجاد یا ویرایش نسخه در این رابط کاربری ارائه نمی‌شود؛
+          تا آن زمان، گذار‌های مجاز هر نسخه همان است که سرور گزارش می‌کند.
         </p>
       </div>
     </HrCard>
@@ -253,14 +253,14 @@ export function HrMissionConfigurationView() {
 
   if (!canConfigure) {
     return (
-      <CoreForbidden message="برای پیکربندی ماموریت‌ها به مجوز hr.mission.policy نیاز دارید." />
+      <CoreForbidden message="برای پیکر‌بندی ماموریت‌ها به مجوز hr.mission.policy نیاز دارید." />
     );
   }
 
   return (
     <div className="flex flex-col gap-6" data-testid="hr-mission-configuration">
       <HrPageHeading
-        title="پیکربندی ماموریت‌ها"
+        title="پیکر‌بندی ماموریت‌ها"
         description="فهرست گزینه‌های ماموریت، تعریف‌های گردش تأیید و نسخه‌های خط‌مشی"
       />
 

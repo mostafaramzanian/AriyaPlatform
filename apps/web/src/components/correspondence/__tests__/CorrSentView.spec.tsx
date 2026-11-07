@@ -127,7 +127,7 @@ describe('header and KPI strip', () => {
     expect(screen.getByText('۶')).toBeInTheDocument(); // attachmentOrConfidential
     expect(screen.getByText('نرخ مطالعه ۷۵٪')).toBeInTheDocument();
     expect(screen.getByText('۴ نامه در جریان')).toBeInTheDocument();
-    expect(screen.getByText('۲ دارای امضای دیجیتال')).toBeInTheDocument();
+    expect(screen.getByText('۲ دارای امضای ترسیمی')).toBeInTheDocument();
     expect(screen.getByText('+۱۴٪ نسبت به ماه پیش')).toBeInTheDocument();
   });
 
@@ -193,7 +193,7 @@ describe('server-side filters', () => {
     );
   });
 
-  it('resets every filter with بازنشانی فیلترها', async () => {
+  it('resets every filter with باز‌نشانی فیلتر‌ها', async () => {
     const user = userEvent.setup();
     render(<CorrSentView />);
     await waitFor(() => expect(listSentMock).toHaveBeenCalled());
@@ -205,7 +205,7 @@ describe('server-side filters', () => {
       ),
     );
 
-    await user.click(screen.getByRole('button', { name: /بازنشانی فیلترها/ }));
+    await user.click(screen.getByRole('button', { name: /باز‌نشانی فیلتر‌ها/ }));
     await waitFor(() => {
       const last = listSentMock.mock.calls.at(-1)?.[0] ?? {};
       expect(last.confidential).toBeUndefined();

@@ -24,11 +24,7 @@ import { Select, type SelectOption } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { csvCell } from '@/lib/csv';
 import { getCalendarToday, toPersianDigits, type CalendarDay } from '@/lib/calendar-api';
-import {
-  isoFromJalali,
-  jalaliMonthLength,
-  todayJalali,
-} from '@/lib/jalali';
+import { isoFromJalali, jalaliMonthLength, todayJalali } from '@/lib/jalali';
 import {
   HR_ATTENDANCE_SOURCES,
   HR_DEFAULT_PAGE_SIZE,
@@ -57,7 +53,7 @@ import { fetchMyMissions, type HrMissionRequest } from '@/lib/hr-mission-api';
 import { HrBadge, HrCard, HrPageHeading } from './hr-ui';
 
 /**
- * Personal attendance — `/admin/hr/my-attendance`, the SELF-SERVICE surface.
+ * Personal attendance — `/home/hr/my-attendance`, the SELF-SERVICE surface.
  *
  * Attendance-only overview and analytics, both from `GET /hr/attendance/me`.
  * The exported HrSelfRequestsView below reuses the former self-service sections
@@ -96,8 +92,18 @@ const PRESETS: Array<{ key: Preset; label: string }> = [
 ];
 
 const JALALI_MONTH_NAMES = [
-  'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
-  'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+  'فروردین',
+  'اردیبهشت',
+  'خرداد',
+  'تیر',
+  'مرداد',
+  'شهریور',
+  'مهر',
+  'آبان',
+  'آذر',
+  'دی',
+  'بهمن',
+  'اسفند',
 ];
 
 function jalaliMonthLabel(monthKey: string): string {
@@ -309,7 +315,16 @@ export function HrMyAttendanceView() {
   const totalPages = Math.max(1, Math.ceil(total / HR_DEFAULT_PAGE_SIZE));
 
   const exportCsv = () => {
-    const header = ['روز هفته', 'تاریخ (شمسی)', 'تاریخ (میلادی)', 'پرونده', 'ورود', 'خروج', 'منبع', 'دلیل اصلاح'];
+    const header = [
+      'روز هفته',
+      'تاریخ (شمسی)',
+      'تاریخ (میلادی)',
+      'پرونده',
+      'ورود',
+      'خروج',
+      'منبع',
+      'دلیل اصلاح',
+    ];
     const lines = items.map((row) =>
       [
         hrWeekdayLabel(row.workDate),
@@ -346,7 +361,7 @@ export function HrMyAttendanceView() {
     <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6" dir="rtl">
       <HrPageHeading
         title="حضور و غیاب من"
-        description="پرتال تردد اختصاصی شما — فقط رکوردهای متصل به حساب کاربری‌تان."
+        description="پرتال تردد اختصاصی شما — فقط رکورد‌های متصل به حساب کاربری‌تان."
       />
 
       {/* The three Stitch tabs — same information architecture, real data. */}
@@ -401,8 +416,8 @@ export function HrMyAttendanceView() {
               هیچ پروندهٔ پرسنلی به حساب کاربری شما متصل نیست.
             </p>
             <p className="max-w-md text-xs leading-6 text-muted-foreground">
-              برای مشاهدهٔ تردد و مرخصی، ابتدا باید پروندهٔ منابع انسانی شما به این حساب
-              پیوند شود؛ با واحد منابع انسانی تماس بگیرید.
+              برای مشاهدهٔ تردد و مرخصی، ابتدا باید پروندهٔ منابع انسانی شما به این حساب پیوند شود؛
+              با واحد منابع انسانی تماس بگیرید.
             </p>
           </div>
         </HrCard>
@@ -513,7 +528,10 @@ function OverviewTab(props: {
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-2xl font-bold tabular-nums text-foreground" dir="ltr">
+                <span
+                  className="font-mono text-2xl font-bold tabular-nums text-foreground"
+                  dir="ltr"
+                >
                   {clockLabel(now)}
                 </span>
                 {todayRow ? (
@@ -538,21 +556,34 @@ function OverviewTab(props: {
           <div className="grid grid-cols-3 gap-3 text-center sm:gap-6">
             <div>
               <div className="text-xs text-muted-foreground">ورود ثبت‌شده</div>
-              <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-foreground" data-testid="hr-my-att-today-in">
+              <div
+                className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-foreground"
+                data-testid="hr-my-att-today-in"
+              >
                 {todayRow ? hrInstantTimeLabel(todayRow.clockIn) : '—'}
               </div>
             </div>
             <div>
               <div className="text-xs text-muted-foreground">خروج ثبت‌شده</div>
-              <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-foreground" data-testid="hr-my-att-today-out">
-                {todayRow?.clockOut ? hrInstantTimeLabel(todayRow.clockOut) : dayOpen ? 'در جریان' : '—'}
+              <div
+                className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-foreground"
+                data-testid="hr-my-att-today-out"
+              >
+                {todayRow?.clockOut
+                  ? hrInstantTimeLabel(todayRow.clockOut)
+                  : dayOpen
+                    ? 'در جریان'
+                    : '—'}
               </div>
             </div>
             <div>
               <div className="text-xs text-muted-foreground">
                 {dayOpen ? 'مدت حضور تا این لحظه' : 'مدت حضور'}
               </div>
-              <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-primary" data-testid="hr-my-att-today-elapsed">
+              <div
+                className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-primary"
+                data-testid="hr-my-att-today-elapsed"
+              >
                 {todayRow ? minutesLabel(elapsedMinutes) : '—'}
               </div>
             </div>
@@ -572,7 +603,7 @@ function OverviewTab(props: {
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
             <CalendarClock className="h-4 w-4" aria-hidden="true" />
-            روزهای ثبت‌شده (این بازه)
+            روز‌های ثبت‌شده (این بازه)
           </div>
           <div className="mt-2 text-2xl font-bold text-foreground" data-testid="hr-my-att-total">
             {toPersianDigits(summary?.recordedDays ?? total)}
@@ -583,14 +614,17 @@ function OverviewTab(props: {
             <Clock3 className="h-4 w-4" aria-hidden="true" />
             مجموع کارکرد بسته
           </div>
-          <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-foreground" data-testid="hr-my-att-worked">
+          <div
+            className="mt-2 font-mono text-2xl font-bold tabular-nums text-foreground"
+            data-testid="hr-my-att-worked"
+          >
             {summary ? `${minutesLabel(summary.totalWorkedMinutes)} ساعت` : '—'}
           </div>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
             <Clock3 className="h-4 w-4 text-amber-500" aria-hidden="true" />
-            روزهای باز (خروج ثبت‌نشده)
+            روز‌های باز (خروج ثبت‌نشده)
           </div>
           <div className="mt-2 text-2xl font-bold text-foreground" data-testid="hr-my-att-open">
             {toPersianDigits(summary?.openDays ?? items.filter((r) => !r.clockOut).length)}
@@ -602,7 +636,9 @@ function OverviewTab(props: {
             اصلاح دستی (این بازه)
           </div>
           <div className="mt-2 text-2xl font-bold text-foreground" data-testid="hr-my-att-manual">
-            {toPersianDigits(summary?.manualCorrections ?? items.filter((r) => r.source === 'MANUAL').length)}
+            {toPersianDigits(
+              summary?.manualCorrections ?? items.filter((r) => r.source === 'MANUAL').length
+            )}
           </div>
         </div>
       </div>
@@ -662,9 +698,7 @@ function OverviewTab(props: {
               label="منبع ثبت"
               value={filters.source}
               options={SOURCE_OPTIONS}
-              onChange={(event) =>
-                applyFilter('source', event.target.value as Filters['source'])
-              }
+              onChange={(event) => applyFilter('source', event.target.value as Filters['source'])}
             />
             <Button
               type="button"
@@ -791,18 +825,18 @@ function OverviewTab(props: {
       <div className="grid gap-3 md:grid-cols-3">
         <div className="rounded-xl border border-border bg-card p-4 text-xs leading-6 text-muted-foreground">
           <p className="mb-1 font-semibold text-foreground">منبع ثبت</p>
-          «پانچ دستگاه» ثبت لحظه‌ای دستگاه حضور و غیاب است؛ «اصلاح دستی» بیانیهٔ
-          مکتوب واحد منابع انسانی برای همان روز است و دلیلش روی رکورد نوشته می‌شود.
+          «دستگاه حضور و غیاب» ثبت لحظه‌ای دستگاه است؛ «اصلاح دستی» بیانیهٔ مکتوب واحد منابع انسانی
+          برای همان روز است و دلیلش روی رکورد نوشته می‌شود.
         </div>
         <div className="rounded-xl border border-border bg-card p-4 text-xs leading-6 text-muted-foreground">
           <p className="mb-1 font-semibold text-foreground">روز باز</p>
-          رکوردی که خروج ندارد یعنی روز هنوز بسته نشده است؛ مدت حضور آن تا لحظهٔ
-          مشاهده محاسبه و با برچسب «در جریان» نشان داده می‌شود.
+          رکوردی که خروج ندارد یعنی روز هنوز بسته نشده است؛ مدت حضور آن تا لحظهٔ مشاهده محاسبه و با
+          برچسب «در جریان» نشان داده می‌شود.
         </div>
         <div className="rounded-xl border border-border bg-card p-4 text-xs leading-6 text-muted-foreground">
           <p className="mb-1 font-semibold text-foreground">حریم داده</p>
-          این صفحه فقط رکوردهای متصل به حساب شما را از سرور می‌خواند و هیچ امکان
-          ویرایش ندارد؛ اصلاح تردد فقط از مسیر ثبت‌کنندهٔ مجاز انجام می‌شود.
+          این صفحه فقط رکورد‌های متصل به حساب شما را از سرور می‌خواند و هیچ امکان ویرایش ندارد؛
+          اصلاح تردد فقط از مسیر ثبت‌کنندهٔ مجاز انجام می‌شود.
         </div>
       </div>
     </>
@@ -826,9 +860,16 @@ function AnalyticsTab(props: {
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-4">
-          <div className="text-[11px] text-muted-foreground">میانگین حضور روزانه (روزهای بسته)</div>
-          <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-foreground" data-testid="hr-my-att-avg">
-            {summary && summary.closedDays > 0 ? `${minutesLabel(summary.avgWorkedMinutes)} ساعت` : '—'}
+          <div className="text-[11px] text-muted-foreground">
+            میانگین حضور روزانه (روز‌های بسته)
+          </div>
+          <div
+            className="mt-2 font-mono text-2xl font-bold tabular-nums text-foreground"
+            data-testid="hr-my-att-avg"
+          >
+            {summary && summary.closedDays > 0
+              ? `${minutesLabel(summary.avgWorkedMinutes)} ساعت`
+              : '—'}
           </div>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
@@ -838,7 +879,7 @@ function AnalyticsTab(props: {
           </div>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
-          <div className="text-[11px] text-muted-foreground">روزهای بسته / باز</div>
+          <div className="text-[11px] text-muted-foreground">روز‌های بسته / باز</div>
           <div className="mt-2 text-2xl font-bold text-foreground">
             {summary
               ? `${toPersianDigits(summary.closedDays)} / ${toPersianDigits(summary.openDays)}`
@@ -846,7 +887,7 @@ function AnalyticsTab(props: {
           </div>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
-          <div className="text-[11px] text-muted-foreground">سهم اصلاح دستی از رکوردها</div>
+          <div className="text-[11px] text-muted-foreground">سهم اصلاح دستی از رکورد‌ها</div>
           <div className="mt-2 text-2xl font-bold text-foreground">
             {summary && summary.recordedDays > 0
               ? `${toPersianDigits(Math.round((summary.manualCorrections / summary.recordedDays) * 100))}٪`
@@ -859,7 +900,7 @@ function AnalyticsTab(props: {
         <div className="border-b border-border px-4 py-3">
           <h3 className="text-sm font-semibold text-foreground">روند کارکرد ماهانه</h3>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            مجموع دقایق حضور بسته در هر ماه شمسی — از همان بازهٔ فیلترشده
+            مجموع دقایق حضور بسته در هر ماه شمسی — از همان بازهٔ فیلتر‌شده
           </p>
         </div>
         {monthly.length === 0 ? (
@@ -897,7 +938,7 @@ function AnalyticsTab(props: {
               </div>
             ))}
             <p className="text-[11px] text-muted-foreground">
-              نوار ایندیگو: کارکرد بسته — نوار سبز نازک: تعداد روزهای ثبت‌شدهٔ همان ماه.
+              نوار ایندیگو: کارکرد بسته — نوار سبز نازک: تعداد روز‌های ثبت‌شدهٔ همان ماه.
             </p>
           </div>
         )}
@@ -905,7 +946,7 @@ function AnalyticsTab(props: {
 
       <HrCard>
         <div className="border-b border-border px-4 py-3">
-          <h3 className="text-sm font-semibold text-foreground">آخرین ترددهای این صفحه</h3>
+          <h3 className="text-sm font-semibold text-foreground">آخرین تردد‌های این صفحه</h3>
         </div>
         {items.length === 0 ? (
           <CoreEmpty message="رکوردی برای نمایش نیست." />
@@ -914,10 +955,7 @@ function AnalyticsTab(props: {
             {items.slice(0, 6).map((row) => {
               const duration = durationLabel(row);
               return (
-                <li
-                  key={row.id}
-                  className="flex items-center justify-between px-4 py-3 text-sm"
-                >
+                <li key={row.id} className="flex items-center justify-between px-4 py-3 text-sm">
                   <div>
                     <span className="text-foreground">
                       {hrWeekdayLabel(row.workDate)}، {hrAttendanceDayLabel(row.dateKey)}
@@ -954,7 +992,13 @@ export function HrSelfRequestsView({ domain }: { domain: 'leave' | 'mission' }) 
   if (!permissions.includes(domain === 'leave' ? LEAVE_SELF_READ : MISSION_SELF_READ)) {
     return <CoreForbidden />;
   }
-  return <SelfRequestsContent key={domain} canReadLeave={domain === 'leave'} canReadMission={domain === 'mission'} />;
+  return (
+    <SelfRequestsContent
+      key={domain}
+      canReadLeave={domain === 'leave'}
+      canReadMission={domain === 'mission'}
+    />
+  );
 }
 
 function SelfRequestsContent(props: { canReadLeave: boolean; canReadMission: boolean }) {
@@ -1007,32 +1051,38 @@ function SelfRequestsContent(props: { canReadLeave: boolean; canReadMission: boo
   const handleLinked = React.useCallback((value: boolean) => setLinked(value), []);
 
   if (forbidden) return <CoreForbidden />;
-  if (linked === false) return <CoreEmpty message="هیچ پروندهٔ پرسنلی به حساب کاربری شما متصل نیست؛ با واحد منابع انسانی تماس بگیرید." />;
+  if (linked === false)
+    return (
+      <CoreEmpty message="هیچ پروندهٔ پرسنلی به حساب کاربری شما متصل نیست؛ با واحد منابع انسانی تماس بگیرید." />
+    );
 
   return (
     <>
       {canReadLeave && <MyLeaveSection onLinked={handleLinked} onForbidden={handleForbidden} />}
-      {canReadMission && <MyMissionSection items={missionItems} loading={missionLoading} error={missionError} />}
+      {canReadMission && (
+        <MyMissionSection items={missionItems} loading={missionLoading} error={missionError} />
+      )}
     </>
   );
 }
 
 /* ============================ مرخصی‌های من — Stitch ============================ */
 
-const LEAVE_STATUS_FILTERS: Array<{ key: HrLeaveRequestStatus | ''; label: string; tone: HrTone }> = [
-  { key: '', label: 'همه درخواست‌ها', tone: 'muted' },
-  { key: 'APPROVED', label: 'تأیید شده', tone: 'ok' },
-  { key: 'PENDING', label: 'در انتظار تأیید', tone: 'muted' },
-  { key: 'CANCELLED', label: 'انصراف داده شده', tone: 'danger' },
-  { key: 'REJECTED', label: 'رد شده', tone: 'danger' },
-];
+const LEAVE_STATUS_FILTERS: Array<{ key: HrLeaveRequestStatus | ''; label: string; tone: HrTone }> =
+  [
+    { key: '', label: 'همه درخواست‌ها', tone: 'muted' },
+    { key: 'APPROVED', label: 'تأیید شده', tone: 'ok' },
+    { key: 'PENDING', label: 'در انتظار تأیید', tone: 'muted' },
+    { key: 'CANCELLED', label: 'انصراف داده شده', tone: 'danger' },
+    { key: 'REJECTED', label: 'رد شده', tone: 'danger' },
+  ];
 
 /** Deterministic accent per leave type — the Stitch colour ring, driven by the real code. */
 const LEAVE_ACCENTS = [
-  { dot: 'bg-indigo-400', bar: 'bg-indigo-500/80', ring: 'border-indigo-500/30' },
+  { dot: 'bg-blue-400', bar: 'bg-blue-500/80', ring: 'border-blue-500/30' },
   { dot: 'bg-emerald-400', bar: 'bg-emerald-500/80', ring: 'border-emerald-500/30' },
   { dot: 'bg-cyan-400', bar: 'bg-cyan-500/80', ring: 'border-cyan-500/30' },
-  { dot: 'bg-purple-400', bar: 'bg-purple-500/80', ring: 'border-purple-500/30' },
+  { dot: 'bg-lime-400', bar: 'bg-lime-500/80', ring: 'border-lime-500/30' },
   { dot: 'bg-amber-400', bar: 'bg-amber-500/80', ring: 'border-amber-500/30' },
   { dot: 'bg-rose-400', bar: 'bg-rose-500/80', ring: 'border-rose-500/30' },
 ];
@@ -1045,9 +1095,8 @@ function leaveAccent(code: string) {
 
 /** Inclusive whole-day span of a request — arithmetic on its two stored dates. */
 function leaveDayCount(startDate: string, endDate: string): number {
-  const days = Math.round(
-    (new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400000
-  ) + 1;
+  const days =
+    Math.round((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400000) + 1;
   return days > 0 ? days : 0;
 }
 
@@ -1188,7 +1237,7 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
       });
       if (formFile && created?.id) {
         await uploadHrLeaveAttachment(created.id, formFile).catch(() => {
-          setFormError('درخواست ثبت شد اما آپلود مدارک ناموفق بود؛ می‌توانید دوباره تلاش کنید.');
+          setFormError('درخواست ثبت شد اما بارگذاری مدارک ناموفق بود؛ می‌توانید دوباره تلاش کنید.');
         });
       }
       setFormOpen(false);
@@ -1230,7 +1279,11 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
         </div>
         <button
           type="button"
-          onClick={() => { setFormOpen((v) => !v); setFormError(null); setFormSuccess(false); }}
+          onClick={() => {
+            setFormOpen((v) => !v);
+            setFormError(null);
+            setFormSuccess(false);
+          }}
           className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
           data-testid="hr-my-leave-new-request-toggle"
         >
@@ -1240,7 +1293,10 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
       </div>
 
       {formSuccess ? (
-        <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-600 dark:text-emerald-300" data-testid="hr-my-leave-form-success">
+        <p
+          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-600 dark:text-emerald-300"
+          data-testid="hr-my-leave-form-success"
+        >
           درخواست شما ثبت شد و برای تأیید مدیر مستقیمتان ارسال شد.
         </p>
       ) : null}
@@ -1253,7 +1309,9 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
           aria-label="ثبت مرخصی جدید"
         >
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted-foreground" htmlFor="my-leave-type">نوع مرخصی</label>
+            <label className="text-xs text-muted-foreground" htmlFor="my-leave-type">
+              نوع مرخصی
+            </label>
             <select
               id="my-leave-type"
               value={formType}
@@ -1264,12 +1322,16 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
             >
               <option value="">انتخاب نوع مرخصی</option>
               {typeOptions.map((option) => (
-                <option key={option.id} value={option.id}>{option.label}</option>
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
               ))}
             </select>
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted-foreground" htmlFor="my-leave-from">از تاریخ (شمسی)</label>
+            <label className="text-xs text-muted-foreground" htmlFor="my-leave-from">
+              از تاریخ (شمسی)
+            </label>
             <JalaliDateInput
               id="my-leave-from"
               value={formFrom}
@@ -1280,7 +1342,9 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted-foreground" htmlFor="my-leave-to">تا تاریخ (شمسی)</label>
+            <label className="text-xs text-muted-foreground" htmlFor="my-leave-to">
+              تا تاریخ (شمسی)
+            </label>
             <JalaliDateInput
               id="my-leave-to"
               value={formTo}
@@ -1294,9 +1358,14 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
             <div className="sm:col-span-4 space-y-3" data-testid="hr-my-leave-hourly-times">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-muted-foreground" htmlFor="my-leave-start-time">از ساعت <span className="text-destructive">*</span></label>
+                  <label className="text-xs text-muted-foreground" htmlFor="my-leave-start-time">
+                    از ساعت <span className="text-destructive">*</span>
+                  </label>
                   <div className="relative">
-                    <Clock3 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary" aria-hidden="true" />
+                    <Clock3
+                      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary"
+                      aria-hidden="true"
+                    />
                     <input
                       id="my-leave-start-time"
                       type="text"
@@ -1314,9 +1383,14 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
                   </div>
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-muted-foreground" htmlFor="my-leave-end-time">تا ساعت <span className="text-destructive">*</span></label>
+                  <label className="text-xs text-muted-foreground" htmlFor="my-leave-end-time">
+                    تا ساعت <span className="text-destructive">*</span>
+                  </label>
                   <div className="relative">
-                    <Clock3 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary" aria-hidden="true" />
+                    <Clock3
+                      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary"
+                      aria-hidden="true"
+                    />
                     <input
                       id="my-leave-end-time"
                       type="text"
@@ -1335,25 +1409,36 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
                 </div>
               </div>
               {formStartTime && formEndTime && formStartTime >= formEndTime ? (
-                <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-2.5" data-testid="hr-my-leave-hourly-invalid">
+                <div
+                  className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-2.5"
+                  data-testid="hr-my-leave-hourly-invalid"
+                >
                   <p className="text-xs font-medium text-destructive">
-                    ساعت پایان باید بعد از ساعت شروع باشد — در حال حاضر مجموع زمان منفی است و درخواست ارسال نمی‌شود.
+                    ساعت پایان باید بعد از ساعت شروع باشد — در حال حاضر مجموع زمان منفی است و
+                    درخواست ارسال نمی‌شود.
                   </p>
                 </div>
               ) : null}
               {formStartTime && formEndTime && formStartTime < formEndTime ? (
-                <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5" data-testid="hr-my-leave-hourly-total">
+                <div
+                  className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5"
+                  data-testid="hr-my-leave-hourly-total"
+                >
                   <Clock3 className="h-4 w-4 text-primary" aria-hidden="true" />
                   <span className="text-xs font-medium text-foreground">
                     محاسبه مدت زمان درخواست:{' '}
                     <span className="tabular-nums font-bold text-primary">
                       {(() => {
                         const mins =
-                          parseInt(formEndTime.slice(0, 2), 10) * 60 + parseInt(formEndTime.slice(3), 10) -
-                          (parseInt(formStartTime.slice(0, 2), 10) * 60 + parseInt(formStartTime.slice(3), 10));
+                          parseInt(formEndTime.slice(0, 2), 10) * 60 +
+                          parseInt(formEndTime.slice(3), 10) -
+                          (parseInt(formStartTime.slice(0, 2), 10) * 60 +
+                            parseInt(formStartTime.slice(3), 10));
                         const h = Math.floor(mins / 60);
                         const m = mins % 60;
-                        return m === 0 ? `${toPersianDigits(h)} ساعت` : `${toPersianDigits(h)} ساعت و ${toPersianDigits(m)} دقیقه`;
+                        return m === 0
+                          ? `${toPersianDigits(h)} ساعت`
+                          : `${toPersianDigits(h)} ساعت و ${toPersianDigits(m)} دقیقه`;
                       })()}
                     </span>
                   </span>
@@ -1367,7 +1452,9 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
               htmlFor="my-leave-file"
               className={cn(
                 'flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-4 transition',
-                formFile ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-border bg-background hover:border-primary/40 hover:bg-primary/5'
+                formFile
+                  ? 'border-emerald-500/40 bg-emerald-500/5'
+                  : 'border-border bg-background hover:border-primary/40 hover:bg-primary/5'
               )}
               data-testid="hr-my-leave-new-file-drop"
             >
@@ -1380,7 +1467,12 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
                 data-testid="hr-my-leave-new-file"
               />
               <div className="flex items-center gap-3">
-                <span className={cn('flex h-10 w-10 items-center justify-center rounded-lg', formFile ? 'bg-emerald-500/15 text-emerald-500' : 'bg-primary/15 text-primary')}>
+                <span
+                  className={cn(
+                    'flex h-10 w-10 items-center justify-center rounded-lg',
+                    formFile ? 'bg-emerald-500/15 text-emerald-500' : 'bg-primary/15 text-primary'
+                  )}
+                >
                   <Paperclip className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <div>
@@ -1388,7 +1480,9 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
                     {formFile ? formFile.name : 'کلیک برای انتخاب فایل یا کشیدن مدارک به این ناحیه'}
                   </p>
                   <p className="mt-0.5 text-[10px] text-muted-foreground">
-                    {formFile ? `${toPersianDigits(Math.round(formFile.size / 1024))} کیلوبایت — برای تعویض کلیک کنید` : 'فرمت‌های مجاز: PDF، JPG، PNG (حداکثر ۵ مگابایت)'}
+                    {formFile
+                      ? `${toPersianDigits(Math.round(formFile.size / 1024))} کیلوبایت — برای تعویض کلیک کنید`
+                      : 'فرمت‌های مجاز: PDF، JPG، PNG (حداکثر ۵ مگابایت)'}
                   </p>
                 </div>
               </div>
@@ -1398,7 +1492,9 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
             </label>
           </div>
           <div className="flex flex-col gap-1 sm:col-span-4">
-            <label className="text-xs text-muted-foreground" htmlFor="my-leave-reason">علت و شرح درخواست</label>
+            <label className="text-xs text-muted-foreground" htmlFor="my-leave-reason">
+              علت و شرح درخواست
+            </label>
             <textarea
               id="my-leave-reason"
               value={formReason}
@@ -1414,7 +1510,11 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
             <button
               type="submit"
               disabled={
-                formBusy || !formType || !formFrom || !formTo || !formReason.trim() ||
+                formBusy ||
+                !formType ||
+                !formFrom ||
+                !formTo ||
+                !formReason.trim() ||
                 (typeOptions.find((t) => t.id === formType)?.granularity === 'HOURLY' &&
                   (!formStartTime || !formEndTime || formStartTime >= formEndTime))
               }
@@ -1424,7 +1524,9 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
               {formBusy ? 'در حال ارسال...' : 'ارسال درخواست'}
             </button>
             {formError ? (
-              <p className="text-xs text-destructive" data-testid="hr-my-leave-form-error">{formError}</p>
+              <p className="text-xs text-destructive" data-testid="hr-my-leave-form-error">
+                {formError}
+              </p>
             ) : null}
           </div>
         </form>
@@ -1446,7 +1548,10 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
           <CoreEmpty message="هیچ نوع مرخصی فعالی در کاتالوگ سازمان تعریف نشده است؛ سهمیه‌ای برای نمایش نیست." />
         </HrCard>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="hr-my-leave-balances">
+        <div
+          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+          data-testid="hr-my-leave-balances"
+        >
           {balances.map((balance) => {
             const accent = leaveAccent(balance.leaveType.code);
             const dayLimit = balance.limits.find(
@@ -1467,10 +1572,12 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
                   </span>
                   <span className={`h-2.5 w-2.5 rounded-full ${accent.dot}`} aria-hidden="true" />
                 </div>
-                <h3 className="mt-2 text-base font-bold text-foreground">{balance.leaveType.name}</h3>
+                <h3 className="mt-2 text-base font-bold text-foreground">
+                  {balance.leaveType.name}
+                </h3>
                 {!balance.governed ? (
                   <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-                    سیاست منتشرشده‌ای این نوع را امروز پوشش نمی‌دهد — سقفی تعریف نشده است.
+                    سیاست منتشر‌شده‌ای این نوع را امروز پوشش نمی‌دهد — سقفی تعریف نشده است.
                   </p>
                 ) : dayLimit ? (
                   <>
@@ -1504,7 +1611,10 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
       )}
 
       {/* Stitch filter strip — chips ARE the server-side status filter + type select */}
-      <div className="core-card flex flex-wrap items-center gap-2 p-3" data-testid="hr-my-leave-filters">
+      <div
+        className="core-card flex flex-wrap items-center gap-2 p-3"
+        data-testid="hr-my-leave-filters"
+      >
         {LEAVE_STATUS_FILTERS.map((item) => (
           <button
             key={item.key || 'all'}
@@ -1521,7 +1631,9 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
           >
             {item.tone === 'ok' && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
             {item.tone === 'danger' && <span className="h-1.5 w-1.5 rounded-full bg-destructive" />}
-            {item.tone === 'muted' && item.key !== '' && <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />}
+            {item.tone === 'muted' && item.key !== '' && (
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            )}
             {item.label}
           </button>
         ))}
@@ -1560,7 +1672,7 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
         ) : error ? (
           <CoreError message={error} />
         ) : items.length === 0 ? (
-          <CoreEmpty message="درخواست مرخصی‌ای با این فیلترها برای شما ثبت نشده است." />
+          <CoreEmpty message="درخواست مرخصی‌ای با این فیلتر‌ها برای شما ثبت نشده است." />
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -1589,8 +1701,12 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
                           <div className="flex items-center gap-2">
                             <span className={`h-2 w-2 shrink-0 rounded-full ${accent.dot}`} />
                             <div>
-                              <div className="font-medium text-foreground">{request.leaveType.name}</div>
-                              <div className="text-[10px] text-muted-foreground">روزانهٔ استحقاقی</div>
+                              <div className="font-medium text-foreground">
+                                {request.leaveType.name}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">
+                                روزانهٔ استحقاقی
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -1605,14 +1721,18 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
                         <td className="px-4 py-3 tabular-nums font-medium text-foreground">
                           {request.startTime && request.endTime
                             ? `${toPersianDigits(Math.round(((new Date(`2000-01-01T${request.endTime}`).getTime() - new Date(`2000-01-01T${request.startTime}`).getTime()) / 60000) * 10) / 10 / 60)} ساعت`
-                            : days > 0 ? `${toPersianDigits(days)} روز` : '—'}
+                            : days > 0
+                              ? `${toPersianDigits(days)} روز`
+                              : '—'}
                         </td>
                         <td className="px-4 py-3 text-xs text-muted-foreground">
                           <p className="max-w-[14rem] truncate" title={request.reason}>
                             {request.reason}
                           </p>
                           {request.status === 'CANCELLED' && request.cancelledAt ? (
-                            <p className="mt-0.5 text-[10px] text-destructive">انصراف داده‌شده توسط درخواست‌کننده</p>
+                            <p className="mt-0.5 text-[10px] text-destructive">
+                              انصراف داده‌شده توسط درخواست‌کننده
+                            </p>
                           ) : null}
                         </td>
                         <td className="px-4 py-3">
@@ -1631,7 +1751,8 @@ function MyLeaveSection(props: { onLinked: (linked: boolean) => void; onForbidde
             </div>
             <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
               <span>
-                نمایش {toPersianDigits(items.length)} از مجموع {toPersianDigits(total)} درخواست ثبت‌شده
+                نمایش {toPersianDigits(items.length)} از مجموع {toPersianDigits(total)} درخواست
+                ثبت‌شده
               </span>
               {total > 20 && (
                 <div className="flex items-center gap-2">

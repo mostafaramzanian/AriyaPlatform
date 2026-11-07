@@ -226,13 +226,13 @@ describe('CoreObservabilityView — authorization', () => {
 
         // The other four tabs are present...
         expect(await screen.findByRole('button', {name: 'لاگ‌های برنامه'})).toBeInTheDocument();
-        expect(screen.getByRole('button', {name: 'رخدادهای حسابرسی'})).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: 'رخداد‌های حسابرسی'})).toBeInTheDocument();
         expect(screen.getByRole('button', {name: 'چرخه حیات پلتفرم'})).toBeInTheDocument();
         expect(screen.getByRole('button', {name: 'نگهداشت داده'})).toBeInTheDocument();
 
         // ...and the security tab does not exist in any state. `queryByRole` ignores `disabled`, so a
         // disabled-but-present tab would still fail this assertion — which is the point.
-        expect(screen.queryByRole('button', {name: 'رخدادهای امنیتی'})).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', {name: 'رخداد‌های امنیتی'})).not.toBeInTheDocument();
         expect(api.listSecurityEvents).not.toHaveBeenCalled();
     });
 
@@ -241,7 +241,7 @@ describe('CoreObservabilityView — authorization', () => {
 
         render(<CoreObservabilityView/>);
 
-        expect(await screen.findByRole('button', {name: 'رخدادهای امنیتی'})).toBeInTheDocument();
+        expect(await screen.findByRole('button', {name: 'رخداد‌های امنیتی'})).toBeInTheDocument();
     });
 });
 
@@ -266,7 +266,7 @@ describe('CoreObservabilityView — the mandatory time window (§21)', () => {
 
         render(<CoreObservabilityView/>);
 
-        const form = await screen.findByRole('form', {name: 'فیلترها'});
+        const form = await screen.findByRole('form', {name: 'فیلتر‌ها'});
         const from = form.querySelector('input[name="from"]') as HTMLInputElement | null;
 
         expect(from).not.toBeNull();
@@ -286,9 +286,9 @@ describe('CoreObservabilityView — per-tab parameter isolation', () => {
 
         render(<CoreObservabilityView/>);
 
-        const form = await screen.findByRole('form', {name: 'فیلترها'});
+        const form = await screen.findByRole('form', {name: 'فیلتر‌ها'});
         await userEvent.selectOptions(form.querySelector('select[name="minLevel"]')!, 'WARN');
-        await userEvent.click(screen.getByRole('button', {name: 'اعمال فیلترها'}));
+        await userEvent.click(screen.getByRole('button', {name: 'اعمال فیلتر‌ها'}));
 
         await waitFor(() =>
             expect(api.listApplicationLogs).toHaveBeenCalledWith(
@@ -296,7 +296,7 @@ describe('CoreObservabilityView — per-tab parameter isolation', () => {
             ),
         );
 
-        await userEvent.click(screen.getByRole('button', {name: 'رخدادهای حسابرسی'}));
+        await userEvent.click(screen.getByRole('button', {name: 'رخداد‌های حسابرسی'}));
 
         await waitFor(() => expect(api.listAuditEvents).toHaveBeenCalled());
         const auditQuery = api.listAuditEvents.mock.calls.at(-1)![0];
@@ -323,9 +323,9 @@ describe('CoreObservabilityView — per-tab parameter isolation', () => {
 
         render(<CoreObservabilityView/>);
 
-        const form = await screen.findByRole('form', {name: 'فیلترها'});
+        const form = await screen.findByRole('form', {name: 'فیلتر‌ها'});
         await userEvent.type(form.querySelector('input[name="statusCode"]')!, '500');
-        await userEvent.click(screen.getByRole('button', {name: 'اعمال فیلترها'}));
+        await userEvent.click(screen.getByRole('button', {name: 'اعمال فیلتر‌ها'}));
 
         await waitFor(() =>
             expect(api.listApplicationLogs).toHaveBeenCalledWith(
@@ -364,12 +364,12 @@ describe('CoreObservabilityView — the security tab', () => {
 
         render(<CoreObservabilityView/>);
 
-        await userEvent.click(await screen.findByRole('button', {name: 'رخدادهای امنیتی'}));
+        await userEvent.click(await screen.findByRole('button', {name: 'رخداد‌های امنیتی'}));
         await waitFor(() => expect(api.listSecurityEvents).toHaveBeenCalled());
 
-        const form = screen.getByRole('form', {name: 'فیلترها'});
+        const form = screen.getByRole('form', {name: 'فیلتر‌ها'});
         await userEvent.selectOptions(form.querySelector('select[name="succeeded"]')!, 'false');
-        await userEvent.click(screen.getByRole('button', {name: 'اعمال فیلترها'}));
+        await userEvent.click(screen.getByRole('button', {name: 'اعمال فیلتر‌ها'}));
 
         await waitFor(() => {
             const query = api.listSecurityEvents.mock.calls.at(-1)![0];
@@ -385,7 +385,7 @@ describe('CoreObservabilityView — the security tab', () => {
 
         const {container} = render(<CoreObservabilityView/>);
 
-        await userEvent.click(await screen.findByRole('button', {name: 'رخدادهای امنیتی'}));
+        await userEvent.click(await screen.findByRole('button', {name: 'رخداد‌های امنیتی'}));
 
         expect(await screen.findByText('ad***@example.com')).toBeInTheDocument();
         // The unmasked local part does not appear anywhere: it does not exist client-side to appear.
@@ -408,7 +408,7 @@ describe('CoreObservabilityView — presentation is never colour alone (§30)', 
 
         render(<CoreObservabilityView/>);
 
-        await userEvent.click(await screen.findByRole('button', {name: 'رخدادهای امنیتی'}));
+        await userEvent.click(await screen.findByRole('button', {name: 'رخداد‌های امنیتی'}));
 
         // HIGH severity plus the failed-attempt badge.
         expect(await screen.findByText('بالا')).toBeInTheDocument();
@@ -481,9 +481,9 @@ describe('CoreObservabilityView — paging without a total', () => {
             expect(api.listApplicationLogs).toHaveBeenCalledWith(expect.objectContaining({offset: 50})),
         );
 
-        const form = screen.getByRole('form', {name: 'فیلترها'});
+        const form = screen.getByRole('form', {name: 'فیلتر‌ها'});
         await userEvent.selectOptions(form.querySelector('select[name="minLevel"]')!, 'ERROR');
-        await userEvent.click(screen.getByRole('button', {name: 'اعمال فیلترها'}));
+        await userEvent.click(screen.getByRole('button', {name: 'اعمال فیلتر‌ها'}));
 
         // Page 2 of the old query says nothing about the new one.
         await waitFor(() => {
@@ -535,7 +535,7 @@ describe('CoreObservabilityView — failure and emptiness', () => {
         render(<CoreObservabilityView/>);
 
         // `allSettled`, not `all`: losing the option lists must not take the page down with them.
-        const form = await screen.findByRole('form', {name: 'فیلترها'});
+        const form = await screen.findByRole('form', {name: 'فیلتر‌ها'});
         expect(form.querySelector('select[name="minLevel"]')).not.toBeNull();
         await waitFor(() => expect(api.listApplicationLogs).toHaveBeenCalled());
     });
@@ -549,7 +549,7 @@ describe('CoreObservabilityView — failure and emptiness', () => {
 
         render(<CoreObservabilityView/>);
 
-        expect(await screen.findByText('غیرفعال')).toBeInTheDocument();
+        expect(await screen.findByText('غیر‌فعال')).toBeInTheDocument();
         // Still a working read surface: the tables query regardless.
         await waitFor(() => expect(api.listApplicationLogs).toHaveBeenCalled());
     });

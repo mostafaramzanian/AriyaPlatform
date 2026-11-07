@@ -623,7 +623,7 @@ describe('Correspondence E2E (draft lifecycle, idempotency, numbering, tenant is
 
   // 18 — scheduling stores a committed, ready letter with a clock and no number
   it('stores a future send as SCHEDULED (no number, clock set) instead of SENT', async () => {
-    const scheduled = await scheduleLetter(`نامه زمان‌بندیشده E2E ${now}`, `corr-e2e-sched-${now}`);
+    const scheduled = await scheduleLetter(`نامه زمان‌بندی‌شده E2E ${now}`, `corr-e2e-sched-${now}`);
 
     expect(scheduled.res.status).toBe(200);
     expect(scheduled.res.body.status).toBe('SCHEDULED');

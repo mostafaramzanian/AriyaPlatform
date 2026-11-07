@@ -47,7 +47,7 @@ describe('search-snippet', () => {
       // than the original span. The offset map is what keeps this correct; a
       // length-preserving assumption would highlight one character too few.
       const source = `من می${ZWNJ}توانم این کار را انجام دهم`;
-      const result = buildSnippet(source, 'میتوانم');
+      const result = buildSnippet(source, 'می‌توانم');
 
       expect(highlighted(result.text, result.highlights)).toEqual([`می${ZWNJ}توانم`]);
     });

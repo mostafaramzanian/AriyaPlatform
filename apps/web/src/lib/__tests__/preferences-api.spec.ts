@@ -46,12 +46,13 @@ const FULL: UserPreferences = {
   sidebarCollapsed: true,
   navFavoritesEnabled: true,
   navRecentEnabled: true,
-  navFavorites: ['/admin/blog'],
-  navRecent: ['/admin', '/admin/blog'],
+  navFavorites: ['/home/blog'],
+  navRecent: ['/home', '/home/blog'],
   dashboardLayout: [
     { id: 'identity', visible: true },
     { id: 'access', visible: false },
   ],
+  windowsNotificationBatchSize: 1,
   customized: true,
   updatedAt: '2026-09-03T10:00:00.000Z',
 };
@@ -149,11 +150,11 @@ describe('normalizePreferences', () => {
 
   it('drops non-string href entries instead of rendering undefined', () => {
     const result = normalizePreferences({
-      navFavorites: ['/admin', 42, null, undefined, { href: '/x' }] as never,
+      navFavorites: ['/home', 42, null, undefined, { href: '/x' }] as never,
       navRecent: 'not-an-array' as never,
     });
 
-    expect(result.navFavorites).toEqual(['/admin']);
+    expect(result.navFavorites).toEqual(['/home']);
     expect(result.navRecent).toEqual([]);
   });
 

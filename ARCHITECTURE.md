@@ -196,7 +196,7 @@ apps/api/
 
 3. **Protected Pages** (Require Authentication):
    - `/portal/*` - Customer Portal
-   - `/admin/*` - Admin Dashboard
+   - `/home/*` - Admin Dashboard
    - `/partners-portal/*` - Partner Portal
 
 ### 3.2 Component Strategy

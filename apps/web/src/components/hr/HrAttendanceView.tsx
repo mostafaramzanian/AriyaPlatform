@@ -36,7 +36,7 @@ import {
 import { HrBadge, HrCard, HrNotice, HrPageHeading } from './hr-ui';
 
 /**
- * Phase 51-HR-2E: the attendance register — `/admin/hr/attendance`.
+ * Phase 51-HR-2E: the attendance register — `/home/hr/attendance`.
  *
  * WHAT THIS SCREEN IS, AND WHY IT IS THE TENANT REGISTER RATHER THAN A PERSONAL PAGE
  * ---------------------------------------------------------------------------------
@@ -46,7 +46,7 @@ import { HrBadge, HrCard, HrNotice, HrPageHeading } from './hr-ui';
  *
  *   * THE PERSONAL VIEW IS A SEPARATE SURFACE. `GET /hr/attendance/me` now exists,
  *     gated on `hr.attendance.read.self` and scoped server-side to the caller's linked
- *     employee records — `/admin/hr/my-attendance` renders it. This screen remains the
+ *     employee records — `/home/hr/my-attendance` renders it. This screen remains the
  *     TENANT register: it does not mix "mine" into the register's query, and the two
  *     pages never share a permission.
  *   * THERE IS NO STATUS FIELD. `Attendance` stores one row per employee per work day —
@@ -166,7 +166,7 @@ function AttendanceRow({ row, canLinkEmployee }: { row: HrAttendance; canLinkEmp
       <td className="px-4 py-3 text-sm">
         {canLinkEmployee ? (
           <Link
-            href={`/admin/hr/employees/${row.employee.id}`}
+            href={`/home/hr/employees/${row.employee.id}`}
             className="text-primary hover:underline"
             data-testid={`hr-attendance-employee-${row.employee.employeeCode}`}
           >
@@ -471,7 +471,7 @@ export function HrAttendanceView() {
   ];
 
   const dateModeOptions: SelectOption[] = [
-    { value: 'all', label: 'همه روزها' },
+    { value: 'all', label: 'همه روز‌ها' },
     { value: 'day', label: 'یک روز (شمسی)' },
     { value: 'range', label: 'بازه میلادی (از/تا)' },
   ];
@@ -566,15 +566,15 @@ export function HrAttendanceView() {
     <div data-testid="hr-attendance">
       <HrPageHeading
         title="حضور و غیاب"
-        description="دفتر پانچ روزهای کاری کارکنان، بر پایه پانچ ثبت‌شده و اصلاح‌های دستی"
+        description="سوابق حضور و غیاب روزانهٔ کارکنان، بر پایهٔ ثبت دستگاه حضور و غیاب و اصلاح‌های دستی"
       />
 
       <p className="mb-4 text-xs text-muted-foreground" data-testid="hr-attendance-scope">
-        این صفحه دفتر پانچ روزهای کاری است: برای هر کارمند و هر روز، پنجره ورود و خروج ثبت‌شده.
+        این صفحه سوابق حضور و غیاب روزانه است: برای هر کارمند و هر روز، پنجره ورود و خروج ثبت‌شده.
         وضعیت محاسبه‌شده حضور به تقویم شیفت نیاز دارد و در این مرحله نمایش داده نمی‌شود.
       </p>
 
-      <HrCard title="فیلترها" testId="hr-attendance-filters">
+      <HrCard title="فیلتر‌ها" testId="hr-attendance-filters">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Input
             id="hr-attendance-search"
@@ -668,26 +668,29 @@ export function HrAttendanceView() {
                 حذف فیلتر روز
               </Button>
             )}
-            <DropdownPanel open={isDayPickerOpen} className="absolute z-50 mt-2 w-80 rounded-2xl border border-border bg-popover p-3 shadow-elevated">
-                {/* The grid is the SERVER's (`/calendar/month`). Until it answers there is
+            <DropdownPanel
+              open={isDayPickerOpen}
+              className="absolute z-50 mt-2 w-80 rounded-2xl border border-border bg-popover p-3 shadow-elevated"
+            >
+              {/* The grid is the SERVER's (`/calendar/month`). Until it answers there is
                     no calendar on screen rather than one the client guessed — and no Jalali
                     arithmetic happens anywhere in this file. */}
-                {today ? (
-                  <CoreJalaliDatePicker
-                    value={query.filters.dateKey || null}
-                    onSelect={(date) => {
-                      applyFilter('dateKey', date);
-                      setDayPickerOpen(false);
-                    }}
-                    initialMonth={pickerInitialMonth}
-                    todayKey={today.date}
-                    className="w-full"
-                  />
-                ) : (
-                  <div className="py-6 text-center text-xs text-muted-foreground">
-                    تقویم در دسترس نیست.
-                  </div>
-                )}
+              {today ? (
+                <CoreJalaliDatePicker
+                  value={query.filters.dateKey || null}
+                  onSelect={(date) => {
+                    applyFilter('dateKey', date);
+                    setDayPickerOpen(false);
+                  }}
+                  initialMonth={pickerInitialMonth}
+                  todayKey={today.date}
+                  className="w-full"
+                />
+              ) : (
+                <div className="py-6 text-center text-xs text-muted-foreground">
+                  تقویم در دسترس نیست.
+                </div>
+              )}
             </DropdownPanel>
           </div>
         )}
@@ -733,7 +736,9 @@ export function HrAttendanceView() {
           <CoreLoading lines={6} />
         ) : items.length === 0 ? (
           <CoreEmpty
-            message={hasFilters ? 'پانچی با این فیلترها یافت نشد.' : 'هنوز پانچی ثبت نشده است.'}
+            message={
+              hasFilters ? 'رکوردی با این فیلتر‌ها یافت نشد.' : 'هنوز رکورد ترددی ثبت نشده است.'
+            }
           />
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-border bg-card">
@@ -763,46 +768,46 @@ export function HrAttendanceView() {
         <p className="text-muted-foreground" data-testid="hr-attendance-total">
           {/* The SERVER's total for the current query — never a count of the rows on
               screen, which would report «۲۰» for a tenant-wide register. */}
-          {total.toLocaleString('fa-IR')} پانچ
+          {total.toLocaleString('fa-IR')} رکورد تردد
         </p>
         {/* Pager controls render only when a second page exists. */}
         {pageCount > 1 && (
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            data-testid="hr-attendance-prev"
-            disabled={query.page <= 1 || isLoading}
-            onClick={() => {
-              // Always moves `page` down (the button is disabled at page 1),
-              // so the effect refires — arm in the same commit.
-              setLoading(true);
-              setError(null);
-              setStatus(null);
-              setQuery((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }));
-            }}
-            className="bg-muted text-foreground hover:bg-muted/80 disabled:opacity-40"
-          >
-            قبلی
-          </Button>
-          <span className="text-muted-foreground">
-            صفحه {query.page.toLocaleString('fa-IR')} از {pageCount.toLocaleString('fa-IR')}
-          </span>
-          <Button
-            type="button"
-            data-testid="hr-attendance-next"
-            disabled={query.page >= pageCount || isLoading}
-            onClick={() => {
-              // Same: always moves `page` up, so the effect refires.
-              setLoading(true);
-              setError(null);
-              setStatus(null);
-              setQuery((prev) => ({ ...prev, page: prev.page + 1 }));
-            }}
-            className="bg-muted text-foreground hover:bg-muted/80 disabled:opacity-40"
-          >
-            بعدی
-          </Button>
-        </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              data-testid="hr-attendance-prev"
+              disabled={query.page <= 1 || isLoading}
+              onClick={() => {
+                // Always moves `page` down (the button is disabled at page 1),
+                // so the effect refires — arm in the same commit.
+                setLoading(true);
+                setError(null);
+                setStatus(null);
+                setQuery((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }));
+              }}
+              className="bg-muted text-foreground hover:bg-muted/80 disabled:opacity-40"
+            >
+              قبلی
+            </Button>
+            <span className="text-muted-foreground">
+              صفحه {query.page.toLocaleString('fa-IR')} از {pageCount.toLocaleString('fa-IR')}
+            </span>
+            <Button
+              type="button"
+              data-testid="hr-attendance-next"
+              disabled={query.page >= pageCount || isLoading}
+              onClick={() => {
+                // Same: always moves `page` up, so the effect refires.
+                setLoading(true);
+                setError(null);
+                setStatus(null);
+                setQuery((prev) => ({ ...prev, page: prev.page + 1 }));
+              }}
+              className="bg-muted text-foreground hover:bg-muted/80 disabled:opacity-40"
+            >
+              بعدی
+            </Button>
+          </div>
         )}
       </div>
     </div>

@@ -30,22 +30,22 @@ import {
  * and Persian digits are accepted while typing; an unparseable draft is kept
  * until blur, then reverts to the last valid value.
  */
-export interface JalaliDateInputProps
-  extends Omit<
-    React.InputHTMLAttributes<HTMLInputElement>,
-    'value' | 'onChange' | 'onFocus' | 'onSelect'
-  > {
+export interface JalaliDateInputProps extends Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'onFocus' | 'onSelect'
+> {
   /** Ignored — the control is always a Jalali text field. Accepted so `type="date"` call sites spread cleanly. */
   type?: string;
   /** Gregorian `YYYY-MM-DD` — identical to `<input type="date">`. */
   value: string;
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  showTodayShortcut?: boolean;
 }
 
 function emitChange(
   onChange: JalaliDateInputProps['onChange'],
   name: string | undefined,
-  value: string,
+  value: string
 ): void {
   onChange({ target: { value, name } } as React.ChangeEvent<HTMLInputElement>);
 }
@@ -63,6 +63,7 @@ export function JalaliDateInput({
   placeholder = '۱۴۰۳/۰۸/۱۵',
   className,
   type: _type,
+  showTodayShortcut = false,
   ...rest
 }: JalaliDateInputProps) {
   const [open, setOpen] = React.useState(false);
@@ -203,7 +204,7 @@ export function JalaliDateInput({
         }}
         className={cn(
           'w-full rounded-xl border border-input bg-surface px-4 py-2 ps-10 text-foreground transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-60',
-          className,
+          className
         )}
         {...rest}
       />
@@ -257,7 +258,7 @@ export function JalaliDateInput({
                 aria-hidden="true"
                 className={cn(
                   'pointer-events-none absolute end-1 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground transition-transform duration-200',
-                  openSelect === 'month' && 'rotate-180',
+                  openSelect === 'month' && 'rotate-180'
                 )}
               />
             </span>
@@ -287,7 +288,7 @@ export function JalaliDateInput({
                 aria-hidden="true"
                 className={cn(
                   'pointer-events-none absolute end-1 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground transition-transform duration-200',
-                  openSelect === 'year' && 'rotate-180',
+                  openSelect === 'year' && 'rotate-180'
                 )}
               />
             </span>
@@ -301,6 +302,15 @@ export function JalaliDateInput({
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
+        {showTodayShortcut && (
+          <button
+            type="button"
+            onClick={() => pickDayInto(todayJalali())}
+            className="mt-2 w-full rounded-xl border border-border py-2 text-sm font-semibold text-foreground transition hover:bg-secondary"
+          >
+            برو به امروز
+          </button>
+        )}
         <div className="grid grid-cols-7 gap-0.5 text-center">
           {JALALI_WEEKDAY_NAMES.map((d) => (
             <span key={d} className="py-1 text-[11px] font-medium text-muted-foreground">
@@ -316,7 +326,9 @@ export function JalaliDateInput({
                 type="button"
                 disabled={isDisabledDay(jd)}
                 onClick={() => pickDay(jd)}
-                aria-pressed={selected?.jy === view.jy && selected?.jm === view.jm && selected.jd === jd}
+                aria-pressed={
+                  selected?.jy === view.jy && selected?.jm === view.jm && selected.jd === jd
+                }
                 className={cn(
                   'grid h-8 place-items-center rounded-lg text-xs tabular-nums transition',
                   selected?.jy === view.jy && selected?.jm === view.jm && selected.jd === jd
@@ -324,22 +336,24 @@ export function JalaliDateInput({
                     : today.jy === view.jy && today.jm === view.jm && today.jd === jd
                       ? 'border border-primary/50 text-primary hover:bg-primary/10'
                       : 'text-foreground hover:bg-secondary',
-                  'disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent',
+                  'disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent'
                 )}
               >
                 {toFaDigits(jd)}
               </button>
-            ),
+            )
           )}
         </div>
         <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2">
-          <button
-            type="button"
-            onClick={() => pickDayInto(todayJalali())}
-            className="text-xs font-medium text-primary transition hover:underline"
-          >
-            امروز
-          </button>
+          {!showTodayShortcut && (
+            <button
+              type="button"
+              onClick={() => pickDayInto(todayJalali())}
+              className="text-xs font-medium text-primary transition hover:underline"
+            >
+              امروز
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

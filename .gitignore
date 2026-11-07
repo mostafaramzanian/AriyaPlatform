@@ -98,6 +98,13 @@ apps/web/p*-live-*.json
 apps/web/inventory-ui-qa-shots/
 apps/web/ui-redesign-shots/
 
+# Responsive-sweep artifacts, and `session.json` written by
+# `qa-responsive-auth-capture.mjs` — that file holds a LIVE refresh token for the
+# account a human signed in with, so it is environment material like the `.env`
+# rules above and must never enter history. The evidence stays on disk and is
+# attached to the responsive reports by path.
+apps/web/qa-output/
+
 # The e2e datasource file: nine database URLs plus the MinIO access/secret pair.
 # `.dockerignore` already keeps it out of every build context, but git is a
 # second door — it is environment material, exactly like the `.env` rules above.
@@ -117,6 +124,9 @@ apps/web/*-sweep.mjs
 apps/web/*-visual-qa.mjs
 apps/web/*-live-e2e.mjs
 apps/web/qa-w3-close.js
+# Its sibling `qa-responsive-sweep.mjs` is already covered by `*-sweep.mjs`
+# above; this is the other half of that pair (the headed session capture).
+apps/web/qa-responsive-auth-capture.mjs
 
 # Ad-hoc exports and npm dry-run captures written at the repository root.
 /ERP_Complete_v1.xml
@@ -124,3 +134,24 @@ apps/web/qa-w3-close.js
 /commerce_test_part*.txt
 /npm-dry.*
 /npm-real.*
+
+# STAGING RUNTIME ENVIRONMENT — never committed.
+#
+# `infrastructure/staging/env/*.env` is real deployment material: `api.env` is produced by copying
+# `apps/api/.env.local` (database, broker and object-storage credentials) and appending the staging
+# overrides. The COMMITTED templates live in `infrastructure/staging/env.example/`, which is a different
+# directory on purpose — a single negation rule inside a directory that is itself ignored is easy to get
+# wrong, and the failure mode is a committed credential.
+infrastructure/staging/env/
+
+# The staging web build directory (`NEXT_DIST_DIR=.next-staging`). It is a build artifact beside the
+# dev server's `.next`, and neither belongs in version control.
+apps/web/.next-staging/
+
+
+# THE TEMPORARY NGROK TUNNEL'''S MATERIAL -- never committed.
+#
+# `access-policy.yml` carries a real Basic-Auth credential for a PUBLIC endpoint while the tunnel is
+# up, which makes it deployment material of exactly the same kind as `infrastructure/staging/env/`.
+# The committed template is `access-policy.example.yml`, beside it, by the same convention used there.
+infrastructure/staging/ngrok/

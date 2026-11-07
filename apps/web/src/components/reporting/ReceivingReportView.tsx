@@ -212,13 +212,13 @@ export function ReceivingReportView() {
             گزارش وضعیت دریافت‌های بازرگانی
           </h3>
           <p className="mt-1 max-w-3xl text-sm leading-7 text-muted-foreground">
-            وضعیت دریافت هر ردیف خرید در برابر مقدار سفارشی آن، بر پایه رویدادهای دریافت
+            وضعیت دریافت هر ردیف خرید در برابر مقدار سفارشی آن، بر پایه رویداد‌های دریافت
             ثبت‌شده؛ برای مشاهده و بررسی است و هیچ تغییری در دریافت‌ها ایجاد نمی‌کند.
           </p>
         </div>
       </div>
 
-      <section aria-label="فیلترهای گزارش" className="core-card mb-4 p-4 sm:p-5">
+      <section aria-label="فیلتر‌های گزارش" className="core-card mb-4 p-4 sm:p-5">
         <form onSubmit={applyFilters} className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-44 flex-col gap-1">
             <label htmlFor="receiving-report-status" className="text-xs text-muted-foreground">
@@ -293,7 +293,7 @@ export function ReceivingReportView() {
             disabled={busy}
             className="h-10 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
-            اعمال فیلترها
+            اعمال فیلتر‌ها
           </button>
 
           {hasFilters && (
@@ -304,7 +304,7 @@ export function ReceivingReportView() {
               onClick={clearFilters}
               className="h-10 rounded-xl border border-border px-4 text-sm text-foreground transition hover:bg-secondary disabled:opacity-50"
             >
-              پاک‌کردن فیلترها
+              پاک‌کردن فیلتر‌ها
             </button>
           )}
         </form>
@@ -407,12 +407,12 @@ export function ReceivingReportView() {
           data-testid="receiving-report-loading"
           aria-busy="true"
         >
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={5} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={5} />
         </section>
       ) : items.length === 0 && !error ? (
         <section className="core-card p-4 sm:p-6" data-testid="receiving-report-table-card">
           <ReportingEmptyState
-            message="برای این فیلترها ردیف دریافتی پیدا نشد."
+            message="برای این فیلتر‌ها ردیف دریافتی پیدا نشد."
             testId="receiving-report-empty"
           />
         </section>
@@ -439,7 +439,7 @@ export function ReceivingReportView() {
                     آخرین دریافت
                   </th>
                   <th scope="col" className="hidden px-3 py-2 font-medium md:table-cell">
-                    رویدادهای جبرانی
+                    رویداد‌های جبرانی
                   </th>
                   <th scope="col" className="hidden px-3 py-2 font-medium sm:table-cell">
                     <span className="sr-only">جزئیات</span>
@@ -455,7 +455,7 @@ export function ReceivingReportView() {
                   >
                     <td className="px-3 py-3">
                       <Link
-                        href={`/admin/reporting/commerce/receiving/${row.id}`}
+                        href={`/home/reporting/commerce/receiving/${row.id}`}
                         data-testid={`receiving-report-row-link-${row.id}`}
                         className="font-medium text-foreground underline-offset-4 hover:underline"
                       >
@@ -483,7 +483,7 @@ export function ReceivingReportView() {
                     </td>
                     <td className="hidden px-3 py-3 sm:table-cell">
                       <Link
-                        href={`/admin/reporting/commerce/receiving/${row.id}`}
+                        href={`/home/reporting/commerce/receiving/${row.id}`}
                         data-testid={`receiving-report-row-details-${row.id}`}
                         className="text-sm text-primary underline-offset-4 hover:underline"
                       >

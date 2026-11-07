@@ -36,7 +36,7 @@
  *
  * Phase 49C-4: the two navigation-derived widgets (`quick-actions`, `modules`) left
  * the dashboard — quick access duplicated the sidebar, and the authorised-modules
- * surface moved to the Account Center (`/admin/profile?tab=modules`) as
+ * surface moved to the Account Center (`/home/profile?tab=modules`) as
  * `CoreModulesList`. Stored layouts that still mention the retired ids are dropped
  * by `resolveWidgetLayout` on read, exactly like the server's own read rule, so no
  * migration is needed.
@@ -68,7 +68,7 @@ export interface WidgetLayoutEntry {
  */
 export const WIDGET_LABELS: Record<WidgetId, string> = {
   'action-center': 'کارتابل هوشمند',
-  'communications-center': 'اطلاعیه‌ها و یادآورها',
+  'communications-center': 'اطلاعیه‌ها و یادآور‌ها',
 };
 
 /** The label for an id, falling back to the id so an unknown one is still nameable. */

@@ -307,7 +307,7 @@ export class BomChangeRequestRepository {
 
   /**
    * Phase PRODUCTION-CHANGES-REDESIGN: the register summary — the bounded aggregations the
-   * redesigned `/admin/production/changes` KPI strip and status pills are built from.
+   * redesigned `/home/production/changes` KPI strip and status pills are built from.
    *
    * UNFILTERED ON PURPOSE. Unlike `countByStatus`, this read takes NO query — a KPI strip
    * that shrank to whatever filters happened to be applied would lie about the register.

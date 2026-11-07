@@ -7,10 +7,23 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
+import {
+  CONNECTION_REGISTRY,
+  ConnectionRegistryPort,
+} from '../../../messaging/connection-registry';
+import { NotificationService } from '../../../notifications/notification.service';
+import {
+  persistRequestNotifications,
+  type RequestNotificationPayload,
+} from '../../../notifications/request-notification-copy';
 import { LeaveRepository } from './leave.repository';
 import { LeaveApprovalService } from './leave-approval.service';
 import { LeaveApprovalRepository } from './leave-approval.repository';
+import { LeaveSearchSourceService } from './leave-search-source.service';
+import {
+  resolveDirectReportEmployeeIds,
+  resolveLinkedEmployees,
+} from './leave-visibility';
 import { EmployeeRepository } from '../employees/employees.repository';
 import { EmploymentRepository } from '../employment/employment.repository';
 import { HrActor } from '../hr-actor';
@@ -121,7 +134,18 @@ export class LeaveService {
     // required param here would break them; Nest still injects by type.
     private readonly approvalRepo?: LeaveApprovalRepository,
     /** Live fan-out; optional so the service still resolves where no registry is bound. */
-    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    /** Unified persistent-notification gateway; optional so specs stay positional-safe. */
+    @Optional() private readonly notifications?: NotificationService,
+    /**
+     * THE PLATFORM SEARCH PROJECTION (Phase HR-SEARCH-1), refreshed AFTER a committed write.
+     *
+     * OPTIONAL FOR THE SAME REASON THE TWO ABOVE ARE: unit specs build this service
+     * positionally, and a runtime with no search source composed must still serve leave. It is
+     * also WHY every call site is `this.search?.refresh(...)`: the index is a rebuildable cache,
+     * so "no search in this process" is a legitimate state rather than a failure.
+     */
+    @Optional() private readonly search?: LeaveSearchSourceService
   ) {}
 
   // -------------------------------------------------------------------------
@@ -173,12 +197,12 @@ export class LeaveService {
    */
   async listMine(actor: HrActor, query: ListMyLeaveRequestsQueryDto) {
     if (!actor.userId) {
-      throw new ForbiddenException(
-        'Self-service leave requires an authenticated account.'
-      );
+      throw new ForbiddenException('Self-service leave requires an authenticated account.');
     }
 
-    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    // The resolution lives in `leave-visibility.ts` and is shared with the SEARCH SOURCE
+    // (Phase HR-SEARCH-1): one interpretation of "my own records", not two that could drift.
+    const linked = await resolveLinkedEmployees(actor.tenantId, actor.userId, this.employees);
     const { page, pageSize, skip, take } = resolvePageWindow(query);
 
     if (linked.length === 0) {
@@ -226,31 +250,38 @@ export class LeaveService {
    */
   async listTeam(actor: HrActor, query: ListLeaveRequestsQueryDto) {
     if (!actor.userId) {
-      throw new ForbiddenException(
-        'Team leave requires an authenticated account.'
-      );
+      throw new ForbiddenException('Team leave requires an authenticated account.');
     }
 
-    const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
+    const linked = await resolveLinkedEmployees(actor.tenantId, actor.userId, this.employees);
     const { page, pageSize, skip, take } = resolvePageWindow(query);
 
     if (linked.length === 0) {
       return { linked: false, employees: [], items: [], total: 0, page, pageSize };
     }
 
-    const reportIds = await this.employment.listEmployeeIdsByManager(
+    const reportIds = await resolveDirectReportEmployeeIds(
       actor.tenantId,
-      linked.map((employee) => employee.id)
+      linked.map((employee) => employee.id),
+      this.employment
     );
     if (reportIds.length === 0) {
-      return { linked: true, hasDirectReports: false, employees: linked, items: [], total: 0, page, pageSize };
+      return {
+        linked: true,
+        hasDirectReports: false,
+        employees: linked,
+        items: [],
+        total: 0,
+        page,
+        pageSize,
+      };
     }
 
     const { from, to } = LeaveService.resolveWindow(query);
     const [items, total] = await this.leave.listRequestPage(
       actor.tenantId,
       {
-        employeeIds: reportIds,
+        employeeIds: [...reportIds],
         leaveTypeId: query.leaveTypeId,
         status: query.status,
         from,
@@ -283,9 +314,7 @@ export class LeaveService {
    */
   async balanceMine(actor: HrActor) {
     if (!actor.userId) {
-      throw new ForbiddenException(
-        'Self-service leave requires an authenticated account.'
-      );
+      throw new ForbiddenException('Self-service leave requires an authenticated account.');
     }
 
     const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
@@ -341,7 +370,12 @@ export class LeaveService {
           balances.push({
             employeeId: employee.id,
             employeeCode: employee.employeeCode,
-            leaveType: { id: type.id, code: type.code, name: type.name, granularity: type.granularity },
+            leaveType: {
+              id: type.id,
+              code: type.code,
+              name: type.name,
+              granularity: type.granularity,
+            },
             governed: false,
             limits: [],
           });
@@ -351,13 +385,20 @@ export class LeaveService {
         balances.push({
           employeeId: employee.id,
           employeeCode: employee.employeeCode,
-          leaveType: { id: type.id, code: type.code, name: type.name, granularity: type.granularity },
+          leaveType: {
+            id: type.id,
+            code: type.code,
+            name: type.name,
+            granularity: type.granularity,
+          },
           governed: true,
           limits: outcome.evaluated
             // A limit scoped to a DIFFERENT employment type is a decision ("does not
             // govern"), not data to display — it is skipped here just as the engine
             // skips it before counting.
-            .filter((evaluation) => !('applicable' in evaluation && evaluation.applicable === false))
+            .filter(
+              (evaluation) => !('applicable' in evaluation && evaluation.applicable === false)
+            )
             .map((evaluation) => {
               if (!evaluation.refusable) {
                 return {
@@ -481,7 +522,13 @@ export class LeaveService {
       id: row.id,
       kind: 'leave',
       status: row.status,
+      v: String(row.updatedAt ?? ''),
     });
+
+    // THE SEARCH PROJECTION IS REFRESHED LAST (Phase HR-SEARCH-1): the row committed, the trail
+    // was written and the flow was routed BEFORE this line, and `refresh` re-reads the row and
+    // never throws — so a search failure cannot change the answer of the create that succeeded.
+    await this.search?.refresh(actor.tenantId, row.id);
 
     return LeaveService.serialize(row);
   }
@@ -492,12 +539,7 @@ export class LeaveService {
    * never to the actor who just performed the change (their own response is
    * their source of truth).
    */
-  private async fanout(
-    actor: HrActor,
-    employeeIds: string[],
-    event: string,
-    payload: unknown
-  ) {
+  private async fanout(actor: HrActor, employeeIds: string[], event: string, payload: unknown) {
     if (!this.registry || employeeIds.length === 0) return;
     const userIds = new Set<string>();
     for (const employeeId of new Set(employeeIds)) {
@@ -506,6 +548,7 @@ export class LeaveService {
     }
     userIds.delete(actor.userId ?? '');
     if (userIds.size > 0) this.registry.publishToUsers([...userIds], event, payload);
+    persistRequestNotifications(this.notifications, userIds, payload as RequestNotificationPayload);
   }
 
   /**
@@ -542,7 +585,8 @@ export class LeaveService {
     requestId: string,
     file: { originalname: string; mimetype: string; size: number; buffer: Buffer }
   ) {
-    if (!actor.userId) throw new NotFoundException('No personnel record is linked to this account.');
+    if (!actor.userId)
+      throw new NotFoundException('No personnel record is linked to this account.');
     const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
     const owned = new Set(linked.map((e) => e.id));
     const row = await this.leave.findRequestById(actor.tenantId, requestId);
@@ -555,7 +599,12 @@ export class LeaveService {
       content: file.buffer,
       uploadedBy: actor.userId,
     });
-    return { id: saved.id, fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes };
+    return {
+      id: saved.id,
+      fileName: saved.fileName,
+      mimeType: saved.mimeType,
+      sizeBytes: saved.sizeBytes,
+    };
   }
 
   /** The file itself for any caller authorized to READ the request (self, team,
@@ -849,6 +898,10 @@ export class LeaveService {
       changedFields,
     });
 
+    // The restated fields are exactly what the projection carries (the type's labels in
+    // particular), so the cache is refreshed from the row that was just written.
+    await this.search?.refresh(actor.tenantId, row.id);
+
     return LeaveService.serialize(row);
   }
 
@@ -916,7 +969,12 @@ export class LeaveService {
       id: row.id,
       kind: 'leave',
       status: row.status,
+      v: String(row.updatedAt ?? ''),
     });
+
+    // `status` is an INDEXED field and a withdrawal changes it, so the projection is refreshed
+    // from the withdrawn row. No removal is issued: the request still exists, it is CANCELLED.
+    await this.search?.refresh(actor.tenantId, row.id);
 
     return LeaveService.serialize(row);
   }
@@ -1111,10 +1169,7 @@ export class LeaveService {
    * `LeaveRequest_period_check` refuses an inverted request: the two bounds describe ONE range,
    * and there is no range in which the later day precedes the earlier one.
    */
-  private static resolveWindow(query: {
-    from?: string;
-    to?: string;
-  }): { from?: Date; to?: Date } {
+  private static resolveWindow(query: { from?: string; to?: string }): { from?: Date; to?: Date } {
     const from = query.from ? LeaveService.parseDay(query.from, 'from') : undefined;
     const to = query.to ? LeaveService.parseDay(query.to, 'to') : undefined;
 
@@ -1160,7 +1215,9 @@ export class LeaveService {
       throw new BadRequestException('An hourly leave requires both startTime and endTime (HH:MM).');
     }
     if (startDate.getTime() !== endDate.getTime()) {
-      throw new BadRequestException('An hourly leave covers ONE day: start and end dates must match.');
+      throw new BadRequestException(
+        'An hourly leave covers ONE day: start and end dates must match.'
+      );
     }
     if (startTime >= endTime) {
       throw new BadRequestException('endTime must be after startTime.');

@@ -38,7 +38,7 @@ import { CommerceConfirmDialog } from '../CommerceConfirmDialog';
 import type { SectionState } from './section-state';
 
 /**
- * PAYMENT PLANS («دستورهای پرداخت» — دستور پرداخت و رژیم پرداخت): the
+ * PAYMENT PLANS («دستور‌های پرداخت» — دستور پرداخت و رژیم پرداخت): the
  * payment-INSTRUCTION surface, separate from the «پرداخت‌ها» history tab.
  * A plan orders money; the history records it. This screen renders only what
  * the server states — planned vs executed totals are read, never computed
@@ -209,7 +209,7 @@ export function CommercePaymentPlansSection({
           ...(formNote.trim() ? { note: formNote.trim() } : {}),
           installments: formStages.map(toInput),
         }),
-      'دستور پرداخت ثبت شد و فهرست از سرور بازخوانی شد.'
+      'دستور پرداخت ثبت شد و فهرست از سرور باز‌خوانی شد.'
     );
     // The form resets ONLY on success: a refused act keeps what was typed.
     if (created) {
@@ -422,14 +422,14 @@ export function CommercePaymentPlansSection({
       {supersedeTarget &&
         stageForm(
           'تدوین نسخهٔ جدید دستور پرداخت',
-          'دستور تأییدشده ویرایش نمی‌شود؛ این فرم یک نسخهٔ جدید می‌سازد و نسخهٔ قبلی را جایگزین می‌کند.',
+          'دستور تأیید‌شده ویرایش نمی‌شود؛ این فرم یک نسخهٔ جدید می‌سازد و نسخهٔ قبلی را جایگزین می‌کند.',
           'ثبت نسخهٔ جدید',
           () => void handleSupersede(),
           pending === 'supersede'
         )}
 
       <CommerceSectionHeading
-        title="دستورهای پرداخت"
+        title="دستور‌های پرداخت"
         description="از قدیمی به جدید؛ هر قسط تأیید جداگانه می‌خواهد و پرداخت هر قسط به همان پرونده ثبت می‌شود."
       />
       {(read?.plans ?? []).length === 0 ? (
@@ -633,7 +633,7 @@ export function CommercePaymentPlansSection({
             </span>
           </span>
         }
-        consequences="دستور به وضعیت لغوشده می‌رسد و دیگر قابل اجرا نیست."
+        consequences="دستور به وضعیت لغو‌شده می‌رسد و دیگر قابل اجرا نیست."
         confirmLabel="لغو دستور پرداخت"
         confirmTone="danger"
         pending={pending === `cancel-plan-${cancelTarget?.id}`}

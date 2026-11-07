@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { DropdownPanel } from '@/components/ui/dropdown-panel';
 import Link from 'next/link';
-import { ChevronDown, LifeBuoy, LogOut, Menu, Settings, UserCircle } from 'lucide-react';
+import { ChevronDown, LifeBuoy, LogOut, Menu, Recycle, Settings, UserCircle } from 'lucide-react';
 import { cn, getInitials } from '@/lib/utils';
 import { useRealtimeStatus } from '@/components/providers/RealtimeProvider';
 import { CoreNotificationBell } from './CoreNotificationBell';
@@ -53,7 +53,7 @@ const REALTIME_STATUS_VIEW = {
   closed: {
     label: 'اتصال زنده قطع',
     dot: 'bg-muted-foreground',
-    title: 'اتصال زنده قطع است؛ خودکار تلاش می‌شود و داده‌ها با بازخوانی به‌روز می‌شوند.',
+    title: 'اتصال زنده قطع است؛ خودکار تلاش می‌شود و داده‌ها با باز‌خوانی به‌روز می‌شوند.',
   },
 } as const;
 
@@ -147,12 +147,12 @@ export function CoreHeader({ email, onLogout, onOpenMobileNav }: CoreHeaderProps
           </button>
 
           {/*
-            * ui-redesign: the header no longer repeats the page title — every view
-            * already opens with its own h1, so the bar was duplicating it on every
-            * screen. The global search takes the start slot instead: it is the one
-            * header control that is an input, and it gets the horizontal room the
-            * title used to occupy.
-            */}
+           * ui-redesign: the header no longer repeats the page title — every view
+           * already opens with its own h1, so the bar was duplicating it on every
+           * screen. The global search takes the start slot instead: it is the one
+           * header control that is an input, and it gets the horizontal room the
+           * title used to occupy.
+           */}
           <CoreGlobalSearch />
         </div>
 
@@ -173,7 +173,7 @@ export function CoreHeader({ email, onLogout, onOpenMobileNav }: CoreHeaderProps
               aria-expanded={menuOpen}
               className={cn(
                 'flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-sm text-foreground transition',
-                'hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
               )}
             >
               <span
@@ -188,7 +188,7 @@ export function CoreHeader({ email, onLogout, onOpenMobileNav }: CoreHeaderProps
               <ChevronDown
                 className={cn(
                   'hidden h-4 w-4 text-muted-foreground transition-transform duration-200 sm:block',
-                  menuOpen && 'rotate-180',
+                  menuOpen && 'rotate-180'
                 )}
                 aria-hidden="true"
               />
@@ -200,21 +200,21 @@ export function CoreHeader({ email, onLogout, onOpenMobileNav }: CoreHeaderProps
               aria-label="منوی کاربر"
               className="absolute end-0 mt-2 w-60 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-elevated"
             >
-                {email && (
-                  <div className="truncate border-b border-border px-4 py-3 text-xs text-muted-foreground">
-                    {email}
-                  </div>
-                )}
-                <Link
-                  href="/admin/profile"
-                  role="menuitem"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2 px-4 py-3 text-sm transition hover:bg-secondary hover:text-foreground"
-                >
-                  <UserCircle className="h-4 w-4" aria-hidden="true" />
-                  حساب من
-                </Link>
-                {/*
+              {email && (
+                <div className="truncate border-b border-border px-4 py-3 text-xs text-muted-foreground">
+                  {email}
+                </div>
+              )}
+              <Link
+                href="/home/profile"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center gap-2 px-4 py-3 text-sm transition hover:bg-secondary hover:text-foreground"
+              >
+                <UserCircle className="h-4 w-4" aria-hidden="true" />
+                حساب من
+              </Link>
+              {/*
                   Phase 49C-1: entry point to the settings destination. The appearance and
                   accessibility controls MOVED OUT of the account page, which is now a pure
                   account surface; this existing disclosure is the only shell entry they
@@ -222,46 +222,55 @@ export function CoreHeader({ email, onLogout, onOpenMobileNav }: CoreHeaderProps
                   reuses the same navigation primitive as the link above — no new menu
                   machinery, no second dropdown, no redesign of this menu.
                 */}
-                <Link
-                  href="/admin/settings"
-                  role="menuitem"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2 px-4 py-3 text-sm transition hover:bg-secondary hover:text-foreground"
-                >
-                  <Settings className="h-4 w-4" aria-hidden="true" />
-                  تنظیمات
-                </Link>
-                {/*
+              <Link
+                href="/home/settings"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center gap-2 px-4 py-3 text-sm transition hover:bg-secondary hover:text-foreground"
+              >
+                <Settings className="h-4 w-4" aria-hidden="true" />
+                تنظیمات
+              </Link>
+              {/*
                   Phase 49C-5 (CORRECTED): the support destination belongs to the
                   personal/service access actions in THIS user menu — between the
                   settings entry above and the logout separator below — NOT inside
                   the platform Settings Center. The life-buoy icon matches the
                   menu's existing icon pattern, the item reuses the same navigation
                   primitive as its siblings (no new menu machinery), and the direct
-                  route /admin/support remains the ONLY support destination, so the
+                  route /home/support remains the ONLY support destination, so the
                   server-side authorization of that route is untouched.
                 */}
-                <Link
-                  href="/admin/support"
-                  role="menuitem"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-2 px-4 py-3 text-sm transition hover:bg-secondary hover:text-foreground"
-                >
-                  <LifeBuoy className="h-4 w-4" aria-hidden="true" />
-                  پشتیبانی
-                </Link>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onLogout();
-                  }}
-                  className="flex w-full items-center gap-2 border-t border-border px-4 py-3 text-sm text-destructive transition hover:bg-destructive/10"
-                >
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
-                  خروج
-                </button>
+              <Link
+                href="/home/support"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center gap-2 px-4 py-3 text-sm transition hover:bg-secondary hover:text-foreground"
+              >
+                <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+                پشتیبانی
+              </Link>
+              <Link
+                href="/home/trash"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center gap-2 px-4 py-3 text-sm transition hover:bg-secondary hover:text-foreground"
+              >
+                <Recycle className="h-4 w-4" aria-hidden="true" />
+                سطل بازیافت
+              </Link>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onLogout();
+                }}
+                className="flex w-full items-center gap-2 border-t border-border px-4 py-3 text-sm text-destructive transition hover:bg-destructive/10"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                خروج
+              </button>
             </DropdownPanel>
           </div>
         </div>

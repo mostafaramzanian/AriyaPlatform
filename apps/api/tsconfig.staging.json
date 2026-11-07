@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "outDir": "./dist-staging"
+  },
+  "exclude": ["node_modules", "dist", "dist-staging", "test", "**/*spec.ts"]
+}

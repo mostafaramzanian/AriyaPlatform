@@ -61,7 +61,7 @@ export class CheckRequestInboxSource implements OnModuleInit {
             title: item.title,
             status: checkRequestStatusName(item.status),
             timestamp: item.updatedAt,
-            href: `/admin/financial/check-requests/${item.id}`,
+            href: `/home/financial/check-requests/${item.id}`,
           })),
           nextCursor: null,
           pendingCount: total,

@@ -16,19 +16,8 @@ export type LetterUrgency = 'NORMAL' | 'IMPORTANT' | 'URGENT' | 'CRITICAL';
 export type LetterClassification = 'NORMAL' | 'CONFIDENTIAL' | 'SECRET';
 export type RecipientKind = 'TO' | 'CC' | 'BCC';
 export type RecipientState =
-  | 'DELIVERED'
-  | 'VIEWED'
-  | 'READ'
-  | 'ACTION_REQUIRED'
-  | 'REFERRED'
-  | 'ACTED';
-export type ReferralLevel =
-  | 'NORMAL'
-  | 'INFORM'
-  | 'REVIEW'
-  | 'DECIDE'
-  | 'EXECUTE'
-  | 'FINAL_APPROVE';
+  'DELIVERED' | 'VIEWED' | 'READ' | 'ACTION_REQUIRED' | 'REFERRED' | 'ACTED';
+export type ReferralLevel = 'NORMAL' | 'INFORM' | 'REVIEW' | 'DECIDE' | 'EXECUTE' | 'FINAL_APPROVE';
 export type ReferralStatus = 'PENDING' | 'VIEWED' | 'ACTED';
 
 export interface CorrUser {
@@ -339,14 +328,14 @@ export async function createDraft(input: LetterDraftInput): Promise<CorrLetter> 
 
 export async function updateDraft(
   id: string,
-  input: Partial<LetterDraftInput>,
+  input: Partial<LetterDraftInput>
 ): Promise<CorrLetter> {
   return corePatch<CorrLetter>(`/correspondence/drafts/${encodeURIComponent(id)}`, input);
 }
 
 export async function deleteDraft(id: string): Promise<{ deleted: true; id: string }> {
   return coreDelete<{ deleted: true; id: string }>(
-    `/correspondence/drafts/${encodeURIComponent(id)}`,
+    `/correspondence/drafts/${encodeURIComponent(id)}`
   );
 }
 
@@ -355,7 +344,7 @@ export async function sendLetter(
   id: string,
   sendKey?: string,
   scheduledAtDate?: string | null,
-  scheduledAtTime?: string | null,
+  scheduledAtTime?: string | null
 ): Promise<CorrLetter> {
   return corePost<CorrLetter>(`/correspondence/drafts/${encodeURIComponent(id)}/send`, {
     sendKey: sendKey ?? null,
@@ -366,7 +355,7 @@ export async function sendLetter(
 
 export async function changeLetterStatus(
   id: string,
-  status: 'READY_TO_SEND' | 'DRAFT' | 'CANCELLED',
+  status: 'READY_TO_SEND' | 'DRAFT' | 'CANCELLED'
 ): Promise<CorrLetter> {
   return corePatch<CorrLetter>(`/correspondence/drafts/${encodeURIComponent(id)}/status`, {
     status,
@@ -386,14 +375,14 @@ export async function listDrafts(
     hasAttachment?: boolean;
     recent?: boolean;
     order?: 'createdAt_desc' | 'createdAt_asc' | 'updatedAt_desc';
-  } = {},
+  } = {}
 ): Promise<CorrList<CorrLetter>> {
   return coreGet<CorrList<CorrLetter>>(
     `/correspondence/drafts${buildQuery({
       ...query,
       hasAttachment: query.hasAttachment === undefined ? undefined : String(query.hasAttachment),
       recent: query.recent === true ? 'true' : undefined,
-    })}`,
+    })}`
   );
 }
 
@@ -423,7 +412,7 @@ export async function listSent(
     urgent?: boolean;
     confidential?: boolean;
     order?: 'sentAt_desc' | 'sentAt_asc';
-  } = {},
+  } = {}
 ): Promise<CorrList<CorrLetter>> {
   return coreGet<CorrList<CorrLetter>>(
     `/correspondence/sent${buildQuery({
@@ -432,7 +421,7 @@ export async function listSent(
       unviewed: query.unviewed === true ? 'true' : undefined,
       urgent: query.urgent === true ? 'true' : undefined,
       confidential: query.confidential === true ? 'true' : undefined,
-    })}`,
+    })}`
   );
 }
 
@@ -456,7 +445,7 @@ export async function fetchSentSummary(): Promise<CorrSentSummary> {
 export async function removeSentFromList(id: string): Promise<{ removed: true; id: string }> {
   return corePatch<{ removed: true; id: string }>(
     `/correspondence/sent/${encodeURIComponent(id)}/remove`,
-    {},
+    {}
   );
 }
 
@@ -474,15 +463,11 @@ export interface CartableQuery {
   state?: 'UNREAD' | 'READ' | 'PENDING' | 'VIEWED';
 }
 
-export async function listInbox(
-  query: CartableQuery = {},
-): Promise<CorrList<InboxItem>> {
+export async function listInbox(query: CartableQuery = {}): Promise<CorrList<InboxItem>> {
   return coreGet<CorrList<InboxItem>>(`/correspondence/inbox${buildQuery({ ...query })}`);
 }
 
-export async function listReferralInbox(
-  query: CartableQuery = {},
-): Promise<CorrList<InboxItem>> {
+export async function listReferralInbox(query: CartableQuery = {}): Promise<CorrList<InboxItem>> {
   return coreGet<CorrList<InboxItem>>(`/correspondence/inbox/referrals${buildQuery({ ...query })}`);
 }
 
@@ -506,17 +491,17 @@ export async function fetchInboxUnreadCount(): Promise<{ count: number }> {
 export async function removeInboxItem(letterId: string): Promise<{ removed: boolean; id: string }> {
   return corePatch<{ removed: boolean; id: string }>(
     `/correspondence/inbox/${encodeURIComponent(letterId)}/remove`,
-    {},
+    {}
   );
 }
 
 export async function markLetter(
   id: string,
-  mark: 'VIEWED' | 'READ',
+  mark: 'VIEWED' | 'READ'
 ): Promise<{ id: string; state: string; at: string }> {
   return corePatch<{ id: string; state: string; at: string }>(
     `/correspondence/${encodeURIComponent(id)}/mark`,
-    { mark },
+    { mark }
   );
 }
 
@@ -545,12 +530,9 @@ export async function createReferral(
     instruction?: string | null;
     removeFromInbox?: boolean;
     clientKey?: string | null;
-  },
+  }
 ): Promise<CorrReferral> {
-  return corePost<CorrReferral>(
-    `/correspondence/${encodeURIComponent(letterId)}/referrals`,
-    input,
-  );
+  return corePost<CorrReferral>(`/correspondence/${encodeURIComponent(letterId)}/referrals`, input);
 }
 
 export async function listReferrals(letterId: string): Promise<CorrReferral[]> {
@@ -559,11 +541,11 @@ export async function listReferrals(letterId: string): Promise<CorrReferral[]> {
 
 export async function updateReferralStatus(
   referralId: string,
-  status: ReferralStatus,
+  status: ReferralStatus
 ): Promise<CorrReferral> {
   return corePatch<CorrReferral>(
     `/correspondence/referrals/${encodeURIComponent(referralId)}/status`,
-    { status },
+    { status }
   );
 }
 
@@ -588,13 +570,13 @@ export async function renameArchiveFolder(id: string, name: string): Promise<Cor
 
 export async function deleteArchiveFolder(id: string): Promise<{ deleted: true; id: string }> {
   return coreDelete<{ deleted: true; id: string }>(
-    `/correspondence/archive/folders/${encodeURIComponent(id)}`,
+    `/correspondence/archive/folders/${encodeURIComponent(id)}`
   );
 }
 
 export async function listArchive(
   folderId: string | null,
-  query: CorrArchiveQuery = {},
+  query: CorrArchiveQuery = {}
 ): Promise<CorrList<CorrArchiveEntry>> {
   const params: Record<string, string | number | undefined> = { ...query };
   if (folderId) params.folderId = folderId;
@@ -605,16 +587,13 @@ export async function fetchArchiveSummary(): Promise<CorrArchiveSummary> {
   return coreGet<CorrArchiveSummary>('/correspondence/archive/summary');
 }
 
-export async function archiveLetter(
-  letterId: string,
-  folderId: string | null,
-): Promise<unknown> {
+export async function archiveLetter(letterId: string, folderId: string | null): Promise<unknown> {
   return corePost(`/correspondence/${encodeURIComponent(letterId)}/archive`, { folderId });
 }
 
 export async function unarchiveLetter(letterId: string): Promise<{ removed: true; id: string }> {
   return coreDelete<{ removed: true; id: string }>(
-    `/correspondence/${encodeURIComponent(letterId)}/archive`,
+    `/correspondence/${encodeURIComponent(letterId)}/archive`
   );
 }
 
@@ -636,7 +615,7 @@ export interface CorrSearchQuery {
   dateTo?: string;
   hasAttachments?: 'any' | 'yes' | 'no';
   confidential?: 'any' | 'yes' | 'no';
-  /** «دارای امضای دیجیتال» — letters carrying a signature. */
+  /** «دارای امضای ترسیمی» — letters carrying a signature. */
   signed?: 'any' | 'yes' | 'no';
   /** Result ordering — newest (default), oldest or relevance. */
   order?: 'relevant' | 'newest' | 'oldest';
@@ -661,7 +640,7 @@ export interface CorrSearchResult extends CorrList<CorrSearchItem> {
 
 export async function searchLetters(query: CorrSearchQuery): Promise<CorrSearchResult> {
   return coreGet<CorrSearchResult>(
-    `/correspondence/search${buildQuery(query as Record<string, string | undefined>)}`,
+    `/correspondence/search${buildQuery(query as Record<string, string | undefined>)}`
   );
 }
 
@@ -678,6 +657,48 @@ export async function fetchSearchStats(): Promise<CorrSearchStats> {
 
 // -- Attachments (multipart through the single auth mechanism) ---------------
 
+/**
+ * «نشست شما منقضی شده است» WAS A LIE THE UPLOAD PATH TOLD ABOUT NETWORK FAILURES.
+ *
+ * `authenticatedFetch` can fail before a single byte reaches the API, in two ways that have NOTHING
+ * in common:
+ *   1. It refuses LOCALLY with `Error('Unauthorized')` when there is no access token and the
+ *      deduplicated refresh could not mint one — the session really is over, and signing the person
+ *      out is the only useful response.
+ *   2. `fetch` itself rejects — `TypeError` on a refused/blocked request, `AbortError` on a timeout.
+ *      The API NEVER SAW THE REQUEST, so no conclusion about the session can be drawn.
+ *
+ * Both used to be collapsed into `CoreApiError('نشست شما منقضی شده است...', 401)`, which meant an
+ * upload that failed on the network told the operator they had been logged out — and, because the
+ * two are indistinguishable in a bug report, it also hid the transport failure from whoever was
+ * diagnosing it (this exact masking is why the staging tunnel's upload failures looked like an auth
+ * problem for as long as they did).
+ *
+ * Case 1 keeps its 401 — the session IS over and existing UI branches on that status correctly.
+ * Case 2 is reported as a TRANSPORT failure with `status: 0`, the platform's existing convention for
+ * "no HTTP status was ever produced" (`lib/cms-api.ts`, `NETWORK_ERROR`). A real HTTP status can
+ * never be 0, so nothing that branches on `error.status` can mistake this for a server answer; the
+ * underlying browser message is preserved in `details.cause` for whoever has to explain the failure
+ * later, without leaking English browser text into a user-facing message.
+ */
+async function toUploadError(err: unknown, context: string): Promise<Error> {
+  const { CoreApiError } = await import('./core-http');
+
+  if (err instanceof Error && err.message === 'Unauthorized') {
+    return new CoreApiError('نشست شما منقضی شده است. لطفاً دوباره وارد شوید.', 401);
+  }
+
+  return new CoreApiError(
+    'ارتباط با سرور برقرار نشد. اتصال شبکه را بررسی کنید و دوباره تلاش کنید.',
+    0,
+    {
+      transport: true,
+      context,
+      cause: err instanceof Error ? err.message : String(err),
+    }
+  );
+}
+
 export async function uploadAttachment(letterId: string, file: File): Promise<CorrAttachment> {
   const { API_ENDPOINT } = await import('./constants');
   const { authenticatedFetch } = await import('./auth-api');
@@ -693,8 +714,8 @@ export async function uploadAttachment(letterId: string, file: File): Promise<Co
       method: 'POST',
       body: form,
     });
-  } catch {
-    throw new CoreApiError('نشست شما منقضی شده است. لطفاً دوباره وارد شوید.', 401);
+  } catch (err) {
+    throw await toUploadError(err, 'uploadAttachment');
   }
 
   const body: unknown = await response.json().catch(() => null);
@@ -704,7 +725,7 @@ export async function uploadAttachment(letterId: string, file: File): Promise<Co
       typeof body === 'object' &&
       typeof (body as { message?: unknown }).message === 'string'
         ? (body as { message: string }).message
-        : 'بارگذاری پیوست ناموفق بود.';
+        : 'بار‌گذاری پیوست ناموفق بود.';
     throw new CoreApiError(message, response.status);
   }
 
@@ -725,8 +746,8 @@ async function multipartPost(path: string, file: File): Promise<unknown> {
       method: 'POST',
       body: form,
     });
-  } catch {
-    throw new CoreApiError('نشست شما منقضی شده است. لطفاً دوباره وارد شوید.', 401);
+  } catch (err) {
+    throw await toUploadError(err, path);
   }
 
   const body: unknown = await response.json().catch(() => null);
@@ -736,7 +757,7 @@ async function multipartPost(path: string, file: File): Promise<unknown> {
       typeof body === 'object' &&
       typeof (body as { message?: unknown }).message === 'string'
         ? (body as { message: string }).message
-        : 'بارگذاری فایل ناموفق بود.';
+        : 'بار‌گذاری فایل ناموفق بود.';
     throw new CoreApiError(message, response.status);
   }
 
@@ -751,22 +772,20 @@ export interface AttachmentDownload {
 
 /** Metadata listing for one letter — server applies the letter's own read edge. */
 export async function listLetterAttachments(letterId: string): Promise<CorrAttachment[]> {
-  return coreGet<CorrAttachment[]>(
-    `/correspondence/${encodeURIComponent(letterId)}/attachments`,
-  );
+  return coreGet<CorrAttachment[]>(`/correspondence/${encodeURIComponent(letterId)}/attachments`);
 }
 
 export async function downloadAttachment(attachmentId: string): Promise<AttachmentDownload> {
   return coreGet<AttachmentDownload>(
-    `/correspondence/attachments/${encodeURIComponent(attachmentId)}/download`,
+    `/correspondence/attachments/${encodeURIComponent(attachmentId)}/download`
   );
 }
 
 export async function deleteAttachment(
-  attachmentId: string,
+  attachmentId: string
 ): Promise<{ deleted: true; id: string }> {
   return coreDelete<{ deleted: true; id: string }>(
-    `/correspondence/attachments/${encodeURIComponent(attachmentId)}`,
+    `/correspondence/attachments/${encodeURIComponent(attachmentId)}`
   );
 }
 
@@ -791,17 +810,33 @@ export async function fetchMySignature(): Promise<CorrSignature | null> {
 }
 
 export async function uploadUserSignature(userId: string, file: File): Promise<CorrSignature> {
-  return multipartPost(`/correspondence/signatures/user/${encodeURIComponent(userId)}`, file) as Promise<CorrSignature>;
+  return multipartPost(
+    `/correspondence/signatures/user/${encodeURIComponent(userId)}`,
+    file
+  ) as Promise<CorrSignature>;
 }
 
-export async function downloadSignature(signatureId: string): Promise<{ url: string; fileName: string; mimeType: string }> {
+export async function downloadSignature(
+  signatureId: string
+): Promise<{ url: string; fileName: string; mimeType: string }> {
   return coreGet<{ url: string; fileName: string; mimeType: string }>(
-    `/correspondence/signatures/${encodeURIComponent(signatureId)}/download`,
+    `/correspondence/signatures/${encodeURIComponent(signatureId)}/download`
+  );
+}
+
+/**
+ * The signature attached to THIS letter, under the letter's own visibility edge — the path a
+ * legitimate recipient (and the A4 print) uses; the owner-only `/signatures/:id/download`
+ * stays closed. `null` for an unsigned letter.
+ */
+export async function fetchLetterSignature(letterId: string): Promise<CorrSignature | null> {
+  return coreGet<CorrSignature | null>(
+    `/correspondence/letters/${encodeURIComponent(letterId)}/signature`
   );
 }
 
 export async function deleteSignature(signatureId: string): Promise<{ deleted: true; id: string }> {
   return coreDelete<{ deleted: true; id: string }>(
-    `/correspondence/signatures/${encodeURIComponent(signatureId)}`,
+    `/correspondence/signatures/${encodeURIComponent(signatureId)}`
   );
 }

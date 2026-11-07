@@ -1,7 +1,7 @@
 # Phase 7.28 — سخت‌سازی Harness آزمون و تصمیم مرز اعتماد
 
 > **هدف:** پایدارکردن زیرساخت آزمون ۴۹F (TypeScript strict، teardown قطعی، اجرای ایزوله) و آماده‌کردن
-> تصمیم امنیتی «کاربر حذف‌شده / deny-set / TTL» — **بدون** بازنویسی قابلیت پیام‌رسانی که در ۷.۲۷ تثبیت شد.
+> تصمیم امنیتی «کاربر حذف‌شده / deny-set / TTL» — **بدون** باز‌نویسی قابلیت پیام‌رسانی که در ۷.۲۷ تثبیت شد.
 >
 > **مخزن:** `E:\Ariya-Dev` — شاخه `ui-redesign` — `HEAD 6ebdb4c` (بدون commit/stage/stash/reset/checkout)
 > **تاریخ اجرا:** 2026-10-29 (UTC)، بازهٔ 17:05–17:25Z
@@ -9,7 +9,7 @@
 > `docs/reports/PHASE-7.27-REALTIME-TIMESTAMP-CONTRACT.md`، `docs/reports/PHASE_49F_MESSAGING_CONTRACT.md`
 > **شواهد این فاز:** `.tmp-p728-evidence/49f/` (هر run یک دایرکتوری)، `.tmp-p728-evidence/regression/`،
 > `.tmp-p728-evidence/summary.json`، `.tmp-p728-evidence/target-safety.json`
-> **شواهد فازهای قبل:** دست‌نخورده (`.tmp-p726-evidence/`، `.tmp-p727-evidence/`، `.tmp-p72*-*`)
+> **شواهد فاز‌های قبل:** دست‌نخورده (`.tmp-p726-evidence/`، `.tmp-p727-evidence/`، `.tmp-p72*-*`)
 
 ---
 
@@ -25,7 +25,7 @@
 
 **نتیجهٔ اصلی:** هر سه مورد اول با اجرای واقعی و شاهد اجرایی بسته شد و مورد چهارم به یک تصمیم
 مستند با شواهد کافی رسید. **هیچ فایل تولیدی (product) تغییر نکرد**؛ تنها فایل‌های تست، اسکریپت اجرای تست،
-پیکربندی Jest و دو `package.json` (فقط افزودن سه اسکریپت تست) لمس شدند.
+پیکر‌بندی Jest و دو `package.json` (فقط افزودن سه اسکریپت تست) لمس شدند.
 
 **تفکیک صریح:** `PASS` فقط برای چیزی نوشته شده که اجرا شد. موردی که اجرا نشد (`NOT RUN`) یا تصمیم محصول
 می‌خواهد (`PENDING DECISION`) در §I فهرست شده است.
@@ -63,7 +63,7 @@ node node_modules/typescript/bin/tsc -p apps/api/.tmp-p728-tsconfig-49f.json
 | ۴ | `test/messaging.e2e-spec.ts(1201,19)` | `TS2339: Property 'body' does not exist on type '{ id: string; }'` | نوع payload ناقص |
 | ۵ | `test/messaging.e2e-spec.ts(1202,19)` | `TS2339: Property 'senderId' does not exist on type '{ id: string; }'` | همان نوع ناقص |
 
-این پنج خطا در ۷.۲۷ با `diagnostics: { warnOnly: true }` اجرا می‌شدند (پیکربندی موقت
+این پنج خطا در ۷.۲۷ با `diagnostics: { warnOnly: true }` اجرا می‌شدند (پیکر‌بندی موقت
 `apps/api/.tmp-p727-jest-messaging.json`) و بنابراین دیده نمی‌شدند؛ خودِ ۷.۲۷ نیز آن‌ها را به‌عنوان
 «خطای از پیش موجود» ثبت کرده بود.
 
@@ -74,22 +74,22 @@ node node_modules/typescript/bin/tsc -p apps/api/.tmp-p728-tsconfig-49f.json
 | `node .tmp-p728-drive.cjs --harness-only` (پیش از تکمیل ماژول) | exit 1 — ts-jest در حالت strict پیش از اجرای هر تست متوقف شد (`TS2305`, `TS2344`) |
 | سوئیت ۴۹F در پایان ۷.۲۷ | 55/55 در هر دو وضعیت (با `warnOnly`) |
 
-نکتهٔ مهم برای گزارش: دو شکست میانی بالا **شاهد زندهٔ فعال‌بودن strict diagnostics** هستند؛ در آن اجراها
+نکتهٔ مهم برای گزارش: دو شکست میانی بالا **شاهد زندهٔ فعال‌بودن strict diagnostics** هستند؛ در آن اجرا‌ها
 هیچ تستی اجرا نشد و اجرا با کد ۱ متوقف شد — دقیقاً همان رفتاری که §A می‌خواست و `warnOnly` از آن
-جلوگیری می‌کرد.
+جلو‌گیری می‌کرد.
 
 ---
 
-## C. بخش A — خطاهای TypeScript
+## C. بخش A — خطا‌های TypeScript
 
 ### C.1. علت واقعی هر خطا و اصلاح انجام‌شده
 
 | خطا | علت واقعی | اصلاح | نوع تغییر |
 | --- | --- | --- | --- |
 | ۱ و ۳ (`Prisma.UserCreateInput`, `Prisma.MessageAttachmentCreateInput`) | سوئیت `Prisma` را از `@prisma/client` می‌گرفت. در این مخزن هر owner کلاینت خودش را دارد و `PrismaService` از `src/generated/core-client` مشتق می‌شود؛ پروژهٔ ریشهٔ `@prisma/client` (schema یکپارچهٔ قدیمی) مدل `User` را ندارد | `import type { Prisma } from '../src/generated/core-client'` — همان کاری که `messaging-tenant-isolation.e2e-spec.ts:21` و `notifications.e2e-spec.ts:15` از قبل می‌کنند | **فقط تست** |
-| ۳ (پس از رفع import) | با import درست، خطای پنهان آشکار شد: `TS2352` — fixture کلیدهای خارجی **اسکالر** (`conversationId`, `uploadedBy`) می‌نویسد، پس نوع درست `MessageAttachmentUncheckedCreateInput` است نه واریانت checked که `conversation`/`uploader` می‌خواهد | تغییر نوع به `MessageAttachmentUncheckedCreateInput` (همان واریانتی که `messaging-tenant-isolation.e2e-spec.ts:376` استفاده می‌کند) | **فقط تست** |
+| ۳ (پس از رفع import) | با import درست، خطای پنهان آشکار شد: `TS2352` — fixture کلید‌های خارجی **اسکالر** (`conversationId`, `uploadedBy`) می‌نویسد، پس نوع درست `MessageAttachmentUncheckedCreateInput` است نه واریانت checked که `conversation`/`uploader` می‌خواهد | تغییر نوع به `MessageAttachmentUncheckedCreateInput` (همان واریانتی که `messaging-tenant-isolation.e2e-spec.ts:376` استفاده می‌کند) | **فقط تست** |
 | ۲ (`keyof SocketPayloads` ⊄ `string`) | نقشهٔ payload یک index signature داشت: `[event: string]: unknown`. این باعث می‌شود `keyof` شامل `number` شود، پس نوشتن نام رویداد در آرایهٔ waiterها قابل type-check نبود — و بدتر: یک typo در نام رویداد کامپایل می‌شد و در زمان اجرا فقط یک timeout پنج‌ثانیه‌ای می‌داد | حذف index signature؛ نقشه همان شش رویداد واقعی است. generic از روی تابع برداشته شد و روی Promise نشست، بنابراین `as SocketHarness['waitFor']` (assertion روی کل تابع) حذف شد | **فقط تست** |
-| ۴ و ۵ (`body`, `senderId` روی `{ id: string }`) | `SocketPayloads['message.created']` به‌صورت `{ id: string }` دست‌نویس شده بود، در حالی که سرور `MessageDto` کامل را publish می‌کند (`messaging.service.ts:697`) | نوع payload به `MessageDto` واردشده از `../src/messaging/messaging.service` تغییر کرد | **فقط تست** |
+| ۴ و ۵ (`body`, `senderId` روی `{ id: string }`) | `SocketPayloads['message.created']` به‌صورت `{ id: string }` دست‌نویس شده بود، در حالی که سرور `MessageDto` کامل را publish می‌کند (`messaging.service.ts:697`) | نوع payload به `MessageDto` وارد‌شده از `../src/messaging/messaging.service` تغییر کرد | **فقط تست** |
 
 ### C.2. assertionهای باقی‌مانده (کم و مستند)
 
@@ -103,7 +103,7 @@ node node_modules/typescript/bin/tsc -p apps/api/.tmp-p728-tsconfig-49f.json
 | مورد | وضعیت |
 | --- | --- |
 | `strict` در `tsconfig.json` پروژه | دست‌نخورده |
-| `diagnostics` در ts-jest | نه خاموش شد نه `warnOnly`؛ پیکربندی جدید `jest-messaging-49f.config.js` هیچ override ای ندارد |
+| `diagnostics` در ts-jest | نه خاموش شد نه `warnOnly`؛ پیکر‌بندی جدید `jest-messaging-49f.config.js` هیچ override ای ندارد |
 | assertionهای امنیتی (JWT، tenant، membership) | هیچ‌کدام حذف یا شل نشد؛ ۴۹F همچنان 4401، 404 برای non-member و 422 برای فیلد تزریقی را assert می‌کند |
 | الگوریتم توکن | RS256 deployment دست‌نخورده؛ مسیر HS256 فقط به‌عنوان posture «legacy» قابل انتخاب است، نه shortcut |
 
@@ -114,7 +114,7 @@ node node_modules/typescript/bin/tsc -p apps/api/.tmp-p728-tsconfig-49f.json   �
 npm run test:e2e:messaging-49f --workspace=apps/api                            →  79/79، exit 0
 ```
 
-پیکربندی `.tmp-p728-tsconfig-49f.json` همان `apps/api/tsconfig.json` است با `include` گسترده‌شده به
+پیکر‌بندی `.tmp-p728-tsconfig-49f.json` همان `apps/api/tsconfig.json` است با `include` گسترده‌شده به
 `test/messaging.e2e-spec.ts` و `exclude` فایل‌های `*.spec.ts` تولیدی، تا خطای از پیش موجود و نامرتبط
 `src/modules/reporting/presentation/report-export-presentation.spec.ts:328` این بررسی را آلوده نکند (§I).
 
@@ -161,7 +161,7 @@ npm run test:e2e:messaging-49f --workspace=apps/api                            �
 | گروه | تست‌ها |
 | --- | --- |
 | registry | close یک handle؛ چند handle هم‌زمان؛ handle از قبل بسته (بدون انتظار)؛ throw یکی مانع بقیه نشود؛ handle گیرکرده با سقف زمانی + `forceClose`؛ idempotency؛ handle اضافه‌شده پس از یک pass |
-| harness | resolve روی open و تحویل فریم؛ نادیده‌گرفتن فریم غیرقابل‌parse؛ timeout و پاک‌شدن timer؛ مرگ socket و reject شدن waiter؛ `destroy()` و idempotency؛ handshake غیرقابل‌انجام و **نبودن handle در registry**؛ بستن چند socket در یک pass؛ **شکست setup پس از ساخت بخشی از منابع**؛ `waitForFrames` با شمارش و سقف زمانی؛ نبودن socket/waiter/timer باقی‌مانده |
+| harness | resolve روی open و تحویل فریم؛ نادیده‌گرفتن فریم غیر‌قابل‌parse؛ timeout و پاک‌شدن timer؛ مرگ socket و reject شدن waiter؛ `destroy()` و idempotency؛ handshake غیر‌قابل‌انجام و **نبودن handle در registry**؛ بستن چند socket در یک pass؛ **شکست setup پس از ساخت بخشی از منابع**؛ `waitForFrames` با شمارش و سقف زمانی؛ نبودن socket/waiter/timer باقی‌مانده |
 
 **۷ تست teardown در سوئیت واقعی** (describe «socket teardown under failure»): assertion شکست‌خورده پیش از
 subscribe؛ نبودن socket ارثی از تست قبل؛ timeout پیش از رویداد + لغو waiter؛ چند socket هم‌زمان؛
@@ -203,7 +203,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 سه اسکریپت در `apps/api/package.json` و یک passthrough در `package.json` ریشه افزوده شد
 (تنها تغییر این فاز در فایل‌های `package.json`؛ هیچ dependency ای اضافه/حذف نشد).
 
-### E.2. اعتبارسنجی مقصد پیش از هر نوشتن
+### E.2. اعتبار‌سنجی مقصد پیش از هر نوشتن
 
 ترتیب اجرا در `run-messaging-49f.cjs`:
 
@@ -248,7 +248,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 | کلید deployment | runner در هر run یک **key pair ‎2048-bit RSA تازه** می‌سازد و به شکل قراردادی `JWT_SIGNING_KEYS` + `JWT_ACTIVE_KEY_ID` در محیط فرزند قرار می‌دهد (kid یکتا، بدون `retireAt` طبق §B8) |
 | کلید legacy | یک secret تصادفی per-run (۳۲ بایت) در `JWT_SECRET`؛ مقدار هیچ‌گاه چاپ یا ذخیره نمی‌شود |
 | multiline | مقدار از طریق **محیط process** منتقل می‌شود؛ هیچ regex تک‌خطی روی `JWT_SIGNING_KEYS` اعمال نمی‌شود (علت A3 در ۷.۲۷) |
-| عدم‌تقارن → legacy | در حالت legacy نام‌های مادی asymmetric از محیط فرزند حذف می‌شوند و سوئیت `TokenPolicy` را با view فیلترشده می‌سازد (چون Prisma Client متغیرهای **غایب** را از `.env` برمی‌گرداند) |
+| عدم‌تقارن → legacy | در حالت legacy نام‌های مادی asymmetric از محیط فرزند حذف می‌شوند و سوئیت `TokenPolicy` را با view فیلتر‌شده می‌سازد (چون Prisma Client متغیر‌های **غایب** را از `.env` برمی‌گرداند) |
 
 **اندازه‌گیری مجدد مکانیزم A4 (۷.۲۷) در این فاز** با script `.tmp-p728-envprobe.cjs`:
 
@@ -274,8 +274,8 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 
 ### E.6. اجرای مرتبط با همان مقصد (`--specs`)
 
-`--specs=test/messaging-tenant-isolation.e2e-spec.ts` همان تصمیم مقصد، همان کلیدهای موقت و همان teardown
-را روی یک suite دیگر اعمال می‌کند (پیکربندی Jest موقت در دایرکتوری همان run نوشته می‌شود، نه در مخزن).
+`--specs=test/messaging-tenant-isolation.e2e-spec.ts` همان تصمیم مقصد، همان کلید‌های موقت و همان teardown
+را روی یک suite دیگر اعمال می‌کند (پیکر‌بندی Jest موقت در دایرکتوری همان run نوشته می‌شود، نه در مخزن).
 این سوئیت خودش هم گارد دارد: اگر `CORE_DATABASE_URL` نام `core_db_p726iso` را نداشته باشد **refuse** می‌کند —
 که در اجرای اول همین اتفاق افتاد (۳۵ تست، همه refusal) و سپس با `E2E_49F_DATABASE=core_db_p726iso`
 ۳۵/۳۵ سبز شد. دو لایهٔ ایمنی مستقل، هر دو واقعی.
@@ -288,14 +288,14 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 
 | پرسش | پاسخ کد |
 | --- | --- |
-| منبع حقیقت هویت | **legacy:** ردیف `User` در Core (`JwtStrategy.validate` و `MessagingGateway.handleConnection` هر دو می‌خوانند). **asymmetric:** claim های امضاشدهٔ توکن (`TokenVerifier.trustAsymmetric`, `token-verifier.ts:252`) — هیچ خواندی از Core انجام نمی‌شود |
+| منبع حقیقت هویت | **legacy:** ردیف `User` در Core (`JwtStrategy.validate` و `MessagingGateway.handleConnection` هر دو می‌خوانند). **asymmetric:** claim های امضا‌شدهٔ توکن (`TokenVerifier.trustAsymmetric`, `token-verifier.ts:252`) — هیچ خواندی از Core انجام نمی‌شود |
 | act لغو اعتبار در محصول | `AuthService.incrementTokenVersion` (`auth.service.ts:703`): `tokenVersion++` **و** publish رویداد `platform.revocation@v1` روی routing key `domain_events` — فقط اگر `tenantId` کاربر غیر‌null باشد (وگرنه با warning رد می‌شود) |
 | deny-set | `InMemoryRevocationRegistry` (`token-revocation.ts:143`) — **در حافظهٔ هر process**، سقف `MAX_DENY_SET_ENTRIES`، هر entry با TTL = `maxAcceptedTtlSeconds` |
 | کجا consult می‌شود | `TokenVerifier.trustAsymmetric` → `revocation.isRevoked(sub, ver)` (`token-verifier.ts:298`). چون HTTP guard و WS handshake هر دو از همین verifier می‌گذرند، **هر درخواست HTTP و هر handshake** بررسی می‌شود. مسیر legacy این تابع را صدا نمی‌زند (جایش Core را می‌خواند) |
 | منبع پرکردن deny-set | `RabbitMqRevocationFeed` (`token-revocation-feed.ts:88`) — فقط وقتی `RABBITMQ_URL` تنظیم باشد؛ در غیر این صورت `UnwiredRevocationFeed` و posture اعلام‌شده `ttl-bound-only` است (در boot لاگ می‌شود، `token-auth.module.ts:78`) |
 | لغو اعتبار اتصال‌های باز | `apply()` → `evict(userId)` → `MessagingGateway.evictRevokedUser` → بستن سوکت با کد **4401** (`messaging.gateway.ts:422`). فقط روی outcome=`applied` |
 | حذف کاربر | **هیچ مسیر محصولی `User` را hard-delete نمی‌کند** (جست‌وجو در `apps/api/src`: فقط مستندات Prisma و soft-delete در blog/media). حذف ردیف فقط با دستکاری DB رخ می‌دهد و **نه `tokenVersion` را بالا می‌برد و نه رویدادی publish می‌کند** |
-| بررسی هر فریم پس از handshake | خیر. گیت‌وی هویت را یک‌بار در handshake می‌گیرد (`requireState`)، و مجوزدهی per-call به `MessagingService` (عضویت در Core) سپرده شده است |
+| بررسی هر فریم پس از handshake | خیر. گیت‌وی هویت را یک‌بار در handshake می‌گیرد (`requireState`)، و مجوز‌دهی per-call به `MessagingService` (عضویت در Core) سپرده شده است |
 | TTL پذیرفته‌شده | `DEFAULT_ACCEPTED_TOKEN_MAX_TTL_SECONDS = 300` (`token-contract.ts:80`)؛ `JWT_ASYMMETRIC_ACCESS_TTL_SECONDS` پیش‌فرض برابر همان سقف است و مقدار بزرگ‌تر **در boot رد می‌شود** (`token-policy.ts:183`). TTL پیش‌فرض legacy: `JWT_EXPIRES_IN = 15m` |
 
 ### F.2. مدل تهدید و پنجرهٔ اعتماد
@@ -334,7 +334,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 * **محدودیت‌ها:** پنجرهٔ ≤ ۳۰۰s برای کاربر حذف‌شده و برای سوکت باز؛ نیازمند تضمین عملیاتی که `RABBITMQ_URL`
   در محیط‌های چند-process تنظیم است.
 * **شواهد لازم برای پذیرش آگاهانه:** تأیید مالک محصول که «۳۰۰ ثانیه دسترسی باقی‌مانده پس از حذف» قابل قبول است؛
-  و اینکه در production واقعاً از `incrementTokenVersion` برای غیرفعال‌سازی استفاده می‌شود (یا نه).
+  و اینکه در production واقعاً از `incrementTokenVersion` برای غیر‌فعال‌سازی استفاده می‌شود (یا نه).
 * **ریسک در صورت شکست:** بدون feed، چند process با TTL تنها کار می‌کنند — یعنی بدترین حالت همان باند ۳۰۰s است.
 
 #### گزینه B — لغو سریع‌تر با re-check در مرز (fail-closed)
@@ -344,7 +344,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 * **پوشش تهدید:** حذف/تعلیق فوری (کاهش پنجره به طول cache، مثلاً ≤ ۵s).
 * **هزینه:** بازگشت یک وابستگی Core به مسیر asymmetric که ADR-0006 §B عمداً حذف کرده بود (runtime بدون DB قابل
   استفاده نیست)؛ +۱ کوئری per handshake/request؛ cache ناسازگاری بین processها را دوباره وارد می‌کند.
-* **تغییرات DB/infra:** هیچ schema؛ فقط کد + پیکربندی cache. **مهاجرت API:** ندارد؛ ولی قرارداد ADR را تغییر می‌دهد
+* **تغییرات DB/infra:** هیچ schema؛ فقط کد + پیکر‌بندی cache. **مهاجرت API:** ندارد؛ ولی قرارداد ADR را تغییر می‌دهد
   و باید در ADR-0006 ثبت شود.
 * **تست‌های لازم:** حذف کاربر → handshake بعدی 4401؛ تعلیق → 403/4401؛ دسترس‌بودن Core پایین → تصمیم fail-closed
   vs fail-open (که خودش یک تصمیم محصول است).
@@ -352,7 +352,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 
 #### گزینه C — سیاست ترکیبی (پیشنهاد مرجع برای تصمیم)
 
-* **ایده:** (۱) مسیر محصولی «حذف/غیرفعال‌سازی کاربر» ساخته شود که `tokenVersion++` و publish
+* **ایده:** (۱) مسیر محصولی «حذف/غیر‌فعال‌سازی کاربر» ساخته شود که `tokenVersion++` و publish
   `platform.revocation@v1` را تضمین کند (همان مکانیزم موجود، فقط با یک caller جدید)؛ (۲) feed در همهٔ محیط‌ها اجباری
   و پایش‌شده شود (`enforcement != ttl-and-deny-set` → alert)؛ (۳) eviction سوکت‌های باز که از قبل پیاده شده، همان لحظه
   اجرا شود. در حالت نبود feed، TTL به‌عنوان باند پشتیبان باقی می‌ماند.
@@ -371,23 +371,23 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 از Core به مسیر asymmetric اضافه نمی‌کند و از مکانیزم موجود (رویداد + deny-set + eviction) استفاده می‌کند. انتخاب
 نهایی **مالک محصول/معماری** است و در این فاز **اعمال نشد**.
 
-### F.5. چیزهایی که عمداً تغییر نکرد
+### F.5. چیز‌هایی که عمداً تغییر نکرد
 
 | مورد | وضعیت |
 | --- | --- |
 | TTL (`HR_ACCEPTED_TOKEN_MAX_TTL_SECONDS`, `JWT_ASYMMETRIC_ACCESS_TTL_SECONDS`) | دست‌نخورده |
 | رفتار revocation، deny-set، سقف entryها | دست‌نخورده |
-| الگوریتم/کلیدها/trust model | دست‌نخورده |
+| الگوریتم/کلید‌ها/trust model | دست‌نخورده |
 | schema یا storage جدید | اضافه نشد |
 | سوکت/نشست واقعی | هیچ‌کدام terminate نشد |
 | تست‌های امنیتی موجود | هیچ‌کدام شل نشدند؛ ۴۹F رفتار دو posture را صریح assert می‌کند (بدون تغییر) |
-| endpoint حذف/غیرفعال‌سازی کاربر | ساخته نشد (نیازمند تصمیم محصول) |
+| endpoint حذف/غیر‌فعال‌سازی کاربر | ساخته نشد (نیازمند تصمیم محصول) |
 
 ---
 
 ## G. Regression
 
-### G.1. رکورد اجراها (فرمان، cwd، run ID، exit code، شمارش)
+### G.1. رکورد اجرا‌ها (فرمان، cwd، run ID، exit code، شمارش)
 
 | # | فرمان | cwd | run ID | exit | pass/fail/skip | strict | warnOnly | DB | API |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -402,7 +402,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 | ۹ | `… token-contract apps/api …` (۸ فایل) | `apps/api` | — | 0 | 179/0/0 | ✓ | ✗ | mock | ندارد |
 | ۱۰ | `… web-messaging-socket apps/web …` | `apps/web` | — | 0 | 43/0/0 | ✓ | ✗ | mock | ندارد |
 
-همهٔ اجراها با strict diagnostics انجام شد؛ در هیچ‌کدام `warnOnly` استفاده نشد. جزئیات ماشین‌خوان:
+همهٔ اجرا‌ها با strict diagnostics انجام شد؛ در هیچ‌کدام `warnOnly` استفاده نشد. جزئیات ماشین‌خوان:
 `.tmp-p728-evidence/summary.json` و `.tmp-p728-evidence/regression/*.json`.
 
 اجرای تأییدی نهایی، پس از تمام ویرایش‌های مستندات و runner: `final2-deployment-20261029T173310-65b07e` →
@@ -442,7 +442,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 | `apps/api/package.json` | modified **جدید** | سه اسکریپت تست ۴۹F |
 | `package.json` | modified **جدید** | یک passthrough برای ۴۹F |
 | `apps/api/scripts/run-messaging-49f.cjs` | untracked (جدید) | runner ایزوله (۷۶۲ خط) |
-| `apps/api/jest-messaging-49f.config.js` | untracked (جدید) | پیکربندی strict اختصاصی ۴۹F (۵۴ خط) |
+| `apps/api/jest-messaging-49f.config.js` | untracked (جدید) | پیکر‌بندی strict اختصاصی ۴۹F (۵۴ خط) |
 | `apps/api/test/support/messaging-socket-harness.ts` | untracked (جدید) | registry + harness (۴۳۲ خط) |
 | `apps/api/test/support/messaging-socket-harness.spec.ts` | untracked (جدید) | ۱۷ تست DB-free (۳۵۴ خط) |
 | `docs/reports/PHASE-7.28-TEST-HARNESS-TRUST-BOUNDARY.md` | untracked (جدید) | همین گزارش |
@@ -460,7 +460,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 
 `apps/api/test/messaging-tenant-isolation.e2e-spec.ts` **خودش** در پایان هر اجرا فایل
 `.tmp-p726-evidence/s12-tenant-isolation.json` را می‌نویسد (`e2e-spec`، خطوط ۵۰۵–۵۰۸). اجرای regression این
-سوئیت در همین فاز، آن فایل را با یک manifest تازه بازنویسی کرد — این رفتار خودِ سوئیت است، نه پاک‌سازی من.
+سوئیت در همین فاز، آن فایل را با یک manifest تازه باز‌نویسی کرد — این رفتار خودِ سوئیت است، نه پاک‌سازی من.
 محتوای جدید همان schema است و verdict آن **PASS** با ۱۲ negative probe و صفر leak است؛ اجرای جدید روی همان
 `core_db_p726iso` و همان posture `asymmetric-rs256` انجام شد. سایر فایل‌های `.tmp-p726-evidence/` (۱۱ فایل دیگر)
 و **تمام** `.tmp-p727-evidence/` دست‌نخورده‌اند (mtime آن‌ها پیش از شروع این فاز است).
@@ -470,7 +470,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 نوشتن فایل‌های تست/اسکریپت زیر `apps/api/` باعث شد watcher موجود (`nest start --watch`، فرزند `pm2`)
 سرویس API توسعه را یک‌بار خودش restart کند (PID فرزند جدید: ۱۴۲۴۰، شروع 20:36 محلی). این همان رفتاری است که
 فاز ۷.۲۷ هم ثبت کرد؛ **هیچ سرویسی توسط این فاز stop/start/restart نشد**، `pm2` والد دست‌نخورده است و پورت‌های
-`13001` (API) و `3000` (web) در پایان فاز در حال سرویس‌دهی هستند. هیچ process orphan ای از اجراهای این فاز باقی نمانده
+`13001` (API) و `3000` (web) در پایان فاز در حال سرویس‌دهی هستند. هیچ process orphan ای از اجرا‌های این فاز باقی نمانده
 (بررسی `Win32_Process`: هیچ `node.exe` مربوط به jest/runner با زمان شروع در بازهٔ فاز وجود ندارد).
 
 ---
@@ -501,7 +501,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 | --- | --- |
 | ۶ اسکریپت قدیمی که هنوز `Prisma` را از `@prisma/client` می‌گیرند | `calendar`، `correspondence`، `hr`، `support`، `surveys`، `users-directory` — همان خطای نهفتهٔ type؛ با همان اصلاح یک‌خطی قابل رفع است ولی خارج از دامنهٔ ۴۹F |
 | خطای از پیش موجود `report-export-presentation.spec.ts:328` (`openCount` گم‌شده) | فقط وقتی spec ها در یک `tsc` گنجانده شوند دیده می‌شود؛ `tsconfig.json` پروژه آن‌ها را exclude می‌کند |
-| `MSGU25-…-25k` | طبق ۷.۲۶ تعیین‌تکلیف شده؛ در این فاز هیچ پاک‌سازی/بازنویسی انجام نشد |
+| `MSGU25-…-25k` | طبق ۷.۲۶ تعیین‌تکلیف شده؛ در این فاز هیچ پاک‌سازی/باز‌نویسی انجام نشد |
 | داده‌های ۷.۲۷ (`core_db_p727`، `.tmp-p727-evidence/`) | دست‌نخورده. DB جدید ۷.۲۸ (`core_db_p728iso`) کاملاً جدا است |
 
 ### I.4. `BLOCKED`
@@ -512,7 +512,7 @@ node apps/api/scripts/run-messaging-49f.cjs [--trust=deployment|legacy] [--prepa
 
 ## Appendix — نقشهٔ شواهد و بازتولید
 
-### A.1. مسیرها
+### A.1. مسیر‌ها
 
 | مسیر | محتوا |
 | --- | --- |
@@ -536,7 +536,7 @@ node node_modules/typescript/bin/tsc -p apps/api/.tmp-p728-tsconfig-49f.json    
 # 2) تست‌های DB-free harness
 npm run test:e2e:messaging-49f:harness --workspace=apps/api                     # 17/17
 
-# 3) اعتبارسنجی مقصد بدون نوشتن
+# 3) اعتبار‌سنجی مقصد بدون نوشتن
 E2E_49F_ACCEPT_CLUSTER=<pg_control_system id> \
   node apps/api/scripts/run-messaging-49f.cjs --check-target                     # exit 0
 

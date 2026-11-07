@@ -1,6 +1,6 @@
 // Phase 49E browser validation harness for the in-app Notification Center.
 // Read-only against a running dev stack: it logs in, exercises the header bell
-// and the /admin/notifications page, and asserts no sensitive metadata leaks.
+// and the /home/notifications page, and asserts no sensitive metadata leaks.
 import puppeteer from 'puppeteer';
 import { mkdir } from 'node:fs/promises';
 
@@ -67,7 +67,7 @@ async function main() {
   check('1. login succeeded', !page.url().includes('/login'), page.url());
 
   // ---- Header bell --------------------------------------------------------
-  await gotoAdmin(page, '/admin');
+  await gotoAdmin(page, '/home');
   const bell = await page.$('[data-testid="notification-bell"]');
   check('2. header renders the notification bell', !!bell);
 
@@ -81,7 +81,7 @@ async function main() {
   );
 
   const countCallsBeforeOpen = notificationRequests.filter((r) => r.includes('unread-count')).length;
-  // Only API calls count here. Next prefetches the /admin/notifications *page* from the
+  // Only API calls count here. Next prefetches the /home/notifications *page* from the
   // web origin, and those RSC requests must not be mistaken for a list fetch.
   const listCallsBeforeOpen = notificationRequests.filter((r) => {
     const url = r.split(' ')[1];
@@ -181,7 +181,7 @@ async function main() {
   );
 
   // ---- Full page ----------------------------------------------------------
-  await gotoAdmin(page, '/admin/notifications');
+  await gotoAdmin(page, '/home/notifications');
   await page.waitForSelector('[data-testid="notifications-filters"]', { timeout: 15000 });
   await sleep(800);
   await page.screenshot({ path: `${OUT}/02-page-light.png`, fullPage: true });

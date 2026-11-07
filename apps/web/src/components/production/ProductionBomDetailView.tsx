@@ -39,7 +39,7 @@ import { ProductionBomItemDialog } from './ProductionBomItemDialog';
 import { ProductionBomTimeline } from './ProductionBomTimeline';
 
 /**
- * Phase PRODUCTION-BOM: the BOM detail — `/admin/production/[id]`.
+ * Phase PRODUCTION-BOM: the BOM detail — `/home/production/[id]`.
  *
  * ONE SCREEN, FOUR FACTS: the HEADER, the LIFECYCLE actions the state and the caller's
  * permissions jointly allow, the ITEMS grid, and the item dialog. The backend is the source
@@ -211,7 +211,7 @@ export function ProductionBomDetailView({ bomId }: { bomId: string }) {
         <CoreError message={bomError ?? 'BOM مورد نظر یافت نشد.'} onRetry={reload} />
         <div className="mt-4">
           <Link
-            href="/admin/production"
+            href="/home/production"
             className="text-sm text-foreground underline underline-offset-4"
           >
             بازگشت به فهرست
@@ -235,7 +235,7 @@ export function ProductionBomDetailView({ bomId }: { bomId: string }) {
           <>
             {canManage && isDraft && (
               <Link
-                href={`/admin/production/${bom.id}/edit`}
+                href={`/home/production/${bom.id}/edit`}
                 data-testid="production-bom-edit-action"
                 className="inline-flex h-10 items-center rounded-xl border border-border px-4 text-sm font-medium text-foreground transition hover:bg-secondary"
               >

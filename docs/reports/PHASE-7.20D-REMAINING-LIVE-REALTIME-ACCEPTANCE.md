@@ -190,7 +190,7 @@ OBSERVED** — not as a pass, and not as a defect claim either.
 | --- | --- |
 | Observer on the PUBLISHED view, its own POST-02 row present, `nav=1` | `observerBefore` (`blog/11-observer-before-title-edit.png`) |
 | Producer saves a title edit through the product's form | `PATCH /blog/841fe28c…`, response seen (`blog/12-producer-after-title-save.png`) |
-| Observer | `frame=true`, **`repaint=true`** — the row text now contains «ویرایششده» — `rows 1→1`, `nav=1`, **0 writes** (`blog/13-observer-after-title-edit.png`) |
+| Observer | `frame=true`, **`repaint=true`** — the row text now contains «ویرایش‌شده» — `rows 1→1`, `nav=1`, **0 writes** (`blog/13-observer-after-title-edit.png`) |
 | Read-back | `GET /blog/admin/841fe28c…` → **200**, title = the edited one |
 
 **Verdict: the CMS live channel is proven on create and on edit** — same event, same fanout, same
@@ -199,7 +199,7 @@ subscriber — with the record's state verified independently in both cases.
 ### §4.4 The publish step, run twice, and what the second attempt was
 
 The first publish attempt (`blog2-run1`, 07:48:44Z) recorded
-`BLOCKED the status control did not offer «منتشرشده»; options seen: []` — the run read the control before
+`BLOCKED the status control did not offer «منتشر‌شده»; options seen: []` — the run read the control before
 the page had rendered it. The re-run was given the render time and drove the same transitions. That is a
 harness timing fix, not a product change.
 

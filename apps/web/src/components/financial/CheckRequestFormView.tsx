@@ -154,7 +154,7 @@ export function CheckRequestFormView({ editId }: { editId?: string | null }) {
   /** «ثبت و ادامه» — save, then land on the detail (where the documents live). */
   async function handleSave() {
     const saved = await save();
-    if (saved) router.push(`/admin/financial/check-requests/${saved.id}`);
+    if (saved) router.push(`/home/financial/check-requests/${saved.id}`);
   }
 
   /**
@@ -178,7 +178,7 @@ export function CheckRequestFormView({ editId }: { editId?: string | null }) {
     setError(null);
     try {
       await submitFinancialCheckRequest(target.id);
-      router.push(`/admin/financial/check-requests/${target.id}`);
+      router.push(`/home/financial/check-requests/${target.id}`);
     } catch (err) {
       reportFailure(err);
     } finally {
@@ -364,7 +364,7 @@ export function CheckRequestFormView({ editId }: { editId?: string | null }) {
             type="button"
             data-testid="financial-check-cancel"
             disabled={busy}
-            onClick={() => router.push('/admin/financial/check-requests')}
+            onClick={() => router.push('/home/financial/check-requests')}
             className="inline-flex h-10 items-center rounded-xl px-4 text-sm text-muted-foreground transition hover:text-foreground"
           >
             انصراف
@@ -374,7 +374,7 @@ export function CheckRequestFormView({ editId }: { editId?: string | null }) {
         {!editable && existing && (
           <p className="mt-4 text-xs text-muted-foreground" data-testid="financial-check-frozen">
             این درخواست در وضعیت «
-            {existing.status === 2 ? 'در انتظار تصمیم مدیر' : 'غیرقابل ویرایش'}» است و فیلدها
+            {existing.status === 2 ? 'در انتظار تصمیم مدیر' : 'غیر‌قابل ویرایش'}» است و فیلد‌ها
             فقط‌خواندنی هستند.
           </p>
         )}

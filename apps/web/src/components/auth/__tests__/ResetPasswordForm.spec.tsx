@@ -48,7 +48,7 @@ describe('ResetPasswordForm', () => {
   }) {
     const user = userEvent.setup();
     if (values.email !== undefined) {
-      await user.type(screen.getByTestId('reset-password-email'), values.email);
+      await user.type(screen.getByTestId('reset-password-identifier'), values.email);
     }
     if (values.code !== undefined) {
       await user.type(screen.getByTestId('reset-password-code'), values.code);
@@ -66,7 +66,7 @@ describe('ResetPasswordForm', () => {
     searchParams.set('email', 'user@example.com');
     render(<ResetPasswordForm />);
 
-    const email = screen.getByTestId('reset-password-email');
+    const email = screen.getByTestId('reset-password-identifier');
     expect(email).toHaveValue('user@example.com');
     expect(email).not.toHaveAttribute('readonly');
   });
@@ -87,7 +87,7 @@ describe('ResetPasswordForm', () => {
         email: 'user@example.com',
         code: '123456',
         newPassword: 'NewPass123!',
-      }),
+      })
     );
   });
 
@@ -132,13 +132,13 @@ describe('ResetPasswordForm', () => {
     await user.click(screen.getByTestId('reset-password-submit'));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('کد واردشده نامعتبر یا منقضی است');
+    expect(alert).toHaveTextContent('کد وارد‌شده نامعتبر یا منقضی است');
     expect(alert).not.toHaveTextContent('Invalid or expired reset code');
   });
 
   it('names a rate limit as a wait, not as a wrong code', async () => {
     resetMock.mockRejectedValue(
-      new PasswordResetError('Too many requests. Please try again later.', 429),
+      new PasswordResetError('Too many requests. Please try again later.', 429)
     );
     render(<ResetPasswordForm />);
     const user = await fillForm({

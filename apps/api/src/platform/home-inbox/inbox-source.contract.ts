@@ -1,6 +1,6 @@
 export const HOME_INBOX_SOURCES = 'HomeInboxSources';
-export type InboxSourceId = 'CORRESPONDENCE' | 'MESSAGE' | 'NOTIFICATION' | 'COMMERCE_APPROVAL' | 'HR_LEAVE' | 'HR_MISSION' | 'FINANCIAL_CHECK';
-export type InboxCategory = 'ACTION' | 'COMMUNICATION' | 'NOTIFICATION';
+export type InboxSourceId = 'CORRESPONDENCE' | 'MESSAGE' | 'COMMERCE_APPROVAL' | 'HR_LEAVE' | 'HR_MISSION' | 'FINANCIAL_CHECK' | 'SURVEY';
+export type InboxCategory = 'ACTION' | 'COMMUNICATION';
 
 export interface InboxActor {
   userId: string;

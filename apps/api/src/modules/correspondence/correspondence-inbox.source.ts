@@ -35,14 +35,18 @@ export class CorrespondenceInboxSource implements OnModuleInit {
           this.correspondence.countInboxUnread(actor.userId),
         ]);
         return {
-          items: page.items.map((item) => ({
-            id: item.itemId,
-            title: item.letter.subject,
-            status: item.readAt ? 'خوانده‌شده' : 'خوانده‌نشده',
-            unread: !item.readAt,
-            timestamp: (item.letter.sentAt ?? item.letter.createdAt).toISOString(),
-            href: `/admin/correspondence/${item.letter.id}`,
-          })),
+          // The Smart Inbox is the NEW-items queue, not the archive: a letter whose read receipt
+          // (`readAt`) is already recorded leaves this panel while staying in the inbox proper.
+          items: page.items
+            .filter((item) => !item.readAt)
+            .map((item) => ({
+              id: item.itemId,
+              title: item.letter.subject,
+              status: 'خوانده‌نشده',
+              unread: true,
+              timestamp: (item.letter.sentAt ?? item.letter.createdAt).toISOString(),
+              href: `/home/correspondence/${item.letter.id}`,
+            })),
           nextCursor: page.hasMore ? page.items.at(-1)?.itemId ?? null : null,
           unreadCount: unread.count,
         };

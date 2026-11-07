@@ -549,7 +549,7 @@ neither write nor define.
 | 9 | **unit** | **not declared anywhere; V1 makes no unit claim** — a bare number is persisted | `DEFERRED` |
 | 10 | **formula** | **none — it is an input** | `SOURCE FACT` |
 | 11 | **relationship to other coefficients** | fields 3–7 have **no evidenced** formulaic relationship to fields 1–2; the only relationship the source shows is `previous + delta → total` **for a change line** | `SOURCE FACT` — **`total = drawing + spare` is explicitly NOT adopted** |
-| 12 | **future Procurement impact** | the purchase form takes **its own** quantities as user input (`TedadDarkhastiAznaghshe` / `…AzTest`, a `NumberTextBox`), validated *"باید مقداردهی بیش از 0 گردد"* → Procurement reads the coefficients but does not derive them here | `SOURCE FACT` |
+| 12 | **future Procurement impact** | the purchase form takes **its own** quantities as user input (`TedadDarkhastiAznaghshe` / `…AzTest`, a `NumberTextBox`), validated *"باید مقدار‌دهی بیش از 0 گردد"* → Procurement reads the coefficients but does not derive them here | `SOURCE FACT` |
 
 **`ZaribMasraf_KoleGhatae` is the field to re-examine first when a formula is finally defined:** its
 label («ضریب مصرف کل قطعه») *suggests* a BOM-side total, but the brief forbids converting a field name

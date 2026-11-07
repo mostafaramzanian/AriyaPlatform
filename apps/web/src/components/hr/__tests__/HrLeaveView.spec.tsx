@@ -19,7 +19,7 @@ import { employee, leaveRequest, leaveType, page } from './hr-fixtures';
 import { approveLeaveRequest, fetchLeaveApproval } from '@/lib/hr-leave-approval-api';
 
 /**
- * Phase 51-HR-3A-UI: the LEAVE REGISTER screen (`/admin/hr/leave`).
+ * Phase 51-HR-3A-UI: the LEAVE REGISTER screen (`/home/hr/leave`).
  *
  * WHAT THESE SPECS ARE FOR. The register re-reads an endpoint whose contract is already pinned
  * (`hr-api.spec.ts`) and whose rules are held in PostgreSQL and `LeaveService` (the API's own
@@ -236,7 +236,7 @@ describe('HrLeaveView', () => {
     // so what was rendered stays inspectable instead of being a value nothing can check.
     expect(stamp).toHaveTextContent(WITHDRAWN_LABEL);
     expect(stamp).toHaveAttribute('title', '2026-09-12T06:00:00.000Z');
-    expect(screen.getByTestId('hr-leave-status-lr-1')).toHaveTextContent('لغوشده');
+    expect(screen.getByTestId('hr-leave-status-lr-1')).toHaveTextContent('لغو‌شده');
 
     // `CANCELLED` is terminal, so a second attempt is a guaranteed 409: the control is WITHDRAWN
     // rather than left on screen to fail.
@@ -445,7 +445,7 @@ describe('HrLeaveView', () => {
       'کارمند',
       'نوع مرخصی',
       'بازه (شمسی)',
-      'روزها (میلادی)',
+      'روز‌ها (میلادی)',
       'دلیل',
       'وضعیت',
       'اقدام',

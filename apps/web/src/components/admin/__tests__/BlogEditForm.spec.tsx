@@ -6,7 +6,7 @@ import { CmsApiError } from '@/lib/cms-api';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/blog/post-1/edit',
+  usePathname: () => '/home/blog/post-1/edit',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the module is mocked
@@ -20,6 +20,8 @@ jest.mock('@/lib/cms-api', () => ({
   archivePost: jest.fn(),
   restorePost: jest.fn(),
   deletePost: jest.fn(),
+  listBlogCategories: jest.fn().mockResolvedValue([]),
+  listBlogTags: jest.fn().mockResolvedValue([]),
 }));
 
 const getAdminPost = cmsApi.getAdminPost as jest.MockedFunction<typeof cmsApi.getAdminPost>;
@@ -35,7 +37,7 @@ function existingPost(overrides: Partial<cmsApi.AdminBlogPost> = {}): cmsApi.Adm
     id: 'post-1',
     title: 'عنوان موجود',
     slug: 'existing-post',
-    content: 'محتوای موجود که به‌اندازه کافی طولانی است برای عبور از اعتبارسنجی.',
+    content: 'محتوای موجود که به‌اندازه کافی طولانی است برای عبور از اعتبار‌سنجی.',
     excerpt: 'خلاصه موجود',
     status: 'DRAFT',
     publishedAt: null,
@@ -81,10 +83,10 @@ describe('BlogEditForm', () => {
       expect(updatePost).toHaveBeenCalledWith('post-1', {
         title: 'عنوان تازه',
         slug: 'existing-post',
-        content: 'محتوای موجود که به‌اندازه کافی طولانی است برای عبور از اعتبارسنجی.',
+        content: 'محتوای موجود که به‌اندازه کافی طولانی است برای عبور از اعتبار‌سنجی.',
         excerpt: 'خلاصه موجود',
         expectedUpdatedAt: '2026-01-02T00:00:00.000Z',
-      }),
+      })
     );
     expect(await screen.findByText('تغییرات ذخیره شد.')).toBeInTheDocument();
   });
@@ -109,7 +111,7 @@ describe('BlogEditForm', () => {
   it('offers a reload path on a 409 optimistic-lock conflict', async () => {
     getAdminPost.mockResolvedValue(existingPost());
     updatePost.mockRejectedValue(
-      new CmsApiError(409, 'CONFLICT', 'The post was modified by another request'),
+      new CmsApiError(409, 'CONFLICT', 'The post was modified by another request')
     );
 
     render(<BlogEditForm id="post-1" />);
@@ -119,9 +121,9 @@ describe('BlogEditForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('modified by another request');
 
     getAdminPost.mockResolvedValue(
-      existingPost({ title: 'نسخه سرور', updatedAt: '2026-02-02T00:00:00.000Z' }),
+      existingPost({ title: 'نسخه سرور', updatedAt: '2026-02-02T00:00:00.000Z' })
     );
-    await userEvent.click(screen.getByRole('button', { name: 'بارگذاری نسخه جدید' }));
+    await userEvent.click(screen.getByRole('button', { name: 'بار‌گذاری نسخه جدید' }));
 
     expect(await screen.findByDisplayValue('نسخه سرور')).toBeInTheDocument();
   });
@@ -145,7 +147,7 @@ describe('BlogEditForm', () => {
       render(<BlogEditForm id="post-1" />);
       await screen.findByDisplayValue('عنوان موجود');
 
-      expect(screen.getByRole('button', { name: 'ارسال برای بازبینی' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'ارسال برای باز‌بینی' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'انتشار' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'زمان‌بندی انتشار' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'بایگانی' })).not.toBeInTheDocument();
@@ -160,15 +162,15 @@ describe('BlogEditForm', () => {
       await screen.findByDisplayValue('عنوان موجود');
 
       getAdminPost.mockResolvedValue(existingPost({ status: 'REVIEW' }));
-      await userEvent.click(screen.getByRole('button', { name: 'ارسال برای بازبینی' }));
+      await userEvent.click(screen.getByRole('button', { name: 'ارسال برای باز‌بینی' }));
 
       await waitFor(() =>
         expect(updatePost).toHaveBeenCalledWith('post-1', {
           status: 'REVIEW',
           expectedUpdatedAt: '2026-01-02T00:00:00.000Z',
-        }),
+        })
       );
-      expect(await screen.findByText('مطلب برای بازبینی ارسال شد.')).toBeInTheDocument();
+      expect(await screen.findByText('مطلب برای باز‌بینی ارسال شد.')).toBeInTheDocument();
       expect(await screen.findByRole('button', { name: 'انتشار' })).toBeInTheDocument();
     });
 
@@ -189,36 +191,36 @@ describe('BlogEditForm', () => {
         expect(publishPost).toHaveBeenCalledWith('post-1', {
           metaTitle: 'عنوان سئو',
           expectedUpdatedAt: '2026-01-02T00:00:00.000Z',
-        }),
+        })
       );
       expect(await screen.findByText('مطلب منتشر شد.')).toBeInTheDocument();
     });
 
     it('omits metaTitle when the post already has one', async () => {
       getAdminPost.mockResolvedValue(
-        existingPost({ status: 'REVIEW', seoMetadata: { metaTitle: 'سئوی موجود' } }),
+        existingPost({ status: 'REVIEW', seoMetadata: { metaTitle: 'سئوی موجود' } })
       );
       publishPost.mockResolvedValue(existingPost({ status: 'PUBLISHED' }));
 
       render(<BlogEditForm id="post-1" />);
       await screen.findByDisplayValue('عنوان موجود');
 
-      expect(screen.queryByLabelText(/عنوان سئو/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/عنوان سئو/)).toHaveValue('سئوی موجود');
       await userEvent.click(screen.getByRole('button', { name: 'انتشار' }));
 
       await waitFor(() =>
         expect(publishPost).toHaveBeenCalledWith('post-1', {
           expectedUpdatedAt: '2026-01-02T00:00:00.000Z',
-        }),
+        })
       );
     });
 
     it('surfaces a 403 from publish', async () => {
       getAdminPost.mockResolvedValue(
-        existingPost({ status: 'REVIEW', seoMetadata: { metaTitle: 'سئوی موجود' } }),
+        existingPost({ status: 'REVIEW', seoMetadata: { metaTitle: 'سئوی موجود' } })
       );
       publishPost.mockRejectedValue(
-        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه انتشار این مطلب را ندارید.'),
+        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه انتشار این مطلب را ندارید.')
       );
 
       render(<BlogEditForm id="post-1" />);
@@ -230,7 +232,7 @@ describe('BlogEditForm', () => {
 
     it('schedules a REVIEW post with a future ISO timestamp', async () => {
       getAdminPost.mockResolvedValue(
-        existingPost({ status: 'REVIEW', seoMetadata: { metaTitle: 'سئوی موجود' } }),
+        existingPost({ status: 'REVIEW', seoMetadata: { metaTitle: 'سئوی موجود' } })
       );
       schedulePost.mockResolvedValue(existingPost({ status: 'SCHEDULED' }));
 
@@ -256,7 +258,7 @@ describe('BlogEditForm', () => {
 
     it('rejects an empty schedule time before calling the API', async () => {
       getAdminPost.mockResolvedValue(
-        existingPost({ status: 'REVIEW', seoMetadata: { metaTitle: 'سئوی موجود' } }),
+        existingPost({ status: 'REVIEW', seoMetadata: { metaTitle: 'سئوی موجود' } })
       );
 
       render(<BlogEditForm id="post-1" />);
@@ -269,10 +271,10 @@ describe('BlogEditForm', () => {
 
     it('surfaces a 403 from schedule', async () => {
       getAdminPost.mockResolvedValue(
-        existingPost({ status: 'SCHEDULED', seoMetadata: { metaTitle: 'سئوی موجود' } }),
+        existingPost({ status: 'SCHEDULED', seoMetadata: { metaTitle: 'سئوی موجود' } })
       );
       schedulePost.mockRejectedValue(
-        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه زمان‌بندی این مطلب را ندارید.'),
+        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه زمان‌بندی این مطلب را ندارید.')
       );
 
       render(<BlogEditForm id="post-1" />);
@@ -286,7 +288,7 @@ describe('BlogEditForm', () => {
       await userEvent.click(screen.getByRole('button', { name: 'زمان‌بندی انتشار' }));
 
       expect(
-        await screen.findByText('شما اجازه زمان‌بندی این مطلب را ندارید.'),
+        await screen.findByText('شما اجازه زمان‌بندی این مطلب را ندارید.')
       ).toBeInTheDocument();
     });
 
@@ -346,7 +348,7 @@ describe('BlogEditForm', () => {
     it('surfaces a 403 from delete', async () => {
       getAdminPost.mockResolvedValue(existingPost());
       deletePost.mockRejectedValue(
-        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه حذف این مطلب را ندارید.'),
+        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه حذف این مطلب را ندارید.')
       );
 
       render(<BlogEditForm id="post-1" />);
@@ -381,7 +383,7 @@ describe('BlogEditForm', () => {
       getAdminPost.mockResolvedValue(existingPost());
       deletePost.mockResolvedValue(existingPost({ deletedAt: '2026-03-01T00:00:00.000Z' }));
       restorePost.mockRejectedValue(
-        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه بازگردانی این مطلب را ندارید.'),
+        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه بازگردانی این مطلب را ندارید.')
       );
 
       render(<BlogEditForm id="post-1" />);
@@ -392,7 +394,7 @@ describe('BlogEditForm', () => {
       await userEvent.click(screen.getByRole('button', { name: 'بازگردانی مطلب' }));
 
       expect(
-        await screen.findByText('شما اجازه بازگردانی این مطلب را ندارید.'),
+        await screen.findByText('شما اجازه بازگردانی این مطلب را ندارید.')
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'بازگردانی مطلب' })).toBeInTheDocument();
     });
@@ -406,9 +408,7 @@ describe('BlogEditForm', () => {
       expect(screen.getByRole('button', { name: 'بایگانی' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'انتشار' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'زمان‌بندی انتشار' })).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: 'ارسال برای بازبینی' }),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'ارسال برای باز‌بینی' })).not.toBeInTheDocument();
     });
   });
 });

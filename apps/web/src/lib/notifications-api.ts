@@ -18,6 +18,18 @@ import { coreGet, corePost } from './core-http';
 
 export type NotificationState = 'unread' | 'read';
 
+export interface NotificationQuery {
+  cursor?: string;
+  limit?: number;
+  state?: NotificationState;
+  /** Producer-side module identifier (check-request, leave, announcement, ...). */
+  sourceType?: string;
+  /** Free-text filter over title/body/sourceId. */
+  q?: string;
+  /** Sort direction over createdAt — newest first by default. */
+  order?: 'asc' | 'desc';
+}
+
 /**
  * Exactly the fields the backend projection returns. `userId`/`tenantId` are
  * deliberately absent — they are never sent to the client.
@@ -36,12 +48,26 @@ export interface NotificationItem {
 export interface NotificationListResult {
   items: NotificationItem[];
   hasMore: boolean;
+  /** Present in the current backend contract; optional so older mocks stay valid. */
+  total?: number;
 }
 
-export interface NotificationQuery {
-  cursor?: string;
-  limit?: number;
-  state?: NotificationState;
+/**
+ * Aggregate counters for the KPI strip — computed server-side under the same
+ * ownership predicate as the list itself.
+ */
+export interface NotificationSummary {
+  unread: number;
+  read: number;
+  total: number;
+  /** Unread count grouped by producer `sourceType` (system rows excluded). */
+  bySourceUnread: Record<string, number>;
+  /** Unread rows with no producer source (platform/system events). */
+  systemUnread: number;
+  /** Enabled, undelivered, non-trashed reminders of the caller. */
+  remindersActive: number;
+  nextReminderAt: string | null;
+  latestAt: string | null;
 }
 
 export interface UnreadCountResult {
@@ -69,19 +95,26 @@ export function buildNotificationQuery(query: NotificationQuery): string {
     params.set('limit', String(Math.min(query.limit, NOTIFICATION_MAX_PAGE_SIZE)));
   }
   if (query.state) params.set('state', query.state);
+  if (query.sourceType) params.set('sourceType', query.sourceType);
+  if (query.q) params.set('q', query.q);
+  if (query.order) params.set('order', query.order);
 
   const serialized = params.toString();
   return serialized ? `?${serialized}` : '';
 }
 
 export async function listNotifications(
-  query: NotificationQuery = {},
+  query: NotificationQuery = {}
 ): Promise<NotificationListResult> {
   return coreGet<NotificationListResult>(`/notifications${buildNotificationQuery(query)}`);
 }
 
 export async function getUnreadCount(): Promise<UnreadCountResult> {
   return coreGet<UnreadCountResult>('/notifications/unread-count');
+}
+
+export async function getNotificationSummary(): Promise<NotificationSummary> {
+  return coreGet<NotificationSummary>('/notifications/summary');
 }
 
 export async function markNotificationRead(id: string): Promise<MarkReadResult> {

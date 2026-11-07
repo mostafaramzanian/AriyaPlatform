@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { CheckRequestListView } from '../CheckRequestListView';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { fetchFinancialCheckRequests, type FinancialCheckRequestPage } from '@/lib/financial-api';
+import {
+  fetchFinancialCheckRequests,
+  fetchFinancialCheckRegisterSummary,
+  type FinancialCheckRequestPage,
+} from '@/lib/financial-api';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
   useCorePermissions: jest.fn(),
@@ -18,6 +22,13 @@ jest.mock('@/components/providers/AuthProvider', () => ({
 jest.mock('@/lib/financial-api', () => ({
   ...jest.requireActual('@/lib/financial-api'),
   fetchFinancialCheckRequests: jest.fn(),
+  fetchFinancialCheckRegisterSummary: jest.fn().mockResolvedValue({
+    total: 24,
+    drafts: 5,
+    waitingManager: 7,
+    readyToIssue: 12,
+    readyAmount: '4500000000',
+  }),
 }));
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
@@ -27,7 +38,7 @@ const fetchMock = fetchFinancialCheckRequests as jest.MockedFunction<
 >;
 
 /**
- * Phase F1 — FINANCIAL FOUNDATION: the register (`/admin/financial/check-requests`).
+ * Phase F1 — FINANCIAL FOUNDATION: the register (`/home/financial/check-requests`).
  *
  * WHAT THESE SPECS PIN: the register presents exactly what the route supports (server
  * paging with the server's envelope, the two server-side filters), the permission gate
@@ -96,6 +107,81 @@ beforeEach(() => {
 });
 
 describe('Phase F1 — CheckRequestListView', () => {
+  it('offers editing only for the managing requester while the row is editable', async () => {
+    fetchMock.mockResolvedValue(
+      page([
+        request(),
+        request({ id: 'foreign', requesterUserId: 'another-user' }),
+        request({ id: 'submitted', status: 2 }),
+      ])
+    );
+    render(<CheckRequestListView />);
+    await screen.findByTestId('financial-check-list-table');
+    expect(screen.getAllByRole('link', { name: /^ویرایش / })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: /^ویرایش / })).toHaveAttribute(
+      'href',
+      '/home/financial/check-requests/11111111-1111-4111-8111-111111111111/edit'
+    );
+  });
+
+  it('loads global metrics from their own API, not the current table page', async () => {
+    render(<CheckRequestListView />);
+    await waitFor(() => expect(fetchFinancialCheckRegisterSummary).toHaveBeenCalledTimes(1));
+    await screen.findByText('۲۴');
+    expect(screen.getByText('مجموع مبلغ: ۴٬۵۰۰٬۰۰۰٬۰۰۰ ریال')).toBeInTheDocument();
+  });
+
+  it('applies issue type and page size on the server and resets to page one', async () => {
+    render(<CheckRequestListView />);
+    await screen.findByTestId('financial-check-list-table');
+    await userEvent.click(screen.getByTestId('financial-check-type-filter'));
+    await userEvent.click(await screen.findByTestId('financial-check-type-filter-option-SALARY'));
+    await waitFor(() =>
+      expect(screen.getByTestId('financial-check-type-filter')).toHaveAttribute(
+        'aria-expanded',
+        'false'
+      )
+    );
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ checkIssueType: 'SALARY', page: 1 })
+      )
+    );
+    await userEvent.selectOptions(screen.getByTestId('financial-check-page-size'), '50');
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ checkIssueType: 'SALARY', pageSize: 50, page: 1 })
+      )
+    );
+    await userEvent.click(screen.getByTestId('financial-check-search-clear'));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.at(-1)?.[0]).not.toHaveProperty('checkIssueType')
+    );
+  });
+
+  it('preserves integer money beyond JavaScript number precision', async () => {
+    fetchMock.mockResolvedValue(
+      page([
+        request({
+          allocationSummary: {
+            checkAmount: '999999999999999999',
+            payableTo: 'ذی‌نفع آزمایشی',
+            checkDescription: null,
+          },
+        }),
+      ])
+    );
+    render(<CheckRequestListView />);
+    expect(await screen.findByText('۹۹۹٬۹۹۹٬۹۹۹٬۹۹۹٬۹۹۹٬۹۹۹')).toBeInTheDocument();
+    expect(screen.getByText('ذی‌نفع آزمایشی')).toBeInTheDocument();
+  });
+
+  it('does not request metrics without read permission', async () => {
+    grant(['financial.check.manage']);
+    render(<CheckRequestListView />);
+    expect(await screen.findByText('شما به این بخش دسترسی ندارید.')).toBeInTheDocument();
+    expect(fetchFinancialCheckRegisterSummary).not.toHaveBeenCalled();
+  });
   it('fetches with the page window and renders a row linking to the detail', async () => {
     render(<CheckRequestListView />);
 
@@ -113,7 +199,7 @@ describe('Phase F1 — CheckRequestListView', () => {
     );
     expect(link).toHaveAttribute(
       'href',
-      '/admin/financial/check-requests/11111111-1111-4111-8111-111111111111'
+      '/home/financial/check-requests/11111111-1111-4111-8111-111111111111'
     );
     expect(screen.getByTestId('financial-check-status-0')).toBeInTheDocument();
   });
@@ -160,9 +246,7 @@ describe('Phase F1 — CheckRequestListView', () => {
     await screen.findByTestId('financial-check-list-table');
 
     await userEvent.click(screen.getByTestId('financial-check-status-filter'));
-    await userEvent.click(
-      await screen.findByTestId('financial-check-status-filter-option-2')
-    );
+    await userEvent.click(await screen.findByTestId('financial-check-status-filter-option-2'));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 2, page: 1 }))

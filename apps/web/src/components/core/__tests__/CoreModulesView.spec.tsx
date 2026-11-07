@@ -213,7 +213,7 @@ describe('CoreModulesView — authorization', () => {
     expect(await screen.findByText(/Finance/)).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: 'ثبت ماژول جدید' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /غیرفعال کردن/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /غیر‌فعال کردن/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /صدور کلید جدید/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /آزمایش اتصال/ })).not.toBeInTheDocument();
   });

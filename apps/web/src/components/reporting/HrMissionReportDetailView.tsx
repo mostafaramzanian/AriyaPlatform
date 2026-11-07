@@ -24,7 +24,7 @@ import { HrMissionReportTimeline } from './HrMissionReportTimeline';
 
 /**
  * Phase REPORTING-HR-MISSION-REQUEST: the READ-ONLY detail for ONE register row in
- * the report — `/admin/reporting/hr/mission-requests/[id]`.
+ * the report — `/home/reporting/hr/mission-requests/[id]`.
  *
  * WHAT THIS PAGE IS FOR: understanding and reviewing the record (person identity,
  * classification, mission period with clock times, status, the row's own decision
@@ -125,7 +125,7 @@ export function HrMissionReportDetailView({ rowId }: { rowId: string }) {
   if (isLoading) {
     return (
       <div data-testid="hr-mission-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -147,7 +147,7 @@ export function HrMissionReportDetailView({ rowId }: { rowId: string }) {
     <div data-testid="hr-mission-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/hr/mission-requests"
+          href="/home/reporting/hr/mission-requests"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش درخواست‌های مأموریت

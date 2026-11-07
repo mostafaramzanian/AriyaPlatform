@@ -36,7 +36,7 @@ import { ReportSummaryChart } from './ReportSummaryChart';
 
 /**
  * Phase REPORTING-HR-LEAVE-REQUEST: the sixth Reporting workspace —
- * «گزارش وضعیت درخواست‌های مرخصی» at `/admin/reporting/hr/leave-requests`.
+ * «گزارش وضعیت درخواست‌های مرخصی» at `/home/reporting/hr/leave-requests`.
  *
  * A READ-ONLY surface over the leave register HR owns, in the same vertical
  * order as the five siblings: identity → filters → summary → status chart →
@@ -244,15 +244,15 @@ export function HrLeaveReportView() {
           گزارش وضعیت درخواست‌های مرخصی
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          هر درخواست مرخصی ثبت‌شده، بازه روزهای درخواست‌شده، وضعیت فعلی و گردش تأیید آن —
-          با همان فیلترهای دفتر مرخصی، روی یک پرسش واحد.
+          هر درخواست مرخصی ثبت‌شده، بازه روز‌های درخواست‌شده، وضعیت فعلی و گردش تأیید آن —
+          با همان فیلتر‌های دفتر مرخصی، روی یک پرسش واحد.
         </p>
       </div>
 
       <section
         className="rounded-2xl border border-border bg-card p-4"
         data-testid="hr-leave-report-filters"
-        aria-label="فیلترهای گزارش"
+        aria-label="فیلتر‌های گزارش"
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Select
@@ -298,7 +298,7 @@ export function HrLeaveReportView() {
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            بازه تاریخ، روزهای <strong>درخواست‌شده</strong> را می‌سنجد: هر درخواستی که با این
+            بازه تاریخ، روز‌های <strong>درخواست‌شده</strong> را می‌سنجد: هر درخواستی که با این
             بازه هم‌پوشانی داشته باشد.
           </p>
           {hasFilters && (
@@ -311,7 +311,7 @@ export function HrLeaveReportView() {
               }}
               className="bg-muted text-foreground hover:bg-muted/80"
             >
-              بازنشانی فیلترها
+              باز‌نشانی فیلتر‌ها
             </Button>
           )}
         </div>
@@ -333,7 +333,7 @@ export function HrLeaveReportView() {
         </div>
       ) : isLoading && !data ? (
         <div data-testid="hr-leave-report-loading" aria-busy="true">
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={6} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={6} />
         </div>
       ) : data ? (
         <>
@@ -395,7 +395,7 @@ export function HrLeaveReportView() {
             {data.items.length === 0 ? (
               <ReportingEmptyState
                 testId="hr-leave-report-empty"
-                message="برای این فیلترها درخواست مرخصی‌ای یافت نشد."
+                message="برای این فیلتر‌ها درخواست مرخصی‌ای یافت نشد."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -437,7 +437,7 @@ export function HrLeaveReportView() {
                       >
                         <td className="px-3 py-3">
                           <Link
-                            href={`/admin/reporting/hr/leave-requests/${row.id}`}
+                            href={`/home/reporting/hr/leave-requests/${row.id}`}
                             data-testid={`hr-leave-report-row-link-${row.id}`}
                             className="font-medium text-foreground underline-offset-4 hover:underline"
                           >
@@ -461,7 +461,7 @@ export function HrLeaveReportView() {
                         </td>
                         <td className="hidden px-3 py-3 sm:table-cell">
                           <Link
-                            href={`/admin/reporting/hr/leave-requests/${row.id}`}
+                            href={`/home/reporting/hr/leave-requests/${row.id}`}
                             data-testid={`hr-leave-report-row-details-${row.id}`}
                             className="text-sm text-primary underline-offset-4 hover:underline"
                           >

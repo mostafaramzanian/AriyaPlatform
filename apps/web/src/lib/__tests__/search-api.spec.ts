@@ -84,9 +84,9 @@ describe('search-api — request shape', () => {
   });
 
   it('preserves Persian characters and ZWNJ through encoding', async () => {
-    await globalSearch('نظرسنجی‌ها');
+    await globalSearch('نظر‌سنجی‌ها');
 
-    expect(lastParams().get('q')).toBe('نظرسنجی‌ها');
+    expect(lastParams().get('q')).toBe('نظر‌سنجی‌ها');
   });
 
   it('clamps an oversized limit instead of sending it', async () => {
@@ -275,7 +275,33 @@ describe('search-api — constants and labels', () => {
     // The key is the identifier the server echoes (`commerce.purchase-document`) and the
     // label is UI-0 §33 / UI-5-C's canonical document term — never «سند خرید».
     expect(SEARCH_EXTERNAL_SOURCE_LABELS['commerce.purchase-document']).toBe('سند درخواست خرید');
-    expect(Object.keys(SEARCH_EXTERNAL_SOURCE_LABELS)).toEqual(['commerce.purchase-document']);
+    expect(Object.keys(SEARCH_EXTERNAL_SOURCE_LABELS).sort()).toEqual([
+      'commerce.purchase-document',
+      'correspondence.letter',
+      'hr.attendance-record',
+      'hr.employee-directory',
+      'hr.leave-request',
+      'hr.mission-request',
+    ]);
+    // PHASE HR-SEARCH-1: the second source. HR's leave request is labelled in HR's own surface
+    // vocabulary, and the key is the one `LeaveSearchSourceService` registers — a rename on
+    // either side must fail here rather than silently label HR results «سایر».
+    expect(SEARCH_EXTERNAL_SOURCE_LABELS['hr.leave-request']).toBe('درخواست مرخصی');
+    // PHASE HR-SEARCH-2: the third source, the same rule — the key is the one
+    // `MissionSearchSourceService` registers and the label is the mission workspace's own term.
+    expect(SEARCH_EXTERNAL_SOURCE_LABELS['hr.mission-request']).toBe('درخواست مأموریت');
+    // PHASE HR-SEARCH-3: the fourth source, the same rule — the key is the one
+    // `AttendanceSearchSourceService` registers and the label is the register's own noun for a row.
+    expect(SEARCH_EXTERNAL_SOURCE_LABELS['hr.attendance-record']).toBe('رکورد حضور و غیاب');
+    // PHASE HR-SEARCH-4: the fifth source, the same rule — the key is the one
+    // `EmployeeDirectorySearchSourceService` registers and the label names the directory SURFACE, not a
+    // person, because the result's title already says whose file it is.
+    expect(SEARCH_EXTERNAL_SOURCE_LABELS['hr.employee-directory']).toBe('دایرکتوری کارکنان');
+    // PHASE SEARCH-CORRESPONDENCE-1: the sixth source, the same rule — the key is the one
+    // `LetterSearchSourceService` registers (`CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY`) and the label is
+    // the correspondence module's own plural noun for the row, so a rename on either side fails HERE
+    // rather than silently labelling letters «سایر».
+    expect(SEARCH_EXTERNAL_SOURCE_LABELS['correspondence.letter']).toBe('نامه‌ها');
   });
 
   it('resolves a badge for every result shape: platform, known external, unknown external', () => {

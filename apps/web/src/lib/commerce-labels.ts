@@ -59,9 +59,9 @@ export type CommerceTone = 'ok' | 'muted' | 'danger' | 'info';
 const DOCUMENT_STATUS_LABELS: Record<CommerceDocumentStatus, string> = {
   DRAFT: 'پیش‌نویس',
   SUBMITTED: 'در حال بررسی',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
-  CANCELLED: 'لغوشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
+  CANCELLED: 'لغو‌شده',
   CLOSED: 'بسته‌شده',
 };
 
@@ -90,7 +90,7 @@ export function commerceDocumentKindLabel(kind: string): string {
 
 const LINE_TYPE_LABELS: Record<CommerceLineType, string> = {
   STANDARD: 'استاندارد',
-  NON_STANDARD: 'غیراستاندارد',
+  NON_STANDARD: 'غیر‌استاندارد',
   SERVICE: 'خدمات',
 };
 
@@ -101,8 +101,8 @@ export function commerceLineTypeLabel(lineType: string): string {
 /** The commercial-approval lifecycle, in product language. */
 const APPROVAL_STATUS_LABELS: Record<CommerceApprovalStatus, string> = {
   PENDING: 'در انتظار تصمیم',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
 };
 
 export function commerceApprovalStatusLabel(status: string): string {
@@ -246,9 +246,9 @@ export function commercePaymentStatusTone(status: CommercePaymentStatus | null):
 const PAYMENT_PLAN_STATUS_LABELS: Record<CommercePaymentPlanStatus, string> = {
   DRAFT: 'پیش‌نویس',
   SUBMITTED: 'ارسال‌شده',
-  APPROVED: 'تأییدشده',
+  APPROVED: 'تأیید‌شده',
   SUPERSEDED: 'جایگزین‌شده',
-  CANCELLED: 'لغوشده',
+  CANCELLED: 'لغو‌شده',
 };
 
 export function commercePaymentPlanStatusLabel(status: string): string {
@@ -264,8 +264,8 @@ export function commercePaymentPlanStatusTone(status: string): CommerceTone {
 
 const PAYMENT_INSTALLMENT_STATUS_LABELS: Record<CommercePaymentInstallmentStatus, string> = {
   PENDING: 'در انتظار تأیید',
-  APPROVED: 'تأییدشده',
-  CANCELLED: 'لغوشده',
+  APPROVED: 'تأیید‌شده',
+  CANCELLED: 'لغو‌شده',
 };
 
 export function commercePaymentInstallmentStatusLabel(status: string): string {
@@ -298,10 +298,10 @@ export function commerceReceivingStatusTone(status: string): CommerceTone {
 
 const RETURN_STATE_LABELS: Record<CommerceReturnState, string> = {
   REQUESTED: 'درخواست‌شده',
-  APPROVED: 'تأییدشده',
+  APPROVED: 'تأیید‌شده',
   RECEIVED_BACK: 'کالا برگشت خورد',
-  REFUNDED: 'بازپرداخت‌شده',
-  REJECTED: 'ردشده',
+  REFUNDED: 'باز‌پرداخت‌شده',
+  REJECTED: 'رد‌شده',
 };
 
 export function commerceReturnStateLabel(state: string): string {
@@ -327,8 +327,8 @@ export const COMMERCE_RETURN_CHAIN = ['REQUESTED', 'APPROVED', 'RECEIVED_BACK', 
 // =============================================================================
 
 const ASSIGNMENT_STATE_LABELS: Record<CommerceAssignmentState, string> = {
-  ASSIGNED: 'واگذارشده',
-  UNASSIGNED: 'واگذارنشده',
+  ASSIGNED: 'واگذار‌شده',
+  UNASSIGNED: 'واگذار‌نشده',
 };
 
 export function commerceAssignmentStatusLabel(status: string): string {
@@ -525,13 +525,13 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
     return 'مقدار مرجوعی از مقدار خالص دریافت‌شدهٔ این ردیف بیشتر است. مقادیر دریافت و مرجوعی را بررسی کنید.';
   }
   if (/Only a return in .* may be/i.test(message)) {
-    return 'این مرجوعی در وضعیتی نیست که این اقدام روی آن انجام شود. وضعیت فعلی را بازخوانی کنید.';
+    return 'این مرجوعی در وضعیتی نیست که این اقدام روی آن انجام شود. وضعیت فعلی را باز‌خوانی کنید.';
   }
   if (/line_reference_mismatch|receipt line does not belong/i.test(message)) {
     return 'ردیف مرجوعی با رسید موردنظر هم‌خوانی ندارد.';
   }
   if (/Refund compensation failed/i.test(message)) {
-    return 'بازپرداخت انجام نشد و هیچ تغییری در وضعیت مرجوعی ثبت نشده است. وضعیت را بازخوانی کنید.';
+    return 'باز‌پرداخت انجام نشد و هیچ تغییری در وضعیت مرجوعی ثبت نشده است. وضعیت را باز‌خوانی کنید.';
   }
   if (/already has a compensating row/i.test(message)) {
     return 'این پرداخت پیش‌تر جبران شده و امکان جبران دوباره ندارد.';
@@ -543,10 +543,10 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
     return 'خودِ رویداد جبرانی قابل جبران نیست؛ رویداد اصلی را جبران کنید.';
   }
   if (/is no longer editable|left the editable state/i.test(message)) {
-    return 'این سند دیگر قابل ویرایش نیست و فقط پیش‌نویس‌ها تغییر می‌پذیرند. وضعیت سند را بازخوانی کنید.';
+    return 'این سند دیگر قابل ویرایش نیست و فقط پیش‌نویس‌ها تغییر می‌پذیرند. وضعیت سند را باز‌خوانی کنید.';
   }
   if (/cannot be submitted|already submitted/i.test(message)) {
-    return 'این سند در وضعیتی نیست که قابل ارسال باشد. وضعیت سند را بازخوانی کنید.';
+    return 'این سند در وضعیتی نیست که قابل ارسال باشد. وضعیت سند را باز‌خوانی کنید.';
   }
   if (/can no longer be assigned/i.test(message)) {
     return 'این سند در وضعیتی است که امکان واگذاری ردیف ندارد.';
@@ -555,7 +555,7 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
     return 'این ردیف همین حالا به همین گروه و رابط واگذار شده است.';
   }
   if (/No commercial configuration is published/i.test(message)) {
-    return 'هیچ پیکربندی بازرگانی منتشرشده‌ای وجود ندارد؛ پیش از واگذاری، پیکربندی را منتشر کنید.';
+    return 'هیچ پیکر‌بندی بازرگانی منتشر‌شده‌ای وجود ندارد؛ پیش از واگذاری، پیکر‌بندی را منتشر کنید.';
   }
 
   // Commercial DECISION refusals — needles from `CommercialLifecycleService.decide`.
@@ -563,10 +563,10 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
     return 'فقط تصمیم‌گیرندهٔ تعیین‌شده هنگام فعال‌سازی می‌تواند این تصمیم را ثبت کند.';
   }
   if (/This commercial approval is already/i.test(message)) {
-    return 'این تأیید بازرگانی دیگر در انتظار تصمیم نیست؛ وضعیت آن را بازخوانی کنید.';
+    return 'این تأیید بازرگانی دیگر در انتظار تصمیم نیست؛ وضعیت آن را باز‌خوانی کنید.';
   }
   if (/was decided while this request was being applied/i.test(message)) {
-    return 'همزمان با درخواست شما، تصمیم دیگری روی این مورد ثبت شد؛ وضعیت را بازخوانی کنید.';
+    return 'همزمان با درخواست شما، تصمیم دیگری روی این مورد ثبت شد؛ وضعیت را باز‌خوانی کنید.';
   }
 
   // 1b. CONFIGURATION refusals — needles from `workflow-configuration.service.ts` /
@@ -581,7 +581,7 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
     return 'نسخه‌ای با همین برچسب در این فرآیند وجود دارد؛ برچسب دیگری برگزینید.';
   }
   if (/does not pass the configuration checks/i.test(message)) {
-    return 'نسخه از بررسی‌های پیکربندی عبور نکرد؛ موارد گزارش‌شده را اصلاح کنید.';
+    return 'نسخه از بررسی‌های پیکر‌بندی عبور نکرد؛ موارد گزارش‌شده را اصلاح کنید.';
   }
   if (/already states a step with that key or that ordering/i.test(message)) {
     return 'کلید یا ترتیب این مرحله در نسخه تکراری است؛ مقادیر را اصلاح کنید.';
@@ -590,10 +590,10 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
     return 'این نسخه دیگر پیش‌نویس نیست؛ برای تغییر، نسخهٔ جدید بسازید.';
   }
   if (/changed while this request was being applied/i.test(message)) {
-    return 'هم‌زمان با درخواست شما، این پیکربندی از سوی دیگری تغییر کرد؛ آن را بازخوانی کنید.';
+    return 'هم‌زمان با درخواست شما، این پیکر‌بندی از سوی دیگری تغییر کرد؛ آن را باز‌خوانی کنید.';
   }
   if (/The stated order must name every step/i.test(message)) {
-    return 'ترتیب ارسالی با مراحل این نسخه هم‌خوانی ندارد؛ نسخه را بازخوانی کنید.';
+    return 'ترتیب ارسالی با مراحل این نسخه هم‌خوانی ندارد؛ نسخه را باز‌خوانی کنید.';
   }
   if (/is not a member of this tenant/i.test(message)) {
     return 'کاربر انتخاب‌شده عضو این سازمان نیست.';
@@ -602,22 +602,22 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
     return 'گروهی با همین کد از قبل وجود دارد؛ کد دیگری برگزینید.';
   }
   if (/A commercial configuration in status/i.test(message)) {
-    return 'این پیکربندی در وضعیت کنونی تغییرپذیر نیست؛ نسخهٔ جدید بسازید.';
+    return 'این پیکر‌بندی در وضعیت کنونی تغییرپذیر نیست؛ نسخهٔ جدید بسازید.';
   }
   if (/A published configuration is immutable/i.test(message)) {
-    return 'پیکربندی منتشرشده تغییرپذیر نیست؛ نسخهٔ جدید بسازید.';
+    return 'پیکر‌بندی منتشر‌شده تغییرپذیر نیست؛ نسخهٔ جدید بسازید.';
   }
   if (/An archived configuration cannot be published/i.test(message)) {
-    return 'پیکربندی آرشیوشده قابل انتشار نیست؛ نسخهٔ جدید بسازید.';
+    return 'پیکر‌بندی آرشیو‌شده قابل انتشار نیست؛ نسخهٔ جدید بسازید.';
   }
   if (/Only a DRAFT configuration may be validated|may not be validated|may not be edited/i.test(message)) {
-    return 'فقط پیش‌نویس پیکربندی قابل اعتبارسنجی یا ویرایش است؛ وضعیت آن را بازخوانی کنید.';
+    return 'فقط پیش‌نویس پیکر‌بندی قابل اعتبار‌سنجی یا ویرایش است؛ وضعیت آن را باز‌خوانی کنید.';
   }
   if (/is already archived/i.test(message)) {
-    return 'این پیکربندی پیش‌تر آرشیو شده است.';
+    return 'این پیکر‌بندی پیش‌تر آرشیو شده است.';
   }
   if (/could not be published from its current state|could not be archived from its current state/i.test(message)) {
-    return 'وضعیت این پیکربندی تغییر کرده است؛ آن را بازخوانی کنید.';
+    return 'وضعیت این پیکر‌بندی تغییر کرده است؛ آن را باز‌خوانی کنید.';
   }
   if (/requires an approvalApprover/i.test(message)) {
     return 'برای این زمان فعال‌سازی، تعیین تصمیم‌گیرندهٔ تأیید بازرگانی لازم است.';
@@ -639,11 +639,11 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
   }
 
   // 2. HTTP classes, only when no known refusal matched.
-  if (status === 400) return 'اطلاعات واردشده معتبر نیست؛ فیلدها را بررسی کنید.';
+  if (status === 400) return 'اطلاعات وارد‌شده معتبر نیست؛ فیلد‌ها را بررسی کنید.';
   if (status === 403) return 'شما مجوز انجام این اقدام را ندارید.';
   if (status === 404) return 'مورد درخواستی یافت نشد.';
   if (status === 409) {
-    return 'وضعیت سند از زمان باز شدن این صفحه تغییر کرده است؛ وضعیت را بازخوانی کنید.';
+    return 'وضعیت سند از زمان باز شدن این صفحه تغییر کرده است؛ وضعیت را باز‌خوانی کنید.';
   }
   if (status !== null && status >= 500) return 'خطای سرور؛ چند لحظه دیگر دوباره تلاش کنید.';
 
@@ -663,9 +663,9 @@ export function commerceActionErrorMessage(error: unknown, fallback: string): st
  */
 const WORKFLOW_VERSION_STATUS_LABELS: Record<CommerceWorkflowVersionStatus, string> = {
   DRAFT: 'پیش‌نویس',
-  VALIDATED: 'اعتبارسنجی‌شده',
-  PUBLISHED: 'منتشرشده',
-  ARCHIVED: 'آرشیوشده',
+  VALIDATED: 'اعتبار‌سنجی‌شده',
+  PUBLISHED: 'منتشر‌شده',
+  ARCHIVED: 'آرشیو‌شده',
 };
 
 export function commerceWorkflowVersionStatusLabel(status: string): string {
@@ -684,7 +684,7 @@ export function commerceWorkflowVersionStatusTone(status: string): CommerceTone 
  */
 export function commerceWorkflowVersionStatusHint(status: string): string {
   if (status === 'DRAFT') return 'قابل ویرایش است؛ هنوز منتشر نشده است.';
-  if (status === 'VALIDATED') return 'اعتبارسنجی شده و آمادهٔ انتشار است؛ هنوز در جریان نیست.';
+  if (status === 'VALIDATED') return 'اعتبار‌سنجی شده و آمادهٔ انتشار است؛ هنوز در جریان نیست.';
   if (status === 'PUBLISHED') return 'این نسخه منتشر شده و قابل ویرایش نیست.';
   if (status === 'ARCHIVED') return 'این نسخه آرشیو شده و فقط برای مطالعه باقی می‌ماند.';
   return '';
@@ -788,7 +788,7 @@ export function commerceRuleFactLabel(field: string): string {
 const RULE_ENUM_VALUE_LABELS: Record<string, string> = {
   PURCHASE_REQUEST: 'درخواست خرید',
   STANDARD: 'استاندارد',
-  NON_STANDARD: 'غیراستاندارد',
+  NON_STANDARD: 'غیر‌استاندارد',
   SERVICE: 'خدمات',
 };
 
@@ -845,7 +845,7 @@ const WORKFLOW_REFUSAL_LABELS: Record<string, string> = {
   STEP_THRESHOLDS_NOT_AN_OBJECT: 'ساختار آستانه‌های مرحله معتبر نیست.',
   STEP_LINE_FILTERS_NOT_AN_OBJECT: 'ساختار محدودهٔ ردیف‌های مرحله معتبر نیست.',
   STEP_CONFIGURATION_NOT_AN_OBJECT: 'ساختار تنظیمات تکمیلی مرحله معتبر نیست.',
-  STEP_VISIBLE_FIELDS_INVALID: 'فهرست فیلدهای نمایشی مرحله معتبر نیست.',
+  STEP_VISIBLE_FIELDS_INVALID: 'فهرست فیلد‌های نمایشی مرحله معتبر نیست.',
   STEP_PAYLOAD_UNSAFE: 'یکی از مقادیر این مرحله الگوی ناامن دارد.',
   STEP_KEY_DUPLICATED: 'کلید این مرحله در همین نسخه تکراری است.',
   STEP_ORDERING_DUPLICATED: 'دو مرحله یک ترتیب را اعلام کرده‌اند.',
@@ -861,7 +861,7 @@ const WORKFLOW_REFUSAL_LABELS: Record<string, string> = {
   WORKFLOW_ACTOR_SOURCE_UNSUPPORTED:
     'در نسخهٔ فعلی موتور گردش کار تنها «کاربر مشخص» قابل انتشار است.',
   WORKFLOW_LINE_SCOPE_UNSUPPORTED:
-    'محدودسازی مرحله به ردیف‌های خاص در نسخهٔ فعلی قابل انتشار نیست.',
+    'محدود‌سازی مرحله به ردیف‌های خاص در نسخهٔ فعلی قابل انتشار نیست.',
   WORKFLOW_STEP_COUNT_EXCEEDED: 'تعداد مراحل بیش از حد مجاز موتور گردش کار است.',
   WORKFLOW_SELECTION_RULE_INVALID:
     'شرط انتخاب این نسخه با فهرست واقعیت‌های مجاز همخوان نیست.',
@@ -962,7 +962,7 @@ export function commerceSupplierEntityTypeLabel(entityType: string): string {
 
 const SUPPLIER_STATUS_LABELS: Record<SupplierStatus, string> = {
   ACTIVE: 'فعال',
-  INACTIVE: 'غیرفعال',
+  INACTIVE: 'غیر‌فعال',
 };
 
 export function commerceSupplierStatusLabel(status: string): string {
@@ -990,9 +990,9 @@ const CLOSURE_REFUSAL_LABELS: Record<string, string> = {
   PURCHASE_PAYMENT_INCONSISTENT: 'وضعیت پرداخت سند ناسازگار است و نیازمند بررسی است',
   PURCHASE_COMPLETION_INTEGRATION_UNRESOLVED: 'رسید/ارجاع انبار این سند هنوز در انبار ثبت نشده است',
   PURCHASE_COMPLETION_STATUS_NOT_ALLOWED: 'سیاست تکمیل، بستن سند از وضعیت فعلی را مجاز نمی‌داند',
-  PURCHASE_COMPLETION_POLICY_NOT_CONFIGURED: 'سیاست تکمیل منتشرشده‌ای برای این تنانت تعریف نشده است',
+  PURCHASE_COMPLETION_POLICY_NOT_CONFIGURED: 'سیاست تکمیل منتشر‌شده‌ای برای این تنانت تعریف نشده است',
   PURCHASE_DOCUMENT_ALREADY_COMPLETED: 'این سند قبلاً تکمیل و بسته شده است',
-  PURCHASE_COMPLETION_WRITE_CONFLICT: 'وضعیت سند هم‌زمان تغییر کرد؛ لطفاً بازخوانی کنید',
+  PURCHASE_COMPLETION_WRITE_CONFLICT: 'وضعیت سند هم‌زمان تغییر کرد؛ لطفاً باز‌خوانی کنید',
 };
 
 export function commerceClosureRefusalLabel(code: string): string {

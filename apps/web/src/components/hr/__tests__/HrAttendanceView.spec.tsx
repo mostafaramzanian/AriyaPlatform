@@ -157,7 +157,7 @@ describe('HrAttendanceView', () => {
 
     render(<HrAttendanceView />);
 
-    expect(await screen.findByText('هنوز پانچی ثبت نشده است.')).toBeInTheDocument();
+    expect(await screen.findByText('هنوز رکورد ترددی ثبت نشده است.')).toBeInTheDocument();
     expect(screen.queryByTestId('hr-attendance-table')).not.toBeInTheDocument();
     // No fallback dataset: an empty answer renders NO row, not a placeholder one.
     expect(screen.queryAllByTestId(/^hr-attendance-row-/)).toHaveLength(0);
@@ -171,7 +171,7 @@ describe('HrAttendanceView', () => {
 
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-attendance-source'), 'MANUAL');
 
-    expect(await screen.findByText('پانچی با این فیلترها یافت نشد.')).toBeInTheDocument();
+    expect(await screen.findByText('رکوردی با این فیلتر‌ها یافت نشد.')).toBeInTheDocument();
   });
 
   it('renders the error state with a retry, and still no rows', async () => {
@@ -207,7 +207,9 @@ describe('HrAttendanceView', () => {
 
     expect(await screen.findByTestId('hr-attendance-row-att-9')).toBeInTheDocument();
     expect(screen.getByTestId('hr-attendance-employee-E-9')).toBeInTheDocument();
-    expect(screen.getByTestId('hr-attendance-source-att-9')).toHaveTextContent('پانچ دستگاه');
+    expect(screen.getByTestId('hr-attendance-source-att-9')).toHaveTextContent(
+      'دستگاه حضور و غیاب'
+    );
     expect(screen.getByTestId('hr-attendance-total')).toHaveTextContent('۱');
   });
 
@@ -296,7 +298,7 @@ describe('HrAttendanceView', () => {
     // screen never issues a write, so no punch control may exist even for a manager — the
     // register is evidence, and it is corrected through the API, not by editing it here.
     expect(
-      screen.queryByRole('button', { name: /پانچ|ثبت ورود|ثبت خروج|اصلاح/ })
+      screen.queryByRole('button', { name: /ثبت ورود|ثبت خروج|اصلاح|دستگاه/ })
     ).not.toBeInTheDocument();
   });
 
@@ -320,7 +322,7 @@ describe('HrAttendanceView', () => {
     const { unmount } = render(<HrAttendanceView />);
     const link = await screen.findByTestId('hr-attendance-employee-E-1042');
 
-    expect(link).toHaveAttribute('href', '/admin/hr/employees/emp-1');
+    expect(link).toHaveAttribute('href', '/home/hr/employees/emp-1');
     unmount();
 
     grant([READ]);
@@ -515,7 +517,7 @@ describe('HrAttendanceView production surface', () => {
   /** The route, its screen, and the client contract the screen reads through. */
   const PRODUCTION_FILES = [
     join(__dirname, '..', 'HrAttendanceView.tsx'),
-    join(__dirname, '..', '..', '..', 'app', 'admin', 'hr', 'attendance', 'page.tsx'),
+    join(__dirname, '..', '..', '..', 'app', 'home', 'hr', 'attendance', 'page.tsx'),
     join(__dirname, '..', '..', '..', 'lib', 'hr-api.ts'),
   ];
 

@@ -34,6 +34,8 @@ export interface DirectoryMember {
   extension?: string | null;
   managerId?: string | null;
   manager?: DirectoryManager | null;
+  /** Live socket presence, resolved server-side per row. */
+  online?: boolean;
 }
 
 export interface DirectoryListResult {
@@ -76,6 +78,18 @@ export async function fetchDirectory(query: DirectoryQuery = {}): Promise<Direct
   return coreGet<DirectoryListResult>(`/users/directory${buildDirectoryQuery(query)}`);
 }
 
+/** Tenant-scoped register metrics for the header strip. */
+export interface DirectorySummary {
+  total: number;
+  departments: number;
+  withExtension: number;
+  managers: number;
+}
+
+export function fetchDirectorySummary(): Promise<DirectorySummary> {
+  return coreGet<DirectorySummary>('/users/directory/summary');
+}
+
 export async function fetchDirectoryMember(id: string): Promise<DirectoryMember> {
   return coreGet<DirectoryMember>(`/users/directory/${encodeURIComponent(id)}`);
 }
@@ -110,10 +124,7 @@ export function directoryInitials(member: {
  * selects only ever offer values that actually exist. Deliberately derived from
  * the current page instead of a new aggregation endpoint.
  */
-export function distinctValues(
-  items: DirectoryMember[],
-  key: 'department' | 'jobTitle',
-): string[] {
+export function distinctValues(items: DirectoryMember[], key: 'department' | 'jobTitle'): string[] {
   const seen = new Set<string>();
   for (const item of items) {
     const value = item[key];

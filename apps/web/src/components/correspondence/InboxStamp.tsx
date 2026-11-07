@@ -27,7 +27,7 @@ export function InboxStamp({
 }) {
   const router = useRouter();
   const open = () => {
-    router.push(`/admin/correspondence/${item.letter.id}`);
+    router.push(`/home/correspondence/${item.letter.id}`);
   };
 
   return (

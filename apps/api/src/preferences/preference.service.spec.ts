@@ -70,6 +70,7 @@ describe('PreferenceService', () => {
     navFavorites: [] as string[],
     navRecent: [] as string[],
     dashboardLayout: null as unknown,
+    windowsNotificationBatchSize: 3,
     updatedAt: new Date('2026-09-03T10:00:00.000Z'),
     ...overrides,
   });
@@ -204,43 +205,43 @@ describe('PreferenceService', () => {
      */
     scoped('drops a favourite whose permission the caller no longer holds', async () => {
       prisma.userPreference.findUnique.mockResolvedValue(
-        preferenceRow({ navFavorites: ['/admin', '/admin/directory', '/admin/calendar'] }),
+        preferenceRow({ navFavorites: ['/home', '/home/directory', '/home/calendar'] }),
       );
 
       const result = await service.getMine(owner);
 
-      expect(result.navFavorites).toEqual(['/admin', '/admin/calendar']);
+      expect(result.navFavorites).toEqual(['/home', '/home/calendar']);
     });
 
     scoped('keeps a gated favourite while the permission IS held', async () => {
       permissions.getUserPermissions.mockResolvedValue(['admin.users.read']);
       prisma.userPreference.findUnique.mockResolvedValue(
-        preferenceRow({ navFavorites: ['/admin/directory'] }),
+        preferenceRow({ navFavorites: ['/home/directory'] }),
       );
 
       const result = await service.getMine(owner);
 
-      expect(result.navFavorites).toEqual(['/admin/directory']);
+      expect(result.navFavorites).toEqual(['/home/directory']);
     });
 
     scoped('drops an href that is no longer in the navigation tree', async () => {
       prisma.userPreference.findUnique.mockResolvedValue(
-        preferenceRow({ navFavorites: ['/admin/retired-page', '/admin/messages'] }),
+        preferenceRow({ navFavorites: ['/home/retired-page', '/home/messages'] }),
       );
 
       const result = await service.getMine(owner);
 
-      expect(result.navFavorites).toEqual(['/admin/messages']);
+      expect(result.navFavorites).toEqual(['/home/messages']);
     });
 
     scoped('filters navRecent by the same rules', async () => {
       prisma.userPreference.findUnique.mockResolvedValue(
-        preferenceRow({ navRecent: ['/admin/ai', '/admin/support'] }),
+        preferenceRow({ navRecent: ['/home/ai', '/home/support'] }),
       );
 
       const result = await service.getMine(owner);
 
-      expect(result.navRecent).toEqual(['/admin/support']);
+      expect(result.navRecent).toEqual(['/home/support']);
     });
   });
 
@@ -362,24 +363,60 @@ describe('PreferenceService', () => {
     });
   });
 
+  describe('windowsNotificationBatchSize — the only notification preference', () => {
+    scoped('defaults to 1 for an account that never personalised', async () => {
+      const dto = await service.getMine(owner);
+
+      expect(dto.windowsNotificationBatchSize).toBe(1);
+      expect(dto.customized).toBe(false);
+      expect(prisma.userPreference.upsert).not.toHaveBeenCalled();
+    });
+
+    scoped('returns the stored value on read', async () => {
+      prisma.userPreference.findUnique.mockResolvedValueOnce(
+        preferenceRow({ windowsNotificationBatchSize: 4 }),
+      );
+
+      const dto = await service.getMine(owner);
+
+      expect(dto.windowsNotificationBatchSize).toBe(4);
+    });
+
+    scoped('persists the value in BOTH halves of the upsert', async () => {
+      await service.updateMine(owner, { windowsNotificationBatchSize: 5 });
+
+      const call = prisma.userPreference.upsert.mock.calls[0][0];
+      expect(call.create).toMatchObject({ windowsNotificationBatchSize: 5 });
+      expect(call.update).toEqual({ windowsNotificationBatchSize: 5 });
+    });
+
+    scoped('leaves the stored value untouched when the field is omitted', async () => {
+      await service.updateMine(owner, { theme: 'LIGHT' as UpdatePreferenceDto['theme'] });
+
+      const call = prisma.userPreference.upsert.mock.calls[0][0];
+      expect(call.create).not.toHaveProperty('windowsNotificationBatchSize');
+      expect(call.update).not.toHaveProperty('windowsNotificationBatchSize');
+    });
+  });
+
   describe('updateMine — navFavorites', () => {
     scoped('refuses an href the caller cannot open', async () => {
       await expect(
-        service.updateMine(owner, { navFavorites: ['/admin/directory'] }),
+        service.updateMine(owner, { navFavorites: ['/home/directory'] }),
       ).rejects.toThrow(BadRequestException);
       expect(prisma.userPreference.upsert).not.toHaveBeenCalled();
     });
 
     scoped('refuses an href that is not a navigation target at all', async () => {
       await expect(
-        service.updateMine(owner, { navFavorites: ['/admin/../etc/passwd'] }),
+        service.updateMine(owner, { navFavorites: ['/home/../etc/passwd'] }),
       ).rejects.toThrow(BadRequestException);
     });
 
     /** One message for both cases, so a write cannot probe which pages exist. */
     scoped('does not reveal whether a refused href exists or is forbidden', async () => {
-      const forbidden = service.updateMine(owner, { navFavorites: ['/admin/directory'] });
-      const unknown = service.updateMine(owner, { navFavorites: ['/admin/nope'] });
+      const forbidden = service.updateMine(owner, { navFavorites: ['/home/directory'] });
+      const unknown = service.updateMine(owner, { navFavorites: ['/home/nope'] });
 
       await expect(forbidden).rejects.toThrow('navFavorites contains an unavailable route');
       await expect(unknown).rejects.toThrow('navFavorites contains an unavailable route');
@@ -387,24 +424,24 @@ describe('PreferenceService', () => {
 
     scoped('accepts ungated targets and preserves the submitted order', async () => {
       await service.updateMine(owner, {
-        navFavorites: ['/admin/calendar', '/admin', '/admin/support'],
+        navFavorites: ['/home/calendar', '/home', '/home/support'],
       });
 
       expect(prisma.userPreference.upsert.mock.calls[0][0].update.navFavorites).toEqual([
-        '/admin/calendar',
-        '/admin',
-        '/admin/support',
+        '/home/calendar',
+        '/home',
+        '/home/support',
       ]);
     });
 
     scoped('deduplicates silently, keeping the first position', async () => {
       await service.updateMine(owner, {
-        navFavorites: ['/admin', '/admin/messages', '/admin'],
+        navFavorites: ['/home', '/home/messages', '/home'],
       });
 
       expect(prisma.userPreference.upsert.mock.calls[0][0].update.navFavorites).toEqual([
-        '/admin',
-        '/admin/messages',
+        '/home',
+        '/home/messages',
       ]);
     });
 
@@ -424,32 +461,32 @@ describe('PreferenceService', () => {
      */
     scoped('drops an unavailable href instead of refusing the write', async () => {
       await service.updateMine(owner, {
-        navRecent: ['/admin/directory', '/admin/messages'],
+        navRecent: ['/home/directory', '/home/messages'],
       });
 
       expect(prisma.userPreference.upsert.mock.calls[0][0].update.navRecent).toEqual([
-        '/admin/messages',
+        '/home/messages',
       ]);
     });
 
     scoped('never records an audit surface, whatever the client submits', async () => {
       await service.updateMine(owner, {
-        navRecent: ['/admin/security', '/admin/audit/exports', '/admin'],
+        navRecent: ['/home/security', '/home/audit/exports', '/home'],
       });
 
       expect(prisma.userPreference.upsert.mock.calls[0][0].update.navRecent).toEqual([
-        '/admin',
+        '/home',
       ]);
     });
 
     scoped('deduplicates, keeping the newest position', async () => {
       await service.updateMine(owner, {
-        navRecent: ['/admin', '/admin/calendar', '/admin'],
+        navRecent: ['/home', '/home/calendar', '/home'],
       });
 
       expect(prisma.userPreference.upsert.mock.calls[0][0].update.navRecent).toEqual([
-        '/admin',
-        '/admin/calendar',
+        '/home',
+        '/home/calendar',
       ]);
     });
 
@@ -460,13 +497,13 @@ describe('PreferenceService', () => {
      */
     scoped('hard-trims to ten entries', async () => {
       const seven = [
-        '/admin',
-        '/admin/profile',
-        '/admin/notifications',
-        '/admin/messages',
-        '/admin/calendar',
-        '/admin/support',
-        '/admin/surveys',
+        '/home',
+        '/home/profile',
+        '/home/notifications',
+        '/home/messages',
+        '/home/calendar',
+        '/home/support',
+        '/home/surveys',
       ];
 
       await service.updateMine(owner, { navRecent: [...seven, ...seven] });

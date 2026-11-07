@@ -70,7 +70,7 @@ const EMPLOYEE_DESCRIPTION = 'بازدید فنی از پست فوق توزیع 
 const RECORDED_CORRECTION = 'تاریخ پایان را اصلاح کنید';
 
 /** The approver's OWN note, typed while composing a refusal. */
-const TYPED_REFUSAL = 'روزهای پرکار';
+const TYPED_REFUSAL = 'روز‌های پرکار';
 
 /** A decidable, ACTIVE, single-step flow; each case adjusts what it needs. */
 const flow = (overrides: Partial<HrMissionApprovalInstance> = {}): HrMissionApprovalInstance => ({
@@ -532,7 +532,7 @@ describe('deciding', () => {
     await waitFor(() =>
       expect(
         screen.getByTestId(`hr-mission-approval-step-status-${REQUEST_ID}-1`)
-      ).toHaveTextContent('تأییدشده')
+      ).toHaveTextContent('تأیید‌شده')
     );
     expect(onDecided).toHaveBeenCalledTimes(1);
   });

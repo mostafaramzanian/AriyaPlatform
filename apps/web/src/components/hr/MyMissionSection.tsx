@@ -49,7 +49,7 @@ export function MyMissionSection(props: {
    * carries.
    *
    * `created` exists for ONE reason — the row a submit has just returned must appear in the table
-   * immediately, before the parent's next read of «مأموریتهای من» — and it is a PLACEHOLDER, not a
+   * immediately, before the parent's next read of «مأموریت‌های من» — and it is a PLACEHOLDER, not a
    * second source of truth. Concatenating it with `missionItems` therefore drew a request TWICE the
    * moment the parent re-read that list (which it does on the realtime `request.created` frame and on
    * every manual refresh): once from the echo, once from the server.
@@ -81,7 +81,7 @@ export function MyMissionSection(props: {
       setGroupsLoading(true);
       fetchMissionOptionGroups({ active: true, pageSize: 50 })
         .then((result) => setGroups(result.items.filter((g) => g.required)))
-        .catch(() => setMError('بارگذاری انواع ماموریت با خطا مواجه شد.'))
+        .catch(() => setMError('بار‌گذاری انواع ماموریت با خطا مواجه شد.'))
         .finally(() => setGroupsLoading(false));
     }
   };
@@ -167,7 +167,7 @@ export function MyMissionSection(props: {
           aria-label="ثبت درخواست ماموریت"
         >
           {groupsLoading ? (
-            <CoreLoading label="در حال بارگذاری گزینه‌ها..." />
+            <CoreLoading label="در حال بار‌گذاری گزینه‌ها..." />
           ) : (
             groups.map((group) => (
               <div key={group.id} className="flex flex-col gap-1">

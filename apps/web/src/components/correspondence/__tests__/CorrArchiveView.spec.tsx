@@ -39,7 +39,7 @@ const archiveMock = archiveLetter as jest.MockedFunction<typeof archiveLetter>;
 const unarchiveMock = unarchiveLetter as jest.MockedFunction<typeof unarchiveLetter>;
 
 const FOLDERS: CorrArchiveFolder[] = [
-  { id: 'f-1', name: 'قراردادها و امور حقوقی', parentId: null, entryCount: 22, createdAt: '' },
+  { id: 'f-1', name: 'قرارداد‌ها و امور حقوقی', parentId: null, entryCount: 22, createdAt: '' },
   { id: 'f-2', name: 'مکاتبات هیئت مدیره و محرمانه', parentId: null, entryCount: 8, createdAt: '' },
 ];
 
@@ -65,8 +65,8 @@ function entry(partial: Partial<CorrArchiveEntry> = {}): CorrArchiveEntry {
     letter: {
       id: 'l-1',
       letterNumber: 'AR-1404-09823',
-      subject: 'انعقاد متمم قرارداد شماره ۴۲۲ توسعه زیرساخت و سرورها',
-      category: 'قراردادها',
+      subject: 'انعقاد متمم قرارداد شماره ۴۲۲ توسعه زیرساخت و سرور‌ها',
+      category: 'قرارداد‌ها',
       urgency: 'URGENT',
       classification: 'CONFIDENTIAL',
       status: 'SENT',
@@ -118,7 +118,7 @@ describe('header and KPI strip', () => {
     expect(screen.getByText(/٪۱۲ بیشتر از ماه گذشته/)).toBeInTheDocument();
     expect(screen.getByText('۲')).toBeInTheDocument(); // folderCount
     expect(screen.getByText('۲۴')).toBeInTheDocument(); // last7Days
-    expect(screen.getByText(/۲۴ فقره با امضای دیجیتال/)).toBeInTheDocument();
+    expect(screen.getByText(/۲۴ فقره با امضای ترسیمی/)).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
   });
 });
@@ -127,7 +127,7 @@ describe('folders rail', () => {
   it('renders server folders with real entry counts and the «بدون پوشه» row', async () => {
     render(<CorrArchiveView />);
 
-    expect(await screen.findByText('قراردادها و امور حقوقی')).toBeInTheDocument();
+    expect(await screen.findByText('قرارداد‌ها و امور حقوقی')).toBeInTheDocument();
     expect(screen.getByText('مکاتبات هیئت مدیره و محرمانه')).toBeInTheDocument();
     expect(screen.getByText('۲۲')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /بدون پوشه/ })).toBeInTheDocument();
@@ -136,16 +136,16 @@ describe('folders rail', () => {
   it('switches folder → next list call carries that folderId', async () => {
     const user = userEvent.setup();
     render(<CorrArchiveView />);
-    await screen.findByText('قراردادها و امور حقوقی');
+    await screen.findByText('قرارداد‌ها و امور حقوقی');
 
-    await user.click(screen.getByRole('button', { name: /^قراردادها و امور حقوقی/ }));
+    await user.click(screen.getByRole('button', { name: /^قرارداد‌ها و امور حقوقی/ }));
     await waitFor(() => expect(listMock).toHaveBeenLastCalledWith('f-1', expect.anything()));
   });
 
   it('creates a folder through the real endpoint', async () => {
     const user = userEvent.setup();
     render(<CorrArchiveView />);
-    await screen.findByText('قراردادها و امور حقوقی');
+    await screen.findByText('قرارداد‌ها و امور حقوقی');
 
     await user.type(screen.getByLabelText('پوشه جدید'), 'پروژه‌های IT');
     await user.click(screen.getByRole('button', { name: 'ایجاد پوشه' }));
@@ -157,9 +157,9 @@ describe('folders rail', () => {
   it('deletes a folder only after the inline confirm', async () => {
     const user = userEvent.setup();
     render(<CorrArchiveView />);
-    await screen.findByText('قراردادها و امور حقوقی');
+    await screen.findByText('قرارداد‌ها و امور حقوقی');
 
-    await user.click(screen.getByRole('button', { name: 'حذف پوشه قراردادها و امور حقوقی' }));
+    await user.click(screen.getByRole('button', { name: 'حذف پوشه قرارداد‌ها و امور حقوقی' }));
     expect(deleteMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'مطمئنم' }));
     await waitFor(() => expect(deleteMock).toHaveBeenCalledWith('f-1'));
@@ -190,7 +190,7 @@ describe('server-side toolbar', () => {
   it('maps urgency select, tag chips and sort to real params', async () => {
     const user = userEvent.setup();
     render(<CorrArchiveView />);
-    await screen.findByText('قراردادها و امور حقوقی');
+    await screen.findByText('قرارداد‌ها و امور حقوقی');
 
     await user.selectOptions(screen.getByLabelText('فیلتر فوریت'), 'URGENT');
     await waitFor(() =>

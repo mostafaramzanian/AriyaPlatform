@@ -121,7 +121,7 @@ describe('CommerceSupplierFormView — create', () => {
       nationalCode: '1234567890',
       shebaNumber: 'ir123456789012345678901234',
     });
-    expect(push).toHaveBeenCalledWith(`/admin/commerce/suppliers/${SUPPLIER_ID}`);
+    expect(push).toHaveBeenCalledWith(`/home/commerce/suppliers/${SUPPLIER_ID}`);
   });
 
   it('refuses a LEGAL supplier without a company name before posting', async () => {

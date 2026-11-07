@@ -313,4 +313,3 @@ describe('HrPersonnelTrafficReportView — an attendance frame repaints the grid
     expect(fetchMock.mock.calls.length).toBe(baseline + 1);
   });
 });
-

@@ -11,10 +11,10 @@ import {
   principalRecheckIntervalMs,
 } from './messaging.gateway';
 import { type ConnectionRegistryPort } from './connection-registry';
-import { TokenVerifier } from '../platform/auth/token-verifier';
+import { MESSAGING_SUBPROTOCOL, MESSAGING_TICKET_PROTOCOL_PREFIX } from './socket-ticket.protocol';
+import type { SocketTicketService } from './socket-ticket.service';
 import { type TokenRevocationRegistry } from '../platform/auth/token-revocation';
 import type { PrincipalStatusAuthority } from '../platform/auth/principal-status.contract';
-import { type TrustedTokenClaims } from '../platform/auth/token-contract';
 
 /**
  * Phase 7.24 / B-724-3 (F-724-02): the gateway liveness probe.
@@ -36,6 +36,11 @@ import { type TrustedTokenClaims } from '../platform/auth/token-contract';
 /** A `ws` socket double that answers and records control frames too. */
 class FakeSocket {
   readyState: number;
+  /**
+   * The protocol `ws` negotiated. Set, because a ticket can only arrive in the subprotocol
+   * offer: a socket with no negotiated protocol never presented a credential at all.
+   */
+  protocol = MESSAGING_SUBPROTOCOL;
   readonly frames: string[] = [];
   readonly closes: { code: number; reason: string }[] = [];
   /** Every ping the gateway wrote, so the number of probes is exact. */
@@ -96,13 +101,25 @@ class FakeSocket {
 /** The `ws` socket the gateway is typed against; the double supplies all it uses. */
 const asClient = (socket: FakeSocket) => socket as unknown as WebSocket;
 
-const makeRequest = (url: string | undefined): IncomingMessage =>
-  ({ url, headers: {} }) as IncomingMessage;
+/**
+ * A handshake offer carrying `ticket` in the SUBPROTOCOL list, the way a browser does.
+ * The URL never carries a credential, so it is fixed here.
+ */
+const makeOffer = (ticket: string | null): IncomingMessage =>
+  ({
+    url: '/ws/messaging',
+    headers:
+      ticket === null
+        ? {}
+        : {
+            'sec-websocket-protocol': `${MESSAGING_SUBPROTOCOL}, ${MESSAGING_TICKET_PROTOCOL_PREFIX}${ticket}`,
+          },
+  }) as unknown as IncomingMessage;
 
 describe('MessagingGateway heartbeat (B-724-3 / F-724-02)', () => {
   let gateway: MessagingGateway;
   let messaging: { announcePresence: jest.Mock; recordLastSeen: jest.Mock };
-  let verifier: { verify: jest.Mock };
+  let tickets: { consume: jest.Mock };
   let prisma: { user: { findUnique: jest.Mock } };
   let registry: jest.Mocked<ConnectionRegistryPort>;
   /** Phase 7.24 / B-724-4: the revocation seam the gateway registers itself with at init. */
@@ -115,22 +132,12 @@ describe('MessagingGateway heartbeat (B-724-3 / F-724-02)', () => {
   /** The row prisma returns for a valid, current token. */
   const userRow = { id: userId, tenantId, tokenVersion: 1, status: 'ACTIVE' };
 
-  const verifiedClaims = (): TrustedTokenClaims => {
-    const iat = Math.floor(Date.now() / 1000);
-    return {
-      trust: 'legacy-hmac',
-      sub: userId,
-      tid: null,
-      ver: 1,
-      perm: [],
-      email: null,
-      iat,
-      nbf: iat,
-      exp: iat + 900,
-      ttlSeconds: 900,
-      kid: null,
-    };
-  };
+  /**
+   * A ticket of the exact shape the protocol issues: 43 base64url characters. The heartbeat
+   * never touches the ticket path, so it only has to be well formed for the handshake to
+   * reach the registration the probe is about.
+   */
+  const validTicket = 'a'.repeat(43);
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -141,7 +148,12 @@ describe('MessagingGateway heartbeat (B-724-3 / F-724-02)', () => {
       announcePresence: jest.fn().mockResolvedValue(undefined),
       recordLastSeen: jest.fn().mockResolvedValue(undefined),
     };
-    verifier = { verify: jest.fn().mockResolvedValue(verifiedClaims()) };
+    tickets = {
+      consume: jest.fn().mockResolvedValue({
+        outcome: 'granted',
+        grant: { sub: userId, ver: 1, tid: null },
+      }),
+    };
     prisma = { user: { findUnique: jest.fn().mockResolvedValue(userRow) } };
     registry = {
       register: jest.fn(),
@@ -163,7 +175,7 @@ describe('MessagingGateway heartbeat (B-724-3 / F-724-02)', () => {
 
     gateway = new MessagingGateway(
       messaging as unknown as MessagingService,
-      verifier as unknown as TokenVerifier,
+      tickets as unknown as SocketTicketService,
       prisma as unknown as PrismaService,
       registry as ConnectionRegistryPort,
       revocation as unknown as TokenRevocationRegistry,
@@ -184,7 +196,7 @@ describe('MessagingGateway heartbeat (B-724-3 / F-724-02)', () => {
   /** Opens an authenticated socket the way a real handshake would. */
   const connect = async () => {
     const socket = new FakeSocket();
-    await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=good'));
+    await gateway.handleConnection(asClient(socket), makeOffer(validTicket));
     socket.frames.length = 0;
     return socket;
   };
@@ -339,7 +351,7 @@ describe('MessagingGateway heartbeat (B-724-3 / F-724-02)', () => {
   it('never probes a socket that never authenticated', async () => {
     gateway.onModuleInit();
     const anonymous = new FakeSocket();
-    await gateway.handleConnection(asClient(anonymous), makeRequest('/ws/messaging?token='));
+    await gateway.handleConnection(asClient(anonymous), makeOffer(null));
 
     beat(5);
 

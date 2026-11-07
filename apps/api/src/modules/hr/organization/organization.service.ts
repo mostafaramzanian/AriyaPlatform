@@ -1,8 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { OrganizationRepository } from './organization.repository';
 import { HrActor } from '../hr-actor';
 import { HrAuditGateway } from '../hr-audit.gateway';
 import { HR_AUDIT_ACTION, HR_AUDIT_RESOURCE } from '../hr.constants';
+import { EmployeeDirectorySearchSourceService } from '../employees/employee-directory-search-source.service';
 import {
   CreateOrganizationUnitDto,
   ListUnitsQueryDto,
@@ -46,7 +47,17 @@ export class OrganizationService {
 
   constructor(
     private readonly units: OrganizationRepository,
-    private readonly audit: HrAuditGateway
+    private readonly audit: HrAuditGateway,
+    /**
+     * PHASE HR-SEARCH-4: a unit's NAME is an indexed field of every employee currently assigned to it, so a
+     * rename invalidates all of those documents. `refreshByOrganizationUnit` re-projects exactly those
+     * employees — one bounded query — which is what keeps a stale unit label out of the shared index.
+     *
+     * `@Optional()` because the unit catalogue must be constructible without a search index: this service
+     * is exercised by unit tests that build it directly, and a projection is a rebuildable cache.
+     */
+    @Optional()
+    private readonly directorySearch?: EmployeeDirectorySearchSourceService
   ) {}
 
   /** One page of the tenant's units, ordered `(code, id)` so paging is deterministic. */
@@ -218,6 +229,12 @@ export class OrganizationService {
       oldValue: { name: before.name, parentId: before.parentId },
       newValue: { name: unit.name, parentId: unit.parentId },
     });
+
+    // PHASE HR-SEARCH-4: a RENAMED unit changes the organization-unit field of every directory document
+    // of every employee currently in it. Refreshed AFTER the audit, because the rename has already
+    // committed and the projection is a cache: it re-reads the authoritative rows, so the new label is
+    // what lands in the index.
+    await this.directorySearch?.refreshByOrganizationUnit(actor.tenantId, unit.id);
 
     return unit;
   }

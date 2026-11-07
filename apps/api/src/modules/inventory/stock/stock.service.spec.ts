@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { StockService, DuplicatePostingError, InsufficientStockError } from './stock.service';
 import type { InventoryActor } from '../inventory-actor';
 
@@ -77,13 +77,25 @@ function makeDeps() {
       issues: { total: 0 },
     }),
     appendMovement: jest.fn().mockImplementation((_tx, data) =>
-      Promise.resolve({ id: `mov-${data.kind}`, ...data, postedAt: new Date(), createdAt: new Date() })
+      Promise.resolve({
+        id: `mov-${data.kind}`,
+        ...data,
+        postedAt: new Date(),
+        createdAt: new Date(),
+      })
     ),
     addToBalance: jest.fn().mockResolvedValue({}),
     subtractFromBalance: jest.fn().mockResolvedValue({ count: 1 }),
     subtractBlockedFromBalance: jest.fn(),
     createTransfer: jest.fn().mockImplementation((_t, data) =>
-      Promise.resolve({ id: 'transfer-1', tenantId: 'tenant-1', status: 'DRAFT', ...data, createdAt: new Date(), updatedAt: new Date() })
+      Promise.resolve({
+        id: 'transfer-1',
+        tenantId: 'tenant-1',
+        status: 'DRAFT',
+        ...data,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
     ),
     findTransfer: jest.fn(),
     listTransfers: jest.fn().mockResolvedValue({ items: [], total: 0 }),
@@ -108,9 +120,21 @@ function makeDeps() {
       ledger: { entries: 0, netQuantity: '0' },
     }),
     setTransferStatus: jest.fn().mockResolvedValue({ count: 1 }),
-    createIssue: jest.fn().mockImplementation((_t, data) => Promise.resolve({ id: 'issue-1', ...data, createdAt: new Date() })),
+    softDeleteTransfer: jest.fn().mockResolvedValue({ count: 1 }),
+    restoreTrashedTransfer: jest.fn().mockResolvedValue({ count: 1 }),
+    findTrashedTransfer: jest.fn(),
+    listTrashedTransfers: jest.fn().mockResolvedValue([]),
+    createIssue: jest
+      .fn()
+      .mockImplementation((_t, data) =>
+        Promise.resolve({ id: 'issue-1', ...data, createdAt: new Date() })
+      ),
     listIssues: jest.fn().mockResolvedValue({ items: [], total: 0 }),
-    createAdjustment: jest.fn().mockImplementation((_t, data) => Promise.resolve({ id: 'adj-1', ...data, createdAt: new Date() })),
+    createAdjustment: jest
+      .fn()
+      .mockImplementation((_t, data) =>
+        Promise.resolve({ id: 'adj-1', ...data, createdAt: new Date() })
+      ),
     listAdjustments: jest.fn().mockResolvedValue({ items: [], total: 0 }),
     createCount: jest.fn(),
     findCount: jest.fn(),
@@ -186,7 +210,11 @@ describe('StockService — receipts', () => {
         baseQuantity: '10.0000',
       })
     );
-    expect(stock.addToBalance).toHaveBeenCalledWith(expect.anything(), expect.anything(), '10.0000');
+    expect(stock.addToBalance).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      '10.0000'
+    );
     expect(audit.record).toHaveBeenCalled();
     expect(movement.kind).toBe('RECEIPT');
   });
@@ -448,8 +476,26 @@ describe('StockService — reversals and counts', () => {
       warehouseId: 'wh-1',
       status: 'OPEN',
       lines: [
-        { id: 'l1', itemId: 'item-1', locationId: '', expectedQty: '10', countedQty: '8', variance: '-2.0000', movementId: null, item: ITEM },
-        { id: 'l2', itemId: 'item-2', locationId: '', expectedQty: '5', countedQty: '5', variance: '0', movementId: null, item: ITEM },
+        {
+          id: 'l1',
+          itemId: 'item-1',
+          locationId: '',
+          expectedQty: '10',
+          countedQty: '8',
+          variance: '-2.0000',
+          movementId: null,
+          item: ITEM,
+        },
+        {
+          id: 'l2',
+          itemId: 'item-2',
+          locationId: '',
+          expectedQty: '5',
+          countedQty: '5',
+          variance: '0',
+          movementId: null,
+          item: ITEM,
+        },
       ],
     });
     await service.postCount(actor, 'count-1');
@@ -768,5 +814,54 @@ describe('StockService — the ledger screen’s KPI strip', () => {
       2,
       25
     );
+  });
+});
+
+describe('StockService — StockCount trash (central Trash)', () => {
+  const COUNT = { id: 'cnt-1', tenantId: 'tenant-1', status: 'OPEN', note: 'n' };
+
+  it('soft-deletes an OPEN count, audits and registers the trash card', async () => {
+    const { service, stock, audit } = makeDeps();
+    const trash = { registerDeleted: jest.fn().mockResolvedValue(undefined) };
+    (service as any).trash = trash;
+    stock.findCount = jest.fn().mockResolvedValue({ ...COUNT });
+    (stock as any).softDeleteCount = jest.fn().mockResolvedValue({ count: 1 });
+
+    await service.deleteCount(actor, 'cnt-1');
+
+    expect((stock as any).softDeleteCount).toHaveBeenCalledWith('tenant-1', 'cnt-1', actor.userId);
+    expect(audit.record).toHaveBeenCalledWith(
+      actor,
+      expect.objectContaining({ action: 'inventory.count.trash', resourceId: 'cnt-1' })
+    );
+    expect(trash.registerDeleted).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 'tenant-1' }),
+      expect.objectContaining({ entityType: 'STOCK_COUNT_OPEN', entityId: 'cnt-1' })
+    );
+  });
+
+  it('refuses POSTED and CANCELLED counts — ledger evidence is irreversible', async () => {
+    const { service, stock } = makeDeps();
+    (stock as any).softDeleteCount = jest.fn();
+    for (const status of ['POSTED', 'CANCELLED']) {
+      stock.findCount = jest.fn().mockResolvedValueOnce({ ...COUNT, status });
+      await expect(service.deleteCount(actor, 'c2')).rejects.toBeInstanceOf(ConflictException);
+    }
+    expect((stock as any).softDeleteCount).not.toHaveBeenCalled();
+  });
+
+  it('a count the tenant cannot see is a 404 and never reaches the delete write', async () => {
+    const { service, stock } = makeDeps();
+    stock.findCount = jest.fn().mockResolvedValue(null);
+    (stock as any).softDeleteCount = jest.fn();
+    await expect(service.deleteCount(actor, 'c3')).rejects.toBeInstanceOf(NotFoundException);
+    expect((stock as any).softDeleteCount).not.toHaveBeenCalled();
+  });
+
+  it('a lost post/delete race is a 409 — the guarded update returned count 0', async () => {
+    const { service, stock } = makeDeps();
+    stock.findCount = jest.fn().mockResolvedValue({ ...COUNT });
+    (stock as any).softDeleteCount = jest.fn().mockResolvedValue({ count: 0 });
+    await expect(service.deleteCount(actor, 'cnt-1')).rejects.toBeInstanceOf(ConflictException);
   });
 });

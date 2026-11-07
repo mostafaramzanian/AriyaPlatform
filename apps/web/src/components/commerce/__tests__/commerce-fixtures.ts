@@ -508,7 +508,7 @@ export function workflowStepInstance(
     decision: null,
     decidedAt: null,
     stepKey: 'finance-review',
-    stepName: 'بازبینی مالی',
+    stepName: 'باز‌بینی مالی',
     ordering: 1,
     ...overrides,
   };
@@ -549,7 +549,7 @@ export function pendingWorkflowStepItem(
     purchaseLineId: null,
     workflowInstanceId: 'wf-inst-1',
     stepKey: 'finance-review',
-    stepName: 'بازبینی مالی',
+    stepName: 'باز‌بینی مالی',
     document: null,
     ...overrides,
   };

@@ -49,7 +49,7 @@ jest.mock('../useCorePermissions', () => ({ useCorePermissions: jest.fn() }));
 
 jest.mock('next/navigation', () => ({
   useRouter: jest.fn(() => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() })),
-  usePathname: jest.fn(() => '/admin'),
+  usePathname: jest.fn(() => '/home'),
 }));
 
 jest.mock('@/lib/announcements-api', () => ({

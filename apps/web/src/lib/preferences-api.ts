@@ -58,6 +58,16 @@ export type TextScaleStep = (typeof TEXT_SCALE_STEPS)[number];
 export const MAX_NAV_FAVORITES = 12;
 export const MAX_NAV_RECENT = 10;
 
+/**
+ * THE ONLY notification preference the platform exposes: how many notification
+ * items (1–5) one Windows desktop popup carries. Mirrors
+ * `windowsNotificationBatchSize` in the API DTO and the
+ * `UserPreference_windowsNotificationBatchSize_range` CHECK — the UI must only
+ * ever offer these five.
+ */
+export const WINDOWS_NOTIFICATION_BATCH_STEPS = [1, 2, 3, 4, 5] as const;
+export type WindowsNotificationBatchSize = (typeof WINDOWS_NOTIFICATION_BATCH_STEPS)[number];
+
 export interface PreferenceLayoutEntry {
   id: string;
   visible: boolean;
@@ -84,6 +94,8 @@ export interface UserPreferences {
   navRecent: string[];
   /** Always the full widget registry, ordered; hidden widgets carry `visible: false`. */
   dashboardLayout: PreferenceLayoutEntry[];
+  /** Notification items per Windows popup — 1–5, the only notification preference. */
+  windowsNotificationBatchSize: number;
   /**
    * False when no row exists and every value above is a server-side default. Lets the
    * UI say "using defaults" honestly instead of implying a saved choice.
@@ -114,6 +126,7 @@ export interface PreferencePatch {
   navRecent?: string[];
   dashboardLayout?: PreferenceLayoutEntry[];
   resetDashboardLayout?: boolean;
+  windowsNotificationBatchSize?: WindowsNotificationBatchSize;
 }
 
 /**
@@ -133,6 +146,7 @@ export const PREFERENCE_DEFAULTS: Readonly<
     | 'sidebarCollapsed'
     | 'navFavoritesEnabled'
     | 'navRecentEnabled'
+    | 'windowsNotificationBatchSize'
   >
 > = {
   theme: 'SYSTEM',
@@ -142,6 +156,7 @@ export const PREFERENCE_DEFAULTS: Readonly<
   sidebarCollapsed: false,
   navFavoritesEnabled: false,
   navRecentEnabled: false,
+  windowsNotificationBatchSize: 1,
 };
 
 const THEMES: readonly ThemePreference[] = ['SYSTEM', 'LIGHT', 'DARK'];
@@ -215,6 +230,11 @@ export function normalizePreferences(raw: Partial<UserPreferences> | null): User
     navFavorites: stringList(raw?.navFavorites),
     navRecent: stringList(raw?.navRecent),
     dashboardLayout: layoutList(raw?.dashboardLayout),
+    windowsNotificationBatchSize: (WINDOWS_NOTIFICATION_BATCH_STEPS as readonly number[]).includes(
+      raw?.windowsNotificationBatchSize as number
+    )
+      ? (raw!.windowsNotificationBatchSize as number)
+      : PREFERENCE_DEFAULTS.windowsNotificationBatchSize,
     customized: raw?.customized === true,
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : null,
   };
@@ -232,9 +252,7 @@ export async function fetchPreferences(): Promise<UserPreferences> {
  * this from an explicit user action.
  */
 export async function savePreferences(patch: PreferencePatch): Promise<UserPreferences> {
-  return normalizePreferences(
-    await corePatch<Partial<UserPreferences>>('/me/preferences', patch),
-  );
+  return normalizePreferences(await corePatch<Partial<UserPreferences>>('/me/preferences', patch));
 }
 
 /* -------------------------------------------------------------------------- */

@@ -1153,7 +1153,7 @@ What the page shows, in the order it appears:
 
 1. **A bilingual header** — "پیش‌فاکتور / Pro Forma Invoice" — with the document number
    (`PF-2026-0007`), issue date, validity end, currency, and the status as
-   "صادرشده — نسخه ۱" (issued — version 1). Rendering of §13's block.
+   "صادر‌شده — نسخه ۱" (issued — version 1). Rendering of §13's block.
 2. **The pro forma disclaimer**, in a red-bordered box: this document is NOT an official tax invoice.
 3. **The tax statement**: no amount and no tax figure is recorded on this document, and the tax line in
    the totals reads "تنظیم نشده" (not configured) rather than `0.00`.

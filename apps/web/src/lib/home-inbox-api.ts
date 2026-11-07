@@ -3,8 +3,9 @@ import { coreGet } from './core-http';
 /**
  * The Home operational-inbox client — `GET /home/inbox`, the server-side
  * aggregation of every source-owned read contract (correspondence, messaging,
- * notifications, HR leave/mission approver queues, commerce pending decisions,
- * financial check actions).
+ * surveys, HR leave/mission approver queues, commerce pending decisions,
+ * financial check actions). Personal notifications are deliberately NOT an inbox source:
+ * they belong to the standalone notification center (`/home/notifications`).
  *
  * A source reports its own `state`: `READY` carries `items` and counts, while
  * `FORBIDDEN` / `UNAVAILABLE` / `ERROR` carry none — a failure is never
@@ -14,11 +15,11 @@ import { coreGet } from './core-http';
 export type InboxSourceId =
   | 'CORRESPONDENCE'
   | 'MESSAGE'
-  | 'NOTIFICATION'
   | 'COMMERCE_APPROVAL'
   | 'HR_LEAVE'
   | 'HR_MISSION'
-  | 'FINANCIAL_CHECK';
+  | 'FINANCIAL_CHECK'
+  | 'SURVEY';
 
 export type InboxSourceState = 'READY' | 'FORBIDDEN' | 'UNAVAILABLE' | 'ERROR';
 
@@ -34,7 +35,7 @@ export interface HomeInboxItem {
 export interface HomeInboxSource {
   source: InboxSourceId;
   label: string;
-  category: 'ACTION' | 'COMMUNICATION' | 'NOTIFICATION';
+  category: 'ACTION' | 'COMMUNICATION';
   state: InboxSourceState;
   items?: HomeInboxItem[];
   nextCursor?: string | null;

@@ -17,7 +17,7 @@ import { visibleNavGroups, type CoreNavGroup } from '../core-nav';
  */
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin',
+  usePathname: () => '/home',
 }));
 
 jest.mock('@/lib/calendar-api', () => ({
@@ -41,19 +41,19 @@ const NAV_WITH_CHILDREN: CoreNavGroup[] = [
     label: 'عمومی',
     items: [
       // Leaf: icon + label only.
-      { label: 'خانه', href: '/admin', icon: Home },
+      { label: 'خانه', href: '/home', icon: Home },
       // Parent: two real children.
       {
         label: 'تنظیمات',
-        href: '/admin/settings',
+        href: '/home/settings',
         icon: Settings,
         children: [
-          { label: 'پیکربندی', href: '/admin/settings/general', icon: FileText },
-          { label: 'امنیت', href: '/admin/settings/security', icon: FileText },
+          { label: 'پیکر‌بندی', href: '/home/settings/general', icon: FileText },
+          { label: 'امنیت', href: '/home/settings/security', icon: FileText },
         ],
       },
       // Declares children, but the array is empty — still a leaf.
-      { label: 'وبلاگ', href: '/admin/blog', icon: FileText, children: [] },
+      { label: 'وبلاگ', href: '/home/blog', icon: FileText, children: [] },
     ],
   },
 ];
@@ -65,7 +65,7 @@ function renderSidebar(
   visibleNavGroupsMock.mockReturnValue(groups);
 
   const props: React.ComponentProps<typeof CoreSidebar> = {
-    pathname: '/admin',
+    pathname: '/home',
     permissions: [],
     collapsed: false,
     onToggleCollapsed: jest.fn(),
@@ -126,7 +126,7 @@ describe('CoreSidebar navigation affordances', () => {
     expect(screen.getByTestId('core-nav-toggle')).toHaveAttribute('data-open', 'true');
     expect(screen.getByRole('link', { name: 'امنیت' })).toHaveAttribute(
       'href',
-      '/admin/settings/security',
+      '/home/settings/security',
     );
     // A toggle is not a destination — no navigation is reported for the drawer.
     expect(onNavigate).not.toHaveBeenCalled();
@@ -150,7 +150,7 @@ describe('CoreSidebar navigation affordances', () => {
   });
 
   it('auto-expands the parent that contains the active child route', () => {
-    renderSidebar({ pathname: '/admin/settings/security' });
+    renderSidebar({ pathname: '/home/settings/security' });
 
     expect(screen.getByTestId('core-nav-toggle')).toHaveAttribute('data-open', 'true');
     expect(itemByLabel('امنیت')).toHaveAttribute('data-active', 'true');
@@ -181,14 +181,14 @@ describe('CoreSidebar navigation affordances', () => {
     const settings = itemByLabel('تنظیمات');
     expect(settings).toHaveAttribute('data-expandable', 'false');
     // The collapsed parent degrades to a plain link into its section.
-    expect(within(settings).getByRole('link')).toHaveAttribute('href', '/admin/settings');
+    expect(within(settings).getByRole('link')).toHaveAttribute('href', '/home/settings');
   });
 
   it('renders exactly one active indicator, on the active parent row, hugging the right edge', () => {
-    renderSidebar({ pathname: '/admin/settings' });
+    renderSidebar({ pathname: '/home/settings' });
 
     // The parent is active on its OWN route, so its edge marker renders — and it is
-    // the only one: no other row matches `/admin/settings`.
+    // the only one: no other row matches `/home/settings`.
     const indicators = screen.getAllByTestId('core-nav-active-indicator');
     expect(indicators).toHaveLength(1);
     expect(
@@ -250,8 +250,8 @@ describe('CoreSidebar navigation affordances', () => {
    * would pay for it.
    */
   /*
-   * Phase 51-HR-2: a module row (`/admin/hr`) and one of its own pages
-   * (`/admin/hr/employees`) are BOTH declared rows, and the module href is a prefix of the
+   * Phase 51-HR-2: a module row (`/home/hr`) and one of its own pages
+   * (`/home/hr/employees`) are BOTH declared rows, and the module href is a prefix of the
    * page href. A prefix-only rule would light two rows at once; the rail selects the most
    * specific declared target and nothing else.
    */
@@ -260,14 +260,14 @@ describe('CoreSidebar navigation affordances', () => {
       id: 'hr',
       label: 'منابع انسانی',
       items: [
-        { label: 'منابع انسانی', href: '/admin/hr', icon: Home },
-        { label: 'کارکنان', href: '/admin/hr/employees', icon: FileText },
+        { label: 'منابع انسانی', href: '/home/hr', icon: Home },
+        { label: 'کارکنان', href: '/home/hr/employees', icon: FileText },
       ],
     },
   ];
 
   it('selects only the most specific row when a module row is a prefix of the page row', () => {
-    renderSidebar({ pathname: '/admin/hr/employees' }, NAV_WITH_MODULE_AND_PAGES);
+    renderSidebar({ pathname: '/home/hr/employees' }, NAV_WITH_MODULE_AND_PAGES);
 
     expect(screen.getAllByTestId('core-nav-active-indicator')).toHaveLength(1);
     expect(itemByLabel('کارکنان')).toHaveAttribute('data-active', 'true');
@@ -275,7 +275,7 @@ describe('CoreSidebar navigation affordances', () => {
   });
 
   it('still selects the module row on the module page itself', () => {
-    renderSidebar({ pathname: '/admin/hr' }, NAV_WITH_MODULE_AND_PAGES);
+    renderSidebar({ pathname: '/home/hr' }, NAV_WITH_MODULE_AND_PAGES);
 
     expect(screen.getAllByTestId('core-nav-active-indicator')).toHaveLength(1);
     expect(itemByLabel('منابع انسانی')).toHaveAttribute('data-active', 'true');
@@ -286,7 +286,7 @@ describe('CoreSidebar navigation affordances', () => {
     // The collapsed rail renders no child rows at all, so the parent that stands in for
     // them must keep the highlight — otherwise collapsing the rail would leave a module
     // the user is inside of looking unselected.
-    renderSidebar({ pathname: '/admin/settings/security', collapsed: true });
+    renderSidebar({ pathname: '/home/settings/security', collapsed: true });
 
     expect(screen.getAllByTestId('core-nav-active-indicator')).toHaveLength(1);
     expect(itemByLabel('تنظیمات')).toHaveAttribute('data-active', 'true');
@@ -318,7 +318,42 @@ describe('CoreSidebar navigation affordances', () => {
     // Children are plain links carrying their real hrefs.
     expect(screen.getByRole('link', { name: 'امنیت' })).toHaveAttribute(
       'href',
-      '/admin/settings/security',
+      '/home/settings/security',
     );
+  });
+
+  /*
+   * RESPONSIVE: the DRAWER is bounded by the viewport (`min(86vw, 280px)`) so it
+   * can never exceed the visible width on the narrowest supported phone (320px),
+   * while the RAIL — which only exists at `lg` and above, where the viewport is
+   * never the constraint — keeps its literal 280px and its unchanged desktop
+   * layout. Asserted as classes because jsdom has no layout engine to resolve
+   * `min()`; the live sweep measures the real rectangles.
+   */
+  it('bounds the drawer width by the viewport and keeps the rail fixed', () => {
+    const drawer = renderSidebar({ variant: 'drawer', onClose: jest.fn() });
+    const drawerNav = screen.getByTestId('core-sidebar-drawer');
+    expect(drawerNav).toHaveClass('w-[min(86vw,280px)]');
+    expect(drawerNav).toHaveClass('drawer-safe-y');
+    expect(drawerNav).not.toHaveClass('w-[280px]');
+    drawer.unmount();
+
+    renderSidebar({ variant: 'desktop' });
+    const rail = screen.getByTestId('core-sidebar');
+    expect(rail).toHaveClass('w-[280px]');
+    expect(rail).not.toHaveClass('drawer-safe-y');
+  });
+
+  /*
+   * RESPONSIVE: the drawer's close control is a full 44x44 CSS-pixel target. It
+   * used to be a `p-1.5` box around a 16px icon — 28px in total, which is fine
+   * with a mouse and a miss-hit with a thumb on a phone.
+   */
+  it('gives the drawer close control a full 44px touch target', () => {
+    renderSidebar({ variant: 'drawer', onClose: jest.fn() });
+
+    const close = screen.getByTestId('core-drawer-close');
+    expect(close).toHaveClass('h-11', 'w-11');
+    expect(close).not.toHaveClass('p-1.5');
   });
 });

@@ -36,7 +36,7 @@ const summaryMock = fetchProductionBomChangeSummary as jest.MockedFunction<
 >;
 
 /**
- * PHASE PRODUCTION-BOM-CHANGE: the change-request register (`/admin/production/changes`).
+ * PHASE PRODUCTION-BOM-CHANGE: the change-request register (`/home/production/changes`).
  *
  * WHAT THESE SPECS ARE FOR: the register must present exactly what the route supports —
  * server paging with the server's own envelope, the four server-side filters, a permission
@@ -129,7 +129,7 @@ describe('ProductionBomChangeListView', () => {
     expect((await screen.findAllByText('تغییر اقلام پروژه الف'))[0]).toBeInTheDocument();
     expect(screen.getAllByTestId('production-bom-status-DRAFT').length).toBeGreaterThan(0);
     const link = screen.getByTestId(`production-change-link-${change().id}`);
-    expect(link).toHaveAttribute('href', `/admin/production/changes/${change().id}`);
+    expect(link).toHaveAttribute('href', `/home/production/changes/${change().id}`);
   });
 
   it('shows the create CTA only to a production.bom.manage holder', async () => {
@@ -147,7 +147,7 @@ describe('ProductionBomChangeListView', () => {
 
     expect(screen.getByTestId('production-change-create-cta')).toHaveAttribute(
       'href',
-      '/admin/production/changes/new'
+      '/home/production/changes/new'
     );
   });
 

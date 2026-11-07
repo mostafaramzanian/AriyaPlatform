@@ -718,7 +718,7 @@ describe('PHASE 8.4 commercial documents: the orchestration', () => {
       const request = renderer.render.mock.calls[0][0] as PdfRenderRequest;
       // The allocated number and the ISSUED state are in the page: not a placeholder, not a draft.
       expect(request.html).toContain('CP-2030-0001');
-      expect(request.html).toContain('صادرشده');
+      expect(request.html).toContain('صادر‌شده');
       expect(request.html).toContain('شرکت نمونه');
       expect(request.footerHtml).toContain('CP-2030-0001');
       // And the font is a PATH the implementation inlines, never a URL (the template cannot fetch).

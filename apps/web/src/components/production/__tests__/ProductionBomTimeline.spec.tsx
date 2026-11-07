@@ -176,7 +176,7 @@ describe('ProductionBomTimeline — states', () => {
     const error = await screen.findByTestId('production-bom-timeline-error');
     expect(error).toBeInTheDocument();
     // The typed code's Persian sentence — which says UNAVAILABLE, not «no events».
-    expect(screen.getByText('تاریخچه رویدادها موقتاً در دسترس نیست.')).toBeInTheDocument();
+    expect(screen.getByText('تاریخچه رویداد‌ها موقتاً در دسترس نیست.')).toBeInTheDocument();
     expect(screen.queryByTestId('production-bom-timeline-empty')).not.toBeInTheDocument();
   });
 
@@ -251,7 +251,7 @@ describe('ProductionBomTimeline — order, labels and pagination', () => {
 });
 
 /**
- * The PARENT's half of the permission contract: `/admin/production/[id]` hides the section
+ * The PARENT's half of the permission contract: `/home/production/[id]` hides the section
  * without `production.bom.read`, and — the part that actually matters — issues NO timeline
  * request for a reader who may not have one. A hidden section that still fetched would be
  * a permission gate in the wrong place.

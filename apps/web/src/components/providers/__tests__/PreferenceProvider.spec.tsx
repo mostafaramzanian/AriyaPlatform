@@ -59,8 +59,8 @@ const SERVER: UserPreferences = {
   sidebarCollapsed: true,
   navFavoritesEnabled: true,
   navRecentEnabled: true,
-  navFavorites: ['/admin/blog'],
-  navRecent: ['/admin'],
+  navFavorites: ['/home/blog'],
+  navRecent: ['/home'],
   dashboardLayout: [
     { id: 'action-center', visible: true },
     { id: 'communications-center', visible: false },
@@ -68,6 +68,7 @@ const SERVER: UserPreferences = {
     { id: 'identity', visible: true },
     { id: 'notifications', visible: true },
   ],
+  windowsNotificationBatchSize: 1,
   customized: true,
   updatedAt: '2026-09-03T10:00:00.000Z',
 };
@@ -107,7 +108,7 @@ function Probe() {
       <button type="button" onClick={toggleSidebar}>
         collapse
       </button>
-      <button type="button" onClick={() => toggleFavorite('/admin/blog')}>
+      <button type="button" onClick={() => toggleFavorite('/home/blog')}>
         favorite
       </button>
       <button type="button" onClick={() => moveWidget('communications-center', -1)}>
@@ -126,7 +127,7 @@ function renderProvider() {
       <PreferenceProvider>
         <Probe />
       </PreferenceProvider>
-    </ThemeProvider>,
+    </ThemeProvider>
   );
 }
 
@@ -253,7 +254,7 @@ describe('PreferenceProvider', () => {
 
     function signedInAs(userId: string) {
       useAuthMock.mockReturnValue(
-        authState({ isAuthenticated: true, user: session(userId) as never }),
+        authState({ isAuthenticated: true, user: session(userId) as never })
       );
     }
 
@@ -315,7 +316,7 @@ describe('PreferenceProvider', () => {
           <PreferenceProvider>
             <Probe />
           </PreferenceProvider>
-        </ThemeProvider>,
+        </ThemeProvider>
       );
 
       // Leaving one account's dark/compact/140% on the login screen of a shared machine is
@@ -340,7 +341,6 @@ describe('PreferenceProvider', () => {
       expect(root()).toHaveAttribute('data-density', 'compact');
     });
   });
-
 
   describe('optimistic writes', () => {
     async function ready() {
@@ -447,7 +447,7 @@ describe('PreferenceProvider', () => {
       // inside `communications-center`, so a stored layout naming it is an unknown id like
       // `identity` and `notifications`, dropped by the same rule rather than appended.
       expect(screen.getByTestId('layout')).toHaveTextContent(
-        'action-center:true|communications-center:false',
+        'action-center:true|communications-center:false'
       );
     });
 

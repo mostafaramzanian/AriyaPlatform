@@ -1,5 +1,6 @@
 import {
   Body,
+  Delete,
   Controller,
   Get,
   HttpCode,
@@ -215,6 +216,13 @@ export class BomHeaderController {
    * for one: the requester does not "correct" a BOM by calling this route — they edit it
    * afterwards through `PATCH`, which is why the state this lands on is the editable one.
    */
+  /** CENTRAL-TRASH DELETE — DRAFT BOMs only; routed/approved BOMs are refused. */
+  @Delete(':id')
+  @Roles(Permissions.PRODUCTION_BOM_MANAGE)
+  async deleteBom(@Request() req: ExRequest, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.boms.deleteBom(resolveProductionActor(req), id);
+  }
+
   @Post(':id/request-correction')
   @HttpCode(200)
   @Roles(Permissions.PRODUCTION_BOM_APPROVE)

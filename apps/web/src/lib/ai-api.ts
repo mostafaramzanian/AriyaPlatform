@@ -190,7 +190,7 @@ export function testAIProviderConnection(
 /* ------------------------------------------------------------------------- */
 
 const CAPABILITY_LABELS: Record<AICapability, string> = {
-  EMBEDDING: 'بردارسازی متن (Embedding)',
+  EMBEDDING: 'بردار‌سازی متن (Embedding)',
   TEXT_GENERATION: 'تولید متن',
 };
 

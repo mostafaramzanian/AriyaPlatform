@@ -25,7 +25,7 @@ const summaryMock = fetchCartableSummary as jest.MockedFunction<typeof fetchCart
 const SUMMARY = { inboxTotal: 24, unread: 5, referralsTotal: 7, draftsTotal: 6, sentTotal: 18 };
 
 /**
- * پیشخوان مکاتبات (`/admin/correspondence`) — Stitch(15) redesign.
+ * پیشخوان مکاتبات (`/home/correspondence`) — Stitch(15) redesign.
  *
  * Every KPI number must come from `GET /correspondence/cartable/summary`
  * (actor-scoped server counts), every filter control must reach the server
@@ -46,16 +46,16 @@ describe('workspace header and shortcuts', () => {
     expect(screen.getByRole('heading', { name: 'پیشخوان مکاتبات', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /ایجاد نامه جدید/ })).toHaveAttribute(
       'href',
-      '/admin/correspondence/new',
+      '/home/correspondence/new',
     );
 
     const nav = screen.getByRole('navigation', { name: 'میان‌برهای مکاتبات' });
     const hrefs = Array.from(nav.querySelectorAll('a')).map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual([
-      '/admin/correspondence/drafts',
-      '/admin/correspondence/sent',
-      '/admin/correspondence/search',
-      '/admin/correspondence/archive',
+      '/home/correspondence/drafts',
+      '/home/correspondence/sent',
+      '/home/correspondence/search',
+      '/home/correspondence/archive',
     ]);
   });
 });

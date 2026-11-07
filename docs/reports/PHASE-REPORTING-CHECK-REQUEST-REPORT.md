@@ -178,7 +178,7 @@ repository/service outside its own module).
 | `src/components/reporting/CheckRequestReportDetailView.tsx` | The read-only detail: identity/classification, status+decision, dates, back link; no mutation |
 | `src/components/reporting/CheckRequestReportTimeline.tsx` | The flow section: selected request's audit timeline only, fetched on demand, outage → retry |
 | `src/app/admin/reporting/check-requests/[id]/page.tsx` | The detail route (async params, metadata) |
-| `src/components/reporting/ReportingEmptyState.tsx` | Repurposed: the filter-scoped «برای این فیلترها درخواستی پیدا نشد.» empty state (the old “no reports exist” copy is obsolete) |
+| `src/components/reporting/ReportingEmptyState.tsx` | Repurposed: the filter-scoped «برای این فیلتر‌ها درخواستی پیدا نشد.» empty state (the old “no reports exist” copy is obsolete) |
 | `src/app/admin/reporting/page.tsx` | Comment corrected: the route now hosts a real report |
 | `src/components/reporting/__tests__/*.spec.tsx` | 21 tests: identity, server filters, authorization gate, summary-from-API, row vocabulary, links, empty/error/skeleton states, scope protection; detail: projection render, timeline-on-demand, 404 sentence, no raw actor ids |
 

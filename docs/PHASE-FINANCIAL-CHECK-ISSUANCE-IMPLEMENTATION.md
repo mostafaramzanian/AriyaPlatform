@@ -21,8 +21,8 @@ executive «نیازمند اصلاح» value (state 5 → correction) is **DEFE
 | Allocation V9/V10/V11 sentences | `CHECK_REQUEST_ALLOCATION_PLACE_REQUIRED`, `..._AMOUNT_REQUIRED`, `..._AMOUNT_EXCEEDS_BALANCE` — the source's own words, mapped in the web by code, never by sentence |
 | Review screen words `تایید;اصلاح` (no reject exists) | `DocumentReviewDecision` = APPROVE / CORRECTION — two values, two buttons |
 | Presidency screen `تایید;رد` (+ a third value that CONTRADICTS itself in the scripts) | `ExecutiveDecision` = APPROVE / REJECT; the third value is DEFERRED (§21) |
-| Issue gate: «تصویر چک صادر شده بارگذاری نشده است!» + «گزینه تایید چک صادر شده انتخاب نشده است!» | Section 6 required-for `issue`; typed refusal codes with those exact sentences |
-| Delivery gate: «تصویر رسید تحویل بارگذاری نشده است!» + «گزینه خاتمه صدور چک انتخاب نشده است!» | Section 7 required-for `deliver`; typed refusal codes with those exact sentences |
+| Issue gate: «تصویر چک صادر شده بار‌گذاری نشده است!» + «گزینه تایید چک صادر شده انتخاب نشده است!» | Section 6 required-for `issue`; typed refusal codes with those exact sentences |
+| Delivery gate: «تصویر رسید تحویل بار‌گذاری نشده است!» + «گزینه خاتمه صدور چک انتخاب نشده است!» | Section 7 required-for `deliver`; typed refusal codes with those exact sentences |
 | NO cheque identity anywhere in the sources' forms | No bank / IBAN / cheque number / Sayad / dueDate / deliveredTo column, DTO field, route or control — §22 |
 | Attachments never block the earlier transitions (Preflight §9.3) | Sections carry `requiredForActions` — empty for section 2, `['issue']` for 6, `['deliver']` for 7; the enforcement is data-driven, not special-cased |
 

@@ -180,7 +180,7 @@ describe('PurchaseReportView — «گزارش وضعیت و چرخه عمر در
     render(<PurchaseReportView />);
 
     expect(await screen.findByTestId('purchase-report-status-APPROVED')).toBeInTheDocument();
-    expect(screen.getByTestId('purchase-report-status-APPROVED')).toHaveTextContent('تأییدشده');
+    expect(screen.getByTestId('purchase-report-status-APPROVED')).toHaveTextContent('تأیید‌شده');
     expect(screen.getByText('درخواست خرید')).toBeInTheDocument();
     expect(screen.getByText('PR-1404-000456')).toBeInTheDocument();
   });
@@ -202,7 +202,7 @@ describe('PurchaseReportView — «گزارش وضعیت و چرخه عمر در
     );
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/purchase-requests/11111111-1111-4111-8111-111111111111'
+      '/home/reporting/purchase-requests/11111111-1111-4111-8111-111111111111'
     );
     expect(
       screen.getByTestId('purchase-report-row-details-11111111-1111-4111-8111-111111111111')
@@ -267,7 +267,7 @@ describe('PurchaseReportView — states', () => {
     render(<PurchaseReportView />);
 
     expect(await screen.findByTestId('purchase-report-empty')).toBeInTheDocument();
-    expect(screen.getByText('برای این فیلترها درخواستی پیدا نشد.')).toBeInTheDocument();
+    expect(screen.getByText('برای این فیلتر‌ها درخواستی پیدا نشد.')).toBeInTheDocument();
     expect(screen.queryByTestId('purchase-report-error')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -365,7 +365,7 @@ describe('PurchaseReportView — scope protection (no speculative surface)', () 
     // Commerce's own screens and must not be reachable from here. (`submit`
     // is deliberately NOT a needle: the filter bar's submit button is a form,
     // not a Commerce transition.)
-    for (const needle of ['/admin/commerce/', 'approve', 'reject']) {
+    for (const needle of ['/home/commerce/', 'approve', 'reject']) {
       expect({ needle, present: source.includes(needle) }).toEqual({ needle, present: false });
     }
   });

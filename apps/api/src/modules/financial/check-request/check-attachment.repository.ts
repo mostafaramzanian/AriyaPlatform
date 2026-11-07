@@ -67,7 +67,7 @@ export class CheckAttachmentRepository {
 
   /**
    * How many documents of ONE section this request holds — the count the process
-   * configuration's `requiredForActions` gates ask about («تصویر چک صادر شده بارگذاری
+   * configuration's `requiredForActions` gates ask about («تصویر چک صادر شده بار‌گذاری
    * نشده است!» is `count(section 6) === 0`, exactly as the task script counted the grid).
    */
   async countByRequestSection(

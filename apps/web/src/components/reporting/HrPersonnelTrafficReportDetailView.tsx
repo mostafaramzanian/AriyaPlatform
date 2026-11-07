@@ -23,7 +23,7 @@ import { HrPersonnelTrafficReportTimeline } from './HrPersonnelTrafficReportTime
 
 /**
  * Phase REPORTING-HR-PERSONNEL-TRAFFIC: the READ-ONLY detail for ONE register row in
- * the report — `/admin/reporting/hr/personnel-traffic/[id]`.
+ * the report — `/home/reporting/hr/personnel-traffic/[id]`.
  *
  * WHAT THIS PAGE IS FOR, stated by its own structure: understanding and reviewing the
  * record (person identity, day, window, source, reason). WHAT IT IS NOT: an HR
@@ -126,7 +126,7 @@ export function HrPersonnelTrafficReportDetailView({ rowId }: { rowId: string })
   if (isLoading) {
     return (
       <div data-testid="hr-personnel-traffic-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -146,7 +146,7 @@ export function HrPersonnelTrafficReportDetailView({ rowId }: { rowId: string })
     <div data-testid="hr-personnel-traffic-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/hr/personnel-traffic"
+          href="/home/reporting/hr/personnel-traffic"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش تردد پرسنل

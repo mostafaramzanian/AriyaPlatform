@@ -20,7 +20,7 @@ import {
 
 /**
  * Phase REPORTING-COMMERCE-PAYMENT-HISTORY: the READ-ONLY detail for ONE payment row —
- * `/admin/reporting/commerce/payment-history/[id]`. Understanding and reviewing the
+ * `/home/reporting/commerce/payment-history/[id]`. Understanding and reviewing the
  * recorded event only: no append, no compensate, no mutation, and no link into a
  * Commerce wizard. Raw `recordedByUserId` is never rendered (the contract withholds
  * it); request-local ids render as-is, like the purchase detail's opaque `supplierId`.
@@ -94,7 +94,7 @@ export function PaymentHistoryReportDetailView({ paymentId }: { paymentId: strin
   if (isLoading) {
     return (
       <div data-testid="payment-history-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -114,7 +114,7 @@ export function PaymentHistoryReportDetailView({ paymentId }: { paymentId: strin
     <div data-testid="payment-history-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/commerce/payment-history"
+          href="/home/reporting/commerce/payment-history"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش تاریخچه پرداخت‌ها

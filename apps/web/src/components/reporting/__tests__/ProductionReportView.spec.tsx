@@ -198,7 +198,7 @@ describe('ProductionReportView — «گزارش خلاصه و وضعیت عمل�
     );
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/production/11111111-1111-4111-8111-111111111111'
+      '/home/reporting/production/11111111-1111-4111-8111-111111111111'
     );
     expect(
       screen.getByTestId('production-report-row-details-11111111-1111-4111-8111-111111111111')
@@ -268,7 +268,7 @@ describe('ProductionReportView — states', () => {
     render(<ProductionReportView />);
 
     expect(await screen.findByTestId('production-report-empty')).toBeInTheDocument();
-    expect(screen.getByText('برای این فیلترها فهرستی پیدا نشد.')).toBeInTheDocument();
+    expect(screen.getByText('برای این فیلتر‌ها فهرستی پیدا نشد.')).toBeInTheDocument();
     expect(screen.queryByTestId('production-report-error')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -365,7 +365,7 @@ describe('ProductionReportView — scope protection (no speculative surface)', (
     // Production's own screens and must not be reachable from here. (`submit`
     // is deliberately NOT a needle: the filter bar's submit button is a form,
     // not a Production transition.)
-    for (const needle of ['/admin/production/', 'approve', 'reject']) {
+    for (const needle of ['/home/production/', 'approve', 'reject']) {
       expect({ needle, present: source.includes(needle) }).toEqual({ needle, present: false });
     }
   });

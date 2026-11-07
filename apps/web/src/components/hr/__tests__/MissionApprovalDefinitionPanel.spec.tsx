@@ -444,7 +444,7 @@ describe('approver resolution', () => {
     );
     // The role is DISPLAYED because the response carries it, and labelled non-executable.
     expect(screen.getByTestId(`hr-mission-definition-step-role-${STEP_ID}`)).toHaveTextContent(
-      /غیراجرایی/
+      /غیر‌اجرایی/
     );
     expect(screen.getByTestId(`hr-mission-definition-step-role-${STEP_ID}`)).toHaveTextContent(
       'HR_MANAGER'

@@ -31,7 +31,7 @@ const UNLISTED_BY_DESIGN: readonly string[] = [];
 
 /** Surfaces a crawler must never be told about. */
 const PRIVATE_PREFIXES = [
-  '/admin',
+  '/home',
   '/api',
   '/login',
   '/register',

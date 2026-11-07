@@ -27,6 +27,73 @@ import type { HrAttendanceSource } from '../dto/hr-query.dto';
  * NO `findUnique` (it cannot carry a tenant predicate), no audit write (§49 — the
  * service audits), no translated exception (the service owns the domain meaning).
  */
+
+/**
+ * Phase HR-SEARCH-3: the row the SEARCH read returns — declared STRUCTURALLY, like the register
+ * filters above, because this file imports nothing from the generated client.
+ *
+ * WHAT IT CAN CARRY, AND WHAT IT CANNOT. It holds exactly what the attendance search source needs to
+ * build a PROJECTION at write time and a TITLE and SNIPPET at authorization time: the row's identity,
+ * its tenant and employee, the day in BOTH spellings the product uses (`dateKey` is the Jalali
+ * `YYYY/MM/DD` the register renders, `workDate` the Gregorian `@db.Date` the register filters by), the
+ * source (`DEVICE` | `MANUAL`), the day's STATE as a BOOLEAN, and the employee's code.
+ *
+ * FOUR THINGS ARE ABSENT ON PURPOSE, AND THE ABSENCE IS A TYPE:
+ *   * `reason` — the operator's sanitized statement on a `MANUAL` correction («دلیل اصلاح» on the
+ *     person's own page). It is the only free text an attendance row has, and it is PRIVATE;
+ *   * `clockIn`, `clockOut` — the exact instants. Attendance records are moments of a person's day,
+ *     and a shared index is the wrong place to hold them. The projection keeps the STATE they imply
+ *     (`hasClockOut`), never the times;
+ *   * `employeeId`'s name or any Core identity — this layer never learns about identity.
+ * A type that cannot carry them is one more place the privacy decision holds rather than being
+ * remembered.
+ */
+export interface AttendanceSearchRow {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly employeeId: string;
+  readonly dateKey: string;
+  readonly workDate: Date;
+  readonly source: string;
+  /** TRUE when the day has a closing punch. Derived from `clockOut`; the instant itself is dropped. */
+  readonly hasClockOut: boolean;
+  readonly updatedAt: Date;
+  readonly employee: { readonly employeeCode: string };
+}
+
+/**
+ * The ONE reduction from a selected database row to the search row — an EXPLICIT mapper, never a
+ * spread.
+ *
+ * A spread would be the defect this function exists to prevent: `{ ...row }` on a Prisma result copies
+ * whatever the `select` happens to include TODAY, so a later edit that adds `reason` or `clockOut` to
+ * the allowlist would silently start projecting it. Here every field is named, and `clockOut` is
+ * consumed in place (`!== null`) so the instant cannot travel past this line.
+ */
+function toSearchRow(row: {
+  id: string;
+  tenantId: string;
+  employeeId: string;
+  dateKey: string;
+  workDate: Date;
+  source: string;
+  clockOut: Date | null;
+  updatedAt: Date;
+  employee: { employeeCode: string };
+}): AttendanceSearchRow {
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    employeeId: row.employeeId,
+    dateKey: row.dateKey,
+    workDate: row.workDate,
+    source: row.source,
+    hasClockOut: row.clockOut !== null,
+    updatedAt: row.updatedAt,
+    employee: { employeeCode: row.employee.employeeCode },
+  };
+}
+
 @Injectable()
 export class AttendanceRepository {
   constructor(private readonly prisma: HrPrismaService) {}
@@ -210,6 +277,59 @@ export class AttendanceRepository {
       where: { id, tenantId },
       include: AttendanceRepository.EMPLOYEE_LABEL,
     });
+  }
+
+  /**
+   * Phase HR-SEARCH-3: the column allowlist the SEARCH read selects.
+   *
+   * WHY `select` AND NOT THE REGISTER'S `include`: the excluded columns (`reason`, `clockIn`) are then
+   * not merely unused — they are never FETCHED, so no later edit can widen the projection by reading a
+   * field that was already in memory.
+   *
+   * `clockOut` IS selected, and it is the one deliberate exception: the projection carries the day's
+   * STATE (open until somebody clocks out), and the ONLY way to derive it from `hr_db` is to look at
+   * that column. `toSearchRow` reduces it to a boolean in the same function, so the instant does not
+   * survive the read. `clockIn` is not selected at all — nothing needs it.
+   */
+  private static readonly SEARCH_SELECT = {
+    id: true,
+    tenantId: true,
+    employeeId: true,
+    dateKey: true,
+    workDate: true,
+    source: true,
+    clockOut: true,
+    updatedAt: true,
+    employee: { select: { employeeCode: true } },
+  } as const;
+
+  /**
+   * ONE tenant-scoped batch read answers the platform's authorization question about a BOUNDED set of
+   * candidate ids — never a query per candidate.
+   *
+   * KEYED BY ID so the caller can re-order, drop absent ids and dedupe without a second read. THE
+   * TENANT IS A PARAMETER AND IS IN THE `where`, so a candidate id belonging to another tenant is
+   * simply ABSENT from the answer, and the authorization result then omits it — the fail-closed
+   * direction the platform expects.
+   *
+   * IT SELECTS THE ALLOWLIST, NOT THE ROW: see `SEARCH_SELECT`. `reason` never leaves `hr_db` on this
+   * path, and the instants leave only as the `hasClockOut` boolean.
+   */
+  async findSearchRows(
+    tenantId: string,
+    ids: readonly string[]
+  ): Promise<Map<string, AttendanceSearchRow>> {
+    const found = new Map<string, AttendanceSearchRow>();
+    if (ids.length === 0) return found;
+
+    const rows = await this.prisma.attendance.findMany({
+      where: { tenantId, id: { in: [...ids] } },
+      select: AttendanceRepository.SEARCH_SELECT,
+    });
+
+    for (const row of rows) found.set(row.id, toSearchRow(row));
+
+    return found;
   }
 
   /**

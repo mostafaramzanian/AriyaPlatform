@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Phone, Search } from 'lucide-react';
+import { Building2, Contact, Network, Phone, PhoneCall, Search, Users } from 'lucide-react';
 
 import { CoreApiError } from '@/lib/core-http';
 import { useReloadToken } from '@/hooks/use-reload-token';
@@ -11,10 +11,29 @@ import {
   directoryFullName,
   distinctValues,
   fetchDirectory,
+  fetchDirectorySummary,
   type DirectoryMember,
+  type DirectorySummary,
 } from '@/lib/directory-api';
 import { CoreEmpty, CoreError, CoreForbidden, CoreLoading } from './CoreStates';
 import { DirectoryAvatar } from './DirectoryAvatar';
+
+/** Live presence dot — green online, muted offline; driven by the row's `online` flag. */
+function PresenceDot({ online }: { online?: boolean }) {
+  return (
+    <span
+      data-testid="directory-presence"
+      data-state={online ? 'online' : 'offline'}
+      title={online ? 'آنلاین' : 'آفلاین'}
+      className={`absolute -bottom-0.5 -end-0.5 block h-3 w-3 rounded-full ring-2 ring-card ${
+        online ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+      }`}
+      aria-label={online ? 'آنلاین' : 'آفلاین'}
+    />
+  );
+}
+import styles from '../financial/CheckRequestListView.module.css';
+import dirStyles from './CoreDirectoryView.module.css';
 
 /**
  * Phase 49D-1: Organization Directory list.
@@ -45,7 +64,7 @@ const EMPTY_FILTERS: Filters = { q: '', department: '', jobTitle: '' };
 function DirectorySkeleton() {
   return (
     <div className="core-card p-4 sm:p-core-card" data-testid="directory-skeleton">
-      <CoreLoading label="در حال بارگذاری فهرست همکاران..." lines={6} />
+      <CoreLoading label="در حال بار‌گذاری فهرست همکاران..." lines={6} />
     </div>
   );
 }
@@ -68,7 +87,7 @@ function MemberFields({ member }: { member: DirectoryMember }) {
       <div className="flex gap-1.5">
         <dt className="text-muted-foreground">مدیر:</dt>
         <dd className="text-foreground">
-          {member.manager ? directoryFullName(member.manager) ?? '—' : '—'}
+          {member.manager ? (directoryFullName(member.manager) ?? '—') : '—'}
         </dd>
       </div>
     </dl>
@@ -89,6 +108,21 @@ export function CoreDirectoryView() {
   // bump), so the fetch effect needs no in-effect setter resets. First mount
   // is covered by the initial `isLoading: true`.
   const { token: reloadToken, reload } = useReloadToken(setIsLoading, setError);
+  const [summary, setSummary] = React.useState<DirectorySummary | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    fetchDirectorySummary()
+      .then((data) => {
+        if (!cancelled) setSummary(data);
+      })
+      .catch(() => {
+        // Metrics enhance the register; the list itself is never blocked by them.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadToken]);
 
   const currentCursor = cursors[cursors.length - 1];
 
@@ -178,9 +212,18 @@ export function CoreDirectoryView() {
     return <CoreForbidden message="شما به دفترچه سازمانی دسترسی ندارید." />;
   }
 
+  const fa = (value: number) => value.toLocaleString('fa-IR');
+
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+    <div className={`space-y-6 ${styles.register}`} dir="rtl" data-testid="directory-register">
+      <span className={styles.eyebrow}>
+        <Contact size={14} aria-hidden="true" />
+        دفترچهٔ سازمانی
+      </span>
+      <header
+        className="flex flex-wrap items-end justify-between gap-4"
+        data-testid="financial-check-list-heading"
+      >
         <div>
           <h1 className="text-2xl font-semibold text-foreground">دفترچه سازمانی</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -189,9 +232,72 @@ export function CoreDirectoryView() {
         </div>
       </header>
 
-      <section className="core-card p-4 sm:p-core-card" aria-labelledby="directory-filters-heading">
+      <section
+        aria-label="آمار دفترچه"
+        className={styles.metrics}
+        data-testid="directory-summary"
+        aria-busy={!summary}
+      >
+        <section className={styles.metric}>
+          <div className={styles.metricTop}>
+            <span>کل همکاران فعال</span>
+            <span className={styles.metricIcon}>
+              <Users size={20} aria-hidden="true" />
+            </span>
+          </div>
+          <div className={styles.metricValue}>
+            {summary ? fa(summary.total) : '—'}
+            <span>نفر</span>
+          </div>
+          <p>همهٔ همکاران همین سازمان</p>
+        </section>
+        <section className={styles.metric}>
+          <div className={styles.metricTop}>
+            <span>دارای شمارهٔ داخلی</span>
+            <span className={styles.metricIcon} data-tone="success">
+              <PhoneCall size={20} aria-hidden="true" />
+            </span>
+          </div>
+          <div className={styles.metricValue} data-tone="success">
+            {summary ? fa(summary.withExtension) : '—'}
+            <span>نفر</span>
+          </div>
+          <p>قابل تماس از طریق داخلی</p>
+        </section>
+        <section className={styles.metric}>
+          <div className={styles.metricTop}>
+            <span>واحدهای سازمانی</span>
+            <span className={styles.metricIcon}>
+              <Network size={20} aria-hidden="true" />
+            </span>
+          </div>
+          <div className={styles.metricValue}>
+            {summary ? fa(summary.departments) : '—'}
+            <span>واحد</span>
+          </div>
+          <p>واحدهای دارای عضو در دفترچه</p>
+        </section>
+        <section className={styles.metric}>
+          <div className={styles.metricTop}>
+            <span>دارای مدیر مشخص</span>
+            <span className={styles.metricIcon} data-tone="muted">
+              <Building2 size={20} aria-hidden="true" />
+            </span>
+          </div>
+          <div className={styles.metricValue}>
+            {summary ? fa(summary.managers) : '—'}
+            <span>نفر</span>
+          </div>
+          <p>همکاران با مدیر گزارش‌دهندهٔ ثبت‌شده</p>
+        </section>
+      </section>
+
+      <section
+        className={`core-card p-4 sm:p-core-card ${styles.filters}`}
+        aria-labelledby="directory-filters-heading"
+      >
         <h2 id="directory-filters-heading" className="sr-only">
-          جست‌وجو و فیلترها
+          جست‌وجو و فیلتر‌ها
         </h2>
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
@@ -228,10 +334,12 @@ export function CoreDirectoryView() {
             <select
               id="directory-department"
               value={filters.department}
-              onChange={(event) => setFilters((prev) => ({ ...prev, department: event.target.value }))}
+              onChange={(event) =>
+                setFilters((prev) => ({ ...prev, department: event.target.value }))
+              }
               className="w-full rounded-xl border border-input bg-surface px-4 py-2 text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
             >
-              <option value="">همه واحدها</option>
+              <option value="">همه واحد‌ها</option>
               {departments.map((value) => (
                 <option key={value} value={value}>
                   {value}
@@ -250,7 +358,9 @@ export function CoreDirectoryView() {
             <select
               id="directory-job-title"
               value={filters.jobTitle}
-              onChange={(event) => setFilters((prev) => ({ ...prev, jobTitle: event.target.value }))}
+              onChange={(event) =>
+                setFilters((prev) => ({ ...prev, jobTitle: event.target.value }))
+              }
               className="w-full rounded-xl border border-input bg-surface px-4 py-2 text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
             >
               <option value="">همه سمت‌ها</option>
@@ -270,7 +380,7 @@ export function CoreDirectoryView() {
               onClick={resetFilters}
               className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              حذف فیلترها
+              حذف فیلتر‌ها
             </button>
           </div>
         )}
@@ -289,17 +399,14 @@ export function CoreDirectoryView() {
       {isLoading && <DirectorySkeleton />}
 
       {!isLoading && error && (
-        <CoreError
-          message={error.message}
-          onRetry={error.status === 401 ? undefined : reload}
-        />
+        <CoreError message={error.message} onRetry={error.status === 401 ? undefined : reload} />
       )}
 
       {!isLoading && !error && items.length === 0 && (
         <CoreEmpty
           message={
             hasActiveFilters
-              ? 'همکاری با این جست‌وجو یا فیلترها یافت نشد.'
+              ? 'همکاری با این جست‌وجو یا فیلتر‌ها یافت نشد.'
               : 'هنوز همکاری در دفترچه سازمانی ثبت نشده است.'
           }
         />
@@ -311,12 +418,15 @@ export function CoreDirectoryView() {
               horizontally, so it is not rendered at all rather than scrolled. */}
           <ul className="grid gap-4 sm:grid-cols-2 lg:hidden" data-testid="directory-cards">
             {items.map((member) => (
-              <li key={member.id} className="core-card p-4">
+              <li key={member.id} className="core-card p-4 transition hover:border-primary/40">
                 <Link
-                  href={`/admin/directory/${member.id}`}
+                  href={`/home/directory/${member.id}`}
                   className="flex items-start gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <DirectoryAvatar member={member} />
+                  <span className="relative shrink-0">
+                    <DirectoryAvatar member={member} />
+                    <PresenceDot online={member.online} />
+                  </span>
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold text-foreground">
                       {directoryFullName(member) ?? member.email}
@@ -333,62 +443,96 @@ export function CoreDirectoryView() {
             ))}
           </ul>
 
-          <div className="core-card hidden p-0 lg:block" data-testid="directory-table">
-            <table className="w-full text-right text-sm">
-              <caption className="sr-only">فهرست همکاران سازمان</caption>
-              <thead className="border-b border-border text-xs text-muted-foreground">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">همکار</th>
-                  <th scope="col" className="px-4 py-3 font-medium">واحد</th>
-                  <th scope="col" className="px-4 py-3 font-medium">سمت</th>
-                  <th scope="col" className="px-4 py-3 font-medium">داخلی</th>
-                  <th scope="col" className="px-4 py-3 font-medium">مدیر</th>
-                  <th scope="col" className="px-4 py-3 font-medium">عملیات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((member) => (
-                  <tr key={member.id} className="border-b border-border/60 last:border-0">
-                    <th scope="row" className="px-4 py-3 text-right font-normal">
-                      <span className="flex items-center gap-3">
-                        <DirectoryAvatar member={member} size="sm" />
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium text-foreground">
-                            {directoryFullName(member) ?? member.email}
-                          </span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {member.email}
-                          </span>
-                        </span>
-                      </span>
+          <div
+            className={`core-card hidden p-0 lg:block ${styles.tablePanel}`}
+            data-testid="directory-table"
+          >
+            <div className={styles.tableHeading}>
+              <h2>
+                فهرست همکاران
+                <span>{fa(items.length)} نفر در این صفحه</span>
+              </h2>
+              <p>
+                مرتب‌سازی بر اساس: <strong>نام</strong>
+              </p>
+            </div>
+            <div className={styles.tableScroll}>
+              <table className={`w-full text-right text-sm ${styles.table}`}>
+                <caption className="sr-only">فهرست همکاران سازمان</caption>
+                <thead className="border-b border-border text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      همکار
                     </th>
-                    <td className="px-4 py-3 text-muted-foreground">{member.department || '—'}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{member.jobTitle || '—'}</td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {member.extension ? (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Phone aria-hidden="true" className="h-3.5 w-3.5" />
-                          {member.extension}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {member.manager ? directoryFullName(member.manager) ?? '—' : '—'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/admin/directory/${member.id}`}
-                        className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        مشاهده پروفایل
-                      </Link>
-                    </td>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      واحد
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      سمت
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      داخلی
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      مدیر
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      عملیات
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {items.map((member) => (
+                    <tr
+                      key={member.id}
+                      className={`border-b border-border/60 last:border-0 ${dirStyles.memberRow}`}
+                    >
+                      <th scope="row" className="px-4 py-3 text-right font-normal">
+                        <span className="flex items-center gap-3">
+                          <span className="relative shrink-0">
+                            <DirectoryAvatar member={member} size="sm" />
+                            <PresenceDot online={member.online} />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium text-foreground">
+                              {directoryFullName(member) ?? member.email}
+                            </span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {member.email}
+                            </span>
+                          </span>
+                        </span>
+                      </th>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {member.department || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{member.jobTitle || '—'}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {member.extension ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Phone aria-hidden="true" className="h-3.5 w-3.5" />
+                            {member.extension}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {member.manager ? (directoryFullName(member.manager) ?? '—') : '—'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/home/directory/${member.id}`}
+                          className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          مشاهده پروفایل
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}

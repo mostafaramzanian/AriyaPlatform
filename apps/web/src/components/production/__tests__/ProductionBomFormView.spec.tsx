@@ -233,7 +233,7 @@ describe('ProductionBomFormView — submit', () => {
       requesterUserId: 'u-requester',
       approverUserId: 'u-approver',
     });
-    expect(pushMock).toHaveBeenCalledWith('/admin/production/bom-9');
+    expect(pushMock).toHaveBeenCalledWith('/home/production/bom-9');
   });
 
   it('shows the self-approval hint and refuses to arm a submit the server would reject', async () => {
@@ -290,7 +290,7 @@ describe('ProductionBomFormView — edit mode', () => {
     await waitFor(() => expect(updateMock).toHaveBeenCalled());
     expect(updateMock.mock.calls[0][0]).toBe('bom-1');
     expect(updateMock.mock.calls[0][1].title).toBe('عنوان جدید');
-    expect(pushMock).toHaveBeenCalledWith('/admin/production/bom-1');
+    expect(pushMock).toHaveBeenCalledWith('/home/production/bom-1');
   });
 
   it('locks the form when the stored row has left DRAFT', async () => {

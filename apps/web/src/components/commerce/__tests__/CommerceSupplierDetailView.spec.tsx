@@ -141,7 +141,7 @@ describe('CommerceSupplierDetailView', () => {
   it('surfaces a refused banking request instead of a blank card', async () => {
     const user = userEvent.setup();
     grant(['commerce.read', 'commerce.supplier.manage']);
-    bankingMock.mockRejectedValue(new Error('دسترسی غیرمجاز'));
+    bankingMock.mockRejectedValue(new Error('دسترسی غیر‌مجاز'));
     render(<CommerceSupplierDetailView supplierId={SUPPLIER_ID} />);
 
     await user.click(await screen.findByTestId('supplier-banking-load'));

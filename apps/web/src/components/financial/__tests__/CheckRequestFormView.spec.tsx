@@ -163,7 +163,7 @@ describe('Phase F1 — CheckRequestFormView (conditional fields, create, route)'
     );
     await waitFor(() =>
       expect(pushMock).toHaveBeenCalledWith(
-        '/admin/financial/check-requests/11111111-1111-4111-8111-111111111111'
+        '/home/financial/check-requests/11111111-1111-4111-8111-111111111111'
       )
     );
   });

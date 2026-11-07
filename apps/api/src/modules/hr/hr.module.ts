@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PlatformAuditModule } from '../../platform/audit/platform-audit.module';
 import { PlatformEntitlementModule } from '../../platform/entitlement/platform-entitlement.module';
+import { PlatformSearchSourceModule } from '../../platform/search-source/platform-search-source.module';
 import { ModuleEntitlementGuard } from '../../platform/entitlement/module-entitlement.guard';
 import { UserDirectoryModule } from '../../platform/user-directory/user-directory.module';
 import { NotificationModule } from '../../notifications/notification.module';
@@ -28,6 +29,10 @@ import { AttendanceVisibilityService } from './attendance/attendance-visibility.
 import { AttendanceVisibilityController } from './attendance/attendance-visibility.controller';
 import { LeaveRepository } from './leave/leave.repository';
 import { LeaveApprovalRepository } from './leave/leave-approval.repository';
+import { LeaveSearchSourceService } from './leave/leave-search-source.service';
+import { MissionSearchSourceService } from './mission/mission-search-source.service';
+import { AttendanceSearchSourceService } from './attendance/attendance-search-source.service';
+import { EmployeeDirectorySearchSourceService } from './employees/employee-directory-search-source.service';
 import { LeaveService } from './leave/leave.service';
 import { LeaveApprovalService } from './leave/leave-approval.service';
 import { LeaveRequestsController } from './leave/leave-requests.controller';
@@ -149,6 +154,14 @@ import { HrAuditOutboxRelayService } from './hr-audit-outbox-relay.service';
     NotificationModule,
     PureRuleEngineModule,
     PlatformEntitlementModule,
+    // PHASE HR-SEARCH-1: the platform's GLOBAL SEARCH SOURCE seam (P-SEARCH-SOURCE), imported
+    // for exactly ONE consumer — `LeaveSearchSourceService`, HR's registration with
+    // `SEARCH_SOURCE_PORT`. It is the same ONE-WAY direction every platform import in this
+    // module takes: the port TOKEN and the contract's types are what HR sees, while the index
+    // (`SearchDocument`, `core_db`) and its writer stay unreachable from this module by
+    // construction. Nothing else in HR may use it, and `hr-application-boundaries.spec.ts` rule
+    // 8 says so.
+    PlatformSearchSourceModule,
     // `HrInboxSources` injects HOME_INBOX_SOURCES — without this import the whole
     // module graph fails to instantiate (the provider, not the route, is what
     // resolves at boot).
@@ -178,6 +191,28 @@ import { HrAuditOutboxRelayService } from './hr-audit-outbox-relay.service';
     AttendanceVisibilityRepository,
     LeaveRepository,
     LeaveApprovalRepository,
+    // PHASE HR-SEARCH-1: the module's ONE search surface. It registers itself with
+    // `SEARCH_SOURCE_PORT` in its constructor (the port's own contract: registration is
+    // composition, and a duplicate key or a malformed descriptor must fail the boot rather than
+    // start a half-registered source), and `LeaveService` / `LeaveApprovalService` refresh its
+    // projection after the writes that change an indexed field.
+    LeaveSearchSourceService,
+    // PHASE HR-SEARCH-2: the module's SECOND search surface, the mission request. It registers itself
+    // with the SAME `SEARCH_SOURCE_PORT` (its own source key, so the registry holds two sources) and
+    // `MissionService` / `MissionApprovalService` refresh its projection after the writes that change
+    // an indexed field.
+    MissionSearchSourceService,
+    // PHASE HR-SEARCH-3: the module's THIRD search surface, the attendance record. It registers itself
+    // with the SAME `SEARCH_SOURCE_PORT` (its own source key, so the registry now holds three HR
+    // sources) and `AttendanceService` refreshes its projection after the writes that change an indexed
+    // field — `clockIn`, `clockOut` and `adjust`.
+    AttendanceSearchSourceService,
+    // PHASE HR-SEARCH-4: the module's FOURTH search surface, the employee directory. It registers itself
+    // with the SAME `SEARCH_SOURCE_PORT` (its own source key, so the registry now holds four HR sources)
+    // and `EmployeesService` refreshes its projection after the personnel-record writes, `EmploymentService`
+    // after a transfer/termination/rehire, and `OrganizationService` / `PositionsService` after a rename of
+    // a unit or a position label — the six operations that change an indexed field.
+    EmployeeDirectorySearchSourceService,
     LeavePolicyRepository,
     MissionRepository,
     MissionApprovalRepository,

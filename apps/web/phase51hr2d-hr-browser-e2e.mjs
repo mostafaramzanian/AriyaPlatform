@@ -206,7 +206,7 @@ function readEmployeeRows(page) {
     rows.map((row) => {
       const links = Array.from(row.querySelectorAll('a[href]'));
       const link =
-        links.find((a) => (a.getAttribute('href') ?? '').includes('/admin/hr/employees/')) ??
+        links.find((a) => (a.getAttribute('href') ?? '').includes('/home/hr/employees/')) ??
         links[0];
       return {
         code: link ? link.textContent.trim() : row.textContent.trim(),
@@ -364,7 +364,7 @@ async function clickUntil(page, selector, predicateInPage, expected, attempts = 
 
 /** §4.4–4.5: the dashboard, including at least one REAL backend-derived value. */
 async function runDashboard(page, ctx) {
-  await openHr(page, '/admin/hr', '[data-testid="hr-dashboard"]');
+  await openHr(page, '/home/hr', '[data-testid="hr-dashboard"]');
   await sleep(1500);
 
   const text = await page.evaluate(() => document.body.textContent);
@@ -411,7 +411,7 @@ async function runDashboard(page, ctx) {
 
 /** §4.6–4.7 and §6: the list, the REAL search box, the REAL filters and the empty state. */
 async function runEmployeesList(page, ctx) {
-  await openHr(page, '/admin/hr/employees', '[data-testid="hr-employees"]');
+  await openHr(page, '/home/hr/employees', '[data-testid="hr-employees"]');
   await page.waitForSelector('[data-testid="hr-employee-table"]', { timeout: WAIT });
   await sleep(1200);
 
@@ -611,7 +611,7 @@ async function runEmployeeDetailAndMutation(page, ctx) {
 
 /** §4.14–4.15: the real hierarchy — the tree, a REAL selection, and the unit table. */
 async function runOrganization(page, ctx) {
-  await openHr(page, '/admin/hr/organization', '[data-testid="hr-organization"]');
+  await openHr(page, '/home/hr/organization', '[data-testid="hr-organization"]');
   await page.waitForSelector('[data-testid="hr-unit-table"]', { timeout: WAIT });
   await sleep(1500);
 
@@ -710,7 +710,7 @@ async function runOrganization(page, ctx) {
 
 /** §4.16: the position catalogue, cross-checked against the API. */
 async function runPositions(page, ctx) {
-  await openHr(page, '/admin/hr/positions', '[data-testid="hr-positions"]');
+  await openHr(page, '/home/hr/positions', '[data-testid="hr-positions"]');
   await page.waitForSelector('[data-testid="hr-position-table"]', { timeout: WAIT });
   await sleep(1500);
 
@@ -810,7 +810,7 @@ async function runAuthorizationFlow(browser, ctx) {
     '§5 no employee code from the database appears anywhere in the DOM',
     `searched for «${ctx.employee.employeeCode}»`,
   );
-  check(page.url().includes('/admin/hr/employees'), '§5 the user stays on the route with a safe refusal', page.url());
+  check(page.url().includes('/home/hr/employees'), '§5 the user stays on the route with a safe refusal', page.url());
   await shot(page, '13-viewer-forbidden');
 
   await context.close();
@@ -839,7 +839,7 @@ async function runResponsive(browser, ctx) {
 
   // ---------- desktop ----------
   await signIn(page, ADMIN);
-  await openHr(page, '/admin/hr/employees', '[data-testid="hr-employees"]');
+  await openHr(page, '/home/hr/employees', '[data-testid="hr-employees"]');
   await page.waitForSelector('[data-testid="hr-employee-table"]', { timeout: WAIT });
   await sleep(1200);
 
@@ -858,7 +858,7 @@ async function runResponsive(browser, ctx) {
 
   // ---------- mobile 390 ----------
   await page.setViewport({ width: 390, height: 844 });
-  await openHr(page, '/admin/hr/employees', '[data-testid="hr-employees"]');
+  await openHr(page, '/home/hr/employees', '[data-testid="hr-employees"]');
   await page.waitForSelector('[data-testid="hr-employee-table"]', { timeout: WAIT });
   await sleep(1200);
 
@@ -895,7 +895,7 @@ async function runResponsive(browser, ctx) {
     const links = [...(layer?.querySelectorAll('a[href]') ?? [])].map((a) => a.getAttribute('href'));
     return {
       state: layer?.getAttribute('data-state') ?? null,
-      hrLinks: links.filter((href) => (href ?? '').includes('/admin/hr')),
+      hrLinks: links.filter((href) => (href ?? '').includes('/home/hr')),
     };
   });
   check(
@@ -947,9 +947,9 @@ async function runResponsive(browser, ctx) {
   // ---------- mobile 360 ----------
   await page.setViewport({ width: 360, height: 800 });
   for (const [route, selector] of [
-    ['/admin/hr', '[data-testid="hr-dashboard"]'],
-    ['/admin/hr/employees', '[data-testid="hr-employees"]'],
-    ['/admin/hr/organization', '[data-testid="hr-organization"]'],
+    ['/home/hr', '[data-testid="hr-dashboard"]'],
+    ['/home/hr/employees', '[data-testid="hr-employees"]'],
+    ['/home/hr/organization', '[data-testid="hr-organization"]'],
   ]) {
     await openHr(page, route, selector);
     const layout = await layoutOf(page);
@@ -971,7 +971,7 @@ async function runResponsive(browser, ctx) {
 async function runRtlAndDark(browser) {
   const { context, page } = await newIsolatedPage(browser);
   await signIn(page, ADMIN);
-  await openHr(page, '/admin/hr/employees', '[data-testid="hr-employees"]');
+  await openHr(page, '/home/hr/employees', '[data-testid="hr-employees"]');
   await page.waitForSelector('[data-testid="hr-employee-table"]', { timeout: WAIT });
   await sleep(1200);
 

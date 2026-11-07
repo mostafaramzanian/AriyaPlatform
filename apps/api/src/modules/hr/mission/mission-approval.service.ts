@@ -10,6 +10,7 @@ import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/
 import { MissionApprovalRepository } from './mission-approval.repository';
 import { LeaveApprovalRepository } from '../leave/leave-approval.repository';
 import { MissionRepository } from './mission.repository';
+import { MissionSearchSourceService } from './mission-search-source.service';
 import { EmployeeRepository } from '../employees/employees.repository';
 import { EmploymentRepository } from '../employment/employment.repository';
 import { HrAuditGateway } from '../hr-audit.gateway';
@@ -47,7 +48,17 @@ export class MissionApprovalService {
     private readonly audit: HrAuditGateway,
     private readonly notifications: HrNotificationGateway,
     /** Live fan-out; optional so the service still resolves where no registry is bound. */
-    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    /**
+     * THE PLATFORM SEARCH PROJECTION (Phase HR-SEARCH-2), refreshed after a committed DECISION.
+     *
+     * A decision is the write that moves the largest share of this source's indexed state: it changes
+     * `status` (`IN_APPROVAL` → `APPROVED` / `REJECTED` / `CORRECTION_REQUIRED`) and therefore the text
+     * the shared index matches. Optional, like the fan-out above, and refreshed through the
+     * `MissionSearchSourceService` rather than by touching the platform index here — this service
+     * never learns what a search document is.
+     */
+    @Optional() private readonly search?: MissionSearchSourceService
   ) {}
 
   private static throwIfNull<T>(value: T | null, message: string): T {
@@ -527,6 +538,12 @@ export class MissionApprovalService {
         });
       }
     }
+
+    // THE DECISION CHANGED AN INDEXED FIELD (`status`), so the projection is refreshed FROM THE ROW
+    // that committed, after `recordDecision`, after the notifications and after the fan-out.
+    // `refresh` never throws: a search failure cannot turn a committed decision into an error
+    // (Phase HR-SEARCH-2).
+    await this.search?.refresh(actor.tenantId, request.id);
 
     return this.serializeRequest(refreshed);
   }

@@ -487,6 +487,19 @@ export class CorrespondenceController {
   }
 
   /**
+   * The signature attached to a specific letter, under the letter's OWN visibility edge: a
+   * legitimate recipient (and the A4 print path) resolves a short-lived URL here, while the
+   * owner-only `/signatures/:id/download` stays closed. Returns `null` for an unsigned letter.
+   */
+  @Get('letters/:letterId/signature')
+  async letterSignature(
+    @Request() req: ExRequest,
+    @Param('letterId', new ParseUUIDPipe({ version: '4' })) letterId: string,
+  ) {
+    return this.signatures.resolveForLetter(this.subject(req), letterId);
+  }
+
+  /**
    * Download through the SAME access predicate as the letter itself: the service
    * resolves the caller's letter edge first, then the signed URL. storageKey never
    * leaves the server.

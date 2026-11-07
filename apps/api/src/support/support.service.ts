@@ -23,6 +23,7 @@ import {
   CreateTicketCommentDto,
   CreateTicketDto,
   CreateTicketSatisfactionDto,
+  MAX_TICKET_CC_RECIPIENTS,
   UpdateTicketDto,
 } from './dto/ticket.dto';
 import { generateTrackingNumber, normalizeTrackingNumber } from './tracking-number.util';
@@ -194,6 +195,8 @@ export interface TicketDetailDto extends TicketDto {
   attachments: TicketAttachmentRefDto[];
   statusHistory: TicketStatusHistoryDto[];
   satisfaction: TicketSatisfactionDto | null;
+  /** Read-only participants copied at creation — the allowlisted person shape only. */
+  ccRecipients: TicketUserDto[];
 }
 
 export interface PageResult<T> {
@@ -265,7 +268,19 @@ export class SupportService {
       return { tenantId: scope.tenantId };
     }
 
-    return { tenantId: scope.tenantId, requesterId: scope.userId };
+    /*
+     * A non-agent sees tickets they filed OR tickets they are a CC recipient on —
+     * the only two "yours" predicates that exist. Everything else is 404, and a
+     * CC edge grants READ only: status, priority and internal notes stay agent- or
+     * requester-side because every write path uses its own check, not this one.
+     */
+    return {
+      tenantId: scope.tenantId,
+      OR: [
+        { requesterId: scope.userId },
+        { ccRecipients: { some: { userId: scope.userId } } },
+      ],
+    };
   }
 
   /**
@@ -332,6 +347,43 @@ export class SupportService {
   }
 
   /**
+   * The list page's KPI cards, computed under the SAME visibility predicate as the list —
+   * never global counts: a requester sees their own numbers, an agent the tenant's. Only
+   * statuses that exist are counted; there is no SLA or CSAT field in the model, so the
+   * summary honestly reports nothing about them.
+   */
+  async summarizeTickets(userId: string): Promise<{
+    total: number;
+    createdToday: number;
+    open: number;
+    waitingForRequester: number;
+    resolved: number;
+  }> {
+    const scope = await this.scope(userId);
+    const base = this.visibility(scope);
+    const dayStart = new Date();
+    dayStart.setHours(0, 0, 0, 0);
+
+    const [byStatus, createdToday] = await Promise.all([
+      this.prisma.ticket.groupBy({ by: ['status'], where: base, _count: { _all: true } }),
+      this.prisma.ticket.count({ where: { ...base, createdAt: { gte: dayStart } } }),
+    ]);
+
+    let total = 0;
+    let open = 0;
+    let waitingForRequester = 0;
+    let resolved = 0;
+    for (const row of byStatus) {
+      const n = row._count._all;
+      total += n;
+      if (row.status === 'RESOLVED' || row.status === 'CLOSED') resolved += n;
+      else open += n;
+      if (row.status === 'WAITING_FOR_REQUESTER') waitingForRequester += n;
+    }
+    return { total, createdToday, open, waitingForRequester, resolved };
+  }
+
+  /**
    * Cursor page of tickets the caller may see, newest first.
    *
    * `scope=all` is honoured only for an agent; for anyone else it collapses to
@@ -347,6 +399,10 @@ export class SupportService {
       ...this.visibility(scope),
       ...(query.scope === 'mine' ? { requesterId: scope.userId } : {}),
       ...(query.scope === 'assigned' ? { assigneeId: scope.userId } : {}),
+      // «رونوشت برای من»: tickets the caller was copied on, NOT the ones they filed.
+      ...(query.scope === 'cc'
+        ? { requesterId: { not: scope.userId }, ccRecipients: { some: { userId: scope.userId } } }
+        : {}),
       ...(query.status ? { status: query.status as TicketStatus } : {}),
       ...(query.type ? { type: query.type as TicketType } : {}),
       ...(query.priority ? { priority: query.priority as TicketPriority } : {}),
@@ -372,7 +428,7 @@ export class SupportService {
     const scope = await this.scope(userId);
     const ticket = await this.requireVisible(scope, id);
 
-    const [attachments, statusHistory, satisfaction] = await Promise.all([
+    const [attachments, statusHistory, satisfaction, ccRecipients] = await Promise.all([
       this.prisma.ticketAttachment.findMany({
         // Only bound attachments are listed. A pending upload is inert until the
         // comment (or the ticket create) that claims it commits.
@@ -389,6 +445,13 @@ export class SupportService {
         where: { ticketId: id },
         select: SATISFACTION_SELECT,
       }),
+      // The read-only roster: shown in the detail to the requester and agents.
+      // Only the allowlisted person projection leaves the server.
+      this.prisma.ticketCcRecipient.findMany({
+        where: { ticketId: id },
+        select: { id: true, user: { select: TICKET_USER_SELECT } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
     ]);
 
     return {
@@ -403,6 +466,7 @@ export class SupportService {
         changedBy: this.projectUser(row.changedBy),
       })),
       satisfaction: satisfaction ?? null,
+      ccRecipients: ccRecipients.map((row) => this.projectUser(row.user)),
     };
   }
 
@@ -489,6 +553,15 @@ export class SupportService {
   async createTicket(userId: string, dto: CreateTicketDto): Promise<TicketDto> {
     const scope = await this.scope(userId);
 
+    /*
+     * CC validation happens BEFORE any ticket exists: every id must belong to an
+     * ACTIVE member of the caller's own tenant. Existence, activity and tenant are
+     * checked together, so a cross-tenant or unknown id is indistinguishable from
+     * "not a valid recipient" — nothing about other users leaks through the error.
+     * The requester is refused as their own CC, and the array is deduplicated.
+     */
+    const ccUserIds = await this.resolveCcRecipients(scope, dto.ccUserIds);
+
     for (let attempt = 0; attempt < TRACKING_NUMBER_ATTEMPTS; attempt++) {
       const trackingNumber = generateTrackingNumber();
 
@@ -516,6 +589,18 @@ export class SupportService {
               changedById: scope.userId,
             },
           });
+
+          // CC recipients are part of the SAME commit: a ticket can never exist
+          // "half registered" with its roster written in a later, losable step.
+          if (ccUserIds.length > 0) {
+            await tx.ticketCcRecipient.createMany({
+              data: ccUserIds.map((ccUserId) => ({
+                ticketId: created.id,
+                userId: ccUserId,
+                addedById: scope.userId,
+              })),
+            });
+          }
 
           return created;
         });
@@ -547,6 +632,17 @@ export class SupportService {
           actor: { type: 'user', id: scope.userId },
         });
 
+        // Post-commit notifications, same rule as every other emission: the actor
+        // never hears about their own action and a lost notification never undoes
+        // a committed ticket.
+        for (const ccUserId of ccUserIds) {
+          await this.notifyUser(ccUserId, scope.userId, {
+            title: 'رونوشت تیکت برای شما',
+            body: `شما در رونوشت تیکت ${ticket.trackingNumber} قرار گرفته‌اید.`,
+            sourceId: ticket.id,
+          });
+        }
+
         return this.projectTicket(scope, ticket);
       } catch (err) {
         if (this.isTrackingNumberCollision(err)) {
@@ -559,6 +655,33 @@ export class SupportService {
     // Reaching here means N independent 10-character draws all collided, which is
     // effectively impossible — so it is reported rather than retried forever.
     throw new BadRequestException('Could not allocate a tracking number, please retry');
+  }
+
+  /**
+   * Validates the CC roster: deduplicated, capped, never containing the requester,
+   * and every id an ACTIVE member of the caller's tenant. A single bad id fails the
+   * whole list — a partially-valid roster would silently drop people the user
+   * believes they copied, which is worse than failing.
+   */
+  private async resolveCcRecipients(scope: Scope, ccUserIds?: string[]): Promise<string[]> {
+    const unique = [...new Set(ccUserIds ?? [])];
+    if (unique.length === 0) return [];
+
+    if (unique.includes(scope.userId)) {
+      throw new BadRequestException('نمی‌توانید خودتان را در رونوشت قرار دهید.');
+    }
+    if (unique.length > MAX_TICKET_CC_RECIPIENTS) {
+      throw new BadRequestException('تعداد گیرندگان رونوشت از حد مجاز بیشتر است.');
+    }
+
+    const members = await this.prisma.user.findMany({
+      where: { id: { in: unique }, tenantId: scope.tenantId, status: { not: 'VISITOR' } },
+      select: { id: true },
+    });
+    if (members.length !== unique.length) {
+      throw new BadRequestException('یک یا چند گیرندهٔ رونوشت معتبر نیست.');
+    }
+    return unique;
   }
 
   /** True for a unique-violation specifically on the tracking number index. */
@@ -800,18 +923,21 @@ export class SupportService {
       reason: dto.note ?? undefined,
     });
 
-    // The requester is told what happened to their ticket; the acting agent is not
-    // notified about their own action.
-    await this.notifyUser(before.requesterId, scope.userId, {
-      title:
-        next === 'RESOLVED'
-          ? 'تیکت شما حل شد'
-          : next === 'CLOSED'
-            ? 'تیکت شما بسته شد'
-            : 'وضعیت تیکت شما تغییر کرد',
-      body: `وضعیت تیکت ${updated.trackingNumber} به ${next} تغییر کرد.`,
-      sourceId: id,
-    });
+    // The requester AND every CC recipient hear about a public status change; the
+    // acting agent is not notified about their own action.
+    const statusAudience = await this.ticketAudience(id);
+    for (const recipientId of statusAudience) {
+      await this.notifyUser(recipientId, scope.userId, {
+        title:
+          next === 'RESOLVED'
+            ? 'تیکت شما حل شد'
+            : next === 'CLOSED'
+              ? 'تیکت شما بسته شد'
+              : 'وضعیت تیکت شما تغییر کرد',
+        body: `وضعیت تیکت ${updated.trackingNumber} به ${next} تغییر کرد.`,
+        sourceId: id,
+      });
+    }
 
     // Phase 49L. ONLY `RESOLVED` emits `ticket.resolved`, and every other transition
     // emits nothing at all. That is a §6 decision, not an oversight: `ticket.resolved`
@@ -909,6 +1035,16 @@ export class SupportService {
     };
   }
 
+  /** Requester + CC recipients — the audience for public ticket events. */
+  private async ticketAudience(ticketId: string): Promise<string[]> {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: { requesterId: true, ccRecipients: { select: { userId: true } } },
+    });
+    if (!ticket) return [];
+    return [...new Set([ticket.requesterId, ...ticket.ccRecipients.map((r) => r.userId)])];
+  }
+
   /**
    * Who hears about a public comment: the requester and the assignee, minus the
    * author. The actor is never notified about their own comment.
@@ -917,7 +1053,19 @@ export class SupportService {
     ticket: { id: string; trackingNumber: string; requesterId: string; assigneeId: string | null },
     actorId: string,
   ): Promise<void> {
-    const audience = [...new Set([ticket.requesterId, ticket.assigneeId].filter(Boolean))].filter(
+    /*
+     * Public comments reach the requester, the assignee AND every CC recipient —
+     * copied users are participants in the visible thread, never in internal notes
+     * (this method is only invoked for non-internal comments).
+     */
+    const ccIds = (
+      await this.prisma.ticketCcRecipient.findMany({
+        where: { ticketId: ticket.id },
+        select: { userId: true },
+      })
+    ).map((row) => row.userId);
+
+    const audience = [...new Set([ticket.requesterId, ticket.assigneeId, ...ccIds].filter(Boolean))].filter(
       (id) => id !== actorId,
     ) as string[];
 

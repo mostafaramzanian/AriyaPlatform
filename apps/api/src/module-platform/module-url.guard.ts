@@ -82,7 +82,7 @@ export function evaluateModuleEndpoint(
     return {
       ok: false,
       errorCode: 'REQUIRED',
-      message: 'برای استقرار غیرمحلی، نشانی سرویس ماژول الزامی است.',
+      message: 'برای استقرار غیر‌محلی، نشانی سرویس ماژول الزامی است.',
     };
   }
 
@@ -107,7 +107,7 @@ export function evaluateModuleEndpoint(
     return {
       ok: false,
       errorCode: 'INSECURE_REMOTE',
-      message: 'ماژول‌های غیرمحلی باید از https استفاده کنند.',
+      message: 'ماژول‌های غیر‌محلی باید از https استفاده کنند.',
     };
   }
 
@@ -119,7 +119,7 @@ export function evaluateModuleEndpoint(
     return {
       ok: false,
       errorCode: 'PRIVATE_REMOTE',
-      message: 'نشانی داخلی نمی‌تواند به‌عنوان ماژول غیرمحلی ثبت شود.',
+      message: 'نشانی داخلی نمی‌تواند به‌عنوان ماژول غیر‌محلی ثبت شود.',
     };
   }
 

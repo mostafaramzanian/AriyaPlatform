@@ -37,7 +37,7 @@ import {
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin',
+  usePathname: () => '/home',
 }));
 
 // The rail renders CoreDateChip; it has its own suite, so its read never resolves here.
@@ -92,6 +92,7 @@ function preferences(overrides: Partial<UserPreferences> = {}): UserPreferences 
     navFavorites: [],
     navRecent: [],
     dashboardLayout: [],
+    windowsNotificationBatchSize: 1,
     customized: true,
     updatedAt: '2026-09-04T08:00:00.000Z',
     ...overrides,
@@ -100,7 +101,7 @@ function preferences(overrides: Partial<UserPreferences> = {}): UserPreferences 
 
 function renderRail(overrides: Partial<React.ComponentProps<typeof CoreSidebar>> = {}) {
   const props: React.ComponentProps<typeof CoreSidebar> = {
-    pathname: '/admin',
+    pathname: '/home',
     permissions: ALL_PERMISSIONS,
     collapsed: false,
     onToggleCollapsed: jest.fn(),
@@ -112,7 +113,7 @@ function renderRail(overrides: Partial<React.ComponentProps<typeof CoreSidebar>>
       <PreferenceProvider>
         <CoreSidebar {...props} />
       </PreferenceProvider>
-    </ThemeProvider>,
+    </ThemeProvider>
   );
 }
 
@@ -174,7 +175,7 @@ describe('CoreSidebar personalization', () => {
 
     it('pins favourites above the static navigation, in stored order', async () => {
       fetchMock.mockResolvedValue(
-        preferences({ navFavorites: ['/admin/calendar', '/admin/notifications'] }),
+        preferences({ navFavorites: ['/home/calendar', '/home/notifications'] })
       );
 
       await ready();
@@ -184,9 +185,9 @@ describe('CoreSidebar personalization', () => {
     });
 
     it('drops a favourite the caller may no longer open', async () => {
-      // `blog.read` is absent, so `/admin/blog` is not a visible row — and a favourite
+      // `blog.read` is absent, so `/home/blog` is not a visible row — and a favourite
       // pointing at it must vanish rather than become a link to a 403.
-      fetchMock.mockResolvedValue(preferences({ navFavorites: ['/admin/blog'] }));
+      fetchMock.mockResolvedValue(preferences({ navFavorites: ['/home/blog'] }));
 
       await ready({ permissions: [] });
 
@@ -195,20 +196,20 @@ describe('CoreSidebar personalization', () => {
 
     it('adds a favourite from the row star and persists just that field', async () => {
       // Phase 49C-3: the star test moved from the «تقویم» row (which left the static
-      // rail for its date-chip entry point) to the still-rail-visible «پیام‌ها و گفتگوها» row —
+      // rail for its date-chip entry point) to the still-rail-visible «پیام‌ها و گفتگو‌ها» row —
       // the row-star behaviour under test is unchanged.
       const user = await ready();
 
       await waitFor(() => expect(starFor('پیام‌ها')).toHaveAttribute('data-favorite', 'false'));
       await user.click(starFor('پیام‌ها'));
 
-      expect(saveMock).toHaveBeenCalledWith({ navFavorites: ['/admin/messages'] });
+      expect(saveMock).toHaveBeenCalledWith({ navFavorites: ['/home/messages'] });
       await waitFor(() => expect(groupIds()[0]).toBe('favorites'));
-      expect(rowLabels('favorites')).toEqual(['پیام‌ها و گفتگوها']);
+      expect(rowLabels('favorites')).toEqual(['پیام‌ها و گفتگو‌ها']);
     });
 
     it('removes a favourite from the pinned row star', async () => {
-      fetchMock.mockResolvedValue(preferences({ navFavorites: ['/admin/calendar'] }));
+      fetchMock.mockResolvedValue(preferences({ navFavorites: ['/home/calendar'] }));
 
       const user = await ready();
       await waitFor(() => expect(groupIds()[0]).toBe('favorites'));
@@ -224,16 +225,14 @@ describe('CoreSidebar personalization', () => {
     it('refuses visibly at the cap instead of doing nothing', async () => {
       // Unresolvable entries still occupy a slot: the cap is about STORED favourites, which
       // is how the server and the provider count them too.
-      const stored = ['/admin/calendar'].concat(
-        Array.from({ length: MAX_NAV_FAVORITES - 1 }, (_, index) => `/admin/legacy-${index}`),
+      const stored = ['/home/calendar'].concat(
+        Array.from({ length: MAX_NAV_FAVORITES - 1 }, (_, index) => `/home/legacy-${index}`)
       );
       fetchMock.mockResolvedValue(preferences({ navFavorites: stored }));
 
       const user = await ready();
 
-      await waitFor(() =>
-        expect(starFor('پیام‌ها')).toHaveAttribute('aria-disabled', 'true'),
-      );
+      await waitFor(() => expect(starFor('پیام‌ها')).toHaveAttribute('aria-disabled', 'true'));
       await user.click(starFor('پیام‌ها'));
 
       expect(saveMock).not.toHaveBeenCalled();
@@ -256,7 +255,7 @@ describe('CoreSidebar personalization', () => {
       const user = await ready();
 
       // Phase 49C-3: vehicle moved from the «تقویم» row (left the static rail) to the
-      // still-rail-visible «پیام‌ها و گفتگوها» row; the structure under test is unchanged.
+      // still-rail-visible «پیام‌ها و گفتگو‌ها» row; the structure under test is unchanged.
       const row = screen
         .getAllByTestId('core-nav-item')
         .find((node) => node.textContent?.includes('پیام‌ها'))!;
@@ -275,7 +274,7 @@ describe('CoreSidebar personalization', () => {
       star.focus();
       await user.keyboard(' ');
 
-      expect(saveMock).toHaveBeenCalledWith({ navFavorites: ['/admin/messages'] });
+      expect(saveMock).toHaveBeenCalledWith({ navFavorites: ['/home/messages'] });
     });
   });
 
@@ -283,15 +282,15 @@ describe('CoreSidebar personalization', () => {
     it('lists recents, excluding the current page and anything pinned', async () => {
       fetchMock.mockResolvedValue(
         preferences({
-          navFavorites: ['/admin/calendar'],
-          navRecent: ['/admin', '/admin/calendar', '/admin/messages', '/admin/support'],
-        }),
+          navFavorites: ['/home/calendar'],
+          navRecent: ['/home', '/home/calendar', '/home/messages', '/home/support'],
+        })
       );
 
       await ready();
 
       await waitFor(() => expect(groupIds()).toContain('recent'));
-      expect(rowLabels('recent')).toEqual(['پیام‌ها و گفتگوها', 'پشتیبانی']);
+      expect(rowLabels('recent')).toEqual(['پیام‌ها و گفتگو‌ها', 'پشتیبانی']);
       // Favourites keep their own group, above.
       expect(groupIds().indexOf('favorites')).toBeLessThan(groupIds().indexOf('recent'));
     });
@@ -300,15 +299,15 @@ describe('CoreSidebar personalization', () => {
       fetchMock.mockResolvedValue(
         preferences({
           navRecent: [
-            '/admin/profile',
-            '/admin/notifications',
-            '/admin/messages',
-            '/admin/calendar',
-            '/admin/directory',
-            '/admin/blog',
-            '/admin/support',
+            '/home/profile',
+            '/home/notifications',
+            '/home/messages',
+            '/home/calendar',
+            '/home/directory',
+            '/home/blog',
+            '/home/support',
           ],
-        }),
+        })
       );
 
       await ready();
@@ -319,7 +318,7 @@ describe('CoreSidebar personalization', () => {
     });
 
     it('drops a recent entry the caller may no longer open', async () => {
-      fetchMock.mockResolvedValue(preferences({ navRecent: ['/admin/blog'] }));
+      fetchMock.mockResolvedValue(preferences({ navRecent: ['/home/blog'] }));
 
       await ready({ permissions: [] });
 
@@ -338,9 +337,9 @@ describe('CoreSidebar personalization', () => {
         preferences({
           navFavoritesEnabled: false,
           navRecentEnabled: false,
-          navFavorites: ['/admin/calendar', '/admin/notifications'],
-          navRecent: ['/admin/messages', '/admin/support'],
-        }),
+          navFavorites: ['/home/calendar', '/home/notifications'],
+          navRecent: ['/home/messages', '/home/support'],
+        })
       );
 
       await ready();
@@ -351,9 +350,7 @@ describe('CoreSidebar personalization', () => {
     });
 
     it('records nothing while recent visits are disabled', async () => {
-      fetchMock.mockResolvedValue(
-        preferences({ navRecentEnabled: false }),
-      );
+      fetchMock.mockResolvedValue(preferences({ navRecentEnabled: false }));
 
       await ready();
 
@@ -384,39 +381,44 @@ describe('CoreSidebar personalization', () => {
       // Correspondence precedes services: the module-order brief declares مکاتبات
       // first among the six business modules — and وبلاگ closes the rail after خدمات.
       expect(groupIds()).toEqual(['overview', 'correspondence', 'services', 'content']);
-      expect(rowLabels('overview')).toEqual(['خانه', 'اطلاعیه‌ها', 'پیام‌ها و گفتگوها', 'دفترچه سازمانی']);
+      expect(rowLabels('overview')).toEqual([
+        'خانه',
+        'اطلاعیه‌ها',
+        'پیام‌ها و گفتگو‌ها',
+        'دفترچه سازمانی',
+      ]);
       expect(rowLabels('content')).toEqual(['وبلاگ']);
       // The services group survives with its remaining entry — never an empty header.
-      expect(rowLabels('services')).toEqual(['نظرسنجی‌ها']);
+      expect(rowLabels('services')).toEqual(['نظر‌سنجی‌ها']);
     });
 
     it('still resolves the hidden destinations in favourites and recents', async () => {
       fetchMock.mockResolvedValue(
         preferences({
-          navFavorites: ['/admin/calendar'],
-          navRecent: ['/admin/profile', '/admin/notifications', '/admin/messages'],
-        }),
+          navFavorites: ['/home/calendar'],
+          navRecent: ['/home/profile', '/home/notifications', '/home/messages'],
+        })
       );
       await ready();
 
       await waitFor(() => expect(groupIds()).toContain('recent'));
       expect(rowLabels('favorites')).toEqual(['تقویم']);
-      expect(rowLabels('recent')).toEqual(['حساب من', 'اعلان‌ها', 'پیام‌ها و گفتگوها']);
+      expect(rowLabels('recent')).toEqual(['حساب من', 'اعلان‌ها', 'پیام‌ها و گفتگو‌ها']);
     });
 
     it('still resolves support in favourites and recents after leaving the rail', async () => {
       fetchMock.mockResolvedValue(
         preferences({
-          navFavorites: ['/admin/calendar'],
-          navRecent: ['/admin/support', '/admin/messages'],
-        }),
+          navFavorites: ['/home/calendar'],
+          navRecent: ['/home/support', '/home/messages'],
+        })
       );
       await ready();
 
       await waitFor(() => expect(groupIds()).toContain('recent'));
       expect(rowLabels('favorites')).toEqual(['تقویم']);
       // Support resolves as a recent row even though its static row is gone.
-      expect(rowLabels('recent')).toEqual(['پشتیبانی', 'پیام‌ها و گفتگوها']);
+      expect(rowLabels('recent')).toEqual(['پشتیبانی', 'پیام‌ها و گفتگو‌ها']);
     });
   });
 
@@ -424,11 +426,11 @@ describe('CoreSidebar personalization', () => {
     it('renders the pre-49K rail', () => {
       render(
         <CoreSidebar
-          pathname="/admin"
+          pathname="/home"
           permissions={ALL_PERMISSIONS}
           collapsed={false}
           onToggleCollapsed={jest.fn()}
-        />,
+        />
       );
 
       expect(screen.queryAllByTestId('core-nav-favorite')).toHaveLength(0);

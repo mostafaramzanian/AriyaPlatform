@@ -209,6 +209,10 @@ export class ListCheckRequestsQueryDto {
   status?: number;
 
   @IsOptional()
+  @IsIn(CHECK_ISSUE_TYPES as unknown as string[])
+  checkIssueType?: CheckIssueType;
+
+  @IsOptional()
   @IsString()
   @MaxLength(200)
   search?: string;

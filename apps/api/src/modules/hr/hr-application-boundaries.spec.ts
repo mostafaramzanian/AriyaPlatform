@@ -59,11 +59,39 @@ const SOURCE = ALL.filter((file) => !file.endsWith('.spec.ts'));
 // business services. The relay has its own dedicated tests in hr-audit-outbox-relay.spec.ts
 // and is guarded by the isolation spec (hr-isolation.spec.ts).
 const HR_RELAY = 'hr-audit-outbox-relay.service.ts';
+
+/**
+ * Phase HR-SEARCH-1: the SEARCH SOURCE is a seam participant, not a request-scoped business
+ * service — excluded HERE, BY NAME, for the same reason (and in the same shape) as the relay.
+ *
+ * IT EXECUTES NO BUSINESS ACT. Every act it projects was audited by the service that made it, so
+ * rule 5 below must not apply: an audit event written by a projection would be a second record of
+ * an act that already has one. What it does instead is answer the platform's authorization
+ * question about ids the platform retrieved, and push a cache row after a committed write. Its own
+ * boundaries — reach, persistence, one registration, the projection allowlist — are asserted
+ * positively in rule 8.
+ */
+const HR_SEARCH_SOURCES: readonly string[] = Object.freeze([
+  'leave-search-source.service.ts',
+  // Phase HR-SEARCH-2: the SECOND search surface, and the same kind of seam participant — a provider
+  // that answers a platform callback and writes to a cache outside `hr_db`, reached by no route.
+  'mission-search-source.service.ts',
+  // Phase HR-SEARCH-3: the THIRD — the attendance record. Same seam, same exclusions: it answers the
+  // platform's authorization question, pushes one cache row after a committed write, and is reached by
+  // no route of its own.
+  'attendance-search-source.service.ts',
+  // Phase HR-SEARCH-4: the FOURTH — the employee directory. Same seam and the same exclusions, and the
+  // strictest allowlist of the four: a personnel record is the most personal row HR owns, so the
+  // projection is four fields and the repository's search read names six columns.
+  'employee-directory-search-source.service.ts',
+]);
+
 const APPLICATION_SERVICES = SOURCE.filter(
   (file) =>
     file.endsWith('.service.ts') &&
     !name(file).startsWith('database/') &&
-    basename(file) !== HR_RELAY
+    basename(file) !== HR_RELAY &&
+    !HR_SEARCH_SOURCES.includes(basename(file))
 );
 const CONTROLLERS = SOURCE.filter((file) => file.endsWith('.controller.ts'));
 const REPOSITORIES = SOURCE.filter((file) => file.endsWith('.repository.ts'));
@@ -350,5 +378,369 @@ describe('51-HR-ARCH-1B — domain purity, identity and data access', () => {
         )
       )
     ).toEqual([]);
+  });
+
+  it('rule 8 — the search source stays inside the bounded context (Phase HR-SEARCH-1)', () => {
+    // WHY THIS RULE EXISTS AT ALL. HR's first participation in the platform's Global Search is
+    // a NEW KIND of surface for this module: a provider that is not reached by a route request,
+    // that answers a platform callback, and that writes to a cache outside `hr_db`. The temptations
+    // are specific and all of them are silent — importing Core's RBAC to ask about permissions,
+    // importing the `SearchDocument` writer to "just write the row", or letting the projection
+    // grow a field nobody decided on. So the properties are asserted on the SOURCE of that one
+    // file, and the file set is derived from the module rather than hard-coded.
+    // Phase HR-SEARCH-2 adds a SECOND adapter; its own boundaries are asserted by rule 9 below, and this
+    // rule keeps its original subject — the FIRST one — so the assertions below stay exactly as written.
+    const adapter = SOURCE.filter((file) => basename(file) === HR_SEARCH_SOURCES[0]);
+    expect(adapter).toHaveLength(1);
+
+    const [searchSource] = adapter;
+    const specifiers = importSpecifiers(searchSource);
+
+    // (1) IT REACHES THE PORT AND ITS OWN CONTEXT, AND NOTHING ELSE. No Core Prisma, no Core
+    //     RBAC service, no another module's client, no `src/search/**` internals: the app's only
+    //     vocabulary for a contributing context is the contract file, which is a PLATFORM path.
+    const allowed = (specifier: string) =>
+      specifier === '@nestjs/common' ||
+      specifier === '../../../platform/search-source/search-source.contract' ||
+      /^\.{1,2}\//.test(specifier);
+    expect({ file: name(searchSource), foreign: specifiers.filter((s) => !allowed(s)) }).toEqual({
+      file: name(searchSource),
+      foreign: [],
+    });
+
+    // (2) NO PERSISTENCE OF ANY KIND, and no second search mechanism: no statement, no
+    //     `SearchDocument`, no `pgvector`. `code()` strips comments first, so the FILE's own
+    //     prose about what it refuses to do cannot satisfy the rule for it.
+    expect(code(searchSource)).not.toMatch(/this\.prisma|SearchDocument|tsvector|vector\(/i);
+
+    // (3) ONE REGISTRATION, FROM THE CONSTRUCTOR, with the key the DECLARED descriptor names —
+    //     a second `register` call would be a second source, and `SearchSourceService.register`
+    //     throws on a duplicate key, i.e. at boot.
+    const body = code(searchSource);
+    expect(body.match(/\.register\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/key:\s*HR_LEAVE_SEARCH_SOURCE_KEY/);
+
+    // (4) THE ALLOWLIST IS FALSIFIABLE: the adapter's CODE cannot name the request's stated
+    //     reason, so the one field HR's privacy decision EXCLUDES cannot be projected by an edit
+    //     that merely adds an argument — it would have to add the word first, which is a review.
+    expect(body).not.toMatch(/\breason\b/i);
+
+    // (5) ...and POSITIVELY, the projection is the four approved fields. Asserted as the whole
+    //     array, so removing one is as deliberate as adding one.
+    expect(body).toMatch(
+      /searchContent:\s*\[\s*row\.leaveType\.name,\s*row\.leaveType\.code,\s*row\.employee\.employeeCode,\s*row\.status,?\s*\]/
+    );
+  });
+
+  it('rule 9 — the MISSION search source keeps the same boundaries, and its own allowlist (HR-SEARCH-2)', () => {
+    // WHY A SECOND RULE RATHER THAN WIDENING RULE 8. Rule 8's positive assertions are about LEAVE's
+    // allowlist and its `reason` exclusion; a mission adapter would have to satisfy leave's regexes to
+    // pass them, which is exactly the kind of conflation that makes a guard stop meaning anything. So
+    // the SHARED boundaries are re-stated against the second file and the privacy assertions are
+    // MISSION's own.
+    const adapter = SOURCE.filter((file) => basename(file) === HR_SEARCH_SOURCES[1]);
+    expect(adapter).toHaveLength(1);
+
+    const [searchSource] = adapter;
+    const specifiers = importSpecifiers(searchSource);
+
+    // (1) THE PORT AND ITS OWN CONTEXT, AND NOTHING ELSE — the same allowed set rule 8 states.
+    const allowed = (specifier: string) =>
+      specifier === '@nestjs/common' ||
+      specifier === '../../../platform/search-source/search-source.contract' ||
+      /^\.{1,2}\//.test(specifier);
+    expect({ file: name(searchSource), foreign: specifiers.filter((s) => !allowed(s)) }).toEqual({
+      file: name(searchSource),
+      foreign: [],
+    });
+
+    // (2) NO PERSISTENCE, NO `SearchDocument`, NO `pgvector`. Comments are stripped first, so the file's
+    //     own prose about what it refuses to do cannot satisfy the rule for it.
+    const body = code(searchSource);
+    expect(body).not.toMatch(/this\.prisma|SearchDocument|tsvector|vector\(/i);
+
+    // (3) ONE REGISTRATION, FROM THE CONSTRUCTOR, under THIS source's key.
+    expect(body.match(/\.register\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/key:\s*HR_MISSION_SEARCH_SOURCE_KEY/);
+
+    // (4) THE PRIVACY DECISION IS FALSIFIABLE: the adapter's CODE cannot name the destination, the stated
+    //     description or either decision reason, so the fields HR EXCLUDES cannot be projected by an edit
+    //     that merely adds an argument — it would have to add the word first, which is a review.
+    expect(body).not.toMatch(/\bdestination\b/i);
+    expect(body).not.toMatch(/\bdescription\b/i);
+    expect(body).not.toMatch(/\b(rejection|correction)Reason\b/);
+
+    // (5) ...and POSITIVELY, the projection is the six approved fields, in the approved order. Asserted as
+    //     the whole array, so removing one is as deliberate as adding one.
+    expect(body).toMatch(
+      /searchContent:\s*\[\s*row\.employee\.employeeCode,\s*missionTypeText\(row\),\s*row\.durationMode,\s*row\.locationType,\s*row\.engagementType,\s*row\.status,?\s*\]/
+    );
+
+    // (6) THE EXCLUSION IS ALSO STRUCTURAL, in the repository rather than in the adapter: the search READ
+    //     selects its columns, and the SEARCH ROW TYPE cannot carry the four private ones.
+    const repository = SOURCE.filter((file) => name(file) === 'mission/mission.repository.ts');
+    expect(repository).toHaveLength(1);
+    const repositoryCode = code(repository[0]);
+
+    expect(repositoryCode).toMatch(/async findRequestSearchRows\(\s*tenantId: string,/);
+
+    const selectFrom = repositoryCode.indexOf('REQUEST_SEARCH_SELECT =');
+    const select = repositoryCode.slice(
+      selectFrom,
+      repositoryCode.indexOf('} as const;', selectFrom)
+    );
+    expect(select).not.toMatch(/\bdestination\b|\bdescription\b|Reason\b/);
+    expect(select).toMatch(/optionSelections/);
+    expect(select).toMatch(/employeeCode/);
+
+    const rowFrom = repositoryCode.indexOf('export interface MissionRequestSearchRow');
+    const rowType = repositoryCode.slice(rowFrom, repositoryCode.indexOf('@Injectable()', rowFrom));
+    expect(rowType).not.toMatch(/\bdestination\b|\bdescription\b|Reason\b/);
+  });
+
+  it('rule 10 — the ATTENDANCE search source keeps the same boundaries, and a stricter allowlist (HR-SEARCH-3)', () => {
+    // WHY A THIRD RULE RATHER THAN WIDENING RULES 8 AND 9. Those assertions are about LEAVE's `reason`
+    // and MISSION's four free-text columns; an attendance adapter would have to satisfy their regexes to
+    // pass them, which is the conflation that makes a guard stop meaning anything. So the SHARED
+    // boundaries are re-stated against the third file, and the privacy assertions are ATTENDANCE's own —
+    // and they are STRICTER, because this row's clock is as sensitive as its prose: the instants a person
+    // entered and left are excluded exactly like the operator's correction note.
+    const adapter = SOURCE.filter((file) => basename(file) === HR_SEARCH_SOURCES[2]);
+    expect(adapter).toHaveLength(1);
+
+    const [searchSource] = adapter;
+    const specifiers = importSpecifiers(searchSource);
+
+    // (1) THE PORT AND ITS OWN CONTEXT, AND NOTHING ELSE — the same allowed set rules 8 and 9 state.
+    const allowed = (specifier: string) =>
+      specifier === '@nestjs/common' ||
+      specifier === '../../../platform/search-source/search-source.contract' ||
+      /^\.{1,2}\//.test(specifier);
+    expect({ file: name(searchSource), foreign: specifiers.filter((s) => !allowed(s)) }).toEqual({
+      file: name(searchSource),
+      foreign: [],
+    });
+
+    // (2) NO PERSISTENCE, NO `SearchDocument`, NO `pgvector`. Comments are stripped first, so the file's
+    //     own prose about what it refuses to do cannot satisfy the rule for it.
+    const body = code(searchSource);
+    expect(body).not.toMatch(/this\.prisma|SearchDocument|tsvector|vector\(/i);
+
+    // (3) ONE REGISTRATION, FROM THE CONSTRUCTOR, under THIS source's key.
+    expect(body.match(/\.register\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/key:\s*HR_ATTENDANCE_SEARCH_SOURCE_KEY/);
+
+    // (4) THE PRIVACY DECISION IS FALSIFIABLE, IN BOTH DIRECTIONS THE ROW HAS. The adapter's CODE cannot
+    //     name the correction note (`reason`) or the opening instant (`clockIn`), so each excluded field
+    //     would have to be added as a WORD first — which is a review, not an accident. `hasClockOut` is
+    //     deliberately not matched by the `clockIn` pattern: the day's STATE is the one clock-derived
+    //     fact this projection is allowed to carry, and it is a boolean rather than an instant.
+    expect(body).not.toMatch(/\breason\b/i);
+    expect(body).not.toMatch(/\bclockIn\b/);
+
+    // (5) ...and POSITIVELY, the projection is the seven approved fields, in the approved order. Asserted
+    //     as the whole array, so removing one is as deliberate as adding one. The two Persian fields are
+    //     function calls on purpose: they are the product's OWN vocabulary, held in one place and used
+    //     by both the index text and the snippet.
+    expect(body).toMatch(
+      /searchContent:\s*\[\s*row\.employee\.employeeCode,\s*row\.dateKey,\s*attendanceWorkDateKey\(row\.workDate\),\s*row\.source,\s*attendanceSourceText\(row\),\s*attendanceDayStateText\(row\),\s*ATTENDANCE_DOMAIN_TERMS,?\s*\]/
+    );
+
+    // (6) THE EXCLUSION IS ALSO STRUCTURAL, in the repository rather than in the adapter: the search READ
+    //     selects its columns, and the SEARCH ROW TYPE cannot carry the private ones.
+    const repository = SOURCE.filter(
+      (file) => name(file) === 'attendance/attendance.repository.ts'
+    );
+    expect(repository).toHaveLength(1);
+    const repositoryCode = code(repository[0]);
+
+    expect(repositoryCode).toMatch(/async findSearchRows\(\s*tenantId: string,/);
+
+    const selectFrom = repositoryCode.indexOf('SEARCH_SELECT =');
+    const select = repositoryCode.slice(
+      selectFrom,
+      repositoryCode.indexOf('} as const;', selectFrom)
+    );
+    // The note and the opening instant are never FETCHED...
+    expect(select).not.toMatch(/\breason\b|\bclockIn\b/);
+    // ...while `clockOut` IS read, and only to be reduced to the day's state. It is the one deliberate
+    // exception, and it is asserted as an exception rather than left to memory.
+    expect(select).toMatch(/clockOut: true/);
+    expect(select).toMatch(/employeeCode/);
+
+    const rowFrom = repositoryCode.indexOf('export interface AttendanceSearchRow');
+    const rowType = repositoryCode.slice(
+      rowFrom,
+      repositoryCode.indexOf('function toSearchRow(', rowFrom)
+    );
+    expect(rowType).not.toMatch(/\breason\b|\bclockIn\b|\bclockOut\b/);
+    // The state travels as the boolean, which is the whole point of the mapper below it.
+    expect(rowType).toMatch(/hasClockOut: boolean/);
+
+    // (7) AND NO GENERIC SPREAD. `{ ...row }` would copy whatever the `select` includes tomorrow, which
+    //     is exactly how a privacy decision leaks: the projection is built field by field, in one
+    //     function, from a row type that cannot hold the excluded columns.
+    const mapperFrom = repositoryCode.indexOf('function toSearchRow(');
+    const mapper = repositoryCode.slice(
+      mapperFrom,
+      repositoryCode.indexOf('@Injectable()', mapperFrom)
+    );
+    expect(mapperFrom).toBeGreaterThan(-1);
+    expect(mapper).not.toMatch(/\.\.\.row/);
+    expect(mapper).toMatch(/hasClockOut: row\.clockOut !== null/);
+  });
+
+  it('rule 11 — the EMPLOYEE DIRECTORY search source keeps the same boundaries, and the strictest allowlist (HR-SEARCH-4)', () => {
+    // WHY A FOURTH RULE RATHER THAN WIDENING RULES 8–10. Their positive assertions are about leave's
+    // `reason`, mission's four free-text columns and attendance's clock instants; a directory adapter
+    // would have to satisfy those regexes to pass them, which is the conflation that makes a guard stop
+    // meaning anything. So the SHARED boundaries are re-stated against the fourth file, and the privacy
+    // assertions are the DIRECTORY's own — and they are the strictest of the four, because a personnel
+    // record is the most personal row HR owns: the excluded columns are not "fields we forgot" but the
+    // nine private profile columns, the Core login link and the manager edge.
+    const adapter = SOURCE.filter((file) => basename(file) === HR_SEARCH_SOURCES[3]);
+    expect(adapter).toHaveLength(1);
+
+    const [searchSource] = adapter;
+    const specifiers = importSpecifiers(searchSource);
+
+    // (1) THE PORT AND ITS OWN CONTEXT, AND NOTHING ELSE — the same allowed set rules 8–10 state.
+    const allowed = (specifier: string) =>
+      specifier === '@nestjs/common' ||
+      specifier === '../../../platform/search-source/search-source.contract' ||
+      /^\.{1,2}\//.test(specifier);
+    expect({ file: name(searchSource), foreign: specifiers.filter((s) => !allowed(s)) }).toEqual({
+      file: name(searchSource),
+      foreign: [],
+    });
+
+    // (2) NO PERSISTENCE, NO `SearchDocument`, NO `pgvector`. Comments are stripped first, so the file's
+    //     own prose about what it refuses to do cannot satisfy the rule for it.
+    const body = code(searchSource);
+    expect(body).not.toMatch(/this\.prisma|SearchDocument|tsvector|vector\(/i);
+
+    // (3) ONE REGISTRATION, FROM THE CONSTRUCTOR, under THIS source's key.
+    expect(body.match(/\.register\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/key:\s*HR_EMPLOYEE_DIRECTORY_SEARCH_SOURCE_KEY/);
+
+    // (4) THE PRIVACY DECISION IS FALSIFIABLE, IN EVERY DIRECTION THE ROW HAS. The adapter's CODE cannot
+    //     name a single private profile column, the Core login link or the manager edge, so each excluded
+    //     field would have to be added as a WORD first — which is a review, not an accident.
+    for (const excluded of [
+      'nationalCode',
+      'homeAddress',
+      'phoneMobile',
+      'phoneLandline',
+      'birthDate',
+      'fatherName',
+      'motherName',
+      'maritalStatus',
+      'educationDegree',
+      'managerEmployeeId',
+    ]) {
+      expect(body).not.toContain(excluded);
+    }
+
+    // (5) ...and POSITIVELY, the projection is the FOUR approved fields, in the approved order. Asserted
+    //     as the whole array, so removing one is as deliberate as adding one. The name is a FUNCTION
+    //     CALL on purpose: the personnel name is composed from two columns in one place, and the same
+    //     function feeds the title, so what is indexed and what is shown cannot disagree.
+    expect(body).toMatch(
+      /searchContent:\s*\[\s*row\.employeeCode,\s*employeeDirectoryDisplayName\(row\),\s*row\.positionTitle \?\? '',\s*row\.organizationUnitName \?\? '',?\s*\]/
+    );
+
+    // (6) NO REPEATED GENERIC VOCABULARY. The other three HR sources carry a curated subject phrase
+    //     because their rows have no catalogue text of their own; a personnel record is MADE of catalogue
+    //     text. §9 names appending «کارمند» to every document as the mistake, so the adapter is asserted
+    //     not to hold such a constant at all — a helper that reintroduced one would have to be named
+    //     first.
+    expect(body).not.toMatch(/DOMAIN_TERMS|کارمند|کارکنان|پرسنل/);
+
+    // (7) THE EXCLUSION IS ALSO STRUCTURAL, in the repository rather than in the adapter: the directory
+    //     search READ selects its columns, and the SEARCH ROW TYPE cannot carry the private ones.
+    const repository = SOURCE.filter((file) => name(file) === 'employees/employees.repository.ts');
+    expect(repository).toHaveLength(1);
+    const repositoryCode = code(repository[0]);
+
+    expect(repositoryCode).toMatch(/async findDirectorySearchRows\(\s*tenantId: string,/);
+    expect(repositoryCode).toMatch(/async findDirectorySearchRowsByOrganizationUnits\(/);
+    expect(repositoryCode).toMatch(/async findDirectorySearchRowsByPositions\(/);
+
+    const readFrom = repositoryCode.indexOf('private async directorySearchRows(');
+    expect(readFrom).toBeGreaterThan(-1);
+    const read = repositoryCode.slice(
+      readFrom,
+      repositoryCode.indexOf('async findDirectorySearchRows(', readFrom)
+    );
+
+    // The nine private profile columns and the Core link are never FETCHED...
+    expect(read).not.toMatch(
+      /nationalCode|homeAddress|phoneMobile|phoneLandline|birthDate|fatherName|motherName|maritalStatus|educationDegree|userId/
+    );
+    // ...while the four approved fields ARE, inside allowlisting `select`s.
+    expect(read).toMatch(/employeeCode: true/);
+    expect(read).toMatch(/profile: \{ select: \{ firstName: true, lastName: true \} \}/);
+    expect(read).toMatch(/organizationUnit: \{ select: \{ name: true \} \}/);
+    expect(read).toMatch(/position: \{ select: \{ title: true \} \}/);
+    // The CURRENT assignment: a closed interval must never supply a stale unit or position.
+    expect(read).toMatch(/endDate: null/);
+
+    const rowFrom = repositoryCode.indexOf('export interface EmployeeDirectorySearchRow');
+    expect(rowFrom).toBeGreaterThan(-1);
+    const rowType = repositoryCode.slice(
+      rowFrom,
+      repositoryCode.indexOf('function toDirectorySearchRow(', rowFrom)
+    );
+    expect(rowType).not.toMatch(
+      /nationalCode|homeAddress|phoneMobile|birthDate|managerEmployeeId|userId|status/
+    );
+    expect(rowType).toMatch(/employeeCode: string/);
+    expect(rowType).toMatch(/organizationUnitName: string \| null/);
+
+    // (8) AND NO GENERIC SPREAD. `{ ...row }` would copy whatever the `select` includes tomorrow, which
+    //     is exactly how a privacy decision leaks: the mapper is built field by field, in one function,
+    //     from a row type that cannot hold the excluded columns.
+    const mapperFrom = repositoryCode.indexOf('function toDirectorySearchRow(');
+    const mapper = repositoryCode.slice(
+      mapperFrom,
+      repositoryCode.indexOf('@Injectable()', mapperFrom)
+    );
+    expect(mapper).not.toMatch(/\.\.\.row/);
+    expect(mapper).toMatch(/firstName: row\.profile\?\.firstName \?\? null/);
+
+    // (9) PHASE HR-SEARCH-5: THE IDENTITY READ IS A SECOND, TWO-COLUMN READ — proved here, in the file that
+    //     owns every statement, rather than trusted to a comment.
+    //
+    //     The alternative (widening the directory search read) would have put the Core account link inside
+    //     the row type the PROJECTION consumes, and assertion (7) above would have had to be relaxed to let
+    //     it through. Keeping the two reads apart is what lets a personnel row's allowlist stay the strictest
+    //     in the module while composition still gets the one fact it compares.
+    const accountFrom = repositoryCode.indexOf('async findDirectorySearchAccountIds(');
+    expect(accountFrom).toBeGreaterThan(-1);
+    const accountRead = repositoryCode.slice(accountFrom);
+
+    // Exactly two columns, both named: a metadata read, never a publication one.
+    expect(accountRead).toMatch(/select: \{ id: true, userId: true \}/);
+    // Tenant-scoped like every other statement here, so another tenancy's id is ABSENT rather than answered.
+    expect(accountRead).toMatch(/where: \{ tenantId, id: \{ in: /);
+    // And it is NOT the directory read: the search read still cannot name the account link at all.
+    expect(read).not.toContain('userId');
+
+    // (10) ...AND THE REFUSAL VOCABULARY IS NOT IN THIS FILE, which is what keeps rule (6) an assertion
+    //      about the PUBLISHED projection rather than a rule about words the source happens to recognise.
+    //      The adapter WIRES the policy; the policy and its vocabulary live in their own tested module, so a
+    //      refusal can never become a document.
+    const policy = SOURCE.filter(
+      (file) => name(file) === 'employees/employee-directory-search-relevance.ts'
+    );
+    expect(policy).toHaveLength(1);
+
+    const policyCode = code(policy[0]);
+    expect(policyCode).toMatch(/employeeDirectorySearchRelevance/);
+    // The advisor is PURE and synchronous by signature: nothing async, no client, no clock can creep in.
+    expect(policyCode).not.toMatch(/await |async |this\.prisma|Date\.|Math\.random/);
+    // And it is genuinely wired: the adapter delegates to it — one import, one call — instead of deciding
+    // for itself. Two references, named exactly, so a second decision site would be a red test.
+    expect(body.match(/employeeDirectorySearchRelevance/g) ?? []).toHaveLength(2);
   });
 });

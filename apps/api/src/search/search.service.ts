@@ -256,6 +256,7 @@ export class SearchService {
     const mode: SearchMode = embedding ? SEARCH_MODE.HYBRID : SEARCH_MODE.LEXICAL;
     const degraded = embedding === null;
 
+
     let semantic: RetrievedCandidate[] = [];
     if (embedding) {
       try {

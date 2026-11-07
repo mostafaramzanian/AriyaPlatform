@@ -19,7 +19,7 @@ import {
 } from '@/lib/hr-leave-policy-api';
 
 /**
- * Phase 54-I: the PER-POLICY surface (`/admin/hr/leave-policies/[policyId]`).
+ * Phase 54-I: the PER-POLICY surface (`/home/hr/leave-policies/[policyId]`).
  *
  * WHAT THESE SPECS ARE FOR. This page composes two reads and the simulation panel, so the claims only
  * it can get wrong are compositional ones:
@@ -310,7 +310,7 @@ describe('the per-policy surface (§27, §30)', () => {
 
       const select = await screen.findByTestId('hr-sim-version');
       // The empty choice means "the currently effective published version" — the server's own branch.
-      expect(screen.getByRole('option', { name: 'نسخه منتشرشده فعلی' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'نسخه منتشر‌شده فعلی' })).toBeInTheDocument();
       expect(select).toHaveValue('');
     });
 
@@ -368,7 +368,7 @@ describe('the per-policy surface (§27, §30)', () => {
 
       await screen.findByTestId('hr-policy-detail');
 
-      for (const label of ['انتشار', 'بایگانی', 'اعتبارسنجی', 'ایجاد نسخه', 'ذخیره']) {
+      for (const label of ['انتشار', 'بایگانی', 'اعتبار‌سنجی', 'ایجاد نسخه', 'ذخیره']) {
         expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
       }
     });

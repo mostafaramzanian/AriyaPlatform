@@ -1,4 +1,12 @@
-import { coreDelete, coreGet, corePatch, corePost, corePostForm, corePut, CoreApiError } from './core-http';
+import {
+  coreDelete,
+  coreGet,
+  corePatch,
+  corePost,
+  corePostForm,
+  corePut,
+  CoreApiError,
+} from './core-http';
 
 /**
  * PHASE UI-1 → UI-2: the Commerce (procurement) client for apps/web.
@@ -260,7 +268,9 @@ export function fetchCommercePurchaseSummary(): Promise<CommercePurchaseSummary>
 }
 
 /** A document's commercial approvals — their OWN lifecycle, not the workflow's. */
-export function fetchCommerceCommercialApprovals(documentId: string): Promise<CommerceApprovalsRead> {
+export function fetchCommerceCommercialApprovals(
+  documentId: string
+): Promise<CommerceApprovalsRead> {
   return coreGet<CommerceApprovalsRead>(
     `/commerce/commercial-approvals?documentId=${encodeURIComponent(documentId)}`
   );
@@ -430,6 +440,11 @@ export function updateCommercePurchaseDocument(
  * NO body: the route declares none, and a retry after success is a 409 the UI
  * surfaces rather than a silent double-routing.
  */
+/** Central-Trash delete — DRAFT documents only; a 409 means the doc moved on. */
+export function trashCommercePurchaseDocument(id: string): Promise<void> {
+  return coreDelete(`/commerce/purchase-documents/${encodeURIComponent(id)}`);
+}
+
 export function submitCommercePurchaseDocument(id: string): Promise<CommercePurchaseDocument> {
   return corePost<CommercePurchaseDocument>(
     `/commerce/purchase-documents/${encodeURIComponent(id)}/submit`
@@ -444,9 +459,7 @@ export function submitCommercePurchaseDocument(id: string): Promise<CommercePurc
  * in DRAFT, the one editable state. A retry after success is a 409 the UI surfaces: the
  * second reopen finds a DRAFT, not a REJECTED document.
  */
-export function reopenCommercePurchaseDocument(
-  id: string
-): Promise<CommercePurchaseDocument> {
+export function reopenCommercePurchaseDocument(id: string): Promise<CommercePurchaseDocument> {
   return corePost<CommercePurchaseDocument>(
     `/commerce/purchase-documents/${encodeURIComponent(id)}/reopen`
   );
@@ -467,9 +480,7 @@ export function reopenCommercePurchaseDocument(
  * that control to an explicit later task — this client method exists so the contract is
  * complete, not so a button appears.
  */
-export function closeCommercePurchaseDocument(
-  id: string
-): Promise<CommercePurchaseDocument> {
+export function closeCommercePurchaseDocument(id: string): Promise<CommercePurchaseDocument> {
   return corePost<CommercePurchaseDocument>(
     `/commerce/purchase-documents/${encodeURIComponent(id)}/close`
   );
@@ -1538,10 +1549,7 @@ export const COMMERCE_COMMERCIAL_NO_ASSIGNMENT_BEHAVIORS = [
 export type CommerceCommercialNoAssignmentBehavior =
   (typeof COMMERCE_COMMERCIAL_NO_ASSIGNMENT_BEHAVIORS)[number];
 
-export const COMMERCE_COMMERCIAL_MATCH_BEHAVIORS = [
-  'HIGHEST_PRIORITY',
-  'AMBIGUOUS_ERROR',
-] as const;
+export const COMMERCE_COMMERCIAL_MATCH_BEHAVIORS = ['HIGHEST_PRIORITY', 'AMBIGUOUS_ERROR'] as const;
 
 export type CommerceCommercialMatchBehavior = (typeof COMMERCE_COMMERCIAL_MATCH_BEHAVIORS)[number];
 
@@ -1639,11 +1647,20 @@ export const COMMERCE_WORKFLOW_LINE_FACTS: readonly CommerceRuleFact[] = [
  * one scalar — a bounded subset of the frozen grammar, never a new one. The engine stays
  * the authority on validity.
  */
-const SCALAR_OPERATORS_BY_TYPE: Record<CommerceRuleFact['type'], readonly string[]> = Object.freeze({
-  enum: ['equals', 'notEquals'],
-  string: ['equals', 'notEquals', 'isEmpty', 'isNotEmpty'],
-  number: ['equals', 'notEquals', 'greaterThan', 'greaterThanOrEqual', 'lessThan', 'lessThanOrEqual'],
-});
+const SCALAR_OPERATORS_BY_TYPE: Record<CommerceRuleFact['type'], readonly string[]> = Object.freeze(
+  {
+    enum: ['equals', 'notEquals'],
+    string: ['equals', 'notEquals', 'isEmpty', 'isNotEmpty'],
+    number: [
+      'equals',
+      'notEquals',
+      'greaterThan',
+      'greaterThanOrEqual',
+      'lessThan',
+      'lessThanOrEqual',
+    ],
+  }
+);
 
 /** The operators this editor offers for one fact — type-paired, never free-form. */
 export function commerceRuleOperatorsFor(fact: CommerceRuleFact): readonly string[] {
@@ -1780,7 +1797,6 @@ export interface CommerceWorkflowStep {
 export interface CommerceWorkflowVersion extends CommerceWorkflowVersionRecord {
   steps: CommerceWorkflowStep[];
 }
-
 
 /** `CreateWorkflowDefinitionDto` — exactly `{ code, name }`. */
 export interface CommerceWorkflowDefinitionInput {
@@ -2220,7 +2236,9 @@ export function fetchCommerceCommercialConfigurations(
     ['page', input.page],
     ['pageSize', cappedPageSize(input.pageSize)],
   ]);
-  return coreGet<CommerceCommercialConfigurationPage>(`/commerce/commercial-configurations${params}`);
+  return coreGet<CommerceCommercialConfigurationPage>(
+    `/commerce/commercial-configurations${params}`
+  );
 }
 
 /** One version — the read carries the whole row, rules and conditions included. */
@@ -2236,7 +2254,10 @@ export function fetchCommerceCommercialConfiguration(
 export function createCommerceCommercialConfiguration(
   input: CommerceCommercialConfigurationInput
 ): Promise<CommerceCommercialConfigurationRecord> {
-  return corePost<CommerceCommercialConfigurationRecord>('/commerce/commercial-configurations', input);
+  return corePost<CommerceCommercialConfigurationRecord>(
+    '/commerce/commercial-configurations',
+    input
+  );
 }
 
 /** Edit a DRAFT — 200 with the row; a non-DRAFT is refused (409) before anything moves. */
@@ -2548,7 +2569,6 @@ export interface CommerceQuotationDecisionInput {
   comment?: string;
 }
 
-
 /**
  * One document's whole quotation trail (`commerce.read`). The server answers
  * `document.status` beside the items so the section can render the
@@ -2613,7 +2633,6 @@ export function fetchCommerceQuotationAttachmentUrl(
     `/commerce/price-quotations/${encodeURIComponent(quotationId)}/attachment`
   );
 }
-
 
 // =============================================================================
 // PHASE W2-C — INVENTORY INTEGRATION: the Commerce→Inventory posting queue

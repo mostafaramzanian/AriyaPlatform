@@ -89,12 +89,12 @@ export function HrLeaveReportTimeline({ rowId }: { rowId: string }) {
     <section className="core-card p-4 sm:p-6" data-testid="hr-leave-report-timeline">
       <h3 className="text-base font-semibold text-foreground">گردش درخواست</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        رویدادهای ثبت‌شده برای این درخواست — از همان تاریخچه‌ای که خود دفتر مرخصی می‌نویسد.
+        رویداد‌های ثبت‌شده برای این درخواست — از همان تاریخچه‌ای که خود دفتر مرخصی می‌نویسد.
       </p>
 
       {loading && items.length === 0 ? (
         <div className="mt-4" data-testid="hr-leave-report-timeline-loading" aria-busy="true">
-          <CoreLoading label="در حال بارگذاری گردش…" lines={3} />
+          <CoreLoading label="در حال بار‌گذاری گردش…" lines={3} />
         </div>
       ) : error ? (
         <div className="mt-4" data-testid="hr-leave-report-timeline-error">
@@ -126,7 +126,7 @@ export function HrLeaveReportTimeline({ rowId }: { rowId: string }) {
               {item.reason && <p className="mt-1 text-sm text-muted-foreground">{item.reason}</p>}
               {item.changedFields.length > 0 && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  فیلدهای تغییرکرده: {toPersianDigits(item.changedFields.length)} مورد
+                  فیلد‌های تغییرکرده: {toPersianDigits(item.changedFields.length)} مورد
                 </p>
               )}
               {!item.success && (

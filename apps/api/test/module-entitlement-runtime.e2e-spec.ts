@@ -262,7 +262,7 @@ describe('Phase 54-C runtime closure: entitlement is a database fact (live core_
    * response is `{ success, data, meta, timestamp, traceId }` and the token is one level down.
    * Reading `body.accessToken` here would make this suite assert against a shape the running
    * process does not produce. The platform routes this suite exercises afterwards
-   * (`/hr/*`, `/admin/modules/*`) carry no such interceptor and are read raw.
+   * (`/hr/*`, `/home/modules/*`) carry no such interceptor and are read raw.
    */
   async function login(email: string, password: string): Promise<string> {
     const res = await request()

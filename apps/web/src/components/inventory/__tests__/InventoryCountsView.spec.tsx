@@ -7,6 +7,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { toPersianDigits } from '@/lib/calendar-api';
 import {
   cancelCount,
+  trashCount,
   fetchCount,
   fetchCounts,
   fetchCountsOverview,
@@ -38,6 +39,7 @@ jest.mock('@/lib/inventory-api', () => ({
   enterCountLine: jest.fn(),
   postCount: jest.fn(),
   cancelCount: jest.fn(),
+  trashCount: jest.fn(),
   // The real lookups hook reads these two, exactly as the stock-view spec does.
   fetchWarehouses: jest.fn(),
   fetchItems: jest.fn(),
@@ -51,10 +53,11 @@ const fetchWarehousesMock = fetchWarehouses as jest.MockedFunction<typeof fetchW
 const fetchItemsMock = fetchItems as jest.MockedFunction<typeof fetchItems>;
 const postCountMock = postCount as jest.MockedFunction<typeof postCount>;
 const cancelCountMock = cancelCount as jest.MockedFunction<typeof cancelCount>;
+const trashCountMock = trashCount as jest.MockedFunction<typeof trashCount>;
 const fetchOverviewMock = fetchCountsOverview as jest.MockedFunction<typeof fetchCountsOverview>;
 
 /**
- * PHASE W1-UI: the stock-count workspace (`/admin/inventory/counts`).
+ * PHASE W1-UI: the stock-count workspace (`/home/inventory/counts`).
  *
  * WHAT THESE SPECS ARE FOR — THE TWO SHAPES OF A COUNT.
  *
@@ -367,7 +370,9 @@ it('a refused post closes the sheet and reports on the list, not behind it', asy
   await userEvent.click(await screen.findByTestId('inventory-count-open-c-1'));
   await userEvent.click(await screen.findByTestId('inventory-count-post'));
   await userEvent.click(
-    within(await screen.findByTestId('inventory-count-post-dialog')).getByTestId('inventory-confirm')
+    within(await screen.findByTestId('inventory-count-post-dialog')).getByTestId(
+      'inventory-confirm'
+    )
   );
 
   // The message has to land where it can be READ — behind the sheet it would be invisible.
@@ -406,9 +411,7 @@ it('sends the filter bar to the server — it never filters the page it has', as
   render(<InventoryCountsView />);
   await screen.findByTestId('inventory-count-c-1');
   await waitFor(() =>
-    expect(fetchCountsMock).toHaveBeenCalledWith(
-      expect.objectContaining({ page: 1, pageSize: 10 })
-    )
+    expect(fetchCountsMock).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10 }))
   );
 
   await userEvent.click(screen.getByTestId('inventory-count-status-filter'));
@@ -445,6 +448,55 @@ it('prints the variance rate chip for a posted session and «در انتظار»
   // 1 variance line of 4 counted → «۲۵٪ مغایرت».
   expect(posted).toHaveTextContent('۲۵٪ مغایرت');
   expect(screen.getByTestId('inventory-count-c-1')).toHaveTextContent('در انتظار ورود داده');
+});
+
+describe('inventory counts — central-trash delete (OPEN only)', () => {
+  it('shows the trash action on OPEN rows for inventory.manage and hides it elsewhere', async () => {
+    fetchCountsMock.mockResolvedValue({
+      items: [
+        headerFixture({ id: 'c-1', status: 'OPEN' }),
+        headerFixture({ id: 'c-2', status: 'POSTED', countedLines: 2, varianceLines: 0 }),
+        headerFixture({ id: 'c-3', status: 'CANCELLED' }),
+      ],
+      total: 3,
+    });
+    render(<InventoryCountsView />);
+    await screen.findByTestId('inventory-count-c-1');
+    expect(screen.getByTestId('inventory-count-trash-c-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('inventory-count-trash-c-2')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('inventory-count-trash-c-3')).not.toBeInTheDocument();
+  });
+
+  it('confirms before calling DELETE, then shows feedback and refreshes the list', async () => {
+    trashCountMock.mockResolvedValue(undefined);
+    render(<InventoryCountsView />);
+    await userEvent.click(await screen.findByTestId('inventory-count-trash-c-1'));
+    const dialog = await screen.findByTestId('inventory-count-trash-dialog');
+    expect(dialog).toHaveTextContent('سطل زباله');
+    expect(trashCountMock).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByTestId('inventory-confirm'));
+    await waitFor(() => expect(trashCountMock).toHaveBeenCalledWith('c-1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('inventory-count-feedback')).toHaveTextContent('سطل زباله')
+    );
+    await waitFor(() => expect(fetchCountsMock.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it('surfaces an API failure (e.g. 409 state-changed) as feedback without pretending', async () => {
+    trashCountMock.mockRejectedValue(
+      new Error('Count is POSTED; only an OPEN count can be moved to trash.')
+    );
+    render(<InventoryCountsView />);
+    await userEvent.click(await screen.findByTestId('inventory-count-trash-c-1'));
+    await userEvent.click(
+      within(await screen.findByTestId('inventory-count-trash-dialog')).getByTestId(
+        'inventory-confirm'
+      )
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('inventory-count-feedback')).toHaveTextContent('OPEN')
+    );
+  });
 });
 
 it('holds «توقف جلسه» behind a confirmation and never posts a ledger row', async () => {

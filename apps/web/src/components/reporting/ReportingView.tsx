@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { CoreError, CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
@@ -35,7 +36,7 @@ import { ReportSummaryChart } from './ReportSummaryChart';
 
 /**
  * Phase REPORTING-CHECK-REQUEST-REPORT: the first real Reporting workspace —
- * «گزارش وضعیت و گردش درخواست‌های صدور چک» at `/admin/reporting`.
+ * «گزارش وضعیت و گردش درخواست‌های صدور چک» at `/home/reporting`.
  *
  * WHAT THIS SCREEN IS: a READ-ONLY analytical surface over Financial truth.
  * Structure, top to bottom (phase brief §20):
@@ -69,7 +70,7 @@ import { ReportSummaryChart } from './ReportSummaryChart';
  *
  * STATES: forbidden (no `financial.check.read`) → error (Persian + retry) →
  * initial loading (skeleton, table height preserved) → empty («برای این
- * فیلترها…») → data. Rows stay visible during a background refetch so the
+ * فیلتر‌ها…») → data. Rows stay visible during a background refetch so the
  * table never blinks.
  */
 const TONE_CLASSES: Record<FinancialTone, string> = {
@@ -101,7 +102,19 @@ export function ReportingView() {
   const enforcePermissions = !rbac.isLoading && !rbac.error;
   const canRead = !enforcePermissions || rbac.permissions.includes('financial.check.read');
 
-  const [statusFilter, setStatusFilter] = React.useState<number | ''>('');
+  // Deep link: `?status=N` (from the پیشخوان مالی report shortcut) preselects
+  // the filter — only values the API contract accepts.
+  const searchParams = useSearchParams();
+  const initialStatus = React.useMemo(() => {
+    const raw = searchParams?.get('status');
+    const parsed = raw === null || raw === '' ? NaN : Number(raw);
+    return Number.isInteger(parsed) &&
+      (REPORTING_CHECK_REQUEST_STATUSES as readonly number[]).includes(parsed)
+      ? parsed
+      : ('' as const);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [statusFilter, setStatusFilter] = React.useState<number | ''>(initialStatus);
   const [searchInput, setSearchInput] = React.useState('');
   const [appliedSearch, setAppliedSearch] = React.useState('');
   const [page, setPage] = React.useState(1);
@@ -112,7 +125,10 @@ export function ReportingView() {
   const [httpStatus, setHttpStatus] = React.useState<number | null>(null);
   // Re-arms loading/cleared in the retry handler (same commit as the token
   // bump), so the fetch effect below needs no in-effect setter resets.
-  const { token: reloadToken, reload } = useReloadToken(setLoading, (value: null) => { setError(value); setHttpStatus(value); });
+  const { token: reloadToken, reload } = useReloadToken(setLoading, (value: null) => {
+    setError(value);
+    setHttpStatus(value);
+  });
 
   // THE query — one object the list fetch, the chart buckets and the exported
   // file all derive from, so table, bars and file can never disagree about the
@@ -128,7 +144,7 @@ export function ReportingView() {
       status: statusFilter === '' ? undefined : statusFilter,
       search: appliedSearch,
     }),
-    [page, statusFilter, appliedSearch],
+    [page, statusFilter, appliedSearch]
   );
 
   React.useEffect(() => {
@@ -214,7 +230,7 @@ export function ReportingView() {
       <section className="core-card mb-4 p-4 sm:p-5" data-testid="reporting-filters">
         <form
           role="search"
-          aria-label="فیلترهای گزارش"
+          aria-label="فیلتر‌های گزارش"
           className="flex flex-wrap items-end gap-3"
           onSubmit={(event) => {
             event.preventDefault();
@@ -267,7 +283,7 @@ export function ReportingView() {
             disabled={busy}
             className="h-10 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
-            اعمال فیلترها
+            اعمال فیلتر‌ها
           </button>
 
           {(statusFilter !== '' || appliedSearch !== '') && (
@@ -283,7 +299,7 @@ export function ReportingView() {
               }}
               className="h-10 rounded-xl border border-border px-4 text-sm text-foreground transition hover:bg-secondary disabled:opacity-50"
             >
-              پاک‌کردن فیلترها
+              پاک‌کردن فیلتر‌ها
             </button>
           )}
         </form>
@@ -380,12 +396,12 @@ export function ReportingView() {
 
       {busy && items.length === 0 ? (
         <section className="core-card p-4 sm:p-6" data-testid="reporting-loading" aria-busy="true">
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={5} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={5} />
         </section>
       ) : items.length === 0 && !error ? (
         <section className="core-card p-4 sm:p-6" data-testid="reporting-table-card">
           <ReportingEmptyState
-            message="برای این فیلترها درخواستی پیدا نشد."
+            message="برای این فیلتر‌ها درخواستی پیدا نشد."
             testId="reporting-empty"
           />
         </section>
@@ -425,7 +441,7 @@ export function ReportingView() {
                   >
                     <td className="px-3 py-3">
                       <Link
-                        href={`/admin/reporting/check-requests/${row.id}`}
+                        href={`/home/reporting/check-requests/${row.id}`}
                         data-testid={`reporting-row-link-${row.id}`}
                         className="font-medium text-foreground underline-offset-4 hover:underline"
                       >
@@ -447,7 +463,7 @@ export function ReportingView() {
                     </td>
                     <td className="hidden px-3 py-3 sm:table-cell">
                       <Link
-                        href={`/admin/reporting/check-requests/${row.id}`}
+                        href={`/home/reporting/check-requests/${row.id}`}
                         data-testid={`reporting-row-details-${row.id}`}
                         className="text-sm text-primary underline-offset-4 hover:underline"
                       >

@@ -266,7 +266,7 @@ export const AUTOMATION_STATUS_LABELS: Record<AutomationStatus, string> = {
  * "never tested" is not "test failed".
  */
 export function integrationStatusLabel(config: Integration): string {
-  if (!config.enabled) return 'غیرفعال';
+  if (!config.enabled) return 'غیر‌فعال';
   if (!config.hasSecret) return 'کلید امضا تنظیم نشده';
   if (config.lastTestStatus === 'SUCCESS') return 'متصل است';
   if (config.lastTestStatus === 'FAILURE') return 'اتصال برقرار نشد';

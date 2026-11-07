@@ -3,12 +3,22 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import { CoreForbidden } from '@/components/core/CoreStates';
 import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import { FeaturedImagePicker } from './FeaturedImagePicker';
+import {
+  BlogContentEditor,
+  BlogEditorShell,
+  BlogExcerptCard,
+  BlogSeoPanel,
+  BlogTaxonomyPanel,
+  BlogTitleCard,
+  EditorActionButton,
+  useBlogTaxonomy,
+} from './BlogEditorParts';
+import { Eye, Save } from 'lucide-react';
 import {
   AdminBlogPost,
   BLOG_STATUS_LABELS,
@@ -29,10 +39,9 @@ import {
 } from '@/lib/cms-api';
 
 /**
- * Editable fields are only the ones BlogService.updatePost() actually applies:
- * title, slug, content, excerpt. SEO writes through PATCH are still out of
- * scope (updatePost ignores them); the SEO title input below exists solely
- * because publishPost() requires one.
+ * Editable fields are the ones BlogService.updatePost() actually applies:
+ * title, slug, content, excerpt, SEO metadata and taxonomy. The SEO title is
+ * additionally reused by publishPost(), which requires one before publishing.
  *
  * `expectedUpdatedAt` is sent from the loaded record, so the existing backend
  * optimistic lock (409 CONFLICT in assertOptimisticLock) protects against
@@ -51,11 +60,15 @@ import {
  */
 type WorkflowAction = 'review' | 'publish' | 'schedule' | 'archive' | 'delete' | 'restore';
 
+function sameIds(left: string[], right: string[]): boolean {
+  return left.length === right.length && [...left].sort().join(',') === [...right].sort().join(',');
+}
+
 /** Explains which transitions the backend accepts from the current status. */
 function workflowHint(status: string): string {
   switch (status) {
     case 'DRAFT':
-      return 'پیش‌نویس ابتدا باید برای بازبینی ارسال شود؛ انتشار مستقیم پیش‌نویس در سرور مجاز نیست.';
+      return 'پیش‌نویس ابتدا باید برای باز‌بینی ارسال شود؛ انتشار مستقیم پیش‌نویس در سرور مجاز نیست.';
     case 'REVIEW':
       return 'این مطلب آماده انتشار یا زمان‌بندی است.';
     case 'SCHEDULED':
@@ -74,6 +87,10 @@ export function BlogEditForm({ id }: { id: string }) {
   const [values, setValues] = React.useState({ title: '', slug: '', content: '', excerpt: '' });
   const [featuredImageId, setFeaturedImageId] = React.useState<string | null>(null);
   const [metaTitle, setMetaTitle] = React.useState('');
+  const [seo, setSeo] = React.useState({ metaDescription: '', canonicalUrl: '' });
+  const [categories, setCategories] = React.useState<string[]>([]);
+  const [tags, setTags] = React.useState<string[]>([]);
+  const taxonomy = useBlogTaxonomy();
   const [scheduledAt, setScheduledAt] = React.useState('');
   const [isLoading, setIsLoading] = React.useState(true);
   // Shared-data invalidation: another editor's `cms.changed` frame re-reads
@@ -107,6 +124,12 @@ export function BlogEditForm({ id }: { id: string }) {
     });
     setFeaturedImageId(loaded.featuredImageId ?? null);
     setMetaTitle(loaded.seoMetadata?.metaTitle ?? '');
+    setSeo({
+      metaDescription: loaded.seoMetadata?.metaDescription ?? '',
+      canonicalUrl: loaded.seoMetadata?.canonicalUrl ?? '',
+    });
+    setCategories((loaded.categories ?? []).map((item) => item.categoryId));
+    setTags((loaded.tags ?? []).map((item) => item.tagId));
     setExternalUpdate(false);
   }, []);
 
@@ -130,7 +153,17 @@ export function BlogEditForm({ id }: { id: string }) {
       values.content !== (post.content ?? '') ||
       values.excerpt !== (post.excerpt ?? '') ||
       featuredImageId !== (post.featuredImageId ?? null) ||
-      metaTitle !== (post.seoMetadata?.metaTitle ?? ''));
+      metaTitle !== (post.seoMetadata?.metaTitle ?? '') ||
+      seo.metaDescription !== (post.seoMetadata?.metaDescription ?? '') ||
+      seo.canonicalUrl !== (post.seoMetadata?.canonicalUrl ?? '') ||
+      !sameIds(
+        categories,
+        (post.categories ?? []).map((item) => item.categoryId)
+      ) ||
+      !sameIds(
+        tags,
+        (post.tags ?? []).map((item) => item.tagId)
+      ));
   React.useEffect(() => {
     dirtyRef.current = dirty;
   });
@@ -163,7 +196,7 @@ export function BlogEditForm({ id }: { id: string }) {
         setLoadError(
           err instanceof CmsApiError
             ? err
-            : new CmsApiError(0, 'UNKNOWN', 'بارگذاری مطلب ناموفق بود.'),
+            : new CmsApiError(0, 'UNKNOWN', 'بار‌گذاری مطلب ناموفق بود.')
         );
       })
       .finally(() => {
@@ -175,19 +208,15 @@ export function BlogEditForm({ id }: { id: string }) {
     };
   }, [id, applyPost, sharedVersion]);
 
-  function handleChange(
-    event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>,
-  ) {
-    const { name, value } = event.target;
-    setIsSaved(false);
-    setValues((prev) => ({ ...prev, [name]: value }));
-  }
-
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaveError(null);
     setIsSaved(false);
     setIsSubmitting(true);
+    const persistedCategories = (post?.categories ?? []).map((item) => item.categoryId);
+    const persistedTags = (post?.tags ?? []).map((item) => item.tagId);
+    const categoriesChanged = !sameIds(categories, persistedCategories);
+    const tagsChanged = !sameIds(tags, persistedTags);
     try {
       const updated = await updatePost(
         id,
@@ -196,9 +225,14 @@ export function BlogEditForm({ id }: { id: string }) {
           slug: values.slug,
           content: values.content,
           excerpt: values.excerpt,
+          metaTitle,
+          metaDescription: seo.metaDescription,
+          canonicalUrl: seo.canonicalUrl,
+          categories: categoriesChanged ? categories : undefined,
+          tags: tagsChanged ? tags : undefined,
           featuredImageId: featuredImageId ?? null,
           expectedUpdatedAt: post?.updatedAt ?? undefined,
-        }),
+        })
       );
       // Re-read the authoritative record so the next save carries a fresh
       // expectedUpdatedAt instead of the now-stale one.
@@ -209,7 +243,7 @@ export function BlogEditForm({ id }: { id: string }) {
       setSaveError(
         err instanceof CmsApiError
           ? err
-          : new CmsApiError(0, 'UNKNOWN', 'به‌روزرسانی مطلب ناموفق بود.'),
+          : new CmsApiError(0, 'UNKNOWN', 'به‌روزرسانی مطلب ناموفق بود.')
       );
     } finally {
       setIsSubmitting(false);
@@ -226,7 +260,7 @@ export function BlogEditForm({ id }: { id: string }) {
       setLoadError(
         err instanceof CmsApiError
           ? err
-          : new CmsApiError(0, 'UNKNOWN', 'بارگذاری مطلب ناموفق بود.'),
+          : new CmsApiError(0, 'UNKNOWN', 'بار‌گذاری مطلب ناموفق بود.')
       );
     } finally {
       setIsLoading(false);
@@ -241,7 +275,7 @@ export function BlogEditForm({ id }: { id: string }) {
   async function runAction(
     action: WorkflowAction,
     call: () => Promise<unknown>,
-    options: { notice: string; refresh: boolean; removes?: 'archived' | 'deleted' },
+    options: { notice: string; refresh: boolean; removes?: 'archived' | 'deleted' }
   ) {
     setActionError(null);
     setActionNotice(null);
@@ -259,7 +293,7 @@ export function BlogEditForm({ id }: { id: string }) {
       setActionError(
         err instanceof CmsApiError
           ? err
-          : new CmsApiError(0, 'UNKNOWN', 'انجام این عملیات ناموفق بود.'),
+          : new CmsApiError(0, 'UNKNOWN', 'انجام این عملیات ناموفق بود.')
       );
     } finally {
       setPendingAction(null);
@@ -274,7 +308,7 @@ export function BlogEditForm({ id }: { id: string }) {
           status: 'REVIEW',
           expectedUpdatedAt: post?.updatedAt ?? undefined,
         }),
-      { notice: 'مطلب برای بازبینی ارسال شد.', refresh: true },
+      { notice: 'مطلب برای باز‌بینی ارسال شد.', refresh: true }
     );
   }
 
@@ -302,9 +336,7 @@ export function BlogEditForm({ id }: { id: string }) {
     }
     if (parsed.getTime() <= Date.now()) {
       setActionNotice(null);
-      setActionError(
-        new CmsApiError(0, 'INVALID_INPUT', 'زمان انتشار باید در آینده باشد.'),
-      );
+      setActionError(new CmsApiError(0, 'INVALID_INPUT', 'زمان انتشار باید در آینده باشد.'));
       return Promise.resolve();
     }
     return runAction('schedule', () => schedulePost(id, { scheduledAt: parsed.toISOString() }), {
@@ -348,7 +380,7 @@ export function BlogEditForm({ id }: { id: string }) {
       setActionError(
         err instanceof CmsApiError
           ? err
-          : new CmsApiError(0, 'UNKNOWN', 'بازگردانی مطلب ناموفق بود.'),
+          : new CmsApiError(0, 'UNKNOWN', 'بازگردانی مطلب ناموفق بود.')
       );
     } finally {
       setPendingAction(null);
@@ -358,7 +390,7 @@ export function BlogEditForm({ id }: { id: string }) {
   if (isLoading) {
     return (
       <div className="card-panel p-8 text-center" role="status" aria-live="polite">
-        <p className="text-sm text-muted-foreground">در حال بارگذاری مطلب...</p>
+        <p className="text-sm text-muted-foreground">در حال بار‌گذاری مطلب...</p>
       </div>
     );
   }
@@ -373,7 +405,7 @@ export function BlogEditForm({ id }: { id: string }) {
     return (
       <div className="space-y-4">
         <Alert type="error" message={message} />
-        <Link href="/admin/blog" className="btn-secondary inline-flex">
+        <Link href="/home/blog" className="btn-secondary inline-flex">
           بازگشت به فهرست
         </Link>
       </div>
@@ -404,7 +436,7 @@ export function BlogEditForm({ id }: { id: string }) {
             <Button type="button" onClick={handleRestore} disabled={pendingAction !== null}>
               {pendingAction === 'restore' ? 'در حال بازگردانی...' : 'بازگردانی مطلب'}
             </Button>
-            <Link href="/admin/blog" className="btn-secondary">
+            <Link href="/home/blog" className="btn-secondary">
               بازگشت به فهرست
             </Link>
           </div>
@@ -416,201 +448,210 @@ export function BlogEditForm({ id }: { id: string }) {
   if (!post) return null;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <Link href="/admin/blog" className="text-sm text-primary hover:underline">
-          ← بازگشت به فهرست
-        </Link>
-        <h1 className="mt-3 text-2xl font-semibold text-foreground">ویرایش مطلب</h1>
-        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-          <div className="flex gap-1">
-            <dt>وضعیت:</dt>
-            <dd>{BLOG_STATUS_LABELS[post.status] ?? post.status}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt>آخرین به‌روزرسانی:</dt>
-            <dd>{formatAdminDate(post.updatedAt)}</dd>
-          </div>
-          <div className="flex gap-1">
-            <dt>تاریخ انتشار:</dt>
-            <dd>{formatAdminDate(post.publishedAt)}</dd>
-          </div>
-        </dl>
-      </div>
-
-      {isSaved && <Alert type="success" message="تغییرات ذخیره شد." />}
-
-      {externalUpdate && (
-        <Alert
-          type="warning"
-          message="این مطلب در session دیگری به‌روزرسانی شده است؛ تغییرات ذخیره‌نشدهٔ شما حفظ شده‌اند. برای مشاهدهٔ نسخهٔ جدید، ابتدا ویرایش خود را ذخیره یا لغو کنید."
-        />
-      )}
-
-      {actionNotice && <Alert type="success" message={actionNotice} />}
-
-      {actionError && (
-        <Alert
-          type={actionError.status === 403 ? 'warning' : 'error'}
-          message={actionError.message}
-        />
-      )}
-
-      <section className="card-panel space-y-4 p-4 md:p-6" aria-labelledby="workflow-heading">
-        <h2 id="workflow-heading" className="text-sm font-semibold text-foreground">
-          گردش کار انتشار
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          {workflowHint(post.status)}
-        </p>
-
-        {canPublish(post.status) && !post.seoMetadata?.metaTitle && (
-          <Input
-            label="عنوان سئو (برای انتشار لازم است)"
-            name="metaTitle"
-            id="metaTitle"
-            value={metaTitle}
-            onChange={(event) => setMetaTitle(event.target.value)}
-            maxLength={60}
-            disabled={pendingAction !== null}
-          />
-        )}
-
-        {canSchedule(post.status) && (
-          <Input
-            label="زمان انتشار"
-            name="scheduledAt"
-            id="scheduledAt"
-            type="datetime-local"
-            value={scheduledAt}
-            onChange={(event) => setScheduledAt(event.target.value)}
-            disabled={pendingAction !== null}
-          />
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          {canSendToReview(post.status) && (
-            <Button type="button" onClick={handleSendToReview} disabled={pendingAction !== null}>
-              {pendingAction === 'review' ? 'در حال ارسال...' : 'ارسال برای بازبینی'}
-            </Button>
-          )}
-
-          {canPublish(post.status) && (
-            <Button type="button" onClick={handlePublish} disabled={pendingAction !== null}>
-              {pendingAction === 'publish' ? 'در حال انتشار...' : 'انتشار'}
-            </Button>
-          )}
-
-          {canSchedule(post.status) && (
-            <Button type="button" onClick={handleSchedule} disabled={pendingAction !== null}>
-              {pendingAction === 'schedule' ? 'در حال زمان‌بندی...' : 'زمان‌بندی انتشار'}
-            </Button>
-          )}
-
-          {canArchive(post.status) && (
-            <Button
-              type="button"
-              onClick={handleArchive}
-              disabled={pendingAction !== null}
-              className="bg-warning text-warning-foreground hover:bg-warning/90"
+    <form onSubmit={handleSubmit}>
+      <BlogEditorShell
+        eyebrow="ویرایش مطلب"
+        title={post.title || 'ویرایش مطلب'}
+        statusLabel={BLOG_STATUS_LABELS[post.status] ?? post.status}
+        description={`آخرین به‌روزرسانی: ${formatAdminDate(post.updatedAt)} · تاریخ انتشار: ${formatAdminDate(post.publishedAt)}`}
+        actions={
+          <>
+            <Link
+              href="/home/blog"
+              className="inline-flex h-10 items-center justify-center rounded-xl border border-transparent px-4 text-xs font-medium text-muted-foreground transition-colors hover:border-destructive/20 hover:bg-destructive/10 hover:text-destructive sm:text-sm"
             >
-              {pendingAction === 'archive' ? 'در حال بایگانی...' : 'بایگانی'}
-            </Button>
-          )}
+              انصراف
+            </Link>
+            <EditorActionButton
+              type="button"
+              onClick={() => {
+                document.querySelector<HTMLButtonElement>('[data-editor-mode="preview"]')?.click();
+                document
+                  .getElementById('content')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+            >
+              <Eye className="ml-1.5 h-4 w-4" aria-hidden="true" />
+              پیش‌نمایش زنده
+            </EditorActionButton>
+            <EditorActionButton type="submit" primary disabled={isSubmitting}>
+              <Save className="ml-1.5 h-4 w-4" aria-hidden="true" />
+              {isSubmitting ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
+            </EditorActionButton>
+          </>
+        }
+        main={
+          <>
+            {isSaved && <Alert type="success" message="تغییرات ذخیره شد." />}
 
-          <Button
-            type="button"
-            onClick={handleDelete}
-            disabled={pendingAction !== null}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            {pendingAction === 'delete' ? 'در حال حذف...' : 'حذف'}
-          </Button>
-        </div>
-      </section>
+            {externalUpdate && (
+              <Alert
+                type="warning"
+                message="این مطلب در session دیگری به‌روزرسانی شده است؛ تغییرات ذخیره‌نشدهٔ شما حفظ شده‌اند. برای مشاهدهٔ نسخهٔ جدید، ابتدا ویرایش خود را ذخیره یا لغو کنید."
+              />
+            )}
 
-      {saveError && (
-        <Alert type={saveError.status === 403 ? 'warning' : 'error'} message={saveError.message} />
-      )}
+            {actionNotice && <Alert type="success" message={actionNotice} />}
 
-      {saveError?.status === 409 && (
-        <div className="card-panel space-y-3 p-4 text-sm">
-          <p className="text-muted-foreground">
-            برای جلوگیری از بازنویسی تغییرات دیگران، ابتدا نسخه جدید سرور را بارگذاری کنید.
-          </p>
-          <Button type="button" onClick={reloadFromServer} disabled={isSubmitting}>
-            بارگذاری نسخه جدید
-          </Button>
-        </div>
-      )}
+            {actionError && (
+              <Alert
+                type={actionError.status === 403 ? 'warning' : 'error'}
+                message={actionError.message}
+              />
+            )}
 
-      {saveError?.details && saveError.details.length > 0 && (
-        <ul className="card-panel space-y-1 p-4 text-sm text-destructive">
-          {saveError.details.map((detail, index) => (
-            <li key={`${detail.property ?? 'field'}-${index}`}>
-              {detail.property}: {Object.values(detail.constraints ?? {}).join('، ')}
-            </li>
-          ))}
-        </ul>
-      )}
+            {saveError && (
+              <Alert
+                type={saveError.status === 403 ? 'warning' : 'error'}
+                message={saveError.message}
+              />
+            )}
 
-      <form onSubmit={handleSubmit} className="card-panel space-y-5 p-6 md:p-8">
-        <Input
-          label="عنوان"
-          name="title"
-          id="title"
-          value={values.title}
-          onChange={handleChange}
-          required
-          minLength={5}
-          maxLength={200}
-          disabled={isSubmitting}
-        />
+            {saveError?.status === 409 && (
+              <div className="core-card space-y-3 p-4 text-sm">
+                <p className="text-muted-foreground">
+                  برای جلو‌گیری از باز‌نویسی تغییرات دیگران، ابتدا نسخه جدید سرور را بار‌گذاری کنید.
+                </p>
+                <Button type="button" onClick={reloadFromServer} disabled={isSubmitting}>
+                  بار‌گذاری نسخه جدید
+                </Button>
+              </div>
+            )}
 
-        <Input
-          label="نامک"
-          name="slug"
-          id="slug"
-          value={values.slug}
-          onChange={handleChange}
-          maxLength={120}
-          disabled={isSubmitting}
-        />
+            {saveError?.details && saveError.details.length > 0 && (
+              <ul className="core-card space-y-1 p-4 text-sm text-destructive">
+                {saveError.details.map((detail, index) => (
+                  <li key={`${detail.property ?? 'field'}-${index}`}>
+                    {detail.property}: {Object.values(detail.constraints ?? {}).join('، ')}
+                  </li>
+                ))}
+              </ul>
+            )}
 
-        <Textarea
-          label="محتوا (Markdown)"
-          name="content"
-          id="content"
-          value={values.content}
-          onChange={handleChange}
-          required
-          minLength={20}
-          rows={14}
-          disabled={isSubmitting}
-        />
-
-        <Textarea
-          label="خلاصه"
-          name="excerpt"
-          id="excerpt"
-          value={values.excerpt}
-          onChange={handleChange}
-          maxLength={500}
-          rows={3}
-          disabled={isSubmitting}
-        />
-
-        <FeaturedImagePicker value={featuredImageId} onChange={setFeaturedImageId} />
-
-        <div className="flex items-center gap-3">
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
-          </Button>
-          <Link href="/admin/blog" className="btn-secondary">
-            بازگشت
-          </Link>
-        </div>
-      </form>
-    </div>
+            <BlogTitleCard
+              title={values.title}
+              slug={values.slug}
+              onTitleChange={(value) => {
+                setIsSaved(false);
+                setValues((prev) => ({ ...prev, title: value }));
+              }}
+              onSlugChange={(value) => {
+                setIsSaved(false);
+                setValues((prev) => ({ ...prev, slug: value }));
+              }}
+              disabled={isSubmitting || pendingAction !== null}
+            />
+            <BlogContentEditor
+              value={values.content}
+              onChange={(value) => {
+                setIsSaved(false);
+                setValues((prev) => ({ ...prev, content: value }));
+              }}
+              disabled={isSubmitting || pendingAction !== null}
+            />
+            <BlogExcerptCard
+              value={values.excerpt}
+              onChange={(value) => {
+                setIsSaved(false);
+                setValues((prev) => ({ ...prev, excerpt: value }));
+              }}
+              disabled={isSubmitting || pendingAction !== null}
+            />
+          </>
+        }
+        sidebar={
+          <>
+            <section className="core-card space-y-4 p-5" aria-labelledby="workflow-heading">
+              <h2 id="workflow-heading" className="text-sm font-semibold text-foreground">
+                گردش کار انتشار
+              </h2>
+              <p className="text-xs text-muted-foreground">{workflowHint(post.status)}</p>
+              {canSchedule(post.status) && (
+                <Input
+                  label="زمان انتشار"
+                  name="scheduledAt"
+                  id="scheduledAt"
+                  type="datetime-local"
+                  value={scheduledAt}
+                  onChange={(event) => setScheduledAt(event.target.value)}
+                  disabled={pendingAction !== null}
+                />
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {canSendToReview(post.status) && (
+                  <Button
+                    type="button"
+                    onClick={handleSendToReview}
+                    disabled={pendingAction !== null}
+                  >
+                    {pendingAction === 'review' ? 'در حال ارسال...' : 'ارسال برای باز‌بینی'}
+                  </Button>
+                )}
+                {canPublish(post.status) && (
+                  <Button type="button" onClick={handlePublish} disabled={pendingAction !== null}>
+                    {pendingAction === 'publish' ? 'در حال انتشار...' : 'انتشار'}
+                  </Button>
+                )}
+                {canSchedule(post.status) && (
+                  <Button type="button" onClick={handleSchedule} disabled={pendingAction !== null}>
+                    {pendingAction === 'schedule' ? 'در حال زمان‌بندی...' : 'زمان‌بندی انتشار'}
+                  </Button>
+                )}
+                {canArchive(post.status) && (
+                  <Button
+                    type="button"
+                    onClick={handleArchive}
+                    disabled={pendingAction !== null}
+                    className="bg-warning text-warning-foreground hover:bg-warning/90"
+                  >
+                    {pendingAction === 'archive' ? 'در حال بایگانی...' : 'بایگانی'}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={pendingAction !== null}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  {pendingAction === 'delete' ? 'در حال حذف...' : 'حذف'}
+                </Button>
+              </div>
+            </section>
+            <section className="core-card p-5">
+              <h2 className="mb-4 text-sm font-semibold text-foreground">تصویر شاخص</h2>
+              <FeaturedImagePicker
+                value={featuredImageId}
+                onChange={setFeaturedImageId}
+                label="تصویر شاخص مطلب"
+              />
+            </section>
+            <BlogSeoPanel
+              values={{
+                metaTitle,
+                metaDescription: seo.metaDescription,
+                canonicalUrl: seo.canonicalUrl,
+              }}
+              onChange={(name, value) => {
+                setIsSaved(false);
+                if (name === 'metaTitle') setMetaTitle(value);
+                else setSeo((prev) => ({ ...prev, [name]: value }));
+              }}
+              slug={values.slug}
+              disabled={isSubmitting || pendingAction !== null}
+            />
+            {taxonomy.error && <Alert type="warning" message={taxonomy.error.message} />}
+            <BlogTaxonomyPanel
+              categories={taxonomy.categories}
+              tags={taxonomy.tags}
+              selectedCategories={categories}
+              selectedTags={tags}
+              onCategoriesChange={setCategories}
+              onTagsChange={setTags}
+              disabled={isSubmitting || pendingAction !== null || taxonomy.isLoading}
+            />
+          </>
+        }
+      />
+    </form>
   );
 }

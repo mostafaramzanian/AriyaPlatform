@@ -191,7 +191,7 @@ export function history(
     periods: items.map((item) => item.period),
     items,
     comparison: comparison(),
-    supportingReport: { href: '/admin/reporting/production', titleFa: 'گزارش عملیات تولید' },
+    supportingReport: { href: '/home/reporting/production', titleFa: 'گزارش عملیات تولید' },
     ...overrides,
   };
 }

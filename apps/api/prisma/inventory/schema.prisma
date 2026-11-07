@@ -349,6 +349,11 @@ model StockTransfer {
   receivedByUserId String?
   receivedAt    DateTime?
   cancelledAt   DateTime?
+  /// Central-Trash soft delete: only ever set on DRAFT rows by the delete path.
+  deletedAt     DateTime?
+  /// Who performed the trash delete — durable so a failed TrashItem
+  /// registration can still attribute the reconciled card to the real actor.
+  deletedByUserId String?
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 
@@ -429,6 +434,9 @@ model StockCount {
   postedByUserId String?
   createdAt   DateTime         @default(now())
   postedAt    DateTime?
+  /// Central-Trash soft delete: only ever set on OPEN counts.
+  deletedAt   DateTime?
+  deletedByUserId String?
 
   warehouse   Warehouse        @relation(fields: [tenantId, warehouseId], references: [tenantId, id], onDelete: Restrict)
   lines       StockCountLine[]

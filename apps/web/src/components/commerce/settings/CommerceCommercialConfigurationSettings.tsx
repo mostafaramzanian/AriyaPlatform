@@ -68,7 +68,7 @@ import {
 import { CommerceMemberPicker } from './CommerceMemberPicker';
 
 /**
- * PHASE UI-4 (§13): پیکربندی بازرگانی — the six C1-P configuration routes, following the
+ * PHASE UI-4 (§13): پیکر‌بندی بازرگانی — the six C1-P configuration routes, following the
  * EXACT backend lifecycle: create → DRAFT (editable) → validate (§7 checklist →
  * VALIDATED) → publish (archives the previously published version in the same act) →
  * PUBLISHED (immutable) → archive (one way). `VALIDATED` is a checkpoint, not a draft:
@@ -249,7 +249,7 @@ export function CommerceCommercialConfigurationSettings({
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'دریافت پیکربندی‌ها با خطا مواجه شد.');
+        setError(err instanceof Error ? err.message : 'دریافت پیکر‌بندی‌ها با خطا مواجه شد.');
         setLoading(false);
       });
 
@@ -413,13 +413,13 @@ export function CommerceCommercialConfigurationSettings({
         setFormPending(false);
         setMode('idle');
         setFeedback(
-          `پیکربندی «${created.versionLabel}» به‌صورت پیش‌نویس ساخته شد؛ پس از تکمیل، آن را اعتبارسنجی و منتشر کنید.`
+          `پیکر‌بندی «${created.versionLabel}» به‌صورت پیش‌نویس ساخته شد؛ پس از تکمیل، آن را اعتبار‌سنجی و منتشر کنید.`
         );
         reload();
       })
       .catch((err: unknown) => {
         setFormPending(false);
-        setFormError(commerceActionErrorMessage(err, 'ایجاد پیکربندی انجام نشد.'));
+        setFormError(commerceActionErrorMessage(err, 'ایجاد پیکر‌بندی انجام نشد.'));
       });
   };
 
@@ -437,12 +437,12 @@ export function CommerceCommercialConfigurationSettings({
         const next = formFromRecord(updated);
         setForm(next);
         setInitialForm(JSON.stringify(next));
-        setFeedback('پیش‌نویس پیکربندی ذخیره شد.');
+        setFeedback('پیش‌نویس پیکر‌بندی ذخیره شد.');
         reload();
       })
       .catch((err: unknown) => {
         setFormPending(false);
-        setFormError(commerceActionErrorMessage(err, 'ذخیرهٔ پیکربندی انجام نشد.'));
+        setFormError(commerceActionErrorMessage(err, 'ذخیرهٔ پیکر‌بندی انجام نشد.'));
       });
   };
 
@@ -457,12 +457,12 @@ export function CommerceCommercialConfigurationSettings({
         const next = formFromRecord(updated);
         setForm(next);
         setInitialForm(JSON.stringify(next));
-        setFeedback('پیکربندی اعتبارسنجی شد و اکنون آمادهٔ انتشار است.');
+        setFeedback('پیکر‌بندی اعتبار‌سنجی شد و اکنون آمادهٔ انتشار است.');
         reload();
       })
       .catch((err: unknown) => {
         setLifecyclePending(null);
-        setLifecycleError(commerceActionErrorMessage(err, 'اعتبارسنجی پیکربندی انجام نشد.'));
+        setLifecycleError(commerceActionErrorMessage(err, 'اعتبار‌سنجی پیکر‌بندی انجام نشد.'));
       });
   };
 
@@ -479,13 +479,13 @@ export function CommerceCommercialConfigurationSettings({
         setForm(next);
         setInitialForm(JSON.stringify(next));
         setFeedback(
-          'پیکربندی منتشر شد؛ نسخهٔ منتشرشدهٔ پیشین به‌صورت خودکار آرشیو شد و این نسخه دیگر قابل ویرایش نیست.'
+          'پیکر‌بندی منتشر شد؛ نسخهٔ منتشر‌شدهٔ پیشین به‌صورت خودکار آرشیو شد و این نسخه دیگر قابل ویرایش نیست.'
         );
         reload();
       })
       .catch((err: unknown) => {
         setLifecyclePending(null);
-        setLifecycleError(commerceActionErrorMessage(err, 'انتشار پیکربندی انجام نشد.'));
+        setLifecycleError(commerceActionErrorMessage(err, 'انتشار پیکر‌بندی انجام نشد.'));
       });
   };
 
@@ -501,12 +501,12 @@ export function CommerceCommercialConfigurationSettings({
         const next = formFromRecord(updated);
         setForm(next);
         setInitialForm(JSON.stringify(next));
-        setFeedback('پیکربندی آرشیو شد و از جریان خارج گردید.');
+        setFeedback('پیکر‌بندی آرشیو شد و از جریان خارج گردید.');
         reload();
       })
       .catch((err: unknown) => {
         setLifecyclePending(null);
-        setLifecycleError(commerceActionErrorMessage(err, 'آرشیو پیکربندی انجام نشد.'));
+        setLifecycleError(commerceActionErrorMessage(err, 'آرشیو پیکر‌بندی انجام نشد.'));
       });
   };
 
@@ -702,7 +702,7 @@ export function CommerceCommercialConfigurationSettings({
             htmlFor="commerce-commercial-projection"
             className="block text-sm font-medium text-foreground"
           >
-            نتیجه‌گیری سند پس از تأییدها{' '}
+            نتیجه‌گیری سند پس از تأیید‌ها{' '}
             <span aria-hidden="true" className="text-destructive">
               *
             </span>
@@ -757,7 +757,7 @@ export function CommerceCommercialConfigurationSettings({
           </select>
           <p className="text-xs text-muted-foreground">
             {form.approvalActivation !== '' && form.approvalActivation !== 'NOT_REQUIRED' && !form.approvalApprover
-              ? 'برای این زمان فعال‌سازی، تعیین تصمیم‌گیرنده در اعتبارسنجی و انتشار لازم است.'
+              ? 'برای این زمان فعال‌سازی، تعیین تصمیم‌گیرنده در اعتبار‌سنجی و انتشار لازم است.'
               : 'بدون تأیید بازرگانی، این مقدار خوانده نمی‌شود.'}
           </p>
         </div>
@@ -771,7 +771,7 @@ export function CommerceCommercialConfigurationSettings({
           onChange={(id) => updateForm('approverUserId', id)}
           enabled={canReadDirectory}
           disabled={formPending || fieldDisabled}
-          limitationText="برای انتخاب کاربر، مجوز مشاهدهٔ فهرست سازمانی (admin.users.read) لازم است؛ با این تصمیم‌گیرنده، اعتبارسنجی و انتشار بدون انتخاب کاربر انجام نمی‌شود."
+          limitationText="برای انتخاب کاربر، مجوز مشاهدهٔ فهرست سازمانی (admin.users.read) لازم است؛ با این تصمیم‌گیرنده، اعتبار‌سنجی و انتشار بدون انتخاب کاربر انجام نمی‌شود."
           helper="این کاربر باید عضو همین سازمان باشد."
           testId="commerce-commercial-approver-user"
         />
@@ -943,7 +943,7 @@ export function CommerceCommercialConfigurationSettings({
 
 
       <div className="space-y-3">
-        <h4 className="text-sm font-semibold text-foreground">شرط اعمال پیکربندی</h4>
+        <h4 className="text-sm font-semibold text-foreground">شرط اعمال پیکر‌بندی</h4>
         <CommerceWorkflowConditionEditor
           kind={form.applicabilityKind === 'all' ? 'none' : form.applicabilityKind}
           simple={form.applicabilitySimple}
@@ -959,7 +959,7 @@ export function CommerceCommercialConfigurationSettings({
           testId="commerce-commercial-applicability"
         />
         <p className="text-xs text-muted-foreground">
-          «بدون شرط» یعنی این پیکربندی برای همهٔ ردیف‌های واگذارشده اعمال می‌شود؛ شرط بر پایهٔ
+          «بدون شرط» یعنی این پیکر‌بندی برای همهٔ ردیف‌های واگذار‌شده اعمال می‌شود؛ شرط بر پایهٔ
           مشخصات سند درخواست خرید سنجیده می‌شود.
         </p>
       </div>
@@ -970,8 +970,8 @@ export function CommerceCommercialConfigurationSettings({
   return (
     <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
       <CommerceSectionHeading
-        title="پیکربندی بازرگانی"
-        description="نحوهٔ واگذاری ردیف‌ها به گروه‌ها، رفتار ردیف بدون گروه و تأیید بازرگانی را تعیین می‌کند. هر پیکربندی نسخه‌دار است؛ نسخهٔ منتشرشده تغییرناپذیر است."
+        title="پیکر‌بندی بازرگانی"
+        description="نحوهٔ واگذاری ردیف‌ها به گروه‌ها، رفتار ردیف بدون گروه و تأیید بازرگانی را تعیین می‌کند. هر پیکر‌بندی نسخه‌دار است؛ نسخهٔ منتشر‌شده تغییرناپذیر است."
         actions={
           canConfigure && mode === 'idle' ? (
             <Button
@@ -980,7 +980,7 @@ export function CommerceCommercialConfigurationSettings({
               data-testid="commerce-commercial-config-create-open"
               className="text-xs"
             >
-              پیکربندی جدید
+              پیکر‌بندی جدید
             </Button>
           ) : undefined
         }
@@ -998,11 +998,11 @@ export function CommerceCommercialConfigurationSettings({
                 data-testid="commerce-commercial-config-back"
                 className="rounded-lg text-xs text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
               >
-                → بازگشت به فهرست پیکربندی‌ها
+                → بازگشت به فهرست پیکر‌بندی‌ها
               </button>
               <div className="flex flex-wrap items-center gap-2">
                 <h4 className="text-sm font-semibold text-foreground">
-                  پیکربندی «{selected.versionLabel}»
+                  پیکر‌بندی «{selected.versionLabel}»
                 </h4>
                 <CommerceBadge
                   tone={commerceWorkflowVersionStatusTone(selected.status)}
@@ -1044,7 +1044,7 @@ export function CommerceCommercialConfigurationSettings({
                     data-testid="commerce-commercial-config-validate"
                     className="text-xs"
                   >
-                    اعتبارسنجی
+                    اعتبار‌سنجی
                   </Button>
                 </>
               )}
@@ -1081,7 +1081,7 @@ export function CommerceCommercialConfigurationSettings({
 
           {dirty && selectedIsDraft && (
             <p className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
-              تغییرات ذخیره‌نشده دارید؛ برای اعتبارسنجی یا انتشار، ابتدا «ذخیرهٔ پیش‌نویس» را
+              تغییرات ذخیره‌نشده دارید؛ برای اعتبار‌سنجی یا انتشار، ابتدا «ذخیرهٔ پیش‌نویس» را
               بزنید.
             </p>
           )}
@@ -1125,12 +1125,12 @@ export function CommerceCommercialConfigurationSettings({
           ) : configurations.length === 0 ? (
             <div data-testid="commerce-commercial-config-empty">
               <p className="rounded-2xl border border-dashed border-border bg-muted/40 px-6 py-10 text-center text-sm text-muted-foreground">
-                هنوز پیکربندی بازرگانی ثبت نشده است.
+                هنوز پیکر‌بندی بازرگانی ثبت نشده است.
               </p>
               {canConfigure && (
                 <div className="mt-4 flex justify-center">
                   <Button type="button" onClick={openCreate} className="text-xs">
-                    ایجاد پیکربندی
+                    ایجاد پیکر‌بندی
                   </Button>
                 </div>
               )}
@@ -1204,7 +1204,7 @@ export function CommerceCommercialConfigurationSettings({
 
       <CommerceSettingsDialog
         open={mode === 'create'}
-        title="پیکربندی بازرگانی جدید"
+        title="پیکر‌بندی بازرگانی جدید"
         description="نسخهٔ جدید به‌صورت پیش‌نویس ساخته می‌شود؛ همهٔ انتخاب‌ها باید آگاهانه ثبت شوند."
         pending={formPending}
         onCancel={() => {
@@ -1249,14 +1249,14 @@ export function CommerceCommercialConfigurationSettings({
 
       <CommerceConfirmDialog
         open={publishOpen}
-        title="بررسی پیش از انتشار پیکربندی"
+        title="بررسی پیش از انتشار پیکر‌بندی"
         description={
           selected
-            ? `پیکربندی «${selected.versionLabel}» پس از انتشار، مبنای واگذاری و تأیید بازرگانی ردیف‌های جدید می‌شود.`
+            ? `پیکر‌بندی «${selected.versionLabel}» پس از انتشار، مبنای واگذاری و تأیید بازرگانی ردیف‌های جدید می‌شود.`
             : undefined
         }
-        consequences="نسخهٔ منتشرشده قابل ویرایش نیست و نسخهٔ منتشرشدهٔ پیشین به‌صورت خودکار آرشیو می‌شود."
-        confirmLabel="انتشار پیکربندی"
+        consequences="نسخهٔ منتشر‌شده قابل ویرایش نیست و نسخهٔ منتشر‌شدهٔ پیشین به‌صورت خودکار آرشیو می‌شود."
+        confirmLabel="انتشار پیکر‌بندی"
         pending={lifecyclePending === 'publish'}
         onConfirm={runPublish}
         onCancel={() => {
@@ -1267,9 +1267,9 @@ export function CommerceCommercialConfigurationSettings({
 
       <CommerceConfirmDialog
         open={archiveOpen}
-        title="آرشیو کردن پیکربندی"
+        title="آرشیو کردن پیکر‌بندی"
         description={
-          selected ? `پیکربندی «${selected.versionLabel}» از جریان خارج می‌شود.` : undefined
+          selected ? `پیکر‌بندی «${selected.versionLabel}» از جریان خارج می‌شود.` : undefined
         }
         consequences="این اقدام بازگشت‌پذیر نیست؛ پس از آن تا انتشار نسخهٔ جدید، اثر خودکار بازرگانی متوقف می‌ماند."
         confirmLabel="آرشیو کن"

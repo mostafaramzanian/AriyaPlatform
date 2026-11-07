@@ -34,4 +34,31 @@ export class NotificationQueryDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsIn(['unread', 'read'])
   state?: 'unread' | 'read';
+
+  /**
+   * Optional module/source filter. Values are producer-side `sourceType`
+   * identifiers (e.g. `check-request`, `leave`, `announcement`), not a free
+   * text search — a long value is rejected, an unknown one simply matches
+   * nothing.
+   */
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(64)
+  sourceType?: string;
+
+  /**
+   * Free-text filter over title, body and sourceId (case-insensitive contains).
+   * Bounded so a giant needle cannot turn into an expensive scan.
+   */
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
+  /** Sort direction over `createdAt` — newest first by default. */
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  order?: 'asc' | 'desc';
 }

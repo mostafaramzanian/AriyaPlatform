@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Alert } from '@/components/ui/alert';
 import {
+  Bell,
   Check,
   Gauge,
   Minimize2,
@@ -25,11 +26,18 @@ import {
   TEXT_SCALE_LABELS,
   TEXT_SCALE_STEPS,
   THEME_LABELS,
+  WINDOWS_NOTIFICATION_BATCH_STEPS,
   type MotionPreference,
   type TextScaleStep,
   type ThemePreference,
   type UIDensity,
+  type WindowsNotificationBatchSize,
 } from '@/lib/preferences-api';
+import {
+  desktopNotificationPermission,
+  desktopNotificationsSupported,
+  requestDesktopNotificationPermission,
+} from '@/lib/desktop-notifications';
 
 /**
  * Phase 49K: the appearance controls — theme, density, text scale, motion — plus the
@@ -83,7 +91,7 @@ const MOTION_ICONS: Record<MotionPreference, LucideIcon> = {
 const MOTION_DESCS: Record<MotionPreference, string> = {
   SYSTEM: 'با Reduce Motion سیستم‌عامل انیمیشن‌ها لغو می‌شوند',
   REDUCED: 'بازدهی بالاتر در ماشین‌های مجازی و پردازندهٔ ضعیف',
-  FULL: 'جلوه‌های حرکتی کامل برای پنل‌ها و نمودارها',
+  FULL: 'جلوه‌های حرکتی کامل برای پنل‌ها و نمودار‌ها',
 };
 
 /**
@@ -94,6 +102,94 @@ const MOTION_DESCS: Record<MotionPreference, string> = {
  */
 function resolveTextScale(value: number): TextScaleStep {
   return TEXT_SCALE_STEPS.find((step) => step === value) ?? 100;
+}
+
+/** Off-step stored values fall back to the visible default — same rule as textScale. */
+function resolveBatchSize(value: number): WindowsNotificationBatchSize {
+  return (WINDOWS_NOTIFICATION_BATCH_STEPS.find((step) => step === value) ??
+    1) as WindowsNotificationBatchSize;
+}
+
+const BATCH_SIZE_LABELS: Record<WindowsNotificationBatchSize, string> = {
+  1: '۱ مورد',
+  2: '۲ مورد',
+  3: '۳ مورد',
+  4: '۴ مورد',
+  5: '۵ مورد',
+};
+
+/**
+ * The desktop-notification card — the platform's ONE notification preference
+ * (items per Windows popup, 1–5) plus the browser-permission technical step,
+ * which is a user gesture, not a second preference. No module toggles, no
+ * sounds, no quiet hours — deliberately.
+ */
+function DesktopNotificationsCard({
+  value,
+  onSelect,
+}: {
+  value: WindowsNotificationBatchSize;
+  onSelect: (size: WindowsNotificationBatchSize) => void;
+}) {
+  const supported = desktopNotificationsSupported();
+  const [permission, setPermission] = React.useState<NotificationPermission | 'unsupported'>(
+    desktopNotificationPermission()
+  );
+
+  const requestPermission = () => {
+    void requestDesktopNotificationPermission().then(setPermission);
+  };
+
+  const permissionLabel =
+    permission === 'granted'
+      ? 'مجوز مرورگر فعال است'
+      : permission === 'denied'
+        ? 'مجوز مرورگر مسدود است — از تنظیمات مرورگر فعال کنید'
+        : permission === 'unsupported'
+          ? 'این مرورگر از اعلان دسکتاپ پشتیبانی نمی‌کند'
+          : 'مجوز مرورگر هنوز داده نشده است';
+
+  return (
+    <SettingsCard
+      title="اعلان‌های دسکتاپ ویندوز"
+      subtitle="تعداد پیام‌ها و اعلان‌هایی که در هر پنجرهٔ اعلان ویندوز نمایش داده می‌شوند را انتخاب کنید."
+      badge={BATCH_SIZE_LABELS[value]}
+    >
+      <OptionCards
+        id="desktop-batch-size"
+        label="حداکثر موارد در هر پنجرهٔ اعلان"
+        hint="هر دسته به‌صورت یک اعلان جمع‌بندی‌شدهٔ ویندوز نمایش داده می‌شود؛ فهرست کامل همیشه در مرکز اعلان‌ها در دسترس است."
+        value={value}
+        options={WINDOWS_NOTIFICATION_BATCH_STEPS}
+        labelFor={(option) => BATCH_SIZE_LABELS[option]}
+        descFor={(option) =>
+          option === 1
+            ? 'هر اعلان در یک پنجرهٔ جداگانه'
+            : `تا ${BATCH_SIZE_LABELS[option]} در یک پنجره`
+        }
+        iconFor={() => Bell}
+        onSelect={(raw) => {
+          const parsed = Number(raw);
+          const next = WINDOWS_NOTIFICATION_BATCH_STEPS.find((option) => option === parsed);
+          if (next) onSelect(next);
+        }}
+      />
+      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border p-3">
+        <p className="text-xs text-muted-foreground" data-testid="desktop-notify-permission">
+          {permissionLabel}
+        </p>
+        {supported && permission === 'default' ? (
+          <button
+            type="button"
+            onClick={requestPermission}
+            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            فعال‌سازی اعلان‌های دسکتاپ
+          </button>
+        ) : null}
+      </div>
+    </SettingsCard>
+  );
 }
 
 interface OptionCardsProps<T extends string | number> {
@@ -186,19 +282,21 @@ function OptionCards<T extends string | number>({
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60',
                 selected
                   ? 'border-primary/60 bg-primary/5 shadow-sm'
-                  : 'border-border bg-card hover:bg-muted/40',
+                  : 'border-border bg-card hover:bg-muted/40'
               )}
             >
               <span
                 className={cn(
                   'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                  selected ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground',
+                  selected ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
                 )}
               >
                 <OptionIcon className="h-4 w-4" aria-hidden />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-foreground">{labelFor(option)}</span>
+                <span className="block text-sm font-medium text-foreground">
+                  {labelFor(option)}
+                </span>
                 <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
                   {descFor(option)}
                 </span>
@@ -208,7 +306,7 @@ function OptionCards<T extends string | number>({
                   'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition',
                   selected
                     ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-card text-transparent',
+                    : 'border-border bg-card text-transparent'
                 )}
                 aria-hidden
               >
@@ -264,6 +362,7 @@ export function CoreAppearanceSettings() {
     setDensity,
     setTextScale,
     setMotion,
+    setWindowsNotificationBatchSize,
     toggleFavorite,
   } = usePreferences();
 
@@ -273,7 +372,8 @@ export function CoreAppearanceSettings() {
         <div>
           <h2 className="text-base font-bold text-foreground">ظاهر و دسترس‌پذیری</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            پیکربندی پوسته، تراکم داده‌ها، ابعاد متون و شاخص‌های دسترس‌پذیری — به حساب شما وابسته است و در همه دستگاه‌ها همگام می‌شود.
+            پیکر‌بندی پوسته، تراکم داده‌ها، ابعاد متون و شاخص‌های دسترس‌پذیری — به حساب شما وابسته
+            است و در همه دستگاه‌ها همگام می‌شود.
           </p>
         </div>
         <span className="hidden shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-300 sm:inline-flex">
@@ -367,7 +467,7 @@ export function CoreAppearanceSettings() {
           <OptionCards
             id="appearance-text-scale"
             label="اندازه متن"
-            hint="اندازه پایه متن را نسبت به تنظیم مرورگر شما بزرگ می‌کند؛ تنظیم خود مرورگر بازنویسی نمی‌شود."
+            hint="اندازه پایه متن را نسبت به تنظیم مرورگر شما بزرگ می‌کند؛ تنظیم خود مرورگر باز‌نویسی نمی‌شود."
             value={resolveTextScale(preferences.textScale)}
             options={TEXT_SCALE_STEPS}
             labelFor={(option) => `${TEXT_SCALE_LABELS[option]} (${option}٪)`}
@@ -385,8 +485,8 @@ export function CoreAppearanceSettings() {
         </SettingsCard>
 
         <SettingsCard
-          title="پویاپذیری و انیمیشن‌ها"
-          subtitle="کنترل انیمیشن‌های پنل‌ها، کادرهای بازشو و لودینگ‌های پویا"
+          title="پویا‌پذیری و انیمیشن‌ها"
+          subtitle="کنترل انیمیشن‌های پنل‌ها، کادرهای بازشو و نشان‌های بارگذاری پویا"
           badge={MOTION_LABELS[preferences.motion]}
         >
           <OptionCards
@@ -404,6 +504,11 @@ export function CoreAppearanceSettings() {
             }}
           />
         </SettingsCard>
+
+        <DesktopNotificationsCard
+          value={resolveBatchSize(preferences.windowsNotificationBatchSize)}
+          onSelect={setWindowsNotificationBatchSize}
+        />
       </fieldset>
 
       {/*
@@ -426,7 +531,7 @@ export function CoreAppearanceSettings() {
       {preferences.navFavoritesEnabled ? (
         <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6">
           <h3 id="navigation-favorites-heading" className="text-sm font-semibold text-foreground">
-            پیوندهای دلخواه ناوبری
+            پیوند‌های دلخواه ناوبری
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             {`با ستاره کنار هر ردیف در نوار کناری می‌توانید حداکثر ${MAX_NAV_FAVORITES} پیوند را بالای منو سنجاق کنید (${preferences.navFavorites.length} از ${MAX_NAV_FAVORITES}).`}
@@ -460,7 +565,7 @@ export function CoreAppearanceSettings() {
                   <button
                     type="button"
                     data-testid="favorite-remove"
-                    aria-label={`حذف «${pageTitleFor(href)}» از پیوندهای دلخواه`}
+                    aria-label={`حذف «${pageTitleFor(href)}» از پیوند‌های دلخواه`}
                     onClick={() => toggleFavorite(href)}
                     className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >

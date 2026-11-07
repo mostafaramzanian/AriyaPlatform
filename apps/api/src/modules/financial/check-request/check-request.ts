@@ -141,11 +141,11 @@ export const CHECK_REQUEST_ERROR_CODES = {
   ALLOCATION_AMOUNT_REQUIRED: 'CHECK_REQUEST_ALLOCATION_AMOUNT_REQUIRED',
   /** Stage 3: the source's «مبلغ چک از مانده موجودی نمی تواند بیشتر باشد.» (V11). */
   ALLOCATION_AMOUNT_EXCEEDS_BALANCE: 'CHECK_REQUEST_ALLOCATION_AMOUNT_EXCEEDS_BALANCE',
-  /** Stage 6: the source's «تصویر چک صادر شده بارگذاری نشده است!». */
+  /** Stage 6: the source's «تصویر چک صادر شده بار‌گذاری نشده است!». */
   ISSUE_IMAGE_REQUIRED: 'CHECK_REQUEST_ISSUE_IMAGE_REQUIRED',
   /** Stage 6: the source's «گزینه تایید چک صادر شده انتخاب نشده است!». */
   ISSUE_CONFIRMATION_REQUIRED: 'CHECK_REQUEST_ISSUE_CONFIRMATION_REQUIRED',
-  /** Stage 7: the source's «تصویر رسید تحویل بارگذاری نشده است!». */
+  /** Stage 7: the source's «تصویر رسید تحویل بار‌گذاری نشده است!». */
   DELIVERY_RECEIPT_REQUIRED: 'CHECK_REQUEST_DELIVERY_RECEIPT_REQUIRED',
   /** Stage 7: the source's «گزینه خاتمه صدور چک انتخاب نشده است!». */
   DELIVERY_CONFIRMATION_REQUIRED: 'CHECK_REQUEST_DELIVERY_CONFIRMATION_REQUIRED',

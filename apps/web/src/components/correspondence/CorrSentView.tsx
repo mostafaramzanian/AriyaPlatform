@@ -174,7 +174,8 @@ export function CorrSentView() {
         setSelected(new Set());
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'دریافت نامه‌های ارسالی ناموفق بود.');
+        if (active)
+          setError(err instanceof Error ? err.message : 'دریافت نامه‌های ارسالی ناموفق بود.');
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -216,7 +217,7 @@ export function CorrSentView() {
       if (today) return { jy: today.jy, jm: today.jm };
       return { jy: 1405, jm: 1 };
     },
-    [today],
+    [today]
   );
 
   const renderDateFilter = (label: string, which: 'from' | 'to') => {
@@ -233,14 +234,14 @@ export function CorrSentView() {
           aria-label={label}
           className={cn(
             'inline-flex h-9 w-40 items-center gap-2 rounded-lg border bg-background px-3 text-xs outline-none transition',
-            open ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:border-primary/40',
+            open ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:border-primary/40'
           )}
         >
           <Calendar className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span
             className={cn(
               'flex-1 truncate text-right tabular-nums',
-              value ? 'text-foreground' : 'text-muted-foreground/70',
+              value ? 'text-foreground' : 'text-muted-foreground/70'
             )}
           >
             {value ? toPersianDigits(value) : 'انتخاب تاریخ'}
@@ -262,7 +263,7 @@ export function CorrSentView() {
           open={open}
           className={cn(
             'absolute z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-popover p-3 shadow-elevated',
-            which === 'from' ? 'right-0' : 'left-0',
+            which === 'from' ? 'right-0' : 'left-0'
           )}
         >
           {today ? (
@@ -279,7 +280,7 @@ export function CorrSentView() {
             />
           ) : (
             <div className="py-6 text-center text-xs text-muted-foreground">
-              {todayError || 'در حال بارگذاری تقویم…'}
+              {todayError || 'در حال بار‌گذاری تقویم…'}
             </div>
           )}
         </DropdownPanel>
@@ -358,9 +359,9 @@ export function CorrSentView() {
         csvCell(
           letter.recipientStats
             ? `${toPersianDigits(letter.recipientStats.read)}/${toPersianDigits(letter.recipientStats.total)}`
-            : '',
+            : ''
         ),
-      ].join(','),
+      ].join(',')
     );
     const blob = new Blob([`﻿${header}\n${rows.join('\n')}`], {
       type: 'text/csv;charset=utf-8',
@@ -375,7 +376,7 @@ export function CorrSentView() {
 
   const toggleAll = () => {
     setSelected((prev) =>
-      prev.size === items.length ? new Set() : new Set(items.map((item) => item.id)),
+      prev.size === items.length ? new Set() : new Set(items.map((item) => item.id))
     );
   };
   const toggleOne = (id: string) =>
@@ -398,24 +399,27 @@ export function CorrSentView() {
   const allSelected = items.length > 0 && selected.size === items.length;
 
   return (
-    <div dir="rtl" className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 font-sans">
+    <div
+      dir="rtl"
+      className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 font-sans"
+    >
       {/* ---------- Header ---------- */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+          <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-300">
             <Send className="size-5" aria-hidden="true" />
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-bold text-foreground">نامه‌های ارسالی</h1>
               {summary && (
-                <span className="inline-flex items-center rounded-full border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 tabular-nums">
+                <span className="inline-flex items-center rounded-full border border-blue-400/25 bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-blue-600 dark:text-blue-300 tabular-nums">
                   {toPersianDigits(summary.total)} نامه فعال
                 </span>
               )}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              مکاتبات خروجی شما — ثبت‌شده در دبیرخانه و ارسال‌شده به واحدهای سازمانی
+              مکاتبات خروجی شما — ثبت‌شده در دبیرخانه و ارسال‌شده به واحد‌های سازمانی
             </p>
           </div>
         </div>
@@ -431,7 +435,7 @@ export function CorrSentView() {
           </button>
           <button
             type="button"
-            onClick={() => router.push('/admin/correspondence/new')}
+            onClick={() => router.push('/home/correspondence/new')}
             className="gradient-primary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
           >
             <PenLine className="size-4" aria-hidden="true" />
@@ -447,7 +451,7 @@ export function CorrSentView() {
             <span
               className={cn(
                 'text-[10px] font-semibold tabular-nums',
-                summary.monthDeltaPct >= 0 ? 'text-emerald-500' : 'text-rose-500',
+                summary.monthDeltaPct >= 0 ? 'text-emerald-500' : 'text-rose-500'
               )}
             >
               {summary.monthDeltaPct >= 0 ? '+' : ''}
@@ -455,24 +459,41 @@ export function CorrSentView() {
             </span>
           )}
         </KpiCard>
-        <KpiCard icon={CheckCircle2} tone="emerald" label="مشاهده‌شده توسط گیرنده" value={summary?.viewed}>
+        <KpiCard
+          icon={CheckCircle2}
+          tone="emerald"
+          label="مشاهده‌شده توسط گیرنده"
+          value={summary?.viewed}
+        >
           {summary?.readRate != null && (
             <span className="text-[10px] text-muted-foreground tabular-nums">
               نرخ مطالعه {toPersianDigits(summary.readRate)}٪
             </span>
           )}
         </KpiCard>
-        <KpiCard icon={Clock} tone="amber" label="وضعیت گردش کار" value={summary?.acted} hint="اقدام‌شده">
+        <KpiCard
+          icon={Clock}
+          tone="amber"
+          label="وضعیت گردش کار"
+          value={summary?.acted}
+          hint="اقدام‌شده"
+        >
           {summary != null && (
             <span className="rounded-full border border-amber-400/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300 tabular-nums">
               {toPersianDigits(summary.inProgress)} نامه در جریان
             </span>
           )}
         </KpiCard>
-        <KpiCard icon={Lock} tone="rose" label="پیوست‌دار یا محرمانه" value={summary?.attachmentOrConfidential} hint="نامه">
+        <KpiCard
+          icon={Lock}
+          tone="rose"
+          label="پیوست‌دار یا محرمانه"
+          value={summary?.attachmentOrConfidential}
+          hint="نامه"
+        >
           {summary != null && (
-            <span className="rounded-full border border-violet-400/25 bg-violet-500/10 px-2 py-0.5 text-[10px] font-medium text-violet-600 dark:text-violet-300 tabular-nums">
-              {toPersianDigits(summary.signed)} دارای امضای دیجیتال
+            <span className="rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-600 dark:text-cyan-300 tabular-nums">
+              {toPersianDigits(summary.signed)} دارای امضای ترسیمی
             </span>
           )}
         </KpiCard>
@@ -484,7 +505,10 @@ export function CorrSentView() {
           <div className="flex-1">
             <div className="mb-1.5 text-[11px] text-muted-foreground">جستجو در مکاتبات</div>
             <div className="relative">
-              <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Search
+                className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
               <input
                 type="search"
                 value={search}
@@ -505,7 +529,7 @@ export function CorrSentView() {
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
           <SlidersHorizontal className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          <span className="text-[11px] text-muted-foreground">فیلترهای سریع:</span>
+          <span className="text-[11px] text-muted-foreground">فیلتر‌های سریع:</span>
           {CHIPS.map((item) => (
             <button
               key={item.key}
@@ -518,8 +542,8 @@ export function CorrSentView() {
               className={cn(
                 'rounded-full border px-3 py-1.5 text-[11px] font-medium transition',
                 chip === item.key
-                  ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
-                  : 'border-border bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground',
+                  ? 'border-blue-400/40 bg-blue-500/15 text-blue-600 dark:text-blue-300'
+                  : 'border-border bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
               )}
             >
               {item.label}
@@ -531,7 +555,7 @@ export function CorrSentView() {
             className="mr-auto inline-flex items-center gap-1.5 text-[11px] text-muted-foreground transition hover:text-foreground"
           >
             <RefreshCcw className="size-3.5" aria-hidden="true" />
-            بازنشانی فیلترها
+            باز‌نشانی فیلتر‌ها
           </button>
         </div>
       </section>
@@ -610,7 +634,10 @@ export function CorrSentView() {
           </div>
         ) : isLoading ? (
           <div className="grid place-items-center p-14">
-            <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="در حال بارگذاری" />
+            <Loader2
+              className="size-6 animate-spin text-muted-foreground"
+              aria-label="در حال بار‌گذاری"
+            />
           </div>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center gap-3 p-14 text-center">
@@ -621,11 +648,12 @@ export function CorrSentView() {
               وضعیت پیش‌فرض کارتابل‌های خالی (Empty State)
             </p>
             <p className="text-xs text-muted-foreground">
-              در صورت اعمال فیلترهای محدودکننده یا پاکسازی سابقه، نامه‌ای برای نمایش یافت نخواهد شد.
+              در صورت اعمال فیلتر‌های محدودکننده یا پاک‌سازی سابقه، نامه‌ای برای نمایش یافت نخواهد
+              شد.
             </p>
             <button
               type="button"
-              onClick={() => router.push('/admin/correspondence/new')}
+              onClick={() => router.push('/home/correspondence/new')}
               className="gradient-primary mt-1 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white"
             >
               <PenLine className="size-4" aria-hidden="true" />
@@ -643,7 +671,7 @@ export function CorrSentView() {
                       checked={allSelected}
                       onChange={toggleAll}
                       aria-label="انتخاب همه"
-                      className="size-4 rounded border-border accent-indigo-500"
+                      className="size-4 rounded border-border accent-blue-500"
                     />
                   </th>
                   <th className="px-4 py-3 font-medium">شماره و تاریخ ثبت</th>
@@ -664,8 +692,8 @@ export function CorrSentView() {
                       key={letter.id}
                       className={cn(
                         'transition hover:bg-secondary/30',
-                        selected.has(letter.id) && 'bg-indigo-500/5',
-                        busyIds.has(letter.id) && 'opacity-50',
+                        selected.has(letter.id) && 'bg-blue-500/5',
+                        busyIds.has(letter.id) && 'opacity-50'
                       )}
                     >
                       <td className="px-4 py-3">
@@ -674,11 +702,11 @@ export function CorrSentView() {
                           checked={selected.has(letter.id)}
                           onChange={() => toggleOne(letter.id)}
                           aria-label={`انتخاب ${letter.subject}`}
-                          className="size-4 rounded border-border accent-indigo-500"
+                          className="size-4 rounded border-border accent-blue-500"
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <span className="inline-flex items-center rounded-md border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 font-sans text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                        <span className="inline-flex items-center rounded-md border border-blue-400/25 bg-blue-500/10 px-2 py-1 font-sans text-[11px] font-semibold text-blue-600 dark:text-blue-300">
                           {letter.letterNumber ?? '—'}
                         </span>
                         <div className="mt-1 text-[10.5px] text-muted-foreground tabular-nums">
@@ -699,8 +727,13 @@ export function CorrSentView() {
                         {(letter.recipients ?? []).length > 0 ? (
                           <div className="flex flex-col gap-1">
                             {(letter.recipients ?? []).slice(0, 2).map((recipient) => (
-                              <span key={recipient.id} className="flex items-center gap-1.5 truncate text-muted-foreground">
-                                <span className="truncate text-foreground/90">{corrUserName(recipient.user)}</span>
+                              <span
+                                key={recipient.id}
+                                className="flex items-center gap-1.5 truncate text-muted-foreground"
+                              >
+                                <span className="truncate text-foreground/90">
+                                  {corrUserName(recipient.user)}
+                                </span>
                                 <span className="rounded-full border border-border px-1.5 py-0.5 text-[9px]">
                                   {KIND_LABELS[recipient.kind] ?? recipient.kind}
                                 </span>
@@ -708,7 +741,8 @@ export function CorrSentView() {
                             ))}
                             {(letter.recipients ?? []).length > 2 && (
                               <span className="text-[10px] text-muted-foreground tabular-nums">
-                                +{toPersianDigits((letter.recipients ?? []).length - 2)} گیرندهٔ دیگر
+                                +{toPersianDigits((letter.recipients ?? []).length - 2)} گیرندهٔ
+                                دیگر
                               </span>
                             )}
                           </div>
@@ -749,7 +783,7 @@ export function CorrSentView() {
                         <div className="flex items-center justify-center gap-1">
                           <ActionIcon
                             label={`مشاهده ${letter.subject}`}
-                            onClick={() => router.push(`/admin/correspondence/${letter.id}`)}
+                            onClick={() => router.push(`/home/correspondence/${letter.id}`)}
                           >
                             <Eye className="size-4" aria-hidden="true" />
                           </ActionIcon>
@@ -762,7 +796,9 @@ export function CorrSentView() {
                                 await archiveLetter(letter.id, null);
                                 setItems((prev) => prev.filter((item) => item.id !== letter.id));
                               } catch (err: unknown) {
-                                setActionError(err instanceof Error ? err.message : 'بایگانی ناموفق بود.');
+                                setActionError(
+                                  err instanceof Error ? err.message : 'بایگانی ناموفق بود.'
+                                );
                               } finally {
                                 markBusy([letter.id], false);
                               }
@@ -884,7 +920,7 @@ function KpiCard({
   children?: React.ReactNode;
 }) {
   const tones = {
-    indigo: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300',
+    indigo: 'bg-blue-500/10 text-blue-600 dark:text-blue-300',
     emerald: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
     amber: 'bg-amber-500/10 text-amber-600 dark:text-amber-300',
     rose: 'bg-rose-500/10 text-rose-600 dark:text-rose-300',
@@ -928,7 +964,7 @@ function ActionIcon({
       className={cn(
         'grid size-8 place-items-center rounded-lg border border-border/60 bg-secondary/40 text-muted-foreground transition hover:border-primary/40 hover:text-foreground',
         tone === 'emerald' && 'hover:border-emerald-400/40 hover:text-emerald-500',
-        tone === 'rose' && 'hover:border-rose-400/40 hover:text-rose-500',
+        tone === 'rose' && 'hover:border-rose-400/40 hover:text-rose-500'
       )}
     >
       {children}

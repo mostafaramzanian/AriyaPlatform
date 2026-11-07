@@ -40,9 +40,9 @@ export const PURCHASE_REPORT_FILE_BASE = 'purchase-report';
 export const PURCHASE_REPORT_STATUS_LABELS: Record<PurchaseDocumentStatus, string> = {
   DRAFT: 'پیش‌نویس',
   SUBMITTED: 'در حال بررسی',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
-  CANCELLED: 'لغوشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
+  CANCELLED: 'لغو‌شده',
   CLOSED: 'بسته‌شده',
 };
 

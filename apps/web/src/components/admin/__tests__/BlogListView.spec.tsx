@@ -6,14 +6,16 @@ import {
   CmsApiError,
   archivePost,
   deletePost,
+  getAdminBlogStats,
   listAdminPosts,
+  listBlogCategories,
   listTrashedPosts,
   restorePost,
 } from '@/lib/cms-api';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/blog',
+  usePathname: () => '/home/blog',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the module is mocked
@@ -22,6 +24,8 @@ jest.mock('@/lib/cms-api', () => ({
   ...jest.requireActual('@/lib/cms-api'),
   listAdminPosts: jest.fn(),
   listTrashedPosts: jest.fn(),
+  listBlogCategories: jest.fn(),
+  getAdminBlogStats: jest.fn(),
   archivePost: jest.fn(),
   deletePost: jest.fn(),
   restorePost: jest.fn(),
@@ -32,6 +36,8 @@ const listTrashedPostsMock = listTrashedPosts as jest.MockedFunction<typeof list
 const archivePostMock = archivePost as jest.MockedFunction<typeof archivePost>;
 const deletePostMock = deletePost as jest.MockedFunction<typeof deletePost>;
 const restorePostMock = restorePost as jest.MockedFunction<typeof restorePost>;
+const listBlogCategoriesMock = listBlogCategories as jest.MockedFunction<typeof listBlogCategories>;
+const getAdminBlogStatsMock = getAdminBlogStats as jest.MockedFunction<typeof getAdminBlogStats>;
 
 function post(overrides: Partial<AdminBlogListItem> = {}): AdminBlogListItem {
   return {
@@ -40,7 +46,7 @@ function post(overrides: Partial<AdminBlogListItem> = {}): AdminBlogListItem {
     slug: 'first-post',
     excerpt: null,
     publishedAt: null,
-    status: 'DRAFT',
+    status: 'PUBLISHED',
     readingTimeMin: 3,
     featuredImageId: null,
     authorId: 'user-1',
@@ -49,18 +55,33 @@ function post(overrides: Partial<AdminBlogListItem> = {}): AdminBlogListItem {
 }
 
 describe('BlogListView', () => {
+  beforeEach(() => {
+    listBlogCategoriesMock.mockResolvedValue([]);
+    getAdminBlogStatsMock.mockResolvedValue({
+      total: 1,
+      published: 1,
+      draft: 0,
+      review: 0,
+      scheduled: 0,
+      archived: 0,
+      inProgress: 0,
+      totalViews: 0,
+      averageReadingTimeMin: 0,
+    });
+  });
+
   afterEach(() => {
     jest.clearAllMocks();
   });
 
-  it('loads posts with the default DRAFT status', async () => {
+  it('loads posts with the default PUBLISHED status', async () => {
     listAdminPostsMock.mockResolvedValue({ items: [post()], hasMore: false });
 
     render(<BlogListView />);
 
     expect(await screen.findByText('اولین مطلب')).toBeInTheDocument();
     expect(screen.getByText('first-post')).toBeInTheDocument();
-    expect(listAdminPostsMock).toHaveBeenCalledWith({ status: 'DRAFT', cursor: undefined });
+    expect(listAdminPostsMock).toHaveBeenCalledWith({ status: 'PUBLISHED', cursor: undefined });
   });
 
   it('renders the empty state when no posts exist', async () => {
@@ -72,7 +93,9 @@ describe('BlogListView', () => {
   });
 
   it('renders an error state when the API fails', async () => {
-    listAdminPostsMock.mockRejectedValue(new CmsApiError(500, 'INTERNAL_SERVER_ERROR', 'خطای سرور'));
+    listAdminPostsMock.mockRejectedValue(
+      new CmsApiError(500, 'INTERNAL_SERVER_ERROR', 'خطای سرور')
+    );
 
     render(<BlogListView />);
 
@@ -81,7 +104,7 @@ describe('BlogListView', () => {
 
   it('renders a forbidden message on 403', async () => {
     listAdminPostsMock.mockRejectedValue(
-      new CmsApiError(403, 'FORBIDDEN', 'شما اجازه دسترسی به این بخش را ندارید.'),
+      new CmsApiError(403, 'FORBIDDEN', 'شما اجازه دسترسی به این بخش را ندارید.')
     );
 
     render(<BlogListView />);
@@ -96,16 +119,19 @@ describe('BlogListView', () => {
     await screen.findByText('اولین مطلب');
 
     listAdminPostsMock.mockResolvedValue({
-      items: [post({ id: 'post-2', title: 'مطلب منتشرشده', status: 'PUBLISHED' })],
+      items: [post({ id: 'post-2', title: 'مطلب منتشر‌شده', status: 'PUBLISHED' })],
       hasMore: false,
     });
 
-    await userEvent.selectOptions(screen.getByLabelText(/وضعیت/), 'PUBLISHED');
+    await userEvent.selectOptions(screen.getByLabelText(/وضعیت/), 'ALL');
 
     await waitFor(() =>
-      expect(listAdminPostsMock).toHaveBeenLastCalledWith({ status: 'PUBLISHED', cursor: undefined }),
+      expect(listAdminPostsMock).toHaveBeenLastCalledWith({
+        status: 'ALL',
+        cursor: undefined,
+      })
     );
-    expect(await screen.findByText('مطلب منتشرشده')).toBeInTheDocument();
+    expect(await screen.findByText('مطلب منتشر‌شده')).toBeInTheDocument();
   });
 
   it('paginates forward using the last item id as cursor', async () => {
@@ -122,7 +148,7 @@ describe('BlogListView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
 
     await waitFor(() =>
-      expect(listAdminPostsMock).toHaveBeenLastCalledWith({ status: 'DRAFT', cursor: 'post-1' }),
+      expect(listAdminPostsMock).toHaveBeenLastCalledWith({ status: 'PUBLISHED', cursor: 'post-1' })
     );
     expect(await screen.findByText('صفحه دوم')).toBeInTheDocument();
   });
@@ -141,7 +167,7 @@ describe('BlogListView', () => {
     // Archive is only a legal transition from PUBLISHED
     // (BlogService.isValidTransition), so it must not be offered on a DRAFT row.
     it('hides Archive for a non-publishable status and shows it for PUBLISHED', async () => {
-      listAdminPostsMock.mockResolvedValue({ items: [post()], hasMore: false });
+      listAdminPostsMock.mockResolvedValue({ items: [post({ status: 'DRAFT' })], hasMore: false });
       const { unmount } = render(<BlogListView />);
       await screen.findByText('اولین مطلب');
       expect(screen.queryByRole('button', { name: 'بایگانی' })).not.toBeInTheDocument();
@@ -178,7 +204,7 @@ describe('BlogListView', () => {
       // The status filter itself is untouched by a row action; only the page is
       // re-fetched.
       expect(listAdminPostsMock).toHaveBeenLastCalledWith({
-        status: 'DRAFT',
+        status: 'PUBLISHED',
         cursor: undefined,
       });
     });
@@ -215,7 +241,7 @@ describe('BlogListView', () => {
     it('surfaces a 403 from delete without dropping the row', async () => {
       listAdminPostsMock.mockResolvedValue({ items: [post()], hasMore: false });
       deletePostMock.mockRejectedValue(
-        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه حذف این مطلب را ندارید.'),
+        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه حذف این مطلب را ندارید.')
       );
 
       render(<BlogListView />);
@@ -244,7 +270,7 @@ describe('BlogListView', () => {
         hasMore: false,
       });
       archivePostMock.mockRejectedValue(
-        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه بایگانی این مطلب را ندارید.'),
+        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه بایگانی این مطلب را ندارید.')
       );
 
       render(<BlogListView />);
@@ -268,7 +294,7 @@ describe('BlogListView', () => {
         expect(listAdminPostsMock).toHaveBeenLastCalledWith({
           status: 'PUBLISHED',
           cursor: undefined,
-        }),
+        })
       );
 
       await userEvent.click(screen.getByRole('button', { name: 'حذف' }));
@@ -313,7 +339,7 @@ describe('BlogListView', () => {
       await screen.findByText('اولین مطلب');
 
       expect(
-        screen.getByRole('option', { name: 'بایگانی/حذف‌شده (قابل بازگردانی)' }),
+        screen.getByRole('option', { name: 'بایگانی/حذف‌شده (قابل بازگردانی)' })
       ).toBeInTheDocument();
     });
 
@@ -330,9 +356,7 @@ describe('BlogListView', () => {
 
       await openTrashView();
 
-      await waitFor(() =>
-        expect(listTrashedPostsMock).toHaveBeenCalledWith({ cursor: undefined }),
-      );
+      await waitFor(() => expect(listTrashedPostsMock).toHaveBeenCalledWith({ cursor: undefined }));
       expect(await screen.findByText('مطلب بایگانی‌شده')).toBeInTheDocument();
       expect(screen.getByText('پیش‌نویس حذف‌شده')).toBeInTheDocument();
       // The status-based endpoint is not used for this view.
@@ -399,7 +423,7 @@ describe('BlogListView', () => {
       [500, 'INTERNAL_SERVER_ERROR', 'خطای سرور. لطفاً بعداً دوباره تلاش کنید.'],
     ])('surfaces a %s from the trash listing', async (status, code, message) => {
       listTrashedPostsMock.mockRejectedValue(
-        new CmsApiError(status as number, code as string, message as string),
+        new CmsApiError(status as number, code as string, message as string)
       );
 
       await openTrashView();
@@ -430,7 +454,7 @@ describe('BlogListView', () => {
         hasMore: false,
       });
       restorePostMock.mockRejectedValue(
-        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه بازگردانی این مطلب را ندارید.'),
+        new CmsApiError(403, 'FORBIDDEN', 'شما اجازه بازگردانی این مطلب را ندارید.')
       );
 
       await openTrashView();
@@ -438,7 +462,7 @@ describe('BlogListView', () => {
       await userEvent.click(screen.getByRole('button', { name: 'بازگردانی' }));
 
       expect(
-        await screen.findByText('شما اجازه بازگردانی این مطلب را ندارید.'),
+        await screen.findByText('شما اجازه بازگردانی این مطلب را ندارید.')
       ).toBeInTheDocument();
       expect(screen.getByText('اولین مطلب')).toBeInTheDocument();
     });
@@ -459,7 +483,7 @@ describe('BlogListView', () => {
       await userEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
 
       await waitFor(() =>
-        expect(listTrashedPostsMock).toHaveBeenLastCalledWith({ cursor: 'post-1' }),
+        expect(listTrashedPostsMock).toHaveBeenLastCalledWith({ cursor: 'post-1' })
       );
       expect(await screen.findByText('صفحه دوم بایگانی')).toBeInTheDocument();
     });
@@ -483,7 +507,7 @@ describe('BlogListView', () => {
         expect(listAdminPostsMock).toHaveBeenLastCalledWith({
           status: 'DRAFT',
           cursor: undefined,
-        }),
+        })
       );
       expect(await screen.findByText('مطلب فعال')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'حذف' })).toBeInTheDocument();

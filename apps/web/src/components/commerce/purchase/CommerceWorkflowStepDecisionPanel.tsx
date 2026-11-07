@@ -171,7 +171,7 @@ export function CommerceWorkflowStepDecisionPanel({
           ))}
         </div>
         <p id="commerce-workflow-decision-hint" className="mt-1 text-xs text-muted-foreground">
-          با ثبت تصمیم، این مرحلهٔ گردش کار ثبت می‌شود و گردش کار طبق پیکربندی خود ادامه می‌یابد.
+          با ثبت تصمیم، این مرحلهٔ گردش کار ثبت می‌شود و گردش کار طبق پیکر‌بندی خود ادامه می‌یابد.
         </p>
         {fieldError && (
           <p id="commerce-workflow-decision-field-error" className="mt-1 text-xs text-destructive">
@@ -236,8 +236,8 @@ export function CommerceWorkflowStepDecisionPanel({
         }
         consequences={
           decision === 'REJECTED'
-            ? 'با ثبت این تصمیم، این مرحله «ردشده» می‌شود و گردش کار طبق پیکربندی خود تسویه می‌شود.'
-            : 'با ثبت این تصمیم، این مرحله «تأییدشده» می‌شود و گردش کار به مرحلهٔ بعد می‌رود یا تسویه می‌شود.'
+            ? 'با ثبت این تصمیم، این مرحله «رد‌شده» می‌شود و گردش کار طبق پیکر‌بندی خود تسویه می‌شود.'
+            : 'با ثبت این تصمیم، این مرحله «تأیید‌شده» می‌شود و گردش کار به مرحلهٔ بعد می‌رود یا تسویه می‌شود.'
         }
         confirmLabel="ثبت تصمیم"
         confirmTone={decision === 'REJECTED' ? 'danger' : 'primary'}

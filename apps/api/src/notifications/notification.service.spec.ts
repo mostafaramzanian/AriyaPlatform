@@ -1,9 +1,5 @@
 import { Test } from '@nestjs/testing';
-import {
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MAX_NOTIFICATION_LIMIT, NotificationService } from './notification.service';
 import { PrismaService } from '../database/prisma.service';
 import { RequestContextService } from '../common/request-context.service';
@@ -49,21 +45,26 @@ describe('NotificationService', () => {
   });
 
   beforeEach(async () => {
+    const prismaMock: Record<string, unknown> = {
+      notification: {
+        findMany: jest.fn(),
+        findFirst: jest.fn(),
+        count: jest.fn(),
+        updateMany: jest.fn(),
+        create: jest.fn(),
+      },
+      user: { findUnique: jest.fn() },
+      pushOutbox: { deleteMany: jest.fn(), upsert: jest.fn() },
+    };
+    // createForUser wraps notification.create + push-outbox enqueue in one
+    // transaction; the mock runs the callback against the same mock client.
+    prismaMock.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(prismaMock));
     const moduleRef = await Test.createTestingModule({
       providers: [
         NotificationService,
         {
           provide: PrismaService,
-          useValue: {
-            notification: {
-              findMany: jest.fn(),
-              findFirst: jest.fn(),
-              count: jest.fn(),
-              updateMany: jest.fn(),
-              create: jest.fn(),
-            },
-            user: { findUnique: jest.fn() },
-          },
+          useValue: prismaMock,
         },
       ],
     }).compile();
@@ -115,7 +116,7 @@ describe('NotificationService', () => {
 
       const { select } = (prisma.notification.findMany as jest.Mock).mock.calls[0][0];
       expect(Object.keys(select).sort()).toEqual(
-        ['body', 'createdAt', 'id', 'readAt', 'sourceId', 'sourceType', 'title', 'type'].sort(),
+        ['body', 'createdAt', 'id', 'readAt', 'sourceId', 'sourceType', 'title', 'type'].sort()
       );
       for (const field of SENSITIVE_FIELDS) {
         expect(select).not.toHaveProperty(field);
@@ -140,7 +141,7 @@ describe('NotificationService', () => {
       await service.listNotifications(userA, { limit: 5000 });
 
       expect((prisma.notification.findMany as jest.Mock).mock.calls[0][0].take).toBe(
-        MAX_NOTIFICATION_LIMIT + 1,
+        MAX_NOTIFICATION_LIMIT + 1
       );
     });
 
@@ -325,7 +326,7 @@ describe('NotificationService', () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
 
       await expect(
-        service.createForUser({ userId: 'ghost', type: 'SYSTEM', title: 'ت', body: 'ب' }),
+        service.createForUser({ userId: 'ghost', type: 'SYSTEM', title: 'ت', body: 'ب' })
       ).rejects.toThrow(NotFoundException);
       expect(prisma.notification.create).not.toHaveBeenCalled();
     });
@@ -353,7 +354,7 @@ describe('NotificationService', () => {
           type: 'SYSTEM',
           title: 'ت',
           body: 'ب',
-        }),
+        })
       ).rejects.toThrow(ForbiddenException);
       expect(prisma.notification.create).not.toHaveBeenCalled();
     });
@@ -368,35 +369,35 @@ describe('NotificationService', () => {
       });
 
       expect((prisma.notification.create as jest.Mock).mock.calls[0][0].data.tenantId).toBe(
-        recipient.tenantId,
+        recipient.tenantId
       );
     });
 
     it('rejects blank, oversized and markup-bearing content', async () => {
       const base = { userId: recipient.id, type: 'SYSTEM' as const };
 
+      await expect(service.createForUser({ ...base, title: '   ', body: 'ب' })).rejects.toThrow(
+        BadRequestException
+      );
+
+      await expect(service.createForUser({ ...base, title: 'ت', body: '  ' })).rejects.toThrow(
+        BadRequestException
+      );
+
       await expect(
-        service.createForUser({ ...base, title: '   ', body: 'ب' }),
+        service.createForUser({ ...base, title: 'x'.repeat(161), body: 'ب' })
       ).rejects.toThrow(BadRequestException);
 
       await expect(
-        service.createForUser({ ...base, title: 'ت', body: '  ' }),
+        service.createForUser({ ...base, title: 'ت', body: 'x'.repeat(1001) })
       ).rejects.toThrow(BadRequestException);
 
       await expect(
-        service.createForUser({ ...base, title: 'x'.repeat(161), body: 'ب' }),
+        service.createForUser({ ...base, title: '<script>x</script>', body: 'ب' })
       ).rejects.toThrow(BadRequestException);
 
       await expect(
-        service.createForUser({ ...base, title: 'ت', body: 'x'.repeat(1001) }),
-      ).rejects.toThrow(BadRequestException);
-
-      await expect(
-        service.createForUser({ ...base, title: '<script>x</script>', body: 'ب' }),
-      ).rejects.toThrow(BadRequestException);
-
-      await expect(
-        service.createForUser({ ...base, title: 'ت', body: '<img onerror=1>' }),
+        service.createForUser({ ...base, title: 'ت', body: '<img onerror=1>' })
       ).rejects.toThrow(BadRequestException);
 
       expect(prisma.notification.create).not.toHaveBeenCalled();
@@ -438,7 +439,7 @@ describe('NotificationService', () => {
           title: 'ت',
           body: 'ب',
           sourceType: 'audit log',
-        }),
+        })
       ).rejects.toThrow(BadRequestException);
     });
 

@@ -26,7 +26,7 @@ import { CoreEmpty, CoreError, CoreLoading } from './CoreStates';
 import { CoreReminderForm } from './CoreReminderForm';
 
 /**
- * Phase 49I: the calendar surface at `/admin/calendar`.
+ * Phase 49I: the calendar surface at `/home/calendar`.
  *
  * Regions: the Jalali month grid (sidebar), the selected day's official occasions
  * («مناسبت‌های روز», Phase 49I-2) and reminder list, and a bounded "upcoming" list.
@@ -82,7 +82,7 @@ export function CoreCalendarView() {
 
   const selectDate = (date: string) => {
     // Replace, not push: moving around the calendar should not fill the back stack.
-    router.replace(`/admin/calendar?date=${encodeURIComponent(date)}`);
+    router.replace(`/home/calendar?date=${encodeURIComponent(date)}`);
   };
 
   if (todayError) {
@@ -90,7 +90,7 @@ export function CoreCalendarView() {
   }
 
   if (!today || !selectedDate) {
-    return <CoreLoading label="در حال بارگذاری تقویم..." lines={5} />;
+    return <CoreLoading label="در حال بار‌گذاری تقویم..." lines={5} />;
   }
 
   const selectedParts = parseDateKey(selectedDate)!;
@@ -210,7 +210,7 @@ function SelectedDayOccasions({ date }: { date: string }) {
       </h2>
 
       <div className="mt-3">
-        {isLoading && <CoreLoading label="در حال بارگذاری مناسبت‌ها..." lines={2} />}
+        {isLoading && <CoreLoading label="در حال بار‌گذاری مناسبت‌ها..." lines={2} />}
 
         {!isLoading && error && (
           <CoreError message={error} onRetry={reload} />
@@ -413,7 +413,7 @@ function SelectedDayPanel({ date, onChanged }: { date: string; onChanged: () => 
       )}
 
       <div className="mt-4">
-        {isLoading && <CoreLoading label="در حال بارگذاری یادآوری‌ها..." lines={3} />}
+        {isLoading && <CoreLoading label="در حال بار‌گذاری یادآوری‌ها..." lines={3} />}
 
         {!isLoading && loadError && (
           <CoreError message={loadError} onRetry={reload} />
@@ -444,7 +444,7 @@ function SelectedDayPanel({ date, onChanged }: { date: string; onChanged: () => 
 /**
  * One reminder row: time, title, state, and the two owner controls.
  *
- * State is never colour-only — a disabled reminder is labelled «غیرفعال» in text and
+ * State is never colour-only — a disabled reminder is labelled «غیر‌فعال» in text and
  * carries `data-enabled`, so the distinction survives greyscale and screen readers.
  */
 function ReminderRow({
@@ -483,7 +483,7 @@ function ReminderRow({
         )}
 
         <p className="mt-1 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-          {!reminder.enabled && <span data-testid="reminder-disabled-label">غیرفعال</span>}
+          {!reminder.enabled && <span data-testid="reminder-disabled-label">غیر‌فعال</span>}
           {reminder.deliveredAt && <span data-testid="reminder-delivered-label">اعلان ارسال شد</span>}
         </p>
       </div>
@@ -494,10 +494,10 @@ function ReminderRow({
           onClick={onToggle}
           disabled={isMutating}
           data-testid="reminder-toggle"
-          aria-label={`${reminder.enabled ? 'غیرفعال کردن' : 'فعال کردن'} یادآوری ${reminder.title}`}
+          aria-label={`${reminder.enabled ? 'غیر‌فعال کردن' : 'فعال کردن'} یادآوری ${reminder.title}`}
           className="min-h-[32px] rounded-lg border border-border px-2 text-[11px] text-foreground transition hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
         >
-          {reminder.enabled ? 'غیرفعال' : 'فعال'}
+          {reminder.enabled ? 'غیر‌فعال' : 'فعال'}
         </button>
 
         <button
@@ -570,7 +570,7 @@ function UpcomingPanel({ reloadToken }: { reloadToken: number }) {
       </h2>
 
       <div className="mt-4">
-        {isLoading && <CoreLoading label="در حال بارگذاری یادآوری‌های پیش رو..." lines={3} />}
+        {isLoading && <CoreLoading label="در حال بار‌گذاری یادآوری‌های پیش رو..." lines={3} />}
 
         {!isLoading && error && (
           <CoreError message={error} onRetry={reload} />

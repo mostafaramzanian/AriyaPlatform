@@ -75,6 +75,34 @@ const config: Config = {
           accent: 'oklch(var(--sidebar-accent) / <alpha-value>)',
           border: 'oklch(var(--sidebar-border))',
         },
+        /*
+         * PHASE LOGIN-SURFACE — the obsidian sign-in palette.
+         *
+         * Ported from the approved redesign (`apps/web` docs: the design's `DESIGN.md` tokens plus
+         * the Tailwind block its `code.html` declares), and kept as FIXED hex values on purpose:
+         * the sign-in page is a dark surface in both themes, exactly like the marketing site's
+         * navy hero. Reading these from theme CSS variables would have made the page change colour
+         * with a preference toggle it does not have.
+         *
+         * `brand` is the design's blue ramp (its primary), `obsidian` its four surface steps. No
+         * existing component used either name before this phase, so nothing is re-pointed.
+         */
+        brand: {
+          50: '#eff6ff',
+          100: '#dbeafe',
+          400: '#60a5fa',
+          500: '#3b82f6',
+          600: '#2563eb',
+          700: '#1d4ed8',
+          800: '#1e40af',
+          900: '#1e3a8a',
+        },
+        obsidian: {
+          base: '#0b0f19',
+          surface: '#111726',
+          card: '#161e31',
+          border: '#1e293b',
+        },
       },
       borderRadius: {
         lg: 'var(--radius)',
@@ -111,6 +139,19 @@ const config: Config = {
         card: 'var(--shadow-card)',
         elevated: 'var(--shadow-elevated)',
         glow: 'var(--shadow-glow)',
+        /*
+         * PHASE LOGIN-SURFACE — the design's three obsidian shadows.
+         *
+         * Named `card-glow`/`input-glow`/`btn-glow` rather than reusing the design's own
+         * `shadow-glow`, because `glow` above is already this platform's theme-aware token and
+         * re-pointing it would have changed every surface that uses it. The sign-in flow's own
+         * shadows are additive.
+         */
+        'card-glow':
+          '0 20px 50px -10px rgba(0, 0, 0, 0.7), 0 0 30px 0 rgba(59, 130, 246, 0.12)',
+        'input-glow': '0 0 0 3px rgba(59, 130, 246, 0.25)',
+        'btn-glow':
+          '0 10px 25px -5px rgba(37, 99, 235, 0.45), 0 0 15px rgba(59, 130, 246, 0.25)',
       },
       keyframes: {
         'accordion-down': {

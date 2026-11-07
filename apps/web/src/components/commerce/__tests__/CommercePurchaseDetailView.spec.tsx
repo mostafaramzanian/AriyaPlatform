@@ -41,7 +41,7 @@ import {
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/commerce/purchases/doc-1',
+  usePathname: () => '/home/commerce/purchases/doc-1',
 }));
 
 jest.mock('@/components/core/useCorePermissions', () => ({
@@ -273,12 +273,12 @@ describe('CommercePurchaseDetailView', () => {
     expect(card).toHaveTextContent('در حال اجرا');
     // The PENDING step IS the current stage; its stored approver renders raw.
     const pendingStep = within(card).getByTestId('commerce-workflow-step-step-inst-1');
-    expect(pendingStep).toHaveTextContent('بازبینی مالی');
+    expect(pendingStep).toHaveTextContent('باز‌بینی مالی');
     expect(pendingStep).toHaveTextContent('در انتظار تصمیم');
     expect(pendingStep).toHaveTextContent('u-1');
     // The decided step shows its persisted outcome — nothing recomputed.
     const approvedStep = within(card).getByTestId('commerce-workflow-step-step-inst-0');
-    expect(approvedStep).toHaveTextContent('تأییدشده');
+    expect(approvedStep).toHaveTextContent('تأیید‌شده');
   });
 
   it('fails the workflow read inside its own card: the page survives', async () => {
@@ -661,7 +661,7 @@ describe('CommercePurchaseDetailView — workflow-step decision integration', ()
     await screen.findByTestId('commerce-detail-identity');
 
     const panel = await screen.findByTestId('commerce-workflow-decision-panel');
-    expect(panel).toHaveTextContent('بازبینی مالی');
+    expect(panel).toHaveTextContent('باز‌بینی مالی');
     expect(panel).toHaveTextContent('PR-1405-0001');
     // The commercial panel is NOT involved — a step id is never an approval id.
     expect(screen.queryByTestId('commerce-decision-panel')).not.toBeInTheDocument();
@@ -725,7 +725,7 @@ describe('CommercePurchaseDetailView — workflow-step decision integration', ()
 });
 
 /**
- * PHASE W3: the completion act and the two real histories behind «رویدادها».
+ * PHASE W3: the completion act and the two real histories behind «رویداد‌ها».
  * The close control is `commerce.manage`-gated, confirms before posting, and a
  * 409 renders the server's machine-readable refusal reasons — never a guess.
  */
@@ -842,7 +842,7 @@ describe('CommercePurchaseDetailView — events tab (W3)', () => {
     expect(statusEventsMock).not.toHaveBeenCalled();
     expect(timelineMock).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
     await waitFor(() => expect(statusEventsMock).toHaveBeenCalledWith('doc-1'));
     await waitFor(() =>
       expect(timelineMock).toHaveBeenCalledWith('doc-1', { page: 1, pageSize: 20 })
@@ -864,7 +864,7 @@ describe('CommercePurchaseDetailView — events tab (W3)', () => {
     const user = userEvent.setup();
     render(<CommercePurchaseDetailView documentId="doc-1" />);
     await screen.findByTestId('commerce-detail-identity');
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
     expect(await screen.findByTestId('commerce-events-empty')).toBeInTheDocument();
   });
 
@@ -873,7 +873,7 @@ describe('CommercePurchaseDetailView — events tab (W3)', () => {
     const user = userEvent.setup();
     render(<CommercePurchaseDetailView documentId="doc-1" />);
     await screen.findByTestId('commerce-detail-identity');
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
     // The section keeps its own error state; the empty message stays absent.
     await waitFor(() =>
       expect(screen.getByTestId('commerce-detail-events')).toBeInTheDocument()
@@ -896,7 +896,7 @@ describe('CommercePurchaseDetailView — events tab (W3)', () => {
     const user = userEvent.setup();
     render(<CommercePurchaseDetailView documentId="doc-1" />);
     await screen.findByTestId('commerce-detail-identity');
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
 
     await user.click(await screen.findByTestId('commerce-events-next'));
     await waitFor(() =>
@@ -986,7 +986,7 @@ describe('CommercePurchaseDetailView — unified history (W3.2)', () => {
     const user = userEvent.setup();
     render(<CommercePurchaseDetailView documentId="doc-1" />);
     await screen.findByTestId('commerce-detail-identity');
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
 
     const list = await screen.findByTestId('commerce-history-list');
     // The three layers are named distinctly — never blended into one label.
@@ -1019,7 +1019,7 @@ describe('CommercePurchaseDetailView — unified history (W3.2)', () => {
     const user = userEvent.setup();
     render(<CommercePurchaseDetailView documentId="doc-1" />);
     await screen.findByTestId('commerce-detail-identity');
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
 
     await user.click(await screen.findByTestId('commerce-history-item-h3'));
     const detail = await screen.findByTestId('commerce-history-detail-h3');
@@ -1032,7 +1032,7 @@ describe('CommercePurchaseDetailView — unified history (W3.2)', () => {
     const user = userEvent.setup();
     render(<CommercePurchaseDetailView documentId="doc-1" />);
     await screen.findByTestId('commerce-detail-identity');
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
     await screen.findByTestId('commerce-history-empty');
 
     await user.click(screen.getByTestId('commerce-history-source-audit'));
@@ -1064,7 +1064,7 @@ describe('CommercePurchaseDetailView — unified history (W3.2)', () => {
     const user = userEvent.setup();
     render(<CommercePurchaseDetailView documentId="doc-1" />);
     await screen.findByTestId('commerce-detail-identity');
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
     expect(await screen.findByTestId('commerce-history-audit-down')).toBeInTheDocument();
   });
 
@@ -1092,7 +1092,7 @@ describe('CommercePurchaseDetailView — unified history (W3.2)', () => {
     const user = userEvent.setup();
     render(<CommercePurchaseDetailView documentId="doc-1" />);
     await screen.findByTestId('commerce-detail-identity');
-    await user.click(screen.getByRole('tab', { name: 'رویدادها' }));
+    await user.click(screen.getByRole('tab', { name: 'رویداد‌ها' }));
     await screen.findByTestId('commerce-history-empty');
 
     await user.click(await screen.findByTestId('commerce-history-export'));

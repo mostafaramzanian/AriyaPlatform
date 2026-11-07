@@ -10,23 +10,41 @@ import { SelectChevronTracker } from '@/components/providers/SelectChevronTracke
 import { GlobalTooltip } from '@/components/providers/GlobalTooltip';
 import { ThemeProvider, ThemeScript } from '@/components/providers/ThemeProvider';
 
+/*
+ * VIEWPORT — ZOOM IS PRESERVED, DELIBERATELY.
+ *
+ * `maximumScale`/`userScalable` are NOT set. Both were removed here: pinning
+ * `maximum-scale=1` turns `user-scalable=no` on in Android Chrome and Safari,
+ * which takes pinch-to-zoom away from every user of the panel (WCAG 1.4.4
+ * "Resize text" is a hard failure at AA, and a Persian UI at a 140% text scale
+ * is exactly the case the setting breaks). The previous code set
+ * `maximumScale: 1`; removing it restores the browser default, and nothing in
+ * the shell needs it — the drawer, header and grids are fluid, so there is no
+ * layout that a pinch-zoom would break. `initialScale: 1` stays so the default
+ * (un-zoomed) load is unchanged.
+ *
+ * `interactiveWidget: 'resizes-content'` keeps the Android Soft keyboard
+ * resizing the layout viewport instead of overlaying the form fields, which is
+ * what makes the `dvh` sizing in `globals.css` (.h-viewport) agree with the
+ * keyboard-open state on a phone.
+ */
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
+  interactiveWidget: 'resizes-content',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#000000' },
+    { media: '(prefers-color-scheme: dark)', color: '#071A45' },
   ],
 };
 
 export const metadata: Metadata = {
   title: {
     template: '%s | آریا',
-    default: 'آریا | پلتفرم هوش سازمانی',
+    default: 'آریا | پلتفرم یکپارچه کسب‌وکار',
   },
   description:
-    'آریا یک پلتفرم هوش سازمانی برای سازمان‌های مدرنی است که سیستم‌های موجود، جریان‌های کاری و داده‌ها را به تصمیم‌گیری قابل اعتماد تبدیل می‌کند.',
+    'آریا یک پلتفرم یکپارچه کسب‌وکار برای سازمان‌های مدرنی است که سیستم‌های موجود، جریان‌های کاری و داده‌ها را به تصمیم‌گیری قابل اعتماد تبدیل می‌کند.',
   keywords: [
     'ERP',
     'برنامه‌ریزی منابع سازمانی',
@@ -35,9 +53,9 @@ export const metadata: Metadata = {
     'حسابداری',
     'مدیریت موجودی',
   ],
-  authors: [{ name: 'پلتفرم آریا' }],
-  creator: 'پلتفرم آریا',
-  publisher: 'پلتفرم آریا',
+  authors: [{ name: 'آریا' }],
+  creator: 'آریا',
+  publisher: 'آریا',
   formatDetection: {
     email: false,
     telephone: false,
@@ -46,24 +64,24 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'fa_IR',
     url: 'https://aria-platform.com',
-    siteName: 'پلتفرم آریا',
-    title: 'پلتفرم آریا - سیستم برنامه‌ریزی منابع سازمانی',
+    siteName: 'آریا',
+    title: 'آریا — پلتفرم یکپارچه کسب‌وکار',
     description:
-      'پلتفرم ERP درجه سازمانی برای کسب‌وکارهای مدرن. ساده‌سازی عملیات، کاهش هزینه‌ها و شتاب رشد.',
+      'پلتفرم ERP درجه سازمانی برای کسب‌وکار‌های مدرن. ساده‌سازی عملیات، کاهش هزینه‌ها و شتاب رشد.',
     images: [
       {
         url: 'https://aria-platform.com/og-image.png',
         width: 1200,
         height: 630,
-        alt: 'پلتفرم آریا',
+        alt: 'آریا — پلتفرم یکپارچه کسب‌وکار',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'پلتفرم آریا - سیستم برنامه‌ریزی منابع سازمانی',
+    title: 'آریا — پلتفرم یکپارچه کسب‌وکار',
     description:
-      'پلتفرم ERP درجه سازمانی برای کسب‌وکارهای مدرن. ساده‌سازی عملیات، کاهش هزینه‌ها و شتاب رشد.',
+      'پلتفرم ERP درجه سازمانی برای کسب‌وکار‌های مدرن. ساده‌سازی عملیات، کاهش هزینه‌ها و شتاب رشد.',
     images: ['https://aria-platform.com/og-image.png'],
     creator: '@AriaERP',
   },

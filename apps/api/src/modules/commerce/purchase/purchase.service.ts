@@ -1,6 +1,8 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { resolveCommercePageWindow } from '../dto/commerce-query.dto';
 import { CommerceActor } from '../commerce-actor';
+import { TRASH_HANDLERS } from '../../../trash/trash-handler.contract';
+import { TrashService } from '../../../trash/trash.service';
 import { CommerceAuditGateway } from '../commerce-audit.gateway';
 import { CommerceIdentityGateway, type DirectoryUserProfile } from '../commerce-identity.gateway';
 import { CommerceNotificationGateway } from '../commerce-notification.gateway';
@@ -164,8 +166,97 @@ export class PurchaseService {
     private readonly search: CommerceSearchSourceService,
     private readonly unitOfWork: CommerceUnitOfWork,
     private readonly lineRouting: WorkflowLineRoutingService,
-    private readonly commercial: CommercialLifecycleService
+    private readonly commercial: CommercialLifecycleService,
+    @Optional() private readonly trash?: TrashService,
+    @Optional()
+    @Inject(TRASH_HANDLERS)
+    private readonly trashHandlers?: {
+      register(t: string, h: import('../../../trash/trash-handler.contract').TrashHandler): void;
+    }
   ) {}
+
+  onModuleInit() {
+    this.trashHandlers?.register('PURCHASE_DRAFT', {
+      restore: async (actor, id) => {
+        const res = await this.repository.restoreTrashedDocument(actor.tenantId ?? '', id);
+        if (res.count === 0) throw new NotFoundException('Purchase document no longer restorable.');
+      },
+      preview: async (actor, id) => {
+        const row = await this.repository.findTrashedDocument(actor.tenantId ?? '', id);
+        if (!row) throw new NotFoundException('Purchase document no longer viewable.');
+        return {
+          documentNumber: row.documentNumber,
+          supplierId: row.supplierId,
+          currency: row.currency,
+          status: row.status,
+          lineCount: row._count?.lines ?? 0,
+          subtotalAmount: row.subtotalAmount?.toString() ?? null,
+          totalAmount: row.totalAmount?.toString() ?? null,
+          createdAt: row.createdAt,
+        };
+      },
+      listTrashed: async (limit) => {
+        const rows = await this.repository.listTrashedDocuments(limit);
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: r.tenantId,
+          deletedById: r.deletedByUserId ?? null,
+          title: `سند خرید ${r.documentNumber}`,
+        }));
+      },
+    });
+  }
+
+  /**
+   * CENTRAL-TRASH SOFT DELETE — DRAFT purchase documents only. A draft was
+   * never submitted, approved, ordered, received or invoiced, so hiding it is
+   * reversible bookkeeping; every later state carries workflow/financial
+   * evidence and is refused. The guarded updateMany keeps a concurrent
+   * submit/delete race honest.
+   */
+  async deleteDocument(actor: CommerceActor, id: string) {
+    const row = await this.repository.findDocumentById(actor.tenantId, id);
+    if (!row) throw new NotFoundException('Purchase document not found.');
+    if (row.status !== 'DRAFT') {
+      throw new ConflictException(
+        `Purchase document is ${row.status}; only a DRAFT can be moved to trash.`
+      );
+    }
+    const res = await this.repository.softDeleteDocument(actor.tenantId, id, actor.userId ?? null);
+    if (res.count === 0)
+      throw new ConflictException(
+        'Purchase document state changed concurrently; deletion not repeated.'
+      );
+    await this.audit.record(actor, {
+      action: 'purchase.document.trash',
+      resource: COMMERCE_AUDIT_RESOURCE.PURCHASE_DOCUMENT,
+      resourceId: id,
+      newValue: { deletedAt: new Date() },
+    });
+    try {
+      await this.trash?.registerDeleted(
+        { userId: actor.userId ?? '', tenantId: actor.tenantId },
+        {
+          entityType: 'PURCHASE_DRAFT',
+          entityId: id,
+          title: `سند خرید ${row.documentNumber}`,
+        }
+      );
+    } catch {
+      try {
+        await this.trash?.registerDeleted(
+          { userId: actor.userId ?? '', tenantId: actor.tenantId },
+          {
+            entityType: 'PURCHASE_DRAFT',
+            entityId: id,
+            title: `سند خرید ${row.documentNumber}`,
+          }
+        );
+      } catch {
+        /* reconcile sweep heals the card */
+      }
+    }
+  }
 
   /**
    * Create a purchase request (§8's "create").
@@ -302,8 +393,7 @@ export class PurchaseService {
     const now = new Date();
     const today = instantToJalaliDate(now);
     const monthStart = jalaliWallTimeToInstant(today.jy, today.jm, 1, 0, 0);
-    const prev =
-      today.jm === 1 ? { jy: today.jy - 1, jm: 12 } : { jy: today.jy, jm: today.jm - 1 };
+    const prev = today.jm === 1 ? { jy: today.jy - 1, jm: 12 } : { jy: today.jy, jm: today.jm - 1 };
     const prevMonthStart = jalaliWallTimeToInstant(prev.jy, prev.jm, 1, 0, 0);
     const dayStart = jalaliWallTimeToInstant(today.jy, today.jm, today.jd, 0, 0);
     const sparkStart = new Date(dayStart.getTime() - 29 * 86_400_000);

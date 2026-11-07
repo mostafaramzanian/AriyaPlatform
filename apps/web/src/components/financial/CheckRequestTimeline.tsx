@@ -74,7 +74,7 @@ export function CheckRequestTimeline({ requestId }: { requestId: string }) {
       <FinancialPageHeading
         testId="financial-timeline-heading"
         title="سابقه گردش فرآیند"
-        description="رویدادهای ثبت‌شده این درخواست، به ترتیب زمانی"
+        description="رویداد‌های ثبت‌شده این درخواست، به ترتیب زمانی"
       />
 
       {error && (

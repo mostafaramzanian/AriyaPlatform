@@ -9,16 +9,19 @@ import { SearchService } from './search.service';
 import { SearchRepository } from './search.repository';
 import { SearchAuthorizer } from './search-authorizer.service';
 import { SearchIndexerService } from './search-indexer.service';
-import { INTENT_RESOLVER } from './intent/intent.types';
-import { IntentResolverService } from './intent/intent-resolver.service';
 import { IntentAvailabilityService } from './intent/intent-availability.service';
-// PHASE SEARCH-14 — RELEASE SCOPE: the P-INTENT resolver is now WIRED. `SearchService` fills
-// `SearchResponseDto.intents` from it through the `INTENT_RESOLVER` token, so the field the
-// committed correspondence acceptance suite asserts (`Array.isArray(body.intents)`) is no longer
-// always empty: it carries the capabilities the caller's query resembles AND the caller may
-// actually reach. `intent-embedding` remains unwired — it needs an utterance-embedding index that
-// does not exist (`intent-matching.ts` documents that as the reason `matchedBy.semantic` is always
-// `false`).
+import { IntentEmbeddingService } from './intent/intent-embedding.service';
+import { IntentResolverService } from './intent/intent-resolver.service';
+import { INTENT_AVAILABILITY_PORT } from './intent/intent.constants';
+import { INTENT_RESOLVER } from './intent/intent.types';
+// PHASE SEARCH-14 (merged with PHASE P-INTENT) — RELEASE SCOPE: the P-INTENT resolver is now
+// WIRED. `SearchService` fills `SearchResponseDto.intents` from it through the `INTENT_RESOLVER`
+// token, so the field the committed correspondence acceptance suite asserts
+// (`Array.isArray(body.intents)`) is no longer always empty: it carries the capabilities the
+// caller's query resembles AND the caller may actually reach. The embedding arm is wired in this
+// merged state through `IntentEmbeddingService`, and reports `matchedBy.semantic` honestly when no
+// utterance-embedding index is available (`intent-matching.ts` documents that as the reason
+// `matchedBy.semantic` is always `false` for a lexical-only match).
 
 /**
  * Phase 49J: Global Search.
@@ -88,6 +91,11 @@ import { IntentAvailabilityService } from './intent/intent-availability.service'
     // the tenant's entitlement to the capability they belong to, and the decision is read from ONE
     // place. `PlatformEntitlementModule` exports `ENTITLEMENT_PORT` and nothing else — the admin
     // surface (`PlatformEntitlementService`, `ModuleFeatureService`) stays unreachable from here.
+    // PHASE P-INTENT: the ENTITLEMENT seam, and ONLY its port. The availability stage asks the
+    // same question a route's `@RequiresModule`/`@RequiresFeature` guard asks, through the same
+    // exported token, so a suggestion cannot outlive the tenant's entitlement to the destination.
+    // `PlatformEntitlementModule` exports `ENTITLEMENT_PORT` and nothing else — the admin surface
+    // (`PlatformEntitlementService`, `ModuleFeatureService`) stays unreachable from here.
     PlatformEntitlementModule,
   ],
   controllers: [SearchController],
@@ -96,11 +104,16 @@ import { IntentAvailabilityService } from './intent/intent-availability.service'
     SearchRepository,
     SearchAuthorizer,
     SearchIndexerService,
-    // PHASE SEARCH-14: intent discovery. The RESOLVER is what `SearchService` injects (through
+// PHASE SEARCH-14: intent discovery. The RESOLVER is what `SearchService` injects (through
     // `INTENT_RESOLVER`); `IntentAvailabilityService` is its only collaborator and is not exported,
     // because availability is a question about THIS panel's candidates and not a service anything
     // else should be asking.
+    // PHASE P-INTENT providers. `useExisting` for the two ports, matching the platform's own
+    // convention: ONE instance of each, so there is no second copy of the availability rule or of
+    // the resolver to drift from the one under test.
+    IntentEmbeddingService,
     IntentAvailabilityService,
+    { provide: INTENT_AVAILABILITY_PORT, useExisting: IntentAvailabilityService },
     IntentResolverService,
     { provide: INTENT_RESOLVER, useExisting: IntentResolverService },
   ],

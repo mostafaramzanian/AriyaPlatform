@@ -9,7 +9,7 @@ import { missionRequest } from './hr-fixtures';
 import { executableSource } from './source-scan';
 
 /**
- * Phase 55 Step 8C: the MANAGER approval queue (`/admin/hr/missions/approvals`).
+ * Phase 55 Step 8C: the MANAGER approval queue (`/home/hr/missions/approvals`).
  *
  * WHAT THESE SPECS ARE FOR. The wire contract is frozen by `hr-mission-api.spec.ts` (Step 8A) and the
  * decision rules live in `mission-approval.service.ts`, so the claims worth pinning here are the ones

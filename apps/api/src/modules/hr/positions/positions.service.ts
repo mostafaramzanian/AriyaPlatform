@@ -1,8 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PositionRepository } from './positions.repository';
 import { HrActor } from '../hr-actor';
 import { HrAuditGateway } from '../hr-audit.gateway';
 import { HR_AUDIT_ACTION, HR_AUDIT_RESOURCE } from '../hr.constants';
+import { EmployeeDirectorySearchSourceService } from '../employees/employee-directory-search-source.service';
 import {
   CreatePositionDto,
   ListPositionsQueryDto,
@@ -39,7 +40,17 @@ export class PositionsService {
   constructor(
     private readonly positions: PositionRepository,
     private readonly organization: OrganizationService,
-    private readonly audit: HrAuditGateway
+    private readonly audit: HrAuditGateway,
+    /**
+     * PHASE HR-SEARCH-4: a position's TITLE is an indexed field of every employee currently holding it, so a
+     * rename invalidates all of those documents. `refreshByPosition` re-projects exactly those employees —
+     * one bounded query — which is what keeps a stale job title out of the shared index.
+     *
+     * `@Optional()` for the same reason the two catalogue services use it: this service is exercised by
+     * unit tests that build it directly, and a projection is a rebuildable cache.
+     */
+    @Optional()
+    private readonly directorySearch?: EmployeeDirectorySearchSourceService
   ) {}
 
   async list(actor: HrActor, query: ListPositionsQueryDto) {
@@ -241,6 +252,12 @@ export class PositionsService {
         status: position.status,
       },
     });
+
+    // PHASE HR-SEARCH-4: a RENAMED position changes the position field of every directory document of
+    // every employee currently holding it. Refreshed AFTER the audit, because the rename has already
+    // committed and the projection is a cache: it re-reads the authoritative rows, so the new title is
+    // what lands in the index.
+    await this.directorySearch?.refreshByPosition(actor.tenantId, position.id);
 
     return position;
   }

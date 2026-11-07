@@ -1,5 +1,16 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class AnnouncementQueryDto {
   @IsOptional()
@@ -78,6 +89,33 @@ export class WriteAnnouncementDto {
   @IsOptional()
   @IsISO8601({ strict: true })
   endsAt?: string | null;
+
+  /**
+   * Jalali window (mirror of the reminder contract): `startsAtJalali` is a
+   * `YYYY/MM/DD` date in Latin digits, `startsAtTime` a 24h `HH:mm` wall clock in
+   * `Asia/Tehran`. When a Jalali date is present it wins over the ISO field and
+   * the instant is derived server-side — the client never does calendar math.
+   * Missing time defaults: start → `00:00`, end → `23:59`.
+   */
+  @IsOptional()
+  @Matches(/^\d{4}\/\d{2}\/\d{2}$/, {
+    message: 'startsAtJalali must be a Jalali date in YYYY/MM/DD form using Latin digits',
+  })
+  startsAtJalali?: string | null;
+
+  @IsOptional()
+  @Matches(/^\d{4}\/\d{2}\/\d{2}$/, {
+    message: 'endsAtJalali must be a Jalali date in YYYY/MM/DD form using Latin digits',
+  })
+  endsAtJalali?: string | null;
+
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'startsAtTime must be HH:mm in 24-hour form' })
+  startsAtTime?: string | null;
+
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'endsAtTime must be HH:mm in 24-hour form' })
+  endsAtTime?: string | null;
 
   @IsOptional()
   @IsIn(['ALL', 'USERS', 'GROUPS'])

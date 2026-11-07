@@ -5,6 +5,7 @@
  * Alert primitive; empty renders a message only — never placeholder rows.
  */
 
+import { ARIA_BRAND } from '@/components/brand/aria-mark';
 import Link from 'next/link';
 import { ArrowLeft, Plus, ShieldOff } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
@@ -12,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 export function CoreLoading({
-  label = 'در حال بارگذاری...',
+  label = 'در حال بار‌گذاری...',
   className = '',
   lines = 3,
 }: {
@@ -65,7 +66,7 @@ export function CoreError({
  * rule "no access → no partial UI".
  *
  * Both actions map to real surfaces: «بازگشت به خانه» → /, and
- * «درخواست مجوز دسترسی» → /admin/support/new (the product's actual ticket flow;
+ * «درخواست مجوز دسترسی» → /home/support/new (the product's actual ticket flow;
  * there is no dedicated access-request endpoint, and none was invented).
  */
 export function CoreForbidden({
@@ -111,7 +112,7 @@ export function CoreForbidden({
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link
-            href="/admin/support/new"
+            href="/home/support/new"
             className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -127,7 +128,7 @@ export function CoreForbidden({
         </div>
 
         <div className="mt-8 flex items-center justify-between border-t border-border pt-4 text-[11px] text-muted-foreground">
-          <span>سامانه هوش سازمانی آریا</span>
+          <span>{ARIA_BRAND.descriptorFa} {ARIA_BRAND.nameFa}</span>
           <span dir="ltr" className="font-mono">
             SEC-ERR-403
           </span>

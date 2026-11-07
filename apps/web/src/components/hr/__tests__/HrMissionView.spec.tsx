@@ -22,7 +22,7 @@ import { employee, missionOptionGroup, missionRequest, page } from './hr-fixture
 import { executableSource } from './source-scan';
 
 /**
- * Phase 55 Step 8B: the EMPLOYEE Mission surface (`/admin/hr/missions`).
+ * Phase 55 Step 8B: the EMPLOYEE Mission surface (`/home/hr/missions`).
  *
  * WHAT THESE SPECS ARE FOR. The wire contract is already frozen by `hr-mission-api.spec.ts` (Step
  * 8A) and the rules live in `mission.service.ts`, so the claims worth pinning here are the ones only

@@ -138,7 +138,7 @@ describe('states — an unknown key, a failure, and no remit are three different
     expect(
       await screen.findByText('چنین شاخصی در فهرست شاخص‌های مصوب وجود ندارد.')
     ).toBeInTheDocument();
-    expect(screen.getByText('بازگشت به فهرست شاخص‌ها')).toHaveAttribute('href', '/admin/kpis');
+    expect(screen.getByText('بازگشت به فهرست شاخص‌ها')).toHaveAttribute('href', '/home/kpis');
   });
 
   it('renders a retryable error for a real failure', async () => {
@@ -253,7 +253,7 @@ describe('history — comparison, trend, meaning and the source report', () => {
     render(<KpiDetailView technicalKey={KEY} />);
 
     const link = await screen.findByTestId('kpi-supporting-report-link');
-    expect(link).toHaveAttribute('href', '/admin/reporting/production');
+    expect(link).toHaveAttribute('href', '/home/reporting/production');
     expect(screen.getByTestId('kpi-report-link')).toHaveTextContent('مشاهده گزارش مبنا');
     expect(screen.getByTestId('kpi-report-link')).toHaveTextContent('نه به شاخص دیگری');
   });

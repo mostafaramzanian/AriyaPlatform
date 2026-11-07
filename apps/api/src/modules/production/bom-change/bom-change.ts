@@ -85,8 +85,8 @@ export function bomChangeTypeLabel(type: BomChangeType): string {
  *   `BOM_CHANGE_REQUEST_ITEMS_REQUIRED` — «اقلامی جهت تغییر ثبت نشده است!» (S4)
  *   `BOM_CHANGE_ITEM_DUPLICATE`         — «شما قبلا جزئیات این قطعه را تغییر و ثبت نموده
  *                                          اید» (S3)
- *   `BOM_CHANGE_ITEM_DELTA_REQUIRED`    — «حداقل یکی از فیلدهای افزایش ضریب مصرف … باید
- *                                          مقداردهی گردد» (S2)
+ *   `BOM_CHANGE_ITEM_DELTA_REQUIRED`    — «حداقل یکی از فیلد‌های افزایش ضریب مصرف … باید
+ *                                          مقدار‌دهی گردد» (S2)
  *
  * The names are PREFIXED on purpose: `PRODUCTION_BOM_ERROR_CODES` already owns the `BOM_*`
  * namespace for the header and its items, and two different refusals sharing one code would

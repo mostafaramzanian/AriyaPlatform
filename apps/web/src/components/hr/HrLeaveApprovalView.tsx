@@ -22,7 +22,7 @@ import {
 import { HrBadge, HrCard, HrNotice, HrPageHeading } from './hr-ui';
 
 /**
- * The MANAGER's leave approval QUEUE (`/admin/hr/leave/approvals`) — the leave counterpart of
+ * The MANAGER's leave approval QUEUE (`/home/hr/leave/approvals`) — the leave counterpart of
  * `HrMissionApprovalView`.
  *
  * WHY THIS IS A QUEUE AND NOT A FILTERED REGISTER

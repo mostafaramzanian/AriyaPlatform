@@ -89,7 +89,7 @@ gateway واقعاً اجرا می‌شد و handshake را رد می‌کرد.
 
 **A4 — نقص harness فاز ۷.۲۶: حالت «legacy» هرگز legacy نبود.**
 
-کلاینت تولیدشدهٔ Prisma در **هر** `new PrismaClient()` فایل `apps/api/.env` را روی `process.env`
+کلاینت تولید‌شدهٔ Prisma در **هر** `new PrismaClient()` فایل `apps/api/.env` را روی `process.env`
 اعمال می‌کند (مکانیزمی که در `docs/PHASE-GAP-ENV-PREFLIGHT.md`، سطر «Prisma Client, at import time»
 مستند شده است). اندازه‌گیری مستقیم:
 
@@ -97,7 +97,7 @@ gateway واقعاً اجرا می‌شد و handshake را رد می‌کرد.
 start=false  after require=true  after delete=false  after new PrismaClient()=true
 ```
 
-پس withheld کردن کلیدها در محیط فرزند بی‌اثر بود و **هر دو حالت** توکن در ۷.۲۶ عملاً همان اجرای
+پس withheld کردن کلید‌ها در محیط فرزند بی‌اثر بود و **هر دو حالت** توکن در ۷.۲۶ عملاً همان اجرای
 asymmetric بودند — که توضیح می‌دهد چرا نتیجه در «هر دو حالت» یکسان دیده شد. این ادعا در گزارش حاضر
 تصحیح شده است.
 
@@ -122,7 +122,7 @@ asymmetric بودند — که توضیح می‌دهد چرا نتیجه در �
 | 2 | همان | assertion درست در ابتدای `beforeAll`: `policy.acceptedAlgorithm` باید با وضعیت انتخاب‌شده بخواند | اختلاف «توکنِ آزمون ↔ وضعیت اپ» که منشأ ۱۲ timeout بود، از این پس بلند و در بوت شکست می‌خورد |
 | 3 | همان | دو آزمون handshake آگاه به وضعیت: `ver` بالاتر و کاربر حذف‌شده در legacy → 4401، در deployment → اتصال (چون claims مرجع‌اند) | هیچ assertionی حذف نشد؛ رفتار هر دو وضعیت صریحاً pin شد |
 | 4 | همان | آزمون presence: key set دقیق هر ردیف + وضعیت همهٔ اعضا + `lastSeenAt === null` برای عضو متصل | قرارداد دقیق‌تر از قبل pin شده، نه سست‌تر |
-| 5 | `docs/reports/PHASE_49F_MESSAGING_CONTRACT.md` | یادداشت تاریخ‌دار: handshake امروز از `TokenVerifier` پلتفرم عبور می‌کند و دو سطح اعتماد دارد | قرارداد منجمد بازنویسی نشد؛ فقط مرز اعتماد به‌روز شد |
+| 5 | `docs/reports/PHASE_49F_MESSAGING_CONTRACT.md` | یادداشت تاریخ‌دار: handshake امروز از `TokenVerifier` پلتفرم عبور می‌کند و دو سطح اعتماد دارد | قرارداد منجمد باز‌نویسی نشد؛ فقط مرز اعتماد به‌روز شد |
 | 6 | `.tmp-p727-run.cjs` (harness) | خواندن `.env` با `dotenv.parse`، پرچم‌های `--trust` / `--db` / `--evidence`، مسیر مطلق config | نقص A3 (بریدن مقدار چندخطی) رفع شد |
 | 7 | `apps/api/.tmp-p727-jest-messaging.json` | config تک‌سوئیتی برای ۴۹F | سوئیت‌های دیگر ناخواسته اجرا نشوند |
 
@@ -150,7 +150,7 @@ asymmetric بودند — که توضیح می‌دهد چرا نتیجه در �
 
 | سوئیت | نتیجه | چه چیزی را تضمین می‌کند |
 | --- | --- | --- |
-| `messaging.e2e-spec.ts` (۵۵) | 55/55 | ۴ حالت 4401 در **هر دو** وضعیت اعتماد، رد subscribe غیرمجاز، عدم نشت بین tenant، presence فقط برای اعضا |
+| `messaging.e2e-spec.ts` (۵۵) | 55/55 | ۴ حالت 4401 در **هر دو** وضعیت اعتماد، رد subscribe غیر‌مجاز، عدم نشت بین tenant، presence فقط برای اعضا |
 | `messaging-tenant-isolation.e2e-spec.ts` (S12) | 35/35 | ۱۲ probe منفی، صفر نشت (روی `core_db_p726iso`) |
 | `messaging.gateway.spec.ts` + `connection-registry.spec.ts` | 102/102 | ترتیب register→emit، heartbeat، eviction، fan-out |
 | `jwt-auth.guard.spec.ts` | 5/5 | عبور context غیر HTTP بدون دور زدن احراز هویت HTTP |
@@ -160,7 +160,7 @@ asymmetric بودند — که توضیح می‌دهد چرا نتیجه در �
 
 `.tmp-p727-evidence/realtime/` شامل:
 
-- `phase-a-summary.json` — خلاصهٔ ماشین‌خوان از چهار علت ریشه‌ای، اجراها، regressionها و cleanup
+- `phase-a-summary.json` — خلاصهٔ ماشین‌خوان از چهار علت ریشه‌ای، اجرا‌ها، regressionها و cleanup
 - `realtime-49f-baseline.meta.json` + `.results.json` (baseline 42/55 با فهرست ۱۳ خطا)
 - `realtime-49f-fixed-deployment{,-run2}`، `realtime-49f-fixed-legacy`
 - `realtime-s12-isolation.*`، `realtime-diag-hmac.*`
@@ -205,7 +205,7 @@ asymmetric بودند — که توضیح می‌دهد چرا نتیجه در �
 | `Conversation.lastMessageAt` | `DateTime?` | `timestamp(3)` |
 
 `DateTime` در Prisma معنایش **instant** است و برای ستون بدون timezone، مقدار را به‌صورت **UTC**
-می‌نویسد و می‌خواند. این ادعا در بندهای D.4 و D.5 اندازه‌گیری شده است، نه فرض.
+می‌نویسد و می‌خواند. این ادعا در بند‌های D.4 و D.5 اندازه‌گیری شده است، نه فرض.
 
 ### D.3. قرارداد API و WebSocket
 
@@ -271,7 +271,7 @@ timezone یکسان‌اند، در حالی که خوانندهٔ naive دقی�
 
 ### D.8. آزمون E — ماندگاری بین process‌ها
 
-نوشتن در یک process، بستن آن، و خواندن در process دیگر بخشی از طراحی آزمون است (فازهای `write` و
+نوشتن در یک process، بستن آن، و خواندن در process دیگر بخشی از طراحی آزمون است (فاز‌های `write` و
 `read` جدا اجرا شدند و pidها در شواهد ثبت‌اند). مقدار و دقت در process تازه دقیقاً همان است؛ پس
 `lastSeenAt` ماندگار است و به حافظهٔ process وابسته نیست.
 
@@ -293,7 +293,7 @@ rows_with_value = 10 ، future_rows = 0 ، future_beyond_one_hour = 0
 | تغییر schema؟ | **خیر** |
 | مهاجرت جدید؟ | **خیر** |
 | تغییر کد API/WS/UI؟ | **خیر** — قرارداد از قبل صریح است (ISO-Z) و مصرف‌کننده‌ها درست پارس می‌کنند |
-| چه چیزی اضافه شد؟ | یک آزمون regression مستقل (`.tmp-p727/timestamp-contract.spec.ts`) + مستندسازی قرارداد |
+| چه چیزی اضافه شد؟ | یک آزمون regression مستقل (`.tmp-p727/timestamp-contract.spec.ts`) + مستند‌سازی قرارداد |
 
 دلیل: هیچ‌کدام از سه شرط «حالت ۳» (نگاشت اشتباه DB/Prisma) یا «حالت ۲» (ابهام قرارداد API) با شواهد
 اثبات نشد؛ آنچه اثبات شد این است که **خوانندهٔ naive** متفاوت تفسیر می‌کند. تغییر نوع ستون این تفاوت را
@@ -321,7 +321,7 @@ rows_with_value = 10 ، future_rows = 0 ، future_beyond_one_hour = 0
 - **Baseline در برابر regression:** ردیف ۱ همان ۱۳ خطای فاز ۷.۲۶ را بازتولید کرد (۱۲ timeout + ۱ شکل
   presence) و ردیف‌های ۲ تا ۴ همان سوئیت را کامل سبز کردند.
 - ردیف‌های ۶ تا ۸ `success=true` در JSON نتیجهٔ jest دارند.
-- همهٔ اجراها روی DB یک‌بارمصرف بودند: `core_db_p727` (ساختهٔ `.tmp-p727-setup-db.cjs`) یا
+- همهٔ اجرا‌ها روی DB یک‌بارمصرف بودند: `core_db_p727` (ساختهٔ `.tmp-p727-setup-db.cjs`) یا
   `core_db_p726iso` (که سوئیت S12 خودش اجازهٔ اجرا روی هر DB دیگری را نمی‌دهد).
 - **هیچ تستی حذف یا skip نشد** و هیچ timeoutی بزرگ نشد (فاصلهٔ `waitFor` همان ۵ ثانیه باقی مانده است).
 
@@ -332,9 +332,9 @@ rows_with_value = 10 ، future_rows = 0 ، future_beyond_one_hour = 0
 | موضوع | وضعیت و شاهد |
 | --- | --- |
 | JWT و handshake | هر چهار حالت رد (بدون توکن، کلید ناشناخته، audience غلط، منقضی) در **هر دو** وضعیت 4401 می‌دهند؛ در deployment توکن‌های منفی با کلید RSA واقعیِ ناشناخته امضا می‌شوند تا علت رد، امضا باشد نه الگوریتم |
-| tenant context | سوکتِ deployment از claim `tid` مقداردهی می‌شود و تست‌ها با `tid` واقعی کاربر ساخته می‌شوند؛ S12 ۳۵/۳۵ صفر نشت نشان می‌دهد |
-| membership | subscribe/send/read/typing همه از سرویس عبور می‌کنند؛ «subscribe غیرمجاز» و «presence برای غیرعضو → 404» در ۵۵ تست سبز است |
-| boundary مستندشده | در وضعیت asymmetric، handshake **هیچ خواندنی از Core ندارد**؛ پس کاربر حذف‌شده یا `ver` بالاتر تا زمانی که deny-set آن را رد نکند متصل می‌ماند. این رفتار ADR-0006 §C است و اکنون در سوئیت pin شده، نه فرض |
+| tenant context | سوکتِ deployment از claim `tid` مقدار‌دهی می‌شود و تست‌ها با `tid` واقعی کاربر ساخته می‌شوند؛ S12 ۳۵/۳۵ صفر نشت نشان می‌دهد |
+| membership | subscribe/send/read/typing همه از سرویس عبور می‌کنند؛ «subscribe غیر‌مجاز» و «presence برای غیر‌عضو → 404» در ۵۵ تست سبز است |
+| boundary مستند‌شده | در وضعیت asymmetric، handshake **هیچ خواندنی از Core ندارد**؛ پس کاربر حذف‌شده یا `ver` بالاتر تا زمانی که deny-set آن را رد نکند متصل می‌ماند. این رفتار ADR-0006 §C است و اکنون در سوئیت pin شده، نه فرض |
 | process | تنها یک listener روی 13001 (pid 14492، زنجیرهٔ pm2 → run-api-dev → nest --watch → cmd → node)؛ `/api/v1/health` = 200، `/api/v1/ready` = 200 (`"status":"ready"`، همهٔ DB checkها true)، `/.well-known/jwks.json` = 200 |
 | restart watcher | نوشتن فایل زیر `apps/api/` باعث restart فرزند `nest --watch` شد (listener از pid 10112 به 14492)؛ watcher و والد pm2 تغییر نکردند. هیچ process‌ای به‌صورت دستی restart یا terminate نشد |
 | cleanup harness | اجرای سبز ۴۹F فیکسچر خودش را پاک می‌کند (پس از run2: همهٔ شمارنده‌ها صفر). اجرای baseline که ۱۳ خطا داشت، ۲ tenant/۴ user باقی گذاشت — همان چیزی که ۷.۲۶ هم ثبت کرده بود — و با `.tmp-p727-iso-clean.cjs` پاک شد |
@@ -361,26 +361,26 @@ rows_with_value = 10 ، future_rows = 0 ، future_beyond_one_hour = 0
 
 ## H. موارد باز (وضعیت واقعی، بدون PASS فرضی)
 
-1. **خطاهای نوعِ از پیش موجود در سوئیت ۴۹F — OPEN (BLOCKED برای اجرای سخت‌گیرانه).**
+1. **خطا‌های نوعِ از پیش موجود در سوئیت ۴۹F — OPEN (BLOCKED برای اجرای سخت‌گیرانه).**
    پنج خطای TS در فایل وجود دارد (`Prisma.UserCreateInput` / `Prisma.MessageAttachmentCreateInput` از
    کلاینت اشتباه، `keyof SocketPayloads` به‌جای `string`، و دو دسترسی `.body`/`.senderId` روی تایپ
    محدود). با config سخت‌گیرانهٔ repo، سوئیت **قبل از اجرای هر تستی** متوقف می‌شود (اجرا ثبت شد:
-   0 tests). اجراهای این فاز با `diagnostics: { warnOnly: true }` انجام شد. پیشنهاد: در فاز بعدی تایپ‌ها
-   با کلاینت درست Core اصلاح شود (تغییر رفتار نمی‌دهد، فقط اجراپذیری).
+   0 tests). اجرا‌های این فاز با `diagnostics: { warnOnly: true }` انجام شد. پیشنهاد: در فاز بعدی تایپ‌ها
+   با کلاینت درست Core اصلاح شود (تغییر رفتار نمی‌دهد، فقط اجرا‌پذیری).
 2. **teardown سوئیت هنگام شکست انبوه — OPEN (کم‌اثر، مستند).** همان الگوی ۷.۲۶: اگر بسیاری از آزمون‌های
-   سوکت timeout شوند، فیکسچرها پاک نمی‌شوند. ابزار پاک‌سازی (`.tmp-p727-iso-clean.cjs`) موجود است.
+   سوکت timeout شوند، فیکسچر‌ها پاک نمی‌شوند. ابزار پاک‌سازی (`.tmp-p727-iso-clean.cjs`) موجود است.
 3. **اجرا بدون لانچر — OPEN (ریسک عملیاتی).** سوئیت برای انتخاب وضعیت اعتماد به `P727_TRUST` و برای DB به
    `CORE_DATABASE_URL` وابسته است؛ اجرای مستقیم `npm run test:e2e` روی DB توسعه، دادهٔ shared را
    می‌نویسد. پیشنهاد: یک اسکریپت `test:e2e:messaging` که همین لانچر را با DB یک‌بارمصرف صدا بزند.
 4. **مرز اعتماد asymmetric (کاربر حذف‌شده / `ver` بالاتر) — تصمیم محصول، نه نقص این فاز.** رفتار فعلی
    مستند و pin شده است؛ اگر سیاست مطلوب «بستن سوکت کاربر حذف‌شده» باشد، نیاز به یک خواندن Core در
    handshake یا یک رویداد revocation دارد — تغییر طراحی، خارج از دامنهٔ این فاز.
-5. **گزارش فاز ۷.۲۶ بازنویسی نشد.** ردیف ۴۹F آن گزارش (۴۲/۵۵ و «در هر دو حالت توکن») و همچنین ابهام
+5. **گزارش فاز ۷.۲۶ باز‌نویسی نشد.** ردیف ۴۹F آن گزارش (۴۲/۵۵ و «در هر دو حالت توکن») و همچنین ابهام
    timezone، با شواهد این فاز **تصحیح** شده‌اند: عدد ۴۲/۵۵ درست بود، اما تفسیر آن نه — و «هر دو حالت»
-   در واقع دو اجرای یکسان asymmetric بودند (بندهای B.2-A3/A4).
-6. **فیکسچرهای مرحله B** (کد tenant: `p727-ts-utc`، `p727-ts-tehran`) عمداً در `core_db_p727` باقی
-   ماندند تا مقادیر ثبت‌شده در شواهد قابل بازخوانی باشند؛ این DB یک‌بارمصرف است و با حذف آن، همهٔ
-   فیکسچرها هم می‌روند.
+   در واقع دو اجرای یکسان asymmetric بودند (بند‌های B.2-A3/A4).
+6. **فیکسچر‌های مرحله B** (کد tenant: `p727-ts-utc`، `p727-ts-tehran`) عمداً در `core_db_p727` باقی
+   ماندند تا مقادیر ثبت‌شده در شواهد قابل باز‌خوانی باشند؛ این DB یک‌بارمصرف است و با حذف آن، همهٔ
+   فیکسچر‌ها هم می‌روند.
 
 ---
 

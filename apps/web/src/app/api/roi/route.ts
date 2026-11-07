@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
 
   if (!parsed.success) {
     return NextResponse.json(
-      { message: 'اطلاعات واردشده کامل یا معتبر نیست. لطفاً موارد لازم را بررسی کنید.' },
+      { message: 'اطلاعات وارد‌شده کامل یا معتبر نیست. لطفاً موارد لازم را بررسی کنید.' },
       { status: 422 },
     );
   }

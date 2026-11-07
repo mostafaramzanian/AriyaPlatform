@@ -202,7 +202,7 @@ export function CommerceWorkflowVersionList({
         <div>
           <h4 className="text-sm font-semibold text-foreground">نسخه‌های «{definition.name}»</h4>
           <p className="mt-1 text-xs text-muted-foreground">
-            نسخهٔ منتشرشده مبنای انتخاب درخواست‌های جدید است؛ برای تغییر فرآیند، یک نسخهٔ جدید
+            نسخهٔ منتشر‌شده مبنای انتخاب درخواست‌های جدید است؛ برای تغییر فرآیند، یک نسخهٔ جدید
             ایجاد کنید.
           </p>
         </div>
@@ -353,7 +353,7 @@ export function CommerceWorkflowVersionList({
         description={
           <>
             نسخهٔ جدید به‌صورت پیش‌نویس ساخته می‌شود و هنوز هیچ مرحله‌ای ندارد؛ مراحل آن را پس از
-            ایجاد اضافه کنید. نسخهٔ منتشرشدهٔ فعلی تا انتشار این نسخه دست‌نخورده می‌ماند.
+            ایجاد اضافه کنید. نسخهٔ منتشر‌شدهٔ فعلی تا انتشار این نسخه دست‌نخورده می‌ماند.
           </>
         }
         pending={createPending}

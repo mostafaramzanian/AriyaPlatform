@@ -40,6 +40,11 @@ export class NotificationController {
     return this.notificationService.getUnreadCount(this.subject(req));
   }
 
+  @Get('summary')
+  async summary(@Request() req: ExRequest) {
+    return this.notificationService.getSummary(this.subject(req));
+  }
+
   /**
    * POST (not PATCH) to match the approved 49E contract. 200 rather than 201:
    * nothing is created, and the operation is idempotent.

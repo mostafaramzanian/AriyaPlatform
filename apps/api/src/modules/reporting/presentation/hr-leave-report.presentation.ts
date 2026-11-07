@@ -34,9 +34,9 @@ export const HR_LEAVE_REPORT_FILE_BASE = 'hr-leave-request-report';
 /** The lifecycle word per member — the web's leave wording. */
 export const HR_LEAVE_REPORT_STATUS_LABELS: Record<LeaveRequestStatus, string> = {
   PENDING: 'ثبت‌شده',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
-  CANCELLED: 'لغوشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
+  CANCELLED: 'لغو‌شده',
 };
 
 export function hrLeaveReportStatusExportLabel(status: string): string {

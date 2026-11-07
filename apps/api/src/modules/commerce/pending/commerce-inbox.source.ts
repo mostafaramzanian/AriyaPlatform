@@ -60,8 +60,8 @@ export class CommerceInboxSource implements OnModuleInit {
             status: 'در انتظار تصمیم شما',
             timestamp: item.createdAt,
             href: item.purchaseDocumentId
-              ? `/admin/commerce/purchases/${item.purchaseDocumentId}`
-              : '/admin/commerce/tasks',
+              ? `/home/commerce/purchases/${item.purchaseDocumentId}`
+              : '/home/commerce/tasks',
           })),
           nextCursor: null,
           pendingCount: page.total,

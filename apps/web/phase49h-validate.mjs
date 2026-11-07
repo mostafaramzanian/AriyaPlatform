@@ -1,6 +1,6 @@
 // Phase 49H browser validation harness for Surveys / Participation.
 //
-// Exercises the real stack: logs in, walks /admin/surveys, the detail page, the
+// Exercises the real stack: logs in, walks /home/surveys, the detail page, the
 // questionnaire builder and the results panel, and asserts that no request carries a
 // user or tenant identifier and that no respondent identity reaches the client.
 //
@@ -99,7 +99,7 @@ async function main() {
   check('1. login succeeded', !page.url().includes('/login'), page.url());
 
   // ---- List page ----------------------------------------------------------
-  await gotoAdmin(page, '/admin/surveys');
+  await gotoAdmin(page, '/home/surveys');
   await sleep(1500);
   await page.screenshot({ path: `${OUT}/01-list.png` });
 
@@ -120,7 +120,7 @@ async function main() {
   check('5. create link is offered to a manager', !!createLink);
 
   // ---- Questionnaire builder ---------------------------------------------
-  await gotoAdmin(page, '/admin/surveys/new');
+  await gotoAdmin(page, '/home/surveys/new');
   await page.waitForSelector('[data-testid="survey-editor"]', { timeout: 20000 });
   await sleep(600);
   await page.screenshot({ path: `${OUT}/02-editor.png` });
@@ -160,7 +160,7 @@ async function main() {
   await sleep(3000);
 
   const createdUrl = page.url();
-  const createdId = createdUrl.split('/admin/surveys/')[1]?.split(/[/?#]/)[0] ?? null;
+  const createdId = createdUrl.split('/home/surveys/')[1]?.split(/[/?#]/)[0] ?? null;
   check('8. saving a draft navigates to its detail page', !!createdId, createdUrl);
 
   const createPost = surveyRequests.find((r) => r.startsWith('POST') && r.includes('/surveys'));

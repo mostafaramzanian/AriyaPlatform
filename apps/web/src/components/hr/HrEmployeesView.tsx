@@ -76,7 +76,7 @@ import {
 import { HrNotice, HrPageHeading } from './hr-ui';
 
 /**
- * ui-redesign: the personnel directory — `/admin/hr/employees` — rebuilt to the
+ * ui-redesign: the personnel directory — `/home/hr/employees` — rebuilt to the
  * Stitch «مدیریت پرونده‌های پرسنلی» anatomy: breadcrumb, KPI strip, filter bar with
  * active-filter chips, an enterprise table with row selection and column settings,
  * a footer that pairs «تعداد سطر» with page pills, and a live-read status strip.
@@ -527,7 +527,7 @@ function BulkImportDialog({
         return;
       }
       if (parsed.length > 500) {
-        setError('حداکثر ۵۰۰ ردیف در هر بارگذاری پذیرفته می‌شود.');
+        setError('حداکثر ۵۰۰ ردیف در هر بار‌گذاری پذیرفته می‌شود.');
         return;
       }
       setRows(parsed);
@@ -540,19 +540,19 @@ function BulkImportDialog({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="بارگذاری گروهی پرسنل"
+      aria-label="بار‌گذاری گروهی پرسنل"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       {...backdropProps}
       data-testid="hr-employee-import-dialog"
     >
       <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-elevated">
-        <h2 className="text-base font-semibold text-foreground">بارگذاری گروهی پرسنل</h2>
+        <h2 className="text-base font-semibold text-foreground">بار‌گذاری گروهی پرسنل</h2>
         <p className="mt-2 text-xs leading-6 text-muted-foreground">
           فایل CSV با ستون‌های
           <code dir="ltr" className="mx-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">
             employeeCode, employmentType, startDate, unitCode, positionCode[, managerCode[, userId]]
           </code>
-          — هر ردیف با همان قواعد ثبت تک‌پرونده بررسی می‌شود و خطاهای ردیفی جداگانه گزارش می‌شوند.
+          — هر ردیف با همان قواعد ثبت تک‌پرونده بررسی می‌شود و خطا‌های ردیفی جداگانه گزارش می‌شوند.
         </p>
         <input
           type="file"
@@ -577,7 +577,7 @@ function BulkImportDialog({
             disabled={!rows || isSaving}
             onClick={() => rows && onImport(rows)}
           >
-            {isSaving ? 'در حال ثبت...' : 'شروع بارگذاری'}
+            {isSaving ? 'در حال ثبت...' : 'شروع بار‌گذاری'}
           </Button>
         </div>
       </div>
@@ -1079,7 +1079,7 @@ function CreateEmployeeForm({
                     واحد سازمانی / دپارتمان<span className="mr-1 text-destructive">*</span>
                   </label>
                   <Link
-                    href="/admin/hr/organization"
+                    href="/home/hr/organization"
                     className="inline-flex items-center gap-0.5 text-[11px] text-sky-500 hover:underline"
                   >
                     <Network className="h-3 w-3" aria-hidden="true" />
@@ -1268,8 +1268,8 @@ function CreateEmployeeForm({
                   { value: '', label: 'انتخاب مدرک تحصیلی' },
                   { value: 'DIPLOMA', label: 'دیپلم متوسطه' },
                   { value: 'ASSOCIATE', label: 'کاردانی (فوق دیپلم)' },
-                  { value: 'BACHELOR', label: 'کارشناسی (لیسانس)' },
-                  { value: 'MASTER', label: 'کارشناسی ارشد (فوق لیسانس)' },
+                  { value: 'BACHELOR', label: 'کار‌شناسی (لیسانس)' },
+                  { value: 'MASTER', label: 'کار‌شناسی ارشد (فوق لیسانس)' },
                   { value: 'DOCTORATE', label: 'دکتری تخصصی (PhD)' },
                   { value: 'OTHER', label: 'سایر حالات قانونی' },
                 ]}
@@ -1795,7 +1795,7 @@ function CreateEmployeeForm({
                 </Button>
                 <Button type="submit" disabled={isSaving} data-testid="hr-employee-create-submit">
                   <UserPlus className="h-4 w-4" aria-hidden="true" />
-                  {isSaving ? 'در حال اعتبارسنجی و ثبت نهایی…' : 'ذخیره و ثبت پرونده پرسنلی'}
+                  {isSaving ? 'در حال اعتبار‌سنجی و ثبت نهایی…' : 'ذخیره و ثبت پرونده پرسنلی'}
                 </Button>
               </div>
             </div>
@@ -1828,7 +1828,7 @@ export function HrEmployeesView() {
   const canAssignRoles = permissions.includes(ROLES_ASSIGN);
 
   /*
-   * `/admin/hr/employees?linked=unlinked` — the dashboard's «پرونده‌های فاقد حساب» event
+   * `/home/hr/employees?linked=unlinked` — the dashboard's «پرونده‌های فاقد حساب» event
    * lands here with the account filter already applied. The value is read INSIDE the lazy
    * state initializer (guarded for SSR), so the param is honoured from the first paint
    * without a post-mount setState.
@@ -1890,7 +1890,7 @@ export function HrEmployeesView() {
   const [summary, setSummary] = React.useState<HrEmployeeSummary | null>(null);
 
   /*
-   * `/admin/hr/employees?new=1` — the dashboard's «ثبت پرونده جدید» lands here with the
+   * `/home/hr/employees?new=1` — the dashboard's «ثبت پرونده جدید» lands here with the
    * create form already open. The flag is read in the lazy initializer (guarded for SSR),
    * so the form is visible on the first paint.
    */
@@ -2225,7 +2225,7 @@ export function HrEmployeesView() {
           report.failed === 0
             ? {
                 tone: 'ok' as const,
-                message: `بارگذاری گروهی کامل شد — ${fa(report.created)} پرونده ثبت شد.`,
+                message: `بار‌گذاری گروهی کامل شد — ${fa(report.created)} پرونده ثبت شد.`,
               }
             : {
                 tone: 'error' as const,
@@ -2242,7 +2242,7 @@ export function HrEmployeesView() {
       .catch((err: unknown) => {
         setSaving(false);
         setImportOpen(false);
-        setError(err instanceof Error ? err.message : 'بارگذاری گروهی با خطا مواجه شد.');
+        setError(err instanceof Error ? err.message : 'بار‌گذاری گروهی با خطا مواجه شد.');
       });
   };
 
@@ -2368,7 +2368,7 @@ export function HrEmployeesView() {
     <div data-testid="hr-employees">
       <HrPageHeading
         title="مدیریت پرونده‌های پرسنلی"
-        description="پرونده پرسنلی، ساختار سازمانی، قراردادها و سمت جاری هر همکار"
+        description="پرونده پرسنلی، ساختار سازمانی، قرارداد‌ها و سمت جاری هر همکار"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ColumnSettings hidden={hiddenColumns} onToggle={toggleColumn} />
@@ -2381,7 +2381,7 @@ export function HrEmployeesView() {
                 className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:opacity-50"
               >
                 <Upload className="h-4 w-4" aria-hidden="true" />
-                بارگذاری گروهی
+                بار‌گذاری گروهی
               </button>
             )}
             <button
@@ -2483,14 +2483,14 @@ export function HrEmployeesView() {
           <KpiCard
             icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
             iconTone="bg-sky-500/10 text-sky-500"
-            label="واحدهای سازمانی فعال"
+            label="واحد‌های سازمانی فعال"
             value={fa(summary.activeUnits)}
             suffix="دپارتمان تخصصی"
             footer={
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>{fa(summary.units)} واحد در ساختار سازمانی</span>
                 <Link
-                  href="/admin/hr/organization"
+                  href="/home/hr/organization"
                   className="font-medium text-sky-500 transition hover:underline"
                 >
                   مشاهده چارت ←
@@ -2621,7 +2621,7 @@ export function HrEmployeesView() {
         </div>
         {activeChips.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-            <span className="text-xs text-muted-foreground">فیلترهای اعمال‌شده:</span>
+            <span className="text-xs text-muted-foreground">فیلتر‌های اعمال‌شده:</span>
             {activeChips.map((chip) => (
               <span
                 key={chip.key}
@@ -2647,7 +2647,7 @@ export function HrEmployeesView() {
               onClick={clearFilters}
               className="text-xs font-medium text-primary transition hover:underline"
             >
-              پاک‌سازی تمام فیلترها
+              پاک‌سازی تمام فیلتر‌ها
             </button>
           </div>
         )}
@@ -2662,7 +2662,7 @@ export function HrEmployeesView() {
         <CoreEmpty
           message={
             hasFilters
-              ? 'هیچ کارمندی با این فیلترها یافت نشد.'
+              ? 'هیچ کار‌مندی با این فیلتر‌ها یافت نشد.'
               : 'هنوز پرونده پرسنلی ثبت نشده است.'
           }
         />
@@ -2716,7 +2716,7 @@ export function HrEmployeesView() {
                           <Avatar employee={employee} />
                           <div className="flex min-w-0 flex-col">
                             <Link
-                              href={`/admin/hr/employees/${employee.id}`}
+                              href={`/home/hr/employees/${employee.id}`}
                               className="block truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary"
                               data-testid={`hr-employee-link-${employee.employeeCode}`}
                             >
@@ -2769,7 +2769,7 @@ export function HrEmployeesView() {
                       <td className="px-4 py-3.5 align-middle">
                         <div className="flex items-center justify-end gap-1">
                           <Link
-                            href={`/admin/hr/employees/${employee.id}`}
+                            href={`/home/hr/employees/${employee.id}`}
                             aria-label={`مشاهده پرونده ${name}`}
                             title="مشاهده پرونده کامل"
                             className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
@@ -2777,7 +2777,7 @@ export function HrEmployeesView() {
                             <Eye className="h-4 w-4" aria-hidden="true" />
                           </Link>
                           <Link
-                            href={`/admin/hr/employees/${employee.id}`}
+                            href={`/home/hr/employees/${employee.id}`}
                             aria-label={`ویرایش پرونده ${name}`}
                             title="ویرایش اطلاعات"
                             className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
@@ -2785,7 +2785,7 @@ export function HrEmployeesView() {
                             <Pencil className="h-4 w-4" aria-hidden="true" />
                           </Link>
                           <Link
-                            href={`/admin/hr/employees/${employee.id}`}
+                            href={`/home/hr/employees/${employee.id}`}
                             aria-label={employee.userId ? `سطح دسترسی ${name}` : `اتصال حساب ${name}`}
                             title={employee.userId ? 'تنظیم سطح دسترسی' : 'ساخت و اتصال حساب کاربری'}
                             className={`grid h-8 w-8 place-items-center rounded-lg transition ${

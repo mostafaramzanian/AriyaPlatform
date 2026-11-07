@@ -42,7 +42,7 @@ import { PurchaseRepository } from '../purchase/purchase.repository';
  *    platform says so and this adapter behaves accordingly), so every candidate is
  *    re-read from `commerce_db` and every answer is derived from the ACTUAL row.
  *  * NOT a route builder: the descriptor carries a TEMPLATE
- *    (`/admin/commerce/purchases/:id`, the real web route), and the platform composes
+ *    (`/home/commerce/purchases/:id`, the real web route), and the platform composes
  *    and URL-encodes the href. Commerce never emits a URL string.
  *  * NOT an entitlement decision point: module policy (`commerce-entitlement.spec.ts`
  *    §14 H) allows entitlement to be referenced only at the module boundary and in a
@@ -248,11 +248,11 @@ export class CommerceSearchSourceService implements SearchSourceAdapter {
 export const COMMERCE_SEARCH_SOURCE_KEY = 'commerce.purchase-document';
 
 /**
- * The EXISTING purchase detail route (`apps/web/src/app/admin/commerce/purchases/[id]`).
+ * The EXISTING purchase detail route (`apps/web/src/app/home/commerce/purchases/[id]`).
  * A template with exactly one `:id` placeholder; the platform validates it at
  * registration and substitutes a URL-encoded id — Commerce supplies no href.
  */
-export const COMMERCE_SEARCH_SOURCE_ROUTE_TEMPLATE = '/admin/commerce/purchases/:id';
+export const COMMERCE_SEARCH_SOURCE_ROUTE_TEMPLATE = '/home/commerce/purchases/:id';
 
 /**
  * The ranking CLASS this source participates under. See the file header: 49J's own

@@ -11,6 +11,11 @@ import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../database/prisma.service';
 import type { User } from '../generated/core-client';
 import { escapeHtml } from '../common/sanitize.util';
+import {
+  PHONE_LOOKUP_CANDIDATE_LIMIT,
+  canonicalPhoneMatches,
+  phoneLookupSuffix,
+} from '../common/phone-identity';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { RequestContextService } from '../common/request-context.service';
@@ -48,7 +53,7 @@ export class UsersService {
      * is a users-surface operation ("this account's access ends now") while the identity it revokes
      * belongs to auth — and both must run the same ordered act rather than two similar ones.
      */
-    private readonly revocation: PrincipalRevocationService,
+    private readonly revocation: PrincipalRevocationService
   ) {}
 
   /**
@@ -66,6 +71,39 @@ export class UsersService {
 
   async findByEmail(email: string) {
     return this.prisma.user.findUnique({ where: { email } });
+  }
+
+  /**
+   * The account that owns a mobile number, or `null` when no single account does.
+   *
+   * WHY THIS IS NOT `findUnique({ where: { phone } })`. `User.phone` is neither unique nor indexed —
+   * the profile validator accepts the separators a person types, and two colleagues may genuinely
+   * share an office line — so an equality query would miss every number stored in another style
+   * («۰۹۱۲ ۳۴۵ ۶۷۸۹» vs «0912-345-6789» vs «+989123456789») and a `findUnique` would be impossible
+   * anyway.
+   *
+   * SO THE QUERY NARROWS AND THE CODE DECIDES. The database is asked for rows whose stored value ends
+   * with the same four digits (the most selective filter the column can answer), and
+   * `canonicalPhoneMatches` then applies the ONE matching rule — the same rule the pure module
+   * tests — to the candidates it received.
+   *
+   * THE CAP IS A REFUSAL, NOT A TRUNCATION. If the narrowing returns more rows than the cap, this
+   * method answers `null` rather than picking a winner out of an arbitrary subset: `null` reaches the
+   * caller as the same neutral sentence as "no such account", which is the only safe answer when the
+   * platform cannot tell WHICH account a number belongs to.
+   */
+  async findByPhone(phone: string) {
+    const suffix = phoneLookupSuffix(phone);
+    if (!suffix) return null;
+
+    const candidates = await this.prisma.user.findMany({
+      where: { phone: { endsWith: suffix } },
+      take: PHONE_LOOKUP_CANDIDATE_LIMIT + 1,
+    });
+
+    if (candidates.length > PHONE_LOOKUP_CANDIDATE_LIMIT) return null;
+
+    return canonicalPhoneMatches(candidates, phone);
   }
 
   async create(data: CreateUserInput) {
@@ -137,8 +175,10 @@ export class UsersService {
     // `forbidNonWhitelisted`, so sending them is rejected outright), and this
     // method builds `data` from an explicit field list rather than spreading dto.
     const data: Record<string, string | null> = {};
-    if (dto.firstName !== undefined) data.firstName = dto.firstName?.trim() ? escapeHtml(dto.firstName.trim()) : null;
-    if (dto.lastName !== undefined) data.lastName = dto.lastName?.trim() ? escapeHtml(dto.lastName.trim()) : null;
+    if (dto.firstName !== undefined)
+      data.firstName = dto.firstName?.trim() ? escapeHtml(dto.firstName.trim()) : null;
+    if (dto.lastName !== undefined)
+      data.lastName = dto.lastName?.trim() ? escapeHtml(dto.lastName.trim()) : null;
     if (dto.phone !== undefined) data.phone = dto.phone?.trim() ? dto.phone.trim() : null;
 
     if (Object.keys(data).length === 0) {

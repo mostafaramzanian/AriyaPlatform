@@ -343,7 +343,7 @@ describe('CommerceCommercialSettings — configuration lifecycle', () => {
     // VALIDATED: the form sits behind the disabled fieldset, publish appears.
     expect(
       await screen.findByTestId('commerce-commercial-config-status-VALIDATED')
-    ).toHaveTextContent('اعتبارسنجی‌شده');
+    ).toHaveTextContent('اعتبار‌سنجی‌شده');
     expect(screen.getByTestId('commerce-commercial-version-label')).toBeDisabled();
     await user.click(screen.getByTestId('commerce-commercial-config-publish-open'));
     expect(
@@ -355,7 +355,7 @@ describe('CommerceCommercialSettings — configuration lifecycle', () => {
     // PUBLISHED: immutable wording, archive as the explicit exit, no save/validate.
     expect(
       await screen.findByTestId('commerce-commercial-config-status-PUBLISHED')
-    ).toHaveTextContent('منتشرشده');
+    ).toHaveTextContent('منتشر‌شده');
     expect(screen.getByText('این نسخه منتشر شده و قابل ویرایش نیست.')).toBeInTheDocument();
     expect(screen.queryByTestId('commerce-commercial-config-save')).not.toBeInTheDocument();
     expect(screen.queryByTestId('commerce-commercial-config-validate')).not.toBeInTheDocument();

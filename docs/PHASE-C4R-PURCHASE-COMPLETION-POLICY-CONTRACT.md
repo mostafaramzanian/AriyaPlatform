@@ -390,8 +390,8 @@ What the panel states, in the administrator's own language (brief §29):
 
 * the rule IN FORCE, as one sentence: «با این تنظیمات، سند درخواست خرید تنها در وضعیت «…» قابل تکمیل
   است» — or, with none published, «… برای هیچ سندی امکان‌پذیر نیست» (fail-closed made visible);
-* the version lifecycle in the words the domain already uses (پیش‌نویس / اعتبارسنجی‌شده / منتشرشده /
-  آرشیوشده), with each state's meaning as its hint;
+* the version lifecycle in the words the domain already uses (پیش‌نویس / اعتبار‌سنجی‌شده / منتشر‌شده /
+  آرشیو‌شده), with each state's meaning as its hint;
 * a draft editor with ONE label and five checkboxes (the register's own status labels), **nothing
   pre-selected**, the save disabled until a label and at least one status are stated — no invented
   default anywhere;

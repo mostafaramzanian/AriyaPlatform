@@ -10,6 +10,30 @@ import { PrismaService } from '../../../database/prisma.service';
 import { NotificationPublisher } from '../../../notifications/notification.publisher';
 import { HierarchyValidationService } from '../services/hierarchy-validation.service';
 import { AuditService } from '../../../common/audit.service';
+import { Permissions, PermissionsByDomain, PermissionToDomain } from '../constants/permissions';
+import { getPermissionsForRole, RolePermissions } from '../constants/roles';
+
+describe('Trash permission catalog contract', () => {
+  it('defines the existing permission name in the ADMIN domain exactly once', () => {
+    expect(Permissions.ADMIN_TRASH_MANAGE).toBe('admin.trash.manage');
+    expect(PermissionToDomain[Permissions.ADMIN_TRASH_MANAGE]).toBe('ADMIN');
+    expect((PermissionsByDomain.ADMIN as readonly string[]).filter((permission) => permission === Permissions.ADMIN_TRASH_MANAGE))
+      .toEqual([Permissions.ADMIN_TRASH_MANAGE]);
+  });
+
+  it.each(Object.keys(RolePermissions) as (keyof typeof RolePermissions)[])(
+    'grants trash management only to the approved roles: %s',
+    (role) => {
+      const grants = getPermissionsForRole(role).filter((permission) => permission === Permissions.ADMIN_TRASH_MANAGE);
+      expect(grants).toEqual(role === 'ADMIN' || role === 'SUPER_ADMIN' ? [Permissions.ADMIN_TRASH_MANAGE] : []);
+    },
+  );
+
+  it('introduces no permanent-delete or purge permission', () => {
+    expect(Object.values(Permissions).filter((permission) => permission.startsWith('admin.trash.')))
+      .toEqual(['admin.trash.manage']);
+  });
+});
 
 describe('RoleService', () => {
   let service: RoleService;

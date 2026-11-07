@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   PLATFORM_IDENTIFIER_NAMESPACES,
   QUERY_IDENTIFIER_FORMATS,
@@ -160,13 +162,34 @@ describe('identifier domains', () => {
     });
   });
 
-  // PHASE SEARCH-CORRESPONDENCE-10A — RELEASE SCOPE: the drift guard that READ
-  // `modules/hr/leave/leave-search-source.service.ts` FROM DISK is not part of this release. The HR
-  // search sources are a separate, still-uncommitted feature: at this commit there is no
-  // `modules/hr/**/*search-source*` file at all, so keeping the guard here could only assert that an
-  // absent file is absent. It ships WITH that feature, where the adapter it reads exists. NOTHING
-  // about the platform’s identifier rule is removed with it: every branch of `identifier-domains.ts`
-  // and of `query-identifiers.ts` is still pinned above and in `query-identifiers.spec.ts`, and the
-  // correspondence adapter’s own declaration is pinned in
-  // `modules/correspondence/letter-search-source.service.spec.ts`.
+  /**
+   * THE DRIFT GUARD THAT MATTERS MOST.
+   *
+   * The rule above is worthless if the source that owns the employee code stops DECLARING it: the
+   * namespace would silently vanish and «E-9999 مرخصی استحقاقی» would return four strangers again,
+   * with every other test in this repository still green. So the declaration is read from HR's own
+   * adapter source and asserted here.
+   */
+  describe('the HR leave source still declares its identifier format', () => {
+    const leaveSource = readFileSync(
+      join(__dirname, '..', 'modules', 'hr', 'leave', 'leave-search-source.service.ts'),
+      'utf8'
+    );
+
+    it("declares `identifierFormats: ['hr-code']` beside the key it owns", () => {
+      expect(leaveSource).toContain("identifierFormats: ['hr-code']");
+      expect(leaveSource).toContain('key: HR_LEAVE_SEARCH_SOURCE_KEY');
+    });
+
+    it('declares only formats the extractor produces', () => {
+      const declared = /identifierFormats:\s*\[([^\]]*)\]/.exec(leaveSource)?.[1] ?? '';
+      const formats = [...declared.matchAll(/'([a-z-]+)'/g)].map((match) => match[1]);
+
+      expect(formats.length).toBeGreaterThan(0);
+
+      for (const format of formats) {
+        expect(QUERY_IDENTIFIER_FORMATS).toContain(format);
+      }
+    });
+  });
 });

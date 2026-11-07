@@ -86,6 +86,7 @@ function buildService() {
     findById: jest.fn(),
     findByIdWithStages: jest.fn(),
     list: jest.fn(),
+    registerSummary: jest.fn(),
     updateEditable: jest.fn(),
     submit: jest.fn(),
     decide: jest.fn(),
@@ -111,7 +112,11 @@ function buildService() {
       payload: {},
     }),
   };
-  const directory = { findTenantMember: jest.fn().mockResolvedValue({ id: 'member' }) };
+  const directory = {
+    findTenantMember: jest.fn().mockResolvedValue({ id: 'member' }),
+    filterTenantMembers: jest.fn().mockResolvedValue([]),
+    findProfiles: jest.fn().mockResolvedValue([]),
+  };
   // W2-C: the order-reference port — resolves every stated reference by default;
   // individual tests override `resolve` to exercise the rejection path.
   const orderReferences: { resolve: jest.Mock } = {
@@ -401,7 +406,10 @@ describe('Phase F1 — CheckRequestService.submit', () => {
       changedFields: ['status'],
     });
     expect(repository.submit).toHaveBeenCalledWith(
-      TENANT, 'x', 0, expect.objectContaining({ tenantId: TENANT, auditId: 'mock-audit-id' }),
+      TENANT,
+      'x',
+      0,
+      expect.objectContaining({ tenantId: TENANT, auditId: 'mock-audit-id' })
     );
     expect(view.status).toBe(2);
   });
@@ -460,7 +468,7 @@ describe('Phase F1 — CheckRequestService.decide', () => {
         managerDecision: expected,
         decidedByUserId: MANAGER,
       }),
-      expect.objectContaining({ tenantId: TENANT, auditId: 'mock-audit-id' }),
+      expect.objectContaining({ tenantId: TENANT, auditId: 'mock-audit-id' })
     );
     expect(view.managerDecision).toBe(expected);
     expect(audit.buildOutboxPayload.mock.calls[0][1]).toMatchObject({
@@ -544,6 +552,58 @@ describe('Phase F1 — CheckRequestService.decide', () => {
 });
 
 describe('Phase F1 — CheckRequestService.getOne / list', () => {
+  it('reads the summary only for the actor tenant', async () => {
+    const { service, repository } = buildService();
+    const summary = {
+      total: 4,
+      drafts: 1,
+      waitingManager: 2,
+      readyToIssue: 1,
+      readyAmount: '999999999999999999',
+    };
+    repository.registerSummary.mockResolvedValue(summary);
+    await expect(service.registerSummary(actor())).resolves.toEqual(summary);
+    expect(repository.registerSummary).toHaveBeenCalledWith(TENANT);
+  });
+
+  it('hydrates only tenant-member decision makers and keeps financial amounts as strings', async () => {
+    const { service, repository, directory } = buildService();
+    repository.list.mockResolvedValue({
+      items: [
+        row({
+          decidedByUserId: MANAGER,
+          allocation: {
+            checkAmount: '999999999999999999',
+            payableTo: 'ذی‌نفع',
+            checkDescription: null,
+          },
+        }),
+      ],
+      total: 1,
+    });
+    directory.filterTenantMembers.mockResolvedValue([MANAGER]);
+    directory.findProfiles.mockResolvedValue([
+      {
+        id: MANAGER,
+        firstName: 'مدیر',
+        lastName: 'آزمایشی',
+        jobTitle: 'مدیر مالی',
+        email: 'not-allowed',
+      },
+    ]);
+    const result = await service.list(actor(), { checkIssueType: 'PURCHASE' });
+    expect(directory.filterTenantMembers).toHaveBeenCalledWith(TENANT, [MANAGER]);
+    expect(directory.findProfiles).toHaveBeenCalledWith([MANAGER]);
+    expect(repository.list).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ checkIssueType: 'PURCHASE' })
+    );
+    expect(result.items[0]).toMatchObject({
+      allocationSummary: { checkAmount: '999999999999999999' },
+      decisionMaker: { id: MANAGER, firstName: 'مدیر', lastName: 'آزمایشی', jobTitle: 'مدیر مالی' },
+    });
+    expect(JSON.stringify(result)).not.toContain('not-allowed');
+  });
   it('resolves one row tenant-scoped (with its stage records) and 404s a foreign id', async () => {
     const { service, repository } = buildService();
     // Phase CHECK-ISSUATION: getOne reads the row through `findByIdWithStages`, so the
@@ -679,13 +739,24 @@ describe('listMyActionable — the Home-inbox actionable slice', () => {
   // The published definition's state numbers, pinned so a renumbering fails here
   // rather than silently re-targeting a predicate.
   const S = {
-    DRAFT: 0, SUBMITTED: 1, MANAGER_REVIEW: 2, APPROVED: 3, DOCUMENT_REVIEW: 4,
-    EXECUTIVE_APPROVAL: 5, ISSUANCE: 6, DELIVERY: 7, COMPLETED: 8, TERMINATED: 9,
+    DRAFT: 0,
+    SUBMITTED: 1,
+    MANAGER_REVIEW: 2,
+    APPROVED: 3,
+    DOCUMENT_REVIEW: 4,
+    EXECUTIVE_APPROVAL: 5,
+    ISSUANCE: 6,
+    DELIVERY: 7,
+    COMPLETED: 8,
+    TERMINATED: 9,
   };
 
   const scopeOf = (repository: { listActionable: jest.Mock }) =>
     repository.listActionable.mock.calls[0][1] as {
-      statuses: number[]; selfExcludedStatuses: number[]; requesterStatuses: number[]; userId: string;
+      statuses: number[];
+      selfExcludedStatuses: number[];
+      requesterStatuses: number[];
+      userId: string;
     };
 
   it('an approver gets MANAGER_REVIEW and EXECUTIVE_APPROVAL, both self-excluded', async () => {
@@ -695,7 +766,9 @@ describe('listMyActionable — the Home-inbox actionable slice', () => {
     const result = await service.listMyActionable(managerActor(), [APPROVE]);
     const scope = scopeOf(repository);
     expect(scope.statuses.sort()).toEqual([S.MANAGER_REVIEW, S.EXECUTIVE_APPROVAL].sort());
-    expect(scope.selfExcludedStatuses.sort()).toEqual([S.MANAGER_REVIEW, S.EXECUTIVE_APPROVAL].sort());
+    expect(scope.selfExcludedStatuses.sort()).toEqual(
+      [S.MANAGER_REVIEW, S.EXECUTIVE_APPROVAL].sort()
+    );
     expect(scope.requesterStatuses).toEqual([]);
     expect(result).toEqual({ items: [], total: 0 });
   });
@@ -720,7 +793,7 @@ describe('listMyActionable — the Home-inbox actionable slice', () => {
     expect(scope.selfExcludedStatuses).toEqual([]);
   });
 
-  it('the requester remit matches DRAFT and SUBMITTED — only the caller\'s own rows', async () => {
+  it("the requester remit matches DRAFT and SUBMITTED — only the caller's own rows", async () => {
     const { service, repository } = buildService();
     repository.listActionable.mockResolvedValue({ items: [], total: 0 });
 
@@ -735,13 +808,27 @@ describe('listMyActionable — the Home-inbox actionable slice', () => {
     const { service, repository } = buildService();
     repository.listActionable.mockResolvedValue({ items: [], total: 0 });
 
-    await service.listMyActionable(managerActor(), [APPROVE, MANAGE, ALLOCATE, REVIEW, ISSUE, DELIVER]);
+    await service.listMyActionable(managerActor(), [
+      APPROVE,
+      MANAGE,
+      ALLOCATE,
+      REVIEW,
+      ISSUE,
+      DELIVER,
+    ]);
     const scope = scopeOf(repository);
     const all = [...scope.statuses, ...scope.requesterStatuses];
     expect(all).not.toContain(S.COMPLETED);
     expect(all).not.toContain(S.TERMINATED);
     expect(scope.statuses.sort()).toEqual(
-      [S.MANAGER_REVIEW, S.APPROVED, S.DOCUMENT_REVIEW, S.EXECUTIVE_APPROVAL, S.ISSUANCE, S.DELIVERY].sort()
+      [
+        S.MANAGER_REVIEW,
+        S.APPROVED,
+        S.DOCUMENT_REVIEW,
+        S.EXECUTIVE_APPROVAL,
+        S.ISSUANCE,
+        S.DELIVERY,
+      ].sort()
     );
   });
 
@@ -763,7 +850,10 @@ describe('listMyActionable — the Home-inbox actionable slice', () => {
 
   it('maps returned rows to views and forwards tenant, user and take to the repository', async () => {
     const { service, repository } = buildService();
-    repository.listActionable.mockResolvedValue({ items: [row({ status: S.MANAGER_REVIEW, requesterUserId: 'someone-else' })], total: 3 });
+    repository.listActionable.mockResolvedValue({
+      items: [row({ status: S.MANAGER_REVIEW, requesterUserId: 'someone-else' })],
+      total: 3,
+    });
 
     const result = await service.listMyActionable(managerActor(), [APPROVE], 5);
     expect(repository.listActionable).toHaveBeenCalledWith(
@@ -781,6 +871,99 @@ describe('listMyActionable — the Home-inbox actionable slice', () => {
     const { service, repository } = buildService();
     repository.listActionable.mockRejectedValue(new Error('finance_db down'));
 
-    await expect(service.listMyActionable(managerActor(), [APPROVE])).rejects.toThrow('finance_db down');
+    await expect(service.listMyActionable(managerActor(), [APPROVE])).rejects.toThrow(
+      'finance_db down'
+    );
+  });
+});
+
+describe('CheckRequestService — DRAFT trash (central Trash)', () => {
+  it('soft-deletes a DRAFT request, audits and registers the trash card', async () => {
+    const { service, repository, audit } = buildService();
+    const trash = { registerDeleted: jest.fn().mockResolvedValue(undefined) };
+    (service as any).trash = trash;
+    repository.findById.mockResolvedValueOnce(row({ status: 0 }));
+    (repository as any).softDeleteRequest = jest.fn().mockResolvedValue({ count: 1 });
+
+    const a = actor();
+    await service.deleteRequest(a, 'r1');
+
+    expect((repository as any).softDeleteRequest).toHaveBeenCalledWith(TENANT, 'r1', a.userId);
+    expect(audit.record).toHaveBeenCalledWith(
+      a,
+      expect.objectContaining({ action: 'financial.check.trash', resourceId: 'r1' })
+    );
+    expect(trash.registerDeleted).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: TENANT }),
+      expect.objectContaining({ entityType: 'CHECK_REQUEST_DRAFT', entityId: 'r1' })
+    );
+  });
+
+  it('refuses every non-DRAFT stage — submitted/decided rows carry evidence', async () => {
+    const { service, repository } = buildService();
+    (repository as any).softDeleteRequest = jest.fn();
+    for (const status of [1, 2, 3, 50]) {
+      repository.findById.mockResolvedValueOnce(row({ status }));
+      await expect(service.deleteRequest(actor(), 'r2')).rejects.toBeInstanceOf(ConflictException);
+    }
+    expect((repository as any).softDeleteRequest).not.toHaveBeenCalled();
+  });
+
+  it('a request the tenant cannot see is a 404 and never reaches the write', async () => {
+    const { service, repository } = buildService();
+    repository.findById.mockResolvedValueOnce(null);
+    (repository as any).softDeleteRequest = jest.fn();
+    await expect(service.deleteRequest(actor(), 'r3')).rejects.toBeInstanceOf(NotFoundException);
+    expect((repository as any).softDeleteRequest).not.toHaveBeenCalled();
+  });
+
+  it('a lost submit/delete race is a 409 — the guarded update returned count 0', async () => {
+    const { service, repository } = buildService();
+    repository.findById.mockResolvedValueOnce(row({ status: 0 }));
+    (repository as any).softDeleteRequest = jest.fn().mockResolvedValue({ count: 0 });
+    await expect(service.deleteRequest(actor(), 'r1')).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('CHECK_REQUEST_DRAFT preview — allocation fields', () => {
+  it('returns the allocation amount/payee when present, null when absent', async () => {
+    const { service, repository } = buildService();
+    let handler: any;
+    (service as any).trashHandlers = { register: (_t: string, h: any) => (handler = h) };
+    service.onModuleInit();
+
+    (repository as any).findTrashedRequest = jest.fn().mockResolvedValue({
+      title: 't',
+      checkIssueType: 'PETTY_CASH',
+      status: 0,
+      requestDate: new Date(),
+      _count: { attachments: 2 },
+      allocation: {
+        checkAmount: '1500',
+        payableTo: 'قاسم',
+        checkDescription: 'توضیح',
+        checkDate: new Date('2026-11-01'),
+      },
+      createdAt: new Date(),
+    });
+    const pv = await handler.preview({ tenantId: TENANT, userId: 'u' }, 'r1');
+    expect(pv).toMatchObject({
+      checkAmount: '1500',
+      payableTo: 'قاسم',
+      attachmentCount: 2,
+    });
+
+    (repository as any).findTrashedRequest.mockResolvedValue({
+      title: 't2',
+      checkIssueType: 'PETTY_CASH',
+      status: 0,
+      requestDate: new Date(),
+      _count: { attachments: 0 },
+      allocation: null,
+      createdAt: new Date(),
+    });
+    const pv2 = await handler.preview({ tenantId: TENANT, userId: 'u' }, 'r2');
+    expect(pv2.checkAmount).toBeNull();
+    expect(pv2.payableTo).toBeNull();
   });
 });

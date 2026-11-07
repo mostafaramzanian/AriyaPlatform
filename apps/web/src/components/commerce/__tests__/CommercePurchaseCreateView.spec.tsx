@@ -19,7 +19,7 @@ const push = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: jest.fn() }),
-  usePathname: () => '/admin/commerce/purchases/new',
+  usePathname: () => '/home/commerce/purchases/new',
 }));
 
 jest.mock('@/components/core/useCorePermissions', () => ({
@@ -252,7 +252,7 @@ describe('CommercePurchaseCreateView', () => {
     );
     expect(await screen.findByTestId('commerce-create-open-detail')).toHaveAttribute(
       'href',
-      '/admin/commerce/purchases/doc-1'
+      '/home/commerce/purchases/doc-1'
     );
   });
 
@@ -329,7 +329,7 @@ describe('CommercePurchaseCreateView', () => {
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(submitMock).toHaveBeenCalledWith('doc-1'));
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/admin/commerce/purchases/doc-1'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/home/commerce/purchases/doc-1'));
   });
 
   it('loads an existing DRAFT for editing and PATCHes it instead of creating', async () => {
@@ -383,6 +383,6 @@ describe('CommercePurchaseCreateView', () => {
     expect(push).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByTestId('commerce-create-confirm-leave-confirm'));
-    expect(push).toHaveBeenCalledWith('/admin/commerce/purchases');
+    expect(push).toHaveBeenCalledWith('/home/commerce/purchases');
   });
 });

@@ -4,7 +4,7 @@
 // verifies that:
 //   - the Home dashboard no longer renders «دسترسی سریع» or «ماژول‌های در دسترس»,
 //     with the remaining four widgets reflowing and no page overflow,
-//   - «حساب من» (/admin/profile) has a fourth tab «ماژول‌های در دسترس» that is
+//   - «حساب من» (/home/profile) has a fourth tab «ماژول‌های در دسترس» that is
 //     URL-addressable (?tab=modules), keyboard-operable (RTL arrows, Home/End),
 //     and renders ONLY modules the signed-in admin can actually open,
 //   - the sidebar, header user menu, and settings stay untouched.
@@ -60,8 +60,8 @@ async function signIn(page) {
   throw new Error('could not sign in after 3 attempts');
 }
 
-/** Opens any /admin path and waits for the shell chrome to settle. */
-async function gotoShell(page, path = '/admin', dwellMs = 2500) {
+/** Opens any /home path and waits for the shell chrome to settle. */
+async function gotoShell(page, path = '/home', dwellMs = 2500) {
   await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('header', { timeout: 60000 });
   await sleep(dwellMs);
@@ -172,7 +172,7 @@ async function main() {
   for (const [w, h, dir] of [...DESKTOPS, ...MOBILES]) {
     await mkdir(dir, { recursive: true });
     await page.setViewport({ width: w, height: h });
-    await gotoShell(page, '/admin');
+    await gotoShell(page, '/home');
     const m = await measureHome(page);
 
     check(!m.hasQuickAccessTestid, `home ${w}: no quick-actions widget testid`);
@@ -195,7 +195,7 @@ async function main() {
   {
     await mkdir('phase49c4-shots/qa-49c4-1440', { recursive: true });
     await page.setViewport({ width: 1440, height: 900 });
-    await gotoShell(page, '/admin');
+    await gotoShell(page, '/home');
     const hero = await page.evaluate(() =>
       Boolean([...document.querySelectorAll('h2')].find((h) => h.textContent.includes('خوش آمدید'))),
     );
@@ -209,7 +209,7 @@ async function main() {
   await page.setViewport({ width: 1440, height: 900 });
 
   // URL-addressable direct navigation.
-  await gotoShell(page, '/admin/profile?tab=modules');
+  await gotoShell(page, '/home/profile?tab=modules');
   {
     const m = await measureAccountModules(page);
     check(m.url.includes('tab=modules'), 'account 1440: direct URL lands on ?tab=modules', m.url);
@@ -222,8 +222,8 @@ async function main() {
     );
     check(m.pillCount > 0, 'account 1440: module pills render for the admin', String(m.pillCount));
     check(
-      m.pills.every((p) => p.href?.startsWith('/admin')),
-      'account 1440: every pill is an /admin target',
+      m.pills.every((p) => p.href?.startsWith('/home')),
+      'account 1440: every pill is an /home target',
       m.pills.map((p) => p.href).join(','),
     );
     // The three rail-deduplicated personal destinations are STILL legitimate module
@@ -244,7 +244,7 @@ async function main() {
   }
 
   // Click path: tabs → modules, URL updates.
-  await gotoShell(page, '/admin/profile');
+  await gotoShell(page, '/home/profile');
   {
     await page.evaluate(() => {
       [...document.querySelectorAll('[role="tab"]')]
@@ -267,7 +267,7 @@ async function main() {
   }
 
   // Invalid tab falls back safely to the profile tab.
-  await gotoShell(page, '/admin/profile?tab=bogus');
+  await gotoShell(page, '/home/profile?tab=bogus');
   {
     const m = await page.evaluate(() => {
       const selected = document.querySelector('[role="tab"][aria-selected="true"]');
@@ -277,7 +277,7 @@ async function main() {
   }
 
   // Keyboard: RTL arrows, Home/End, roving tabindex, focus follows selection.
-  await gotoShell(page, '/admin/profile');
+  await gotoShell(page, '/home/profile');
   {
     const press = async (key) => {
       await page.keyboard.press(key);
@@ -343,7 +343,7 @@ async function main() {
   }
 
   // Settings unaffected.
-  await gotoShell(page, '/admin/settings');
+  await gotoShell(page, '/home/settings');
   {
     const title = await page.evaluate(() =>
       document.querySelector('header h1')?.textContent?.trim(),
@@ -357,7 +357,7 @@ async function main() {
   // ========================================================================
   for (const [w, h, dir] of MOBILES) {
     await page.setViewport({ width: w, height: h, isMobile: true, hasTouch: true });
-    await gotoShell(page, '/admin/profile?tab=modules');
+    await gotoShell(page, '/home/profile?tab=modules');
     const m = await measureAccountModules(page);
     check(m.modulesTab?.selected === 'true', `account ${w}: modules tab active from URL`);
     check(m.activeTabVisible, `account ${w}: active tab visible within the viewport`);
@@ -371,7 +371,7 @@ async function main() {
     check(m.pills.every((p) => p.width <= w), `account ${w}: no pill overflows the viewport`);
     await page.screenshot({ path: `${dir}/01-account-modules.png`, fullPage: true });
 
-    await gotoShell(page, '/admin');
+    await gotoShell(page, '/home');
     const home = await measureHome(page);
     check(!home.horizontalOverflow, `home ${w}: no horizontal page overflow`);
     check(home.widgetCount === 4, `home ${w}: four widgets`, home.widgets.join(','));

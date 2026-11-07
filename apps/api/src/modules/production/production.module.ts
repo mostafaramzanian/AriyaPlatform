@@ -63,12 +63,16 @@ import { BomChangeRequestService } from './bom-change/bom-change.service';
  * composition root states. The repository is PROVIDED and NOT exported, so nothing outside
  * this bounded context can issue a query against `production_db`.
  */
+import { NotificationModule } from '../../notifications/notification.module';
+import { TrashModule } from '../../trash/trash.module';
 @Module({
   imports: [
+    NotificationModule,
     ProductionPrismaModule,
     PlatformAuditModule,
     PlatformEntitlementModule,
     UserDirectoryModule,
+    TrashModule,
   ],
   controllers: [BomHeaderController, BomItemController, BomChangeRequestController],
   providers: [

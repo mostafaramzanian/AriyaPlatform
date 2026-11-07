@@ -129,7 +129,7 @@ export interface ProcessDocumentSection {
   readonly allowedDocumentTypes: readonly string[] | null;
   /**
    * Actions that refuse to run until this section holds at least one document — the
-   * source's «تصویر چک صادر شده بارگذاری نشده است!» / «تصویر رسید تحویل بارگذاری
+   * source's «تصویر چک صادر شده بار‌گذاری نشده است!» / «تصویر رسید تحویل بار‌گذاری
    * نشده است!» gates, stated as configuration instead of a magic number.
    */
   readonly requiredForActions: readonly ProcessActionKey[];

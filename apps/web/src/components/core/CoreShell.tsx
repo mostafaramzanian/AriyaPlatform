@@ -1,11 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useOptionalPreferences } from '@/components/providers/PreferenceProvider';
-import { Alert } from '@/components/ui/alert';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
 import { CoreHeader } from './CoreHeader';
@@ -59,7 +57,7 @@ const FOCUSABLE_SELECTOR =
 
 function focusableIn(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (node) => node.getAttribute('aria-hidden') !== 'true',
+    (node) => node.getAttribute('aria-hidden') !== 'true'
   );
 }
 
@@ -107,6 +105,24 @@ export function CoreShell({ children }: CoreShellProps) {
   const closeMobileNav = React.useCallback(() => setMobileNavOpen(false), []);
 
   /*
+   * RESPONSIVE: lock the page behind the drawer while it is open.
+   *
+   * The wrapper is `position: fixed`, but on mobile engines a touch drag that
+   * begins on a fixed layer still scrolls the document underneath it unless the
+   * scrolling element itself is locked — the page slid under the user's finger
+   * while the navigation was open. The attribute (rather than an inline style)
+   * and its matching rule in `globals.css` follow the shell's existing
+   * `data-*` state convention, so nothing here can clobber another writer of
+   * `body.style`. The cleanup runs on close AND on unmount, so a route change
+   * while the drawer is open cannot leave the page permanently unscrollable.
+   */
+  React.useEffect(() => {
+    if (!mobileNavOpen) return;
+    document.body.setAttribute('data-scroll-locked', '');
+    return () => document.body.removeAttribute('data-scroll-locked');
+  }, [mobileNavOpen]);
+
+  /*
    * Move focus INTO the drawer on open. Before this, opening the drawer left focus on the
    * hamburger behind an overlay, so a keyboard user had to tab through the whole page to
    * reach the navigation they had just opened.
@@ -143,6 +159,10 @@ export function CoreShell({ children }: CoreShellProps) {
     drawerOpenerRef.current = null;
     // `isConnected`: the opener is the header hamburger, which is `lg:hidden` — if the
     // viewport grew into the desktop layout it may be gone by now.
+    //
+    // This restore is PROGRAMMATIC, and the tooltip provider only follows focus that a
+    // navigation key moved (see `GlobalTooltip`), so handing focus back here no longer
+    // paints "نمایش منو" over the page — which it did on every single drawer close.
     if (opener?.isConnected) opener.focus();
   }, [mobileNavOpen]);
 
@@ -188,7 +208,7 @@ export function CoreShell({ children }: CoreShellProps) {
         first.focus();
       }
     },
-    [mobileNavOpen, closeMobileNav],
+    [mobileNavOpen, closeMobileNav]
   );
 
   const {
@@ -230,7 +250,7 @@ export function CoreShell({ children }: CoreShellProps) {
   React.useEffect(() => {
     if (!isAuthenticated || !recordVisit || !pathname) return;
     // Phase 49M-2: `isRecordableVisit` rather than `isNavTarget`, so an audit surface such as
-    // `/admin/observability` is never recorded even though it IS a declared nav target and can
+    // `/home/observability` is never recorded even though it IS a declared nav target and can
     // be favourited deliberately. The server enforces the same exclusion; this avoids the write.
     if (!isRecordableVisit(pathname)) return;
     recordVisit(pathname);
@@ -244,29 +264,24 @@ export function CoreShell({ children }: CoreShellProps) {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-6">
-        <CoreLoading label="در حال بارگذاری پنل مدیریت..." className="w-full max-w-sm" />
+      <div className="flex min-h-viewport items-center justify-center bg-background px-6">
+        <CoreLoading label="در حال بار‌گذاری پنل مدیریت..." className="w-full max-w-sm" />
       </div>
     );
   }
 
   if (!isAuthenticated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-6">
-        <div className="core-card w-full max-w-sm p-8 text-center">
-          <Alert type="warning" message="برای دسترسی به پنل مدیریت باید وارد شوید." />
-          <Link href="/login" className="btn-primary mt-6 inline-flex">
-            رفتن به صفحه ورود
-          </Link>
-        </div>
+      <div className="flex min-h-viewport items-center justify-center bg-background px-6">
+        <CoreLoading label="در حال انتقال به صفحهٔ ورود..." className="w-full max-w-sm" />
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <div className="flex min-h-viewport bg-background text-foreground">
       {/* Desktop / tablet-wide: persistent, full-height sidebar rail. */}
-      <div className="sticky top-0 hidden h-screen shrink-0 lg:block">
+      <div className="sticky top-0 hidden h-viewport shrink-0 lg:block">
         <CoreSidebar
           pathname={pathname ?? ''}
           permissions={permissions}
@@ -283,8 +298,19 @@ export function CoreShell({ children }: CoreShellProps) {
         while closed: `invisible` + `pointer-events-none` on the wrapper means it
         cannot intercept clicks on the page content. `translate-x-full` moves the
         panel a full width to the right (CSS transforms are not direction-aware,
-        so this is the correct off-screen direction for a right-anchored panel),
-        and `start-0` is the right edge under <html dir="rtl">.
+        so this is the correct off-screen direction for a right-anchored panel).
+
+        THE INSET MUST BE PHYSICAL TOO. This used to read `start-0` — the right
+        edge *while* the document resolves to `dir="rtl"`, which is what
+        `app/layout.tsx` renders. A logical inset paired with a physical
+        transform is a latent contradiction: on any device where the panel's
+        resolved direction is not rtl, `start-0` becomes the LEFT edge and the
+        same `+100%` park pushes the panel INTO the screen instead of off it, so
+        the drawer slides in from the left. That is exactly how it was reported
+        from a phone while the same build opened from the right in a desktop
+        browser's responsive mode. `right-0` + `translate-x-full` agree in every
+        direction, and the drawer keeps matching the rail, which is the first
+        flex child and therefore always the right-hand column in an RTL shell.
       */}
       <div
         data-testid="core-mobile-drawer"
@@ -298,8 +324,16 @@ export function CoreShell({ children }: CoreShellProps) {
           // contribute to the document's scrollable overflow on mobile RTL —
           // a transformed child of a fixed wrapper extends the scroll region
           // of the page itself, which produced horizontal scroll on some pages.
-          'fixed inset-0 z-50 overflow-hidden lg:hidden',
-          mobileNavOpen ? 'visible' : 'invisible pointer-events-none',
+          //
+          // RESPONSIVE (Android viewport): the layer is sized with `h-viewport`
+          // (100dvh, 100vh fallback) rather than `inset-0` + `100vh`. `100vh` is
+          // the LARGE viewport, so with the address bar visible the layer — and
+          // therefore the panel's own footer, its close control and the region
+          // the backdrop blurs — extended BELOW the visible screen on a phone.
+          // `overscroll-contain` stops a drag that reaches the end of the
+          // navigation from chaining to the page behind it.
+          'fixed inset-x-0 top-0 z-50 h-viewport overflow-hidden overscroll-contain lg:hidden',
+          mobileNavOpen ? 'visible' : 'invisible pointer-events-none'
         )}
       >
         <button
@@ -310,16 +344,29 @@ export function CoreShell({ children }: CoreShellProps) {
           data-testid="core-mobile-overlay"
           onClick={closeMobileNav}
           className={cn(
-            'absolute inset-0 h-full w-full bg-foreground/50 backdrop-blur-sm transition-opacity duration-300',
-            mobileNavOpen ? 'opacity-100' : 'pointer-events-none opacity-0',
+            // RESPONSIVE (dark theme): this was `bg-foreground/50`. `--foreground`
+            // is near-white in the dark theme (`0.96 0.012 252`) and near-black in
+            // the light theme, so the scrim DIMMED the page in light mode and
+            // WASHED IT WHITE in dark mode — the drawer's own panel is dark in both
+            // themes, so opening the menu turned the page behind it into a bright
+            // haze. `bg-background/70 backdrop-blur-sm` is what every dialog in this
+            // app already uses (CommerceConfirmDialog, CorrReferralDialog,
+            // CheckRequestListView, ...), so this also removes the odd one out.
+            'absolute inset-0 h-full w-full bg-background/70 backdrop-blur-sm transition-opacity duration-300',
+            mobileNavOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
           )}
         />
         <div
           ref={drawerPanelRef}
           data-testid="core-mobile-drawer-panel"
           className={cn(
-            'absolute inset-y-0 start-0 h-full shadow-elevated transition-transform duration-300 ease-out',
-            mobileNavOpen ? 'translate-x-0' : 'translate-x-full',
+            // `max-w-full` so the panel can never be wider than the layer even
+            // if a future sidebar variant sets a width larger than the viewport.
+            //
+            // `right-0`, not `start-0` — see the block comment above: the park
+            // transform is physical, so the inset has to be physical as well.
+            'absolute inset-y-0 right-0 h-full max-w-full shadow-elevated transition-transform duration-300 ease-out',
+            mobileNavOpen ? 'translate-x-0' : 'translate-x-full'
           )}
         >
           <CoreSidebar
@@ -335,12 +382,26 @@ export function CoreShell({ children }: CoreShellProps) {
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <CoreHeader
-          email={user?.email}
-          onLogout={handleLogout}
-          onOpenMobileNav={openMobileNav}
-        />
+      {/*
+        RESPONSIVE (Android shrink-to-fit): `overflow-x-clip` is a fixed-drawer guard, not decoration.
+
+        Measured on a Galaxy A55 (`/home?diag=drawer`, Chrome Android): the drawer was anchored
+        correctly (`right-0`, `translate-x-0`) yet sat 117px short of the screen's right edge, because
+        the page was running at `visualViewport.scale = 0.77` — its *visual* viewport was 501 CSS px
+        wide while the *layout* viewport was 384. That happens when in-flow content is wider than
+        device-width: Chrome shrinks the whole page to fit it, and a `position: fixed` element then
+        stays glued to the LAYOUT viewport (384) instead of the screen (501). Reproduced locally at
+        scale 1: a 384px viewport with one 501px-wide in-flow element gives `innerWidth 501`, document
+        501, panel `104..384`; clipping that overflow collapses the page to 384 and the drawer lands
+        flush with the screen again (all four variants checked in the responsive sweep harness).
+
+        `clip` and not `hidden`: `overflow: hidden` would make this box a scroll container and take
+        `position: sticky` on the header with it, while `clip` only clips paint — and fixed children
+        (the notification popover) still resolve against the viewport. The drawer LAYER is a sibling of
+        this column, so it is never clipped here.
+      */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+        <CoreHeader email={user?.email} onLogout={handleLogout} onOpenMobileNav={openMobileNav} />
 
         <main
           id="content"
