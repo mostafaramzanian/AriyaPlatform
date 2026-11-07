@@ -135,25 +135,26 @@ export class SearchIndexerService {
    */
   private loadBatch(
     sourceType: PlatformSearchSourceType,
-    cursor: string | undefined
+    cursor: string | undefined,
+    ids?: readonly string[]
   ): Promise<Projection[]> {
     switch (sourceType) {
       case 'TICKET':
-        return this.projectTickets(cursor);
+        return this.projectTickets(cursor, ids);
       case 'TICKET_COMMENT':
-        return this.projectTicketComments(cursor);
+        return this.projectTicketComments(cursor, ids);
       case 'SURVEY':
-        return this.projectSurveys(cursor);
+        return this.projectSurveys(cursor, ids);
       case 'MESSAGE':
-        return this.projectMessages(cursor);
+        return this.projectMessages(cursor, ids);
       case 'CONVERSATION':
-        return this.projectConversations(cursor);
+        return this.projectConversations(cursor, ids);
       case 'NOTIFICATION':
-        return this.projectNotifications(cursor);
+        return this.projectNotifications(cursor, ids);
       case 'REMINDER':
-        return this.projectReminders(cursor);
+        return this.projectReminders(cursor, ids);
       case 'USER':
-        return this.projectUsers(cursor);
+        return this.projectUsers(cursor, ids);
       default: {
         const exhaustive: never = sourceType;
         throw new Error(`No projection for search source ${String(exhaustive)}`);
@@ -161,10 +162,19 @@ export class SearchIndexerService {
     }
   }
 
-  /** Keyset page: `id > cursor`, ordered by `id`. Bounded to `INDEX_BATCH_SIZE`. */
-  private page(cursor: string | undefined) {
+  /**
+   * Keyset page: `id > cursor`, ordered by `id`. Bounded to `INDEX_BATCH_SIZE`.
+   *
+   * With `ids` (the relay's single-row refresh) it selects exactly those ids instead —
+   * the id set IS the bound, so the cursor is ignored rather than intersected.
+   */
+  private page(cursor: string | undefined, ids?: readonly string[]) {
     return {
-      where: cursor ? { id: { gt: cursor } } : {},
+      where: ids
+        ? { id: { in: [...ids] } }
+        : cursor
+          ? { id: { gt: cursor } }
+          : {},
       orderBy: { id: 'asc' as const },
       take: INDEX_BATCH_SIZE,
     };
@@ -177,9 +187,12 @@ export class SearchIndexerService {
    * way a user looks for a ticket. `requesterId`/`assigneeId` are NOT projected: they
    * are authorization data, and the authorizer re-reads them.
    */
-  private async projectTickets(cursor: string | undefined): Promise<Projection[]> {
+  private async projectTickets(
+    cursor: string | undefined,
+    ids?: readonly string[]
+  ): Promise<Projection[]> {
     const rows = await this.prisma.ticket.findMany({
-      ...this.page(cursor),
+      ...this.page(cursor, ids),
       select: {
         id: true,
         tenantId: true,
@@ -220,9 +233,12 @@ export class SearchIndexerService {
    * `createdAt` is the source timestamp: a comment is immutable, so there is no
    * `updatedAt` to use.
    */
-  private async projectTicketComments(cursor: string | undefined): Promise<Projection[]> {
+  private async projectTicketComments(
+    cursor: string | undefined,
+    ids?: readonly string[]
+  ): Promise<Projection[]> {
     const rows = await this.prisma.ticketComment.findMany({
-      ...this.page(cursor),
+      ...this.page(cursor, ids),
       select: {
         id: true,
         body: true,
@@ -250,9 +266,12 @@ export class SearchIndexerService {
    * `SurveyQuestion.text` is NOT projected — the schema comment defers it, and
    * question text is answer-adjacent content whose exposure rules are unsettled.
    */
-  private async projectSurveys(cursor: string | undefined): Promise<Projection[]> {
+  private async projectSurveys(
+    cursor: string | undefined,
+    ids?: readonly string[]
+  ): Promise<Projection[]> {
     const rows = await this.prisma.survey.findMany({
-      ...this.page(cursor),
+      ...this.page(cursor, ids),
       select: { id: true, tenantId: true, title: true, description: true, updatedAt: true },
     });
 
@@ -273,9 +292,12 @@ export class SearchIndexerService {
    * projected — membership is re-checked by the authorizer against the live
    * `ConversationMember` rows, which is the only correct source for it.
    */
-  private async projectMessages(cursor: string | undefined): Promise<Projection[]> {
+  private async projectMessages(
+    cursor: string | undefined,
+    ids?: readonly string[]
+  ): Promise<Projection[]> {
     const rows = await this.prisma.message.findMany({
-      ...this.page(cursor),
+      ...this.page(cursor, ids),
       select: {
         id: true,
         body: true,
@@ -301,10 +323,17 @@ export class SearchIndexerService {
    * a projection row for one would violate the `searchText_nonblank` CHECK. Filtering
    * on `type` instead would rely on a correlation the schema does not guarantee.
    */
-  private async projectConversations(cursor: string | undefined): Promise<Projection[]> {
+  private async projectConversations(
+    cursor: string | undefined,
+    ids?: readonly string[]
+  ): Promise<Projection[]> {
     const rows = await this.prisma.conversation.findMany({
       where: {
-        ...(cursor ? { id: { gt: cursor } } : {}),
+        ...(ids
+          ? { id: { in: [...ids] } }
+          : cursor
+            ? { id: { gt: cursor } }
+            : {}),
         name: { not: null },
       },
       orderBy: { id: 'asc' },
@@ -329,9 +358,12 @@ export class SearchIndexerService {
    * a user typed, and indexing them would let a user find rows by guessing internal
    * identifiers.
    */
-  private async projectNotifications(cursor: string | undefined): Promise<Projection[]> {
+  private async projectNotifications(
+    cursor: string | undefined,
+    ids?: readonly string[]
+  ): Promise<Projection[]> {
     const rows = await this.prisma.notification.findMany({
-      ...this.page(cursor),
+      ...this.page(cursor, ids),
       select: { id: true, tenantId: true, title: true, body: true, createdAt: true },
     });
 
@@ -351,9 +383,12 @@ export class SearchIndexerService {
    * the dispatcher fires it and `deliveredAt` records that it fired; neither says the
    * reminder should become unfindable to the person who wrote it.
    */
-  private async projectReminders(cursor: string | undefined): Promise<Projection[]> {
+  private async projectReminders(
+    cursor: string | undefined,
+    ids?: readonly string[]
+  ): Promise<Projection[]> {
     const rows = await this.prisma.reminder.findMany({
-      ...this.page(cursor),
+      ...this.page(cursor, ids),
       select: { id: true, tenantId: true, title: true, note: true, updatedAt: true },
     });
 
@@ -384,10 +419,17 @@ export class SearchIndexerService {
    * tenant-less caller, so a tenant-less user has no directory to appear in and a
    * row for them could never be authorized.
    */
-  private async projectUsers(cursor: string | undefined): Promise<Projection[]> {
+  private async projectUsers(
+    cursor: string | undefined,
+    ids?: readonly string[]
+  ): Promise<Projection[]> {
     const rows = await this.prisma.user.findMany({
       where: {
-        ...(cursor ? { id: { gt: cursor } } : {}),
+        ...(ids
+          ? { id: { in: [...ids] } }
+          : cursor
+            ? { id: { gt: cursor } }
+            : {}),
         tenantId: { not: null },
       },
       orderBy: { id: 'asc' },
@@ -439,6 +481,147 @@ export class SearchIndexerService {
   }
 
   /**
+   * PHASE SEARCH-15: single-row refresh — the outbox relay's entire APPLY step.
+   *
+   * Re-reads the ONE row the event names (never the value the event carried) and projects
+   * it; a row that no longer exists (or no longer qualifies — the eligibility filters in
+   * `loadBatch` apply to the id set too) removes the document. The returned outcome is what
+   * lets the relay's stale-remove guard turn a REMOVE into a REFRESH without keeping a
+   * second copy of the existence logic.
+   *
+   * `beginPass()` makes each event its own embedding pass: a latch left off by an earlier
+   * rebuild would otherwise silence embeddings forever, and one provider attempt per event
+   * is the bounded cost — the outbox dedupes to one pending row per entity.
+   */
+  async refreshOne(
+    sourceType: PlatformSearchSourceType,
+    sourceId: string
+  ): Promise<'indexed' | 'removed'> {
+    const projections = await this.loadBatch(sourceType, undefined, [sourceId]);
+
+    if (projections.length === 0) {
+      await this.remove(sourceType, sourceId);
+      return 'removed';
+    }
+
+    this.writer.beginPass();
+    await this.writeBatch(projections);
+    return 'indexed';
+  }
+
+  /**
+   * PHASE SEARCH-15: pass 1 of the reconciliation sweep — a keyset page of business rows
+   * paired with THE SAME timestamp each projection writes (`createdAt` for the immutable
+   * models: TICKET_COMMENT, MESSAGE, NOTIFICATION), so the relay compares against
+   * `SearchDocument.sourceUpdatedAt` using one clock.
+   *
+   * The eligibility filters (`name != null`, `tenantId != null`) are mirrored here on
+   * purpose: a row the projections would skip must not be reported as "document missing",
+   * or the sweep would re-enqueue it forever against a document it must never write.
+   */
+  async scanForReconcile(
+    sourceType: PlatformSearchSourceType,
+    cursor: string | undefined
+  ): Promise<Array<{ sourceId: string; sourceUpdatedAt: Date }>> {
+    switch (sourceType) {
+      case 'TICKET': {
+        const rows = await this.prisma.ticket.findMany({
+          ...this.page(cursor),
+          select: { id: true, updatedAt: true },
+        });
+        return rows.map((row) => ({
+          sourceId: row.id,
+          sourceUpdatedAt: row.updatedAt,
+        }));
+      }
+      case 'TICKET_COMMENT': {
+        const rows = await this.prisma.ticketComment.findMany({
+          ...this.page(cursor),
+          select: { id: true, createdAt: true },
+        });
+        return rows.map((row) => ({
+          sourceId: row.id,
+          sourceUpdatedAt: row.createdAt,
+        }));
+      }
+      case 'SURVEY': {
+        const rows = await this.prisma.survey.findMany({
+          ...this.page(cursor),
+          select: { id: true, updatedAt: true },
+        });
+        return rows.map((row) => ({
+          sourceId: row.id,
+          sourceUpdatedAt: row.updatedAt,
+        }));
+      }
+      case 'MESSAGE': {
+        const rows = await this.prisma.message.findMany({
+          ...this.page(cursor),
+          select: { id: true, createdAt: true },
+        });
+        return rows.map((row) => ({
+          sourceId: row.id,
+          sourceUpdatedAt: row.createdAt,
+        }));
+      }
+      case 'CONVERSATION': {
+        const rows = await this.prisma.conversation.findMany({
+          where: {
+            ...(cursor ? { id: { gt: cursor } } : {}),
+            name: { not: null },
+          },
+          orderBy: { id: 'asc' },
+          take: INDEX_BATCH_SIZE,
+          select: { id: true, updatedAt: true },
+        });
+        return rows.map((row) => ({
+          sourceId: row.id,
+          sourceUpdatedAt: row.updatedAt,
+        }));
+      }
+      case 'NOTIFICATION': {
+        const rows = await this.prisma.notification.findMany({
+          ...this.page(cursor),
+          select: { id: true, createdAt: true },
+        });
+        return rows.map((row) => ({
+          sourceId: row.id,
+          sourceUpdatedAt: row.createdAt,
+        }));
+      }
+      case 'REMINDER': {
+        const rows = await this.prisma.reminder.findMany({
+          ...this.page(cursor),
+          select: { id: true, updatedAt: true },
+        });
+        return rows.map((row) => ({
+          sourceId: row.id,
+          sourceUpdatedAt: row.updatedAt,
+        }));
+      }
+      case 'USER': {
+        const rows = await this.prisma.user.findMany({
+          where: {
+            ...(cursor ? { id: { gt: cursor } } : {}),
+            tenantId: { not: null },
+          },
+          orderBy: { id: 'asc' },
+          take: INDEX_BATCH_SIZE,
+          select: { id: true, updatedAt: true },
+        });
+        return rows.map((row) => ({
+          sourceId: row.id,
+          sourceUpdatedAt: row.updatedAt,
+        }));
+      }
+      default: {
+        const exhaustive: never = sourceType;
+        throw new Error(`No reconciler for search source ${String(exhaustive)}`);
+      }
+    }
+  }
+
+  /**
    * Removes the projection of a deleted source row.
    *
    * Idempotent, and never an error when the row is absent — a cache entry that is
@@ -470,7 +653,7 @@ const PLATFORM_SOURCE_KEY = '';
  * contributed through the platform search source port and never rebuilt from Core
  * tables, because this process cannot read their databases.
  */
-const SEARCH_SOURCE_ORDER: readonly PlatformSearchSourceType[] = [
+export const SEARCH_SOURCE_ORDER: readonly PlatformSearchSourceType[] = [
   'TICKET',
   'TICKET_COMMENT',
   'SURVEY',
