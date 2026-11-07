@@ -259,7 +259,13 @@ describe('PHASE C9 — the projection Commerce pushes (§E, §S)', () => {
 
 
 describe('PHASE C9 — the answer it gives back (§H, §I)', () => {
-  const actor = { userId: 'user-1', tenantId: 'tenant-a' };
+  /**
+   * PHASE SEARCH-14: `permissions` is part of the actor context now (`SearchSourceActorContext`),
+   * and the ANSWER never reads it here — the Commerce source asks `PermissionSource` for the actor's
+   * effective list, which the assertion below pins. The fixture was left without it by the phase that
+   * widened the contract, so this is the one-line repair rather than a behaviour change.
+   */
+  const actor = { userId: 'user-1', tenantId: 'tenant-a', permissions: [] };
 
   const rowsFor = (ids: readonly string[]) =>
     new Map(
@@ -318,9 +324,13 @@ describe('PHASE C9 — the answer it gives back (§H, §I)', () => {
     const tenantless = build();
     await expect(
       tenantless.service.authorize({
-        actor: { userId: 'user-1', tenantId: null },
+        // PHASE SEARCH-14: `permissions` is part of the actor context. The value is deliberately `[]`
+        // here, like the shared fixture above and unlike the `commerce.read` case below — a
+        // tenant-less actor must be refused WITHOUT the seam being consulted, so granting a
+        // permission in this literal would let a broken implementation pass.
+        actor: { userId: 'user-1', tenantId: null, permissions: [] },
         entityIds: ['d1'],
-      })
+      }),
     ).resolves.toEqual({ entries: [] });
     expect(tenantless.permissions.getEffectivePermissions).not.toHaveBeenCalled();
     expect(tenantless.repository.findDocumentSearchRowsByIds).not.toHaveBeenCalled();

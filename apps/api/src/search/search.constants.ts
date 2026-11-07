@@ -265,6 +265,68 @@ export const MAX_QUERY_LENGTH = 120;
  */
 export const MIN_QUERY_LENGTH = 2;
 
+/**
+ * PHASE SEARCH-14: the shortest FINAL TOKEN that may be expanded into a prefix match.
+ *
+ * THE SAME MAGNITUDE AS `MIN_QUERY_LENGTH`, AND FOR THE SAME MEASURED REASON. A one-character
+ * prefix («م») is not a search: on a Persian corpus it expands to a large fraction of the
+ * vocabulary, so the candidate cap (`LEXICAL_CANDIDATE_LIMIT`) would fill with rows whose only
+ * claim is that somewhere in a long document a word begins with that letter. Two characters is
+ * where a Persian query starts to name something («نا» → نامه، «مر» → مرخصی) — which is exactly
+ * the acceptance case this phase was opened for.
+ *
+ * IT IS DELIBERATELY A SEPARATE CONSTANT FROM `MIN_QUERY_LENGTH` even though the values agree
+ * today. One bounds the QUERY (the DTO refuses anything shorter, and the service re-checks the
+ * normalized form); this one bounds an EXPANSION (which tokens are allowed to become `:*`).
+ * Tying them together would mean that relaxing the query floor for a future reason silently
+ * widened prefix expansion too, which is a different decision with a different blast radius.
+ */
+export const MIN_PREFIX_LENGTH = 2;
+
+/**
+ * PHASE SEARCH-14: how many tokens of a query may take part in the prefix arm.
+ *
+ * THE ARM ANDS ITS TOKENS (see `prefix-query.ts`), so this bounds the length of the generated
+ * `tsquery` expression rather than the amount of text read: a pasted paragraph would otherwise
+ * build a hundred-term query that the planner must satisfy term by term, for a result ranking
+ * nobody can act on. Twelve is comfortably above any query a person types into one box.
+ *
+ * THE FIRST TOKENS ARE KEPT AND THE OTHERS DROPPED, never a middle slice: the LAST token is the
+ * one being typed (so it must survive), and the tokens before it are the context that makes that
+ * last token mean something. Truncation happens between those two, in `prefix-query.ts`.
+ */
+export const MAX_QUERY_TOKENS = 12;
+
+/**
+ * PHASE SEARCH-14: the multiplier applied to a PREFIX-arm candidate's lexical score.
+ *
+ * WHY A DISCOUNT AT ALL. The prefix arm answers a weaker question than the plain arm. «مر» does
+ * not occur in «مرخصی» as a lexeme — the plain arm would never return that row — and the prefix
+ * arm returns it because «مرخصی» BEGINS with «مر». That is the feature, and it is also less
+ * evidence than an exact lexeme match, so a row reached only by expansion must not outrank a row
+ * the exact arm found on the same `ts_rank_cd`.
+ *
+ * WHY 0.9 AND NOT SOMETHING DRAMATIC. `ts_rank_cd` is saturated by `saturateLexicalRank`
+ * (`x/(1+x)`) before it is multiplied, so the factor acts on an already-compressed scale: 0.9
+ * moves a prefix hit just below an equally-ranked exact hit and never below a strictly better
+ * one. A smaller factor would start reordering genuine matches against each other, which is a
+ * ranking bug dressed as a relevance preference.
+ *
+ * IT IS APPLIED PER CANDIDATE, AT THE ARM BOUNDARY, and never as a post-hoc re-rank: a row found
+ * by BOTH arms keeps the higher score (`mergeLexicalArms` takes the MAX), which is what makes the
+ * discount unable to demote a row the exact arm already placed.
+ */
+export const PREFIX_MATCH_SCORE_FACTOR = 0.9;
+
+/**
+ * PHASE SEARCH-14: tsquery's prefix operator, appended to the final lexeme only.
+ *
+ * A NAMED CONSTANT because it is a piece of QUERY SYNTAX that must be produced in exactly one
+ * place (`prefix-query.ts`) and never assembled at a call site. It is not a tunable: it is the
+ * operator `tsquery` documents for prefix matching.
+ */
+export const TSQUERY_PREFIX_OPERATOR = ':*';
+
 /** Characters of context in a snippet. Long enough to read, short enough not to be an export. */
 export const SNIPPET_LENGTH = 160;
 

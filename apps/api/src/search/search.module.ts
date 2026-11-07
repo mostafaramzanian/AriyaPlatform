@@ -9,12 +9,16 @@ import { SearchService } from './search.service';
 import { SearchRepository } from './search.repository';
 import { SearchAuthorizer } from './search-authorizer.service';
 import { SearchIndexerService } from './search-indexer.service';
-// PHASE SEARCH-CORRESPONDENCE-10A — RELEASE SCOPE: the P-INTENT services (`intent-availability`,
-// `intent-embedding`, `intent-resolver`, `intent.constants`) are deliberately NOT wired here. They
-// belong to a separate, still-uncommitted capability whose client half is not part of this release.
-// The RESPONSE SHAPE they feed (`SearchResponseDto.intents`) is part of the contract the committed
-// correspondence acceptance suite asserts (`Array.isArray(body.intents)`), so that field stays and is
-// served empty — `search.service.ts` says where and why.
+import { INTENT_RESOLVER } from './intent/intent.types';
+import { IntentResolverService } from './intent/intent-resolver.service';
+import { IntentAvailabilityService } from './intent/intent-availability.service';
+// PHASE SEARCH-14 — RELEASE SCOPE: the P-INTENT resolver is now WIRED. `SearchService` fills
+// `SearchResponseDto.intents` from it through the `INTENT_RESOLVER` token, so the field the
+// committed correspondence acceptance suite asserts (`Array.isArray(body.intents)`) is no longer
+// always empty: it carries the capabilities the caller's query resembles AND the caller may
+// actually reach. `intent-embedding` remains unwired — it needs an utterance-embedding index that
+// does not exist (`intent-matching.ts` documents that as the reason `matchedBy.semantic` is always
+// `false`).
 
 /**
  * Phase 49J: Global Search.
@@ -87,7 +91,19 @@ import { SearchIndexerService } from './search-indexer.service';
     PlatformEntitlementModule,
   ],
   controllers: [SearchController],
-  providers: [SearchService, SearchRepository, SearchAuthorizer, SearchIndexerService],
+  providers: [
+    SearchService,
+    SearchRepository,
+    SearchAuthorizer,
+    SearchIndexerService,
+    // PHASE SEARCH-14: intent discovery. The RESOLVER is what `SearchService` injects (through
+    // `INTENT_RESOLVER`); `IntentAvailabilityService` is its only collaborator and is not exported,
+    // because availability is a question about THIS panel's candidates and not a service anything
+    // else should be asking.
+    IntentAvailabilityService,
+    IntentResolverService,
+    { provide: INTENT_RESOLVER, useExisting: IntentResolverService },
+  ],
   exports: [SearchService, SearchIndexerService],
 })
 export class SearchModule {}

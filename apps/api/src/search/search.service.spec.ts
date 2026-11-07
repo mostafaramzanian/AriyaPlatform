@@ -7,6 +7,7 @@ import { SearchRepository } from './search.repository';
 import { SearchService } from './search.service';
 import { SearchSourceService } from '../platform/search-source/search-source.service';
 import { externalCandidateKey } from '../platform/search-source/search-source.contract';
+import type { IntentResolverContract } from './intent/intent.types';
 import {
   SEARCH_RESULT_IDENTITY_PERSON_ACCOUNT,
   deriveSearchResultIdentity,
@@ -35,10 +36,12 @@ import {
  */
 describe('SearchService — the embedding arm', () => {
   let service: SearchService;
+  let intentResolver: { resolve: jest.Mock };
   let repository: {
     lexicalCandidates: jest.Mock;
     semanticCandidates: jest.Mock;
     identifierCandidates: jest.Mock;
+    prefixCandidates: jest.Mock;
   };
   let gateway: { embed: jest.Mock };
   let permissions: { getEffectivePermissions: jest.Mock };
@@ -59,9 +62,11 @@ describe('SearchService — the embedding arm', () => {
     identify: jest.Mock;
     identityRepresentation: jest.Mock;
   };
-  // PHASE SEARCH-CORRESPONDENCE-10A: this release serves `SearchResponseDto.intents` as an always-empty
-  // array (the P-INTENT resolver is not part of it), so nothing here has to stub a resolver. The field
-  // itself is still asserted by the committed correspondence acceptance suite.
+  // PHASE SEARCH-14: `SearchResponseDto.intents` is now filled from the P-INTENT resolver, and this
+  // file stubs that resolver EMPTY. Deliberate: this file is about the retrieval arms and the AI
+  // wiring, so the resolver is kept out of its assertions. The resolver's own behaviour is pinned by
+  // `intent-matching.spec.ts` and `intent-resolver.spec.ts`, and the response CONTRACT that the field
+  // exists and is always an array is asserted by the committed correspondence acceptance suite.
 
   const embeddingResult = (output: number[]) => ({
     capability: 'EMBEDDING' as const,
@@ -76,6 +81,7 @@ describe('SearchService — the embedding arm', () => {
       lexicalCandidates: jest.fn().mockResolvedValue([]),
       semanticCandidates: jest.fn().mockResolvedValue([]),
       identifierCandidates: jest.fn().mockResolvedValue([]),
+      prefixCandidates: jest.fn().mockResolvedValue([]),
     };
     gateway = {
       embed: jest
@@ -83,6 +89,7 @@ describe('SearchService — the embedding arm', () => {
         .mockResolvedValue(embeddingResult(new Array(EMBEDDING_DIMENSIONS).fill(0.1))),
     };
     permissions = { getEffectivePermissions: jest.fn().mockResolvedValue([]) };
+    intentResolver = { resolve: jest.fn().mockResolvedValue([]) };
     authorizer = { authorize: jest.fn() };
     sources = {
       availableSourceKeys: jest.fn().mockResolvedValue(new Set<string>()),
@@ -105,7 +112,8 @@ describe('SearchService — the embedding arm', () => {
       authorizer as unknown as SearchAuthorizer,
       permissions as unknown as PermissionSource,
       gateway as unknown as AIGatewayContract,
-      sources as unknown as SearchSourceService
+      sources as unknown as SearchSourceService,
+      intentResolver as unknown as IntentResolverContract
     );
 
     RequestContextService.set({
@@ -193,10 +201,12 @@ describe('SearchService — the source-availability gate', () => {
   const LEAVE_SOURCE_KEY = 'hr.leave-request';
 
   let service: SearchService;
+  let intentResolver: { resolve: jest.Mock };
   let repository: {
     lexicalCandidates: jest.Mock;
     semanticCandidates: jest.Mock;
     identifierCandidates: jest.Mock;
+    prefixCandidates: jest.Mock;
   };
   let authorizer: { authorize: jest.Mock };
   let permissions: { getEffectivePermissions: jest.Mock };
@@ -238,9 +248,11 @@ describe('SearchService — the source-availability gate', () => {
         .mockResolvedValue([externalCandidate(LEAVE_SOURCE_KEY, 'req-1', 0.9)]),
       semanticCandidates: jest.fn().mockResolvedValue([]),
       identifierCandidates: jest.fn().mockResolvedValue([]),
+      prefixCandidates: jest.fn().mockResolvedValue([]),
     };
     authorizer = { authorize: jest.fn().mockResolvedValue(new Map()) };
     permissions = { getEffectivePermissions: jest.fn().mockResolvedValue([]) };
+    intentResolver = { resolve: jest.fn().mockResolvedValue([]) };
     gateway = {
       embed: jest.fn().mockResolvedValue({ output: new Array(EMBEDDING_DIMENSIONS).fill(0.1) }),
     };
@@ -262,7 +274,8 @@ describe('SearchService — the source-availability gate', () => {
       authorizer as unknown as SearchAuthorizer,
       permissions as unknown as PermissionSource,
       gateway as unknown as AIGatewayContract,
-      sources as unknown as SearchSourceService
+      sources as unknown as SearchSourceService,
+      intentResolver as unknown as IntentResolverContract
     );
 
     jest.spyOn(RequestContextService, 'get').mockReturnValue({
@@ -493,10 +506,12 @@ describe('SearchService — the source-availability gate', () => {
  */
 describe('SearchService — the exact-identifier arm', () => {
   let service: SearchService;
+  let intentResolver: { resolve: jest.Mock };
   let repository: {
     lexicalCandidates: jest.Mock;
     identifierCandidates: jest.Mock;
     semanticCandidates: jest.Mock;
+    prefixCandidates: jest.Mock;
   };
   let authorizer: { authorize: jest.Mock };
   let permissions: { getEffectivePermissions: jest.Mock };
@@ -540,9 +555,11 @@ describe('SearchService — the exact-identifier arm', () => {
       lexicalCandidates: jest.fn().mockResolvedValue([]),
       identifierCandidates: jest.fn().mockResolvedValue([]),
       semanticCandidates: jest.fn().mockResolvedValue([]),
+      prefixCandidates: jest.fn().mockResolvedValue([]),
     };
     authorizer = { authorize: jest.fn().mockResolvedValue(new Map()) };
     permissions = { getEffectivePermissions: jest.fn().mockResolvedValue([]) };
+    intentResolver = { resolve: jest.fn().mockResolvedValue([]) };
     gateway = {
       embed: jest.fn().mockResolvedValue({ output: new Array(EMBEDDING_DIMENSIONS).fill(0.1) }),
     };
@@ -568,7 +585,8 @@ describe('SearchService — the exact-identifier arm', () => {
       authorizer as unknown as SearchAuthorizer,
       permissions as unknown as PermissionSource,
       gateway as unknown as AIGatewayContract,
-      sources as unknown as SearchSourceService
+      sources as unknown as SearchSourceService,
+      intentResolver as unknown as IntentResolverContract
     );
 
     jest.spyOn(RequestContextService, 'get').mockReturnValue({

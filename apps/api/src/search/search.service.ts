@@ -7,6 +7,7 @@ import { AI_GATEWAY, type AIGatewayContract } from '../platform/ai/ai-gateway.co
 import { SearchRepository } from './search.repository';
 import { SearchAuthorizer } from './search-authorizer.service';
 import { normalizeForQuery } from './persian-normalize';
+import { buildPrefixQuery } from './prefix-query';
 import { extractQueryIdentifiers, type QueryIdentifier } from './query-identifiers';
 import {
   identifierNamespaces,
@@ -43,6 +44,11 @@ import {
 } from './search.constants';
 import { externalCandidateKey } from '../platform/search-source/search-source.contract';
 import { SearchSourceService } from '../platform/search-source/search-source.service';
+import {
+  INTENT_RESOLVER,
+  type IntentResolverContract,
+  type IntentSuggestionDto,
+} from './intent/intent.types';
 import type { SearchQueryDto } from './dto/search-query.dto';
 import type { SearchResponseDto, SearchResultDto, SearchScope } from './search.types';
 
@@ -54,14 +60,16 @@ import type { SearchResponseDto, SearchResultDto, SearchScope } from './search.t
  *
  *   1. NORMALIZE      — the same function the indexer used, so the query and the index
  *                       cannot disagree about what a word is.
- *   2. LEXICAL ARM    — always runs. It is the only arm that works with no credential. It has TWO
+ *   2. LEXICAL ARM    — always runs. It is the only arm that works with no credential. It has THREE
  *                       retrieval paths, merged into one arm by `mergeLexicalArms`: the plain token
- *                       match (`plainto_tsquery`, which ANDs every token) and — only when the query
- *                       names a code in one of the established formats — an EXACT identifier phrase
- *                       match. The second exists because the first cannot express "find this code
- *                       even though I described it in words": see `query-identifiers.ts`. Both are
- *                       lexical evidence, both report `matchedBy.lexical`, and neither is an
- *                       authorization boundary.
+ *                       match (`plainto_tsquery`, which ANDs every token); an EXACT identifier
+ *                       phrase match — only when the query names a code in one of the established
+ *                       formats — which exists because the first cannot express "find this code
+ *                       even though I described it in words" (`query-identifiers.ts`); and —
+ *                       PHASE SEARCH-14 — a PREFIX match on the query's final token, which exists
+ *                       because "the user is still typing" is a real state the first cannot express
+ *                       either (`prefix-query.ts`). All three are lexical evidence, all three report
+ *                       `matchedBy.lexical`, and none is an authorization boundary.
  *   2b. IDENTIFIER CONSTRAINT — a code the query names is a HARD CONSTRAINT on the namespace that
  *                       carries it, and on nothing else: inside that namespace only the identifier
  *                       path's rows survive (`applyIdentifierConstraint`), so a recognised code that
@@ -131,7 +139,13 @@ export class SearchService {
     // runs, where a credential is stored, or what the endpoint is. The same seam the
     // eventual Reporting module will use.
     @Inject(AI_GATEWAY) private readonly ai: AIGatewayContract,
-    private readonly searchSources: SearchSourceService
+    private readonly searchSources: SearchSourceService,
+    // PHASE SEARCH-14: the P-INTENT resolver, through its CONTRACT TOKEN rather than the concrete
+    // class. Intent discovery is a separate capability from retrieval (see `intent.types.ts`) and
+    // this is the only place the two meet: this service owns `SearchResponseDto.intents` because it
+    // owns the response, and it asks the resolver per query. Depending on the token keeps the
+    // catalogue, the entitlement port and the RBAC port out of this class's dependency graph.
+    @Inject(INTENT_RESOLVER) private readonly intentResolver: IntentResolverContract
   ) {}
 
   /**
@@ -218,12 +232,21 @@ export class SearchService {
     );
     const identifierHits = await this.identifierCandidates(identifiers, scope.tenantId, sourceType);
 
-    // BOTH arms pass through the constraint, and the ORDER here is what keeps `matchedBy` truthful:
+    // ---- Arm 1d: the PREFIX arm. ------------------------------------------------
+    // PHASE SEARCH-14. `plainto_tsquery` matches LEXEMES, so it can never find «مرخصی» from «مر» —
+    // which is why the panel used to show nothing until the word was finished. This arm asks the
+    // SAME index a weaker question (expanding the query's FINAL token only) and is merged below by
+    // the same MAX rule as the identifier path, so it can only ADD rows or RAISE a row's score. It
+    // is best-effort for exactly the reasons the identifier arm is: a statement failure costs the
+    // extra matches, never the search.
+    const prefixHits = await this.prefixCandidates(normalizedQuery, scope.tenantId, sourceType);
+
+    // ALL THREE LEXICAL PATHS pass through the constraint, and the ORDER here is what keeps `matchedBy` truthful:
     // filtering the arms BEFORE the merge keeps a verified row's semantic score (so the hybrid score
     // is the one the formula always produced) while removing every unverified row in a constrained
     // namespace — including the ones the vector arm liked.
     const lexical = this.applyIdentifierConstraint(
-      mergeLexicalArms(lexicalHits, identifierHits),
+      mergeLexicalArms(lexicalHits, identifierHits, prefixHits),
       constraint,
       identifierHits
     );
@@ -257,10 +280,16 @@ export class SearchService {
             limit,
             offset
           )),
-          // PHASE SEARCH-CORRESPONDENCE-10A — RELEASE SCOPE: the field is part of the response
-          // contract the committed correspondence suite asserts; the P-INTENT resolver is not
-          // part of this release, so it is served empty.
-          intents: [],
+          // PHASE SEARCH-14 — RELEASE SCOPE: this field is no longer served empty. The P-INTENT
+          // resolver is wired, and intent discovery runs even in the DEGRADED branch — the correct
+          // placement rather than a convenience, because suggestions come from the catalogue and
+          // not from indexed rows, so a semantic failure has no bearing on whether the panel can
+          // offer a capability.
+          //
+          // `queryEmbedding` is passed because the resolver accepts it (the semantic arm that would
+          // use it does not exist yet — see `intent-matching.ts`), and `resolveIntents` degrades to
+          // `[]` on its own, so this branch cannot be taken down by a second failure.
+          intents: await this.resolveIntents(scope.userId, normalizedQuery, embedding),
         };
       }
 
@@ -309,11 +338,77 @@ export class SearchService {
         limit,
         offset
       )),
-      // PHASE SEARCH-CORRESPONDENCE-10A — RELEASE SCOPE: the field is part of the response
-      // contract the committed correspondence suite asserts; the P-INTENT resolver is not
-      // part of this release, so it is served empty.
-      intents: [],
+      // PHASE SEARCH-14 — RELEASE SCOPE: this field is no longer served empty. `queryEmbedding` is
+      // the value the semantic arm produced, or `null` when the provider was unavailable; the
+      // resolver accepts it and does not depend on it (`intent-matching.ts` says why), and it
+      // degrades to `[]` internally, so intent discovery cannot fail this response.
+      intents: await this.resolveIntents(scope.userId, normalizedQuery, embedding),
     };
+  }
+
+  /**
+   * Arm 1d: the PREFIX arm, degraded to `[]` when it cannot run.
+   *
+   * NEVER THROWS, for the same reason the identifier arm does not: this is an ADDITION to a plain
+   * token match that already works, so a statement failure, a planner error or an unforeseen
+   * character in the generated expression must leave the search working. It is also NOT reported as
+   * `degraded` — `degraded` is about the semantic arm and the provider facts behind it, and a
+   * missing expansion is only a missing extra.
+   *
+   * NO PREFIX, NO QUERY: `buildPrefixQuery` returns `null` for a query whose final token is too
+   * short to expand (or empty, or entirely punctuation), and this method then costs neither a
+   * statement nor a candidate slot. The expression it builds is passed as ONE bound parameter —
+   * never interpolated — which is what keeps the one place in the platform that writes a tsquery
+   * operator by hand from being an injection surface (`prefix-query.ts` documents the sanitizer).
+   */
+  private async prefixCandidates(
+    normalizedQuery: string,
+    tenantId: string | null,
+    sourceType?: SearchSourceType
+  ): Promise<RetrievedCandidate[]> {
+    const prefix = buildPrefixQuery(normalizedQuery);
+    if (prefix === null) return [];
+
+    try {
+      return await this.repository.prefixCandidates(prefix.text, tenantId, sourceType);
+    } catch (error) {
+      this.logger.debug(
+        `Prefix retrieval failed - serving the exact arms only: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`
+      );
+      return [];
+    }
+  }
+
+  /**
+   * PHASE SEARCH-14: intent suggestions for this query, and the LAST word on them.
+   *
+   * BEST-EFFORT AND BOUNDED. The resolver already degrades internally, and this second `catch` is
+   * the boundary's own guarantee: whatever happens inside, a search request returns a search
+   * response. Bounded in the only sense that matters here — `IntentResolverService` caps the number
+   * of suggestions and asks availability at most once per candidate, so this costs no unbounded
+   * work per keystroke.
+   *
+   * `userId` COMES FROM THE RESOLVED SCOPE, never from the query: it is the subject
+   * `SearchService.scope` asserted against the authenticated request, so the suggestions are always
+   * the ones THAT caller may reach.
+   */
+  private async resolveIntents(
+    userId: string,
+    normalizedQuery: string,
+    queryEmbedding: readonly number[] | null
+  ): Promise<IntentSuggestionDto[]> {
+    try {
+      return await this.intentResolver.resolve({ userId, normalizedQuery, queryEmbedding });
+    } catch (error) {
+      this.logger.warn(
+        `Intent resolution failed - serving results without suggestions: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`
+      );
+      return [];
+    }
   }
 
   /**

@@ -10,6 +10,7 @@ import {
   EMBEDDING_DIMENSIONS,
   IDENTIFIER_MATCH_SCORE,
   LEXICAL_CANDIDATE_LIMIT,
+  PREFIX_MATCH_SCORE_FACTOR,
   SEMANTIC_CANDIDATE_LIMIT,
 } from './search.constants';
 
@@ -118,6 +119,76 @@ export class SearchRepository {
       sourceId: row.sourceId,
       tenantId: row.tenantId,
       score: saturateLexicalRank(Number(row.rank)),
+    }));
+  }
+
+  /**
+   * PHASE SEARCH-14: the PREFIX arm — the same GIN index, asked a weaker and more useful question.
+   *
+   * `to_tsquery`, not `plainto_tsquery`, and that is the whole point of a separate arm. The text
+   * this receives is BUILT BY `prefix-query.ts` from sanitized lexemes and is the ONLY place in
+   * the platform where a tsquery operator is written by hand: for «مرخصی نام» it is
+   * `مرخصی & نام:*`. `plainto_tsquery` cannot express that — it parses no operators at all — and
+   * it is deliberately left alone, because changing the plain arm's expression would change the
+   * score of every query the platform has ever answered (see `prefix-query.ts`).
+   *
+   * WHY THIS IS STILL SAFE GIVEN `to_tsquery`'s REPUTATION. `to_tsquery` is the function that
+   * RAISES on malformed operator syntax, which is exactly why the plain arm refuses to use it.
+   * It is used here because the caller is not a user: `prefix-query.ts` removes every character
+   * `tsquery` gives meaning to before this statement ever sees the string, so the only operators
+   * present are the ones that builder put there, and A TOKEN THAT SANITIZED TO NOTHING IS
+   * DROPPED, so a bare `:*` cannot be produced. The text is a BOUND PARAMETER — never
+   * concatenated — which is what keeps this from being an injection surface as well.
+   * `SearchService` additionally wraps the call as best-effort, so even an unforeseen syntax
+   * error costs the extra arm rather than the search.
+   *
+   * WHY THE GIN INDEX IS STILL USED. `to_tsquery('simple', $1)` is IMMUTABLE in the operative
+   * sense — the configuration is a literal, the text is a bound parameter — so the expression is
+   * evaluated once for the statement instead of once per row, which is the same shape
+   * `identifierCandidates` below already relies on for its `phraseto_tsquery` disjunction. The
+   * `@@` predicate is the same operator against the same column, so the plan is a Bitmap Index
+   * Scan on `SearchDocument_searchVector_idx`, not a sequential scan with a per-row parse.
+   *
+   * THE SCORE IS DISCOUNTED, ONCE, HERE. `ts_rank_cd` is computed against the PREFIX expression
+   * and then multiplied by `PREFIX_MATCH_SCORE_FACTOR`, because a row reached by expanding the
+   * last token carries less evidence than a row the plain arm matched exactly. The discount is
+   * applied at the arm boundary rather than after the merge so that `mergeLexicalArms`'s MAX
+   * still does the right thing for a row both arms found — and this is a whole-value
+   * multiplication of an already-saturated rank, never a second scoring formula.
+   *
+   * NOT AN AUTHORIZATION BOUNDARY, exactly like the other three retrieval paths: it returns
+   * candidates, applies the tenant predicate redundantly, and every row is re-read from its
+   * authoritative table and re-authorized before it can reach a caller.
+   */
+  async prefixCandidates(
+    tsQueryText: string,
+    tenantId: string | null,
+    sourceType?: SearchSourceType
+  ): Promise<RetrievedCandidate[]> {
+    // No expression, no statement: `prefix-query.ts` returns `null` for every query that must not
+    // expand, and the service passes that through as "nothing to add" rather than a marker string.
+    if (!tsQueryText) return [];
+
+    const rows = await this.prisma.$queryRaw<LexicalRow[]>(Prisma.sql`
+      SELECT d."sourceType" AS "sourceType",
+             d."sourceKey"  AS "sourceKey",
+             d."sourceId"   AS "sourceId",
+             d."tenantId"   AS "tenantId",
+             ts_rank_cd(d."searchVector", to_tsquery('simple', ${tsQueryText})) AS rank
+      FROM "SearchDocument" d
+      WHERE d."searchVector" @@ to_tsquery('simple', ${tsQueryText})
+        AND ${this.tenantPredicate(tenantId)}
+        ${this.sourcePredicate(sourceType)}
+      ORDER BY rank DESC, d."sourceId" ASC
+      LIMIT ${LEXICAL_CANDIDATE_LIMIT}
+    `);
+
+    return rows.map((row) => ({
+      sourceType: row.sourceType,
+      sourceKey: row.sourceKey,
+      sourceId: row.sourceId,
+      tenantId: row.tenantId,
+      score: saturateLexicalRank(Number(row.rank)) * PREFIX_MATCH_SCORE_FACTOR,
     }));
   }
 

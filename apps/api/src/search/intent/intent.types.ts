@@ -239,3 +239,15 @@ export interface IntentAvailabilityPort {
 export interface IntentResolverContract {
   resolve(input: IntentResolutionInput): Promise<IntentSuggestionDto[]>;
 }
+
+/**
+ * PHASE SEARCH-14: the DI token for `IntentResolverContract`.
+ *
+ * A STRING TOKEN BESIDE THE INTERFACE, exactly as `ENTITLEMENT_PORT` sits beside
+ * `EntitlementPort`. `IntentResolverContract` is an interface, so it does not exist at runtime and
+ * cannot be an injection token; without this the only way `SearchService` could reach the resolver
+ * would be to import the CONCRETE `IntentResolverService`, which would drag the catalogue, the
+ * entitlement port and the RBAC port into every unit test that builds a search service. The
+ * module binds this token with `useExisting`, so there is still exactly one instance.
+ */
+export const INTENT_RESOLVER = 'IntentResolverContract';
