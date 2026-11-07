@@ -9,7 +9,7 @@ import { approveLeaveRequest, rejectLeaveRequest } from '@/lib/hr-leave-approval
 import { executableSource } from './source-scan';
 
 /**
- * The MANAGER leave approval queue (`/admin/hr/leave/approvals`).
+ * The MANAGER leave approval queue (`/home/hr/leave/approvals`).
  *
  * WHAT THESE SPECS ARE FOR. The claims worth pinning here are the ones only THIS screen can get
  * wrong:
@@ -166,9 +166,7 @@ describe('the queue itself', () => {
     expect(screen.getByTestId('hr-leave-approval-row-range-step-7')).toHaveTextContent(
       '۱۴۰۵/۰۶/۲۹ – ۱۴۰۵/۰۶/۳۱'
     );
-    expect(screen.getByTestId('hr-leave-approval-step-step-7')).toHaveTextContent(
-      'مرحلهٔ ۱ از ۲'
-    );
+    expect(screen.getByTestId('hr-leave-approval-step-step-7')).toHaveTextContent('مرحلهٔ ۱ از ۲');
     expect(screen.getByTestId('hr-leave-approval-row-status-step-7')).toHaveTextContent(
       'در نوبت تصمیم'
     );
@@ -246,7 +244,10 @@ describe('the decision', () => {
 
     await userEvent.click(await screen.findByTestId('hr-leave-approval-reject-step-1'));
     await userEvent.type(
-      screen.getByTestId('hr-leave-approval-reject-submit-step-1').closest('form')!.querySelector('textarea')!,
+      screen
+        .getByTestId('hr-leave-approval-reject-submit-step-1')
+        .closest('form')!
+        .querySelector('textarea')!,
       'با سیاست مرخصی سازگار نیست'
     );
     await userEvent.click(screen.getByTestId('hr-leave-approval-reject-submit-step-1'));

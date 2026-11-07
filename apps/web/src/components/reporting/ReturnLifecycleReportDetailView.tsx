@@ -23,7 +23,7 @@ import {
 
 /**
  * Phase REPORTING-COMMERCE-RETURN-LIFECYCLE: the READ-ONLY detail for ONE return —
- * `/admin/reporting/commerce/return-lifecycle/[id]`. Understanding and reviewing
+ * `/home/reporting/commerce/return-lifecycle/[id]`. Understanding and reviewing
  * the recorded request only: its header facts, its returned lines, and its
  * audit-backed lifecycle timeline. No approve, no reject, no receive-back, no
  * refund, no mutation, and no link into a Commerce wizard. Raw actor ids
@@ -126,7 +126,7 @@ export function ReturnLifecycleReportDetailView({ returnId }: { returnId: string
   if (isLoading) {
     return (
       <div data-testid="return-lifecycle-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -146,7 +146,7 @@ export function ReturnLifecycleReportDetailView({ returnId }: { returnId: string
     <div data-testid="return-lifecycle-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/commerce/return-lifecycle"
+          href="/home/reporting/commerce/return-lifecycle"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش چرخه حیات مرجوعی‌ها
@@ -246,7 +246,7 @@ export function ReturnLifecycleReportDetailView({ returnId }: { returnId: string
             </ol>
           )
         ) : (
-          <p className="mt-2 text-sm text-muted-foreground">در حال بارگذاری چرخه…</p>
+          <p className="mt-2 text-sm text-muted-foreground">در حال بار‌گذاری چرخه…</p>
         )}
       </section>
     </div>

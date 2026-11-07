@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 
 import { CoreGlobalSearch } from '../CoreGlobalSearch';
 import { CoreApiError, hasLocalSession } from '@/lib/core-http';
-import { globalSearch, type SearchResponse, type SearchResult } from '@/lib/search-api';
+import { globalSearch, type SearchIntentSuggestion, type SearchResponse, type SearchResult } from '@/lib/search-api';
 
 /**
  * Phase 49J: CoreGlobalSearch unit tests.
@@ -20,7 +20,7 @@ const push = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: jest.fn() }),
-  usePathname: () => '/admin',
+  usePathname: () => '/home',
 }));
 
 jest.mock('@/lib/core-http', () => ({
@@ -46,7 +46,7 @@ function result(overrides: Partial<SearchResult> = {}): SearchResult {
     score: 0.9,
     matchedBy: { lexical: true, semantic: false },
     timestamp: '2026-08-28T10:00:00.000Z',
-    navigation: { href: '/admin/support/t1' },
+    navigation: { href: '/home/support/t1' },
     ...overrides,
   };
 }
@@ -61,6 +61,25 @@ function response(overrides: Partial<SearchResponse> = {}): SearchResponse {
     mode: 'LEXICAL',
     degraded: true,
     sourceCounts: { TICKET: 1 },
+    // PHASE P-INTENT: always present on the wire — `[]` when nothing was suggested.
+    intents: [],
+    ...overrides,
+  };
+}
+
+/** One intent suggestion, as the server sends it (label/copy are SERVER-side by design). */
+function intent(overrides: Partial<SearchIntentSuggestion> = {}): SearchIntentSuggestion {
+  return {
+    id: 'hr.leave.create',
+    label: 'ثبت درخواست مرخصی',
+    description: 'ثبت درخواست مرخصی برای خودتان و پیگیری وضعیت آن.',
+    route: '/home/hr/leave',
+    moduleId: 'hr',
+    reason: '«مرخصی» با این قابلیت مطابقت دارد.',
+    matchedTerms: ['مرخصی'],
+    score: 0.82,
+    confidence: 'HIGH',
+    matchedBy: { lexical: true, semantic: false },
     ...overrides,
   };
 }
@@ -104,7 +123,7 @@ describe('CoreGlobalSearch', () => {
     await type('و');
 
     expect(
-      await screen.findByText(/دست‌کم 2 نویسه/, undefined, { timeout: 5000 }),
+      await screen.findByText(/دست‌کم 2 نویسه/, undefined, { timeout: 5000 })
     ).toBeInTheDocument();
     expect(searchMock).not.toHaveBeenCalled();
   });
@@ -141,11 +160,11 @@ describe('CoreGlobalSearch', () => {
             sourceId: 'c9-doc',
             title: 'PR-1405-00001',
             snippet: 'PR-1405-00001',
-            navigation: { href: '/admin/commerce/purchases/c9-doc' },
+            navigation: { href: '/home/commerce/purchases/c9-doc' },
           }),
         ],
         sourceCounts: { EXTERNAL: 1 },
-      }),
+      })
     );
 
     render(<CoreGlobalSearch />);
@@ -159,7 +178,7 @@ describe('CoreGlobalSearch', () => {
     expect(screen.queryAllByTestId('global-search-facet')).toHaveLength(0);
 
     await userEvent.click(item);
-    expect(push).toHaveBeenCalledWith('/admin/commerce/purchases/c9-doc');
+    expect(push).toHaveBeenCalledWith('/home/commerce/purchases/c9-doc');
   });
 
   it('renders highlights as text nodes, never as markup', async () => {
@@ -175,7 +194,7 @@ describe('CoreGlobalSearch', () => {
         results: [
           result({ snippet: hostile, highlights: [{ start, end: start + 'ورود'.length }] }),
         ],
-      }),
+      })
     );
 
     const { container } = render(<CoreGlobalSearch />);
@@ -197,7 +216,7 @@ describe('CoreGlobalSearch', () => {
     searchMock.mockResolvedValue(
       response({
         results: [result({ snippet: 'ورود', highlights: [{ start: 0, end: 999 }] })],
-      }),
+      })
     );
 
     render(<CoreGlobalSearch />);
@@ -238,21 +257,78 @@ describe('CoreGlobalSearch', () => {
           result({
             sourceType: 'MESSAGE',
             sourceId: 'm1',
-            navigation: { href: '/admin/messages', anchor: 'c1' },
+            navigation: { href: '/home/messages', anchor: 'c1' },
           }),
         ],
         sourceCounts: { MESSAGE: 1 },
-      }),
+      })
     );
 
     render(<CoreGlobalSearch />);
     const user = await type('ورود');
 
     await user.click(
-      await screen.findByTestId('global-search-result', undefined, { timeout: 5000 }),
+      await screen.findByTestId('global-search-result', undefined, { timeout: 5000 })
     );
 
-    expect(push).toHaveBeenCalledWith('/admin/messages#c1');
+    expect(push).toHaveBeenCalledWith('/home/messages#c1');
+  });
+
+  /**
+   * PHASE P-INTENT: suggestions in the panel.
+   *
+   * The properties asserted are the ones this component owns: a suggestion is RENDERED from
+   * server-provided copy (so the catalogue stays the single source of labels), it NAVIGATES to the
+   * server-built route and never posts anything, and its confidence is a WORD — never the numeric
+   * score, which is not a probability.
+   */
+  it('renders a capability suggestion above the results and navigates to its route', async () => {
+    searchMock.mockResolvedValue(
+      response({ results: [result()], count: 1, sourceCounts: { TICKET: 1 }, intents: [intent()] })
+    );
+
+    render(<CoreGlobalSearch />);
+    const user = await type('مرخصی');
+
+    const suggestion = await screen.findByTestId(
+      'global-search-intent',
+      undefined,
+      { timeout: 5000 }
+    );
+
+    // Server-side copy, rendered verbatim — no client-side translation of the catalogue.
+    expect(suggestion).toHaveTextContent('ثبت درخواست مرخصی');
+    expect(suggestion).toHaveTextContent('«مرخصی» با این قابلیت مطابقت دارد.');
+    expect(suggestion).toHaveAttribute('data-intent', 'hr.leave.create');
+
+    // The bucket, not the number.
+    expect(suggestion).toHaveTextContent('مطابقت بالا');
+    expect(suggestion).not.toHaveTextContent('82');
+
+    await user.click(suggestion);
+    expect(push).toHaveBeenCalledWith('/home/hr/leave');
+  });
+
+  it('does not claim "no results" when only a capability matched', async () => {
+    searchMock.mockResolvedValue(response({ results: [], count: 0, sourceCounts: {}, intents: [intent()] }));
+
+    render(<CoreGlobalSearch />);
+    await type('مرخصی');
+
+    await screen.findByTestId('global-search-intents', undefined, { timeout: 5000 });
+
+    // The empty-result state would contradict the suggestion rendered above it.
+    expect(screen.queryByText('نتیجهای یافت نشد.')).not.toBeInTheDocument();
+  });
+
+  it('renders no suggestion block when the server suggests nothing', async () => {
+    searchMock.mockResolvedValue(response());
+
+    render(<CoreGlobalSearch />);
+    await type('ورود');
+
+    await screen.findByTestId('global-search-result', undefined, { timeout: 5000 });
+    expect(screen.queryByTestId('global-search-intents')).not.toBeInTheDocument();
   });
 
   it('navigates without a hash when the result carries no anchor', async () => {
@@ -260,10 +336,10 @@ describe('CoreGlobalSearch', () => {
     const user = await type('ورود');
 
     await user.click(
-      await screen.findByTestId('global-search-result', undefined, { timeout: 5000 }),
+      await screen.findByTestId('global-search-result', undefined, { timeout: 5000 })
     );
 
-    expect(push).toHaveBeenCalledWith('/admin/support/t1');
+    expect(push).toHaveBeenCalledWith('/home/support/t1');
   });
 
   it('narrows by source when a facet chip is chosen', async () => {
@@ -272,7 +348,7 @@ describe('CoreGlobalSearch', () => {
         results: [result(), result({ sourceType: 'MESSAGE', sourceId: 'm1' })],
         count: 2,
         sourceCounts: { TICKET: 1, MESSAGE: 1 },
-      }),
+      })
     );
 
     render(<CoreGlobalSearch />);
@@ -287,8 +363,8 @@ describe('CoreGlobalSearch', () => {
     await waitFor(() =>
       expect(searchMock).toHaveBeenLastCalledWith(
         'ورود',
-        expect.objectContaining({ sourceType: 'MESSAGE' }),
-      ),
+        expect.objectContaining({ sourceType: 'MESSAGE' })
+      )
     );
   });
 
@@ -299,27 +375,27 @@ describe('CoreGlobalSearch', () => {
     const user = await type('ورود');
 
     expect(
-      await screen.findByText('جست‌وجو ناموفق بود.', undefined, { timeout: 5000 }),
+      await screen.findByText('جست‌وجو ناموفق بود.', undefined, { timeout: 5000 })
     ).toBeInTheDocument();
 
     searchMock.mockResolvedValue(response());
     await user.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
 
     expect(
-      await screen.findByTestId('global-search-result', undefined, { timeout: 5000 }),
+      await screen.findByTestId('global-search-result', undefined, { timeout: 5000 })
     ).toBeInTheDocument();
   });
 
   it('reports an empty result set without inventing rows', async () => {
     searchMock.mockResolvedValue(
-      response({ results: [], count: 0, sourceCounts: {}, degraded: false }),
+      response({ results: [], count: 0, sourceCounts: {}, degraded: false })
     );
 
     render(<CoreGlobalSearch />);
     await type('ورود');
 
     expect(
-      await screen.findByText('نتیجه‌ای یافت نشد.', undefined, { timeout: 5000 }),
+      await screen.findByText('نتیجه‌ای یافت نشد.', undefined, { timeout: 5000 })
     ).toBeInTheDocument();
     expect(screen.queryByTestId('global-search-result')).not.toBeInTheDocument();
   });
@@ -331,9 +407,9 @@ describe('CoreGlobalSearch', () => {
     await type('ورود');
 
     expect(
-      await screen.findByTestId('global-search-has-more', undefined, { timeout: 5000 }),
+      await screen.findByTestId('global-search-has-more', undefined, { timeout: 5000 })
     ).toBeInTheDocument();
-    // No /admin/search route exists in this phase, so there must be no link to one.
+    // No /home/search route exists in this phase, so there must be no link to one.
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
@@ -355,7 +431,7 @@ describe('CoreGlobalSearch', () => {
     await user.keyboard('{Escape}');
 
     await waitFor(() =>
-      expect(screen.queryByTestId('global-search-panel')).not.toBeInTheDocument(),
+      expect(screen.queryByTestId('global-search-panel')).not.toBeInTheDocument()
     );
   });
 
@@ -367,9 +443,7 @@ describe('CoreGlobalSearch', () => {
     fireEvent.keyDown(document, { key: 'q', code: 'KeyQ', ctrlKey: true });
 
     await screen.findByTestId('global-search-panel', undefined, { timeout: 5000 });
-    await waitFor(() =>
-      expect(screen.getByTestId('global-search-input')).toHaveFocus(),
-    );
+    await waitFor(() => expect(screen.getByTestId('global-search-input')).toHaveFocus());
   });
 
   it('still fires on a Persian layout, where the key reports ض instead of q', async () => {
@@ -390,5 +464,40 @@ describe('CoreGlobalSearch', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByTestId('global-search-panel')).not.toBeInTheDocument();
+  });
+
+  /**
+   * Device QA (Galaxy A55, 392px): the field's aria-label used to be rendered as a
+   * tooltip the moment the field took focus, on top of the panel it had just opened.
+   * `data-tip-hold` is how this component tells the tooltip provider to wait for a
+   * press-and-hold instead — no bubble on tap, no bubble on focus.
+   */
+  it('declares a press-and-hold hint instead of an immediate label bubble', async () => {
+    render(<CoreGlobalSearch />);
+
+    expect(screen.getByTestId('global-search-input')).toHaveAttribute('data-tip-hold', '1200');
+    expect(screen.getByTestId('global-search-trigger')).toHaveAttribute('data-tip-hold', '1200');
+
+    // The mobile field lives inside the panel, so it exists only once that is open.
+    fireEvent.keyDown(document, { key: 'q', code: 'KeyQ', ctrlKey: true });
+    const mobile = await screen.findByTestId('global-search-input-mobile', undefined, {
+      timeout: 5000,
+    });
+    expect(mobile).toHaveAttribute('data-tip-hold', '1200');
+  });
+
+  it('keeps the panel inside the viewport below `sm` instead of past the right edge', async () => {
+    render(<CoreGlobalSearch />);
+    fireEvent.keyDown(document, { key: 'q', code: 'KeyQ', ctrlKey: true });
+
+    const panel = await screen.findByTestId('global-search-panel', undefined, { timeout: 5000 });
+
+    // Mobile: a viewport-pinned sheet with gutters (the trigger there is a 40px icon).
+    expect(panel.className).toContain('fixed');
+    expect(panel.className).toContain('inset-x-3');
+    // Desktop: still anchored under the inline field, but at its START edge — `end-0`
+    // is `left: 0` under `dir="rtl"`, which is what pushed the panel off-screen.
+    expect(panel.className).toContain('sm:start-0');
+    expect(panel.className).not.toContain('end-0');
   });
 });

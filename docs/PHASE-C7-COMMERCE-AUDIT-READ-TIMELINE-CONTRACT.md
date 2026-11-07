@@ -296,8 +296,8 @@ diagnostic classification preserved.
 
 ## W. FRONTEND COMPATIBILITY `[CONFIRMED] — NO FRONTEND CHANGE`
 
-- The Purchase Detail «رویدادها» tab still states honestly: "تاریخچهٔ کامل مممیزی از طریق
-  Commerce در دسترس نیست" (`CommercePurchaseDetailView.tsx`, «رویدادهای ثبت‌شده» card) —
+- The Purchase Detail «رویداد‌ها» tab still states honestly: "تاریخچهٔ کامل مممیزی از طریق
+  Commerce در دسترس نیست" (`CommercePurchaseDetailView.tsx`, «رویداد‌های ثبت‌شده» card) —
   that claim remains TRUE after C7, because the timeline is partial by construction (§G).
   No placeholder is broken and no UI is required for GAP-7 to close backend-first.
 - `commerce-api.ts` was NOT extended (frontend scope; §31 default is no change). If a later

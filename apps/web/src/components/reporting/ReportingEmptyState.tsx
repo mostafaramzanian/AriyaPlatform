@@ -4,7 +4,7 @@ import { CoreEmpty } from '@/components/core/CoreStates';
 
 /**
  * Phase REPORTING-CHECK-REQUEST-REPORT: the report register's NO-RECORDS
- * state — «برای این فیلترها درخواستی پیدا نشد.»
+ * state — «برای این فیلتر‌ها درخواستی پیدا نشد.»
  *
  * WHAT CHANGED FROM THE FOUNDATION PHASE: the intentional «no reports exist
  * yet» landing copy is gone because the first report now exists. What stays

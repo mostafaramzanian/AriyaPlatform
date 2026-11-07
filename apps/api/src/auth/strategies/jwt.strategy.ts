@@ -3,6 +3,10 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../database/prisma.service';
 import {
+  altBearerHeaderEnabled,
+  createAltBearerExtractor,
+} from './bearer-transports';
+import {
   TOKEN_VERIFICATION_PLAN,
   TokenRejectedError,
   type TrustedTokenClaims,
@@ -50,7 +54,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly tokenVerifier: TokenVerifier,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      /*
+       * WHERE THE TOKEN IS READ FROM — TWO TRANSPORTS, ONE TOKEN.
+       *
+       * `Authorization: Bearer <token>` is the transport this platform has always used, and it stays
+       * FIRST: it is what every tool, test and deployment presents. The second extractor reads the
+       * same token from `X-Aria-Authorization` and answers `null` unless the operator enabled it, for
+       * the one situation where `Authorization` is not ours to use: a public edge whose Basic-Auth
+       * gate claims that header. See `./bearer-transports` for the measured failure this fixes.
+       */
+      jwtFromRequest: ExtractJwt.fromExtractors([
+        ExtractJwt.fromAuthHeaderAsBearerToken(),
+        createAltBearerExtractor(altBearerHeaderEnabled()),
+      ]),
       ignoreExpiration: false,
       // The plan must be readable in `validate`, and passport-jwt only passes the request
       // when this is set.

@@ -10,6 +10,7 @@
  *
  * The question behind every test below is the same: after this failure, is anything still open?
  */
+import { IncomingMessage } from 'http';
 import { AddressInfo } from 'net';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
@@ -156,15 +157,19 @@ describe('openSocket harness against a real upgrade', () => {
   let port: number;
   let registry: SocketRunRegistry;
   let connections: WebSocket[];
+  /** The upgrade requests, so the handshake the harness actually sends can be asserted on. */
+  let requests: IncomingMessage[];
 
   beforeEach(async () => {
     registry = new SocketRunRegistry();
     connections = [];
+    requests = [];
     server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
     port = (server.address() as AddressInfo).port;
-    server.on('connection', (socket) => {
+    server.on('connection', (socket, request) => {
       connections.push(socket);
+      requests.push(request);
     });
   });
 
@@ -184,7 +189,10 @@ describe('openSocket harness against a real upgrade', () => {
 
   const open = () =>
     openSocket<TestPayloads>({
-      url: `ws://127.0.0.1:${port}/ws/messaging?token=test-token`,
+      // No credential in the URL — the ticket is offered as a subprotocol token instead, which
+      // is what a real client does and what this fixture's upgrade has to accept.
+      url: `ws://127.0.0.1:${port}/ws/messaging`,
+      ticket: 'test-ticket',
       registry,
     });
 
@@ -200,6 +208,41 @@ describe('openSocket harness against a real upgrade', () => {
   };
 
   const frame = (event: string, data: unknown) => JSON.stringify({ event, data });
+
+  /**
+   * The transport contract this phase is about, asserted on the wire rather than in the client:
+   * the credential is a subprotocol token, the URL is clean, and the NEGOTIATED protocol is the
+   * application one — `ws` echoes the first token it is offered, so a ticket offered first would
+   * come back in the `101` response header of the handshake it authenticates.
+   */
+  it('offers the ticket as a subprotocol token and keeps the URL credential-free', async () => {
+    const harness = await open();
+    await waitForConnection();
+
+    expect(requests[0].url).toBe('/ws/messaging');
+    expect(requests[0].url).not.toContain('test-ticket');
+    expect(requests[0].headers['sec-websocket-protocol']).toBe(
+      'aria.messaging.v1,aria.ticket.test-ticket',
+    );
+    expect(connections[0].protocol).toBe('aria.messaging.v1');
+    expect(harness.socket.protocol).toBe('aria.messaging.v1');
+
+    await harness.destroy();
+  });
+
+  it('offers only the application protocol when there is no ticket to present', async () => {
+    const harness = await openSocket<TestPayloads>({
+      url: `ws://127.0.0.1:${port}/ws/messaging`,
+      registry,
+    });
+    await waitForConnection();
+
+    // A handshake with nothing to present must not invent a credential-shaped protocol: it
+    // offers the application protocol alone, which is what the gateway refuses.
+    expect(requests[0].headers['sec-websocket-protocol']).toBe('aria.messaging.v1');
+
+    await harness.destroy();
+  });
 
   it('resolves once open and hands a frame to waitFor', async () => {
     const harness = await open();

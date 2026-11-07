@@ -124,6 +124,17 @@ export interface FinancialCheckRequest {
   submittedAt: string | null;
   decidedAt: string | null;
   decidedByUserId: string | null;
+  allocationSummary?: {
+    checkAmount: string;
+    payableTo: string | null;
+    checkDescription: string | null;
+  } | null;
+  decisionMaker?: {
+    id: string;
+    firstName: string | null;
+    lastName: string | null;
+    jobTitle: string | null;
+  } | null;
   createdAt: string;
   updatedAt: string;
   /**
@@ -317,7 +328,20 @@ export interface FinancialCheckRequestListQuery {
   page?: number;
   pageSize?: number;
   status?: number;
+  checkIssueType?: FinancialCheckIssueType;
   search?: string;
+}
+
+export interface FinancialCheckRegisterSummary {
+  total: number;
+  drafts: number;
+  waitingManager: number;
+  readyToIssue: number;
+  readyAmount: string;
+}
+
+export function fetchFinancialCheckRegisterSummary(): Promise<FinancialCheckRegisterSummary> {
+  return coreGet('/financial/check-requests/summary');
 }
 
 export interface FinancialTimelineQuery {
@@ -330,6 +354,7 @@ function buildListQuery(query: FinancialCheckRequestListQuery): string {
   if (query.page) params.set('page', String(query.page));
   if (query.pageSize) params.set('pageSize', String(query.pageSize));
   if (query.status !== undefined) params.set('status', String(query.status));
+  if (query.checkIssueType !== undefined) params.set('checkIssueType', query.checkIssueType);
   if (query.search) params.set('search', query.search);
   const value = params.toString();
   return value ? `?${value}` : '';
@@ -443,6 +468,11 @@ export function updateFinancialCheckAttachment(
     `/financial/check-requests/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`,
     input
   );
+}
+
+/** Central-Trash delete — DRAFT (0) requests only; a 409 means the stage moved on. */
+export function trashFinancialCheckRequest(id: string): Promise<void> {
+  return coreDelete(`/financial/check-requests/${encodeURIComponent(id)}`);
 }
 
 /** Removes ONE document — its row and its object — while the request is requester-owned. */

@@ -3,11 +3,19 @@ import type { InboxCategory, InboxSourceId } from '../platform/home-inbox/inbox-
 
 export class HomeInboxQueryDto {
   @IsOptional()
-  @IsIn(['CORRESPONDENCE', 'MESSAGE', 'NOTIFICATION', 'COMMERCE_APPROVAL', 'HR_LEAVE', 'HR_MISSION', 'FINANCIAL_CHECK'])
+  @IsIn([
+    'CORRESPONDENCE',
+    'MESSAGE',
+    'COMMERCE_APPROVAL',
+    'HR_LEAVE',
+    'HR_MISSION',
+    'FINANCIAL_CHECK',
+    'SURVEY',
+  ])
   source?: InboxSourceId;
 
   @IsOptional()
-  @IsIn(['ACTION', 'COMMUNICATION', 'NOTIFICATION'])
+  @IsIn(['ACTION', 'COMMUNICATION'])
   category?: InboxCategory;
 
   @IsOptional()

@@ -101,7 +101,7 @@ export const PRODUCTION_ERROR_MESSAGES: Record<string, string> = {
   BOM_SUBMIT_ITEMS_REQUIRED: 'اقلامی ثبت نشده است!',
   BOM_HEADER_NOT_EDITABLE: 'این BOM در وضعیت قابل ویرایش نیست؛ فقط پیش‌نویس قابل تغییر است.',
   BOM_ITEM_NOT_FOUND: 'قلم مورد نظر یافت نشد.',
-  BOM_ITEM_FIELD_REQUIRED: 'برخی فیلدهای اجباری خالی است؛ لطفاً مقادیر را کامل کنید.',
+  BOM_ITEM_FIELD_REQUIRED: 'برخی فیلد‌های اجباری خالی است؛ لطفاً مقادیر را کامل کنید.',
   BOM_ITEM_COEFFICIENT_INVALID: 'ضریب مصرف باید عدد صحیح بزرگ‌تر یا مساوی صفر باشد.',
   BOM_ITEM_PATCH_EMPTY: 'حداقل یک فیلد را برای تغییر مشخص کنید.',
   // --- Phase PRODUCTION-BOM-CHANGE — «ثبت درخواست تغییر BOM». The three marked with the
@@ -111,18 +111,18 @@ export const PRODUCTION_ERROR_MESSAGES: Record<string, string> = {
   BOM_CHANGE_REQUEST_ITEMS_REQUIRED: 'اقلامی جهت تغییر ثبت نشده است!',
   /** «شما قبلا جزئیات این قطعه را تغییر و ثبت نموده اید» — the duplicate-detail refusal. */
   BOM_CHANGE_ITEM_DUPLICATE: 'شما قبلا جزئیات این قطعه را تغییر و ثبت نموده اید.',
-  /** «حداقل یکی از فیلدهای افزایش ضریب مصرف … باید مقداردهی گردد». */
+  /** «حداقل یکی از فیلد‌های افزایش ضریب مصرف … باید مقدار‌دهی گردد». */
   BOM_CHANGE_ITEM_DELTA_REQUIRED:
-    'برای تغییر موجودی، حداقل یکی از دو ضریب مصرف (در نقشه یا یدکی/تست) باید مقداردهی شود.',
+    'برای تغییر موجودی، حداقل یکی از دو ضریب مصرف (در نقشه یا یدکی/تست) باید مقدار‌دهی شود.',
   BOM_CHANGE_REQUEST_NOT_EDITABLE:
     'این درخواست تغییر در وضعیت قابل ویرایش نیست؛ فقط پیش‌نویس قابل تغییر است.',
   BOM_CHANGE_REQUEST_NOT_FOUND: 'درخواست تغییر مورد نظر یافت نشد.',
   BOM_CHANGE_REQUEST_BOM_NOT_FOUND: 'BOM مورد نظر یافت نشد.',
   BOM_CHANGE_ITEM_NOT_FOUND: 'قلم مورد نظر در این BOM یافت نشد.',
-  BOM_CHANGE_ITEM_DELTA_INVALID: 'مقدار واردشده برای ضریب باید عدد صحیح باشد.',
+  BOM_CHANGE_ITEM_DELTA_INVALID: 'مقدار وارد‌شده برای ضریب باید عدد صحیح باشد.',
   BOM_CHANGE_ITEM_TYPE_INVALID: 'نوع تغییر معتبر نیست.',
   BOM_CHANGE_REQUEST_FIELD_REQUIRED:
-    'برخی فیلدهای اجباری خالی یا نامعتبر است؛ لطفاً مقادیر را کامل کنید.',
+    'برخی فیلد‌های اجباری خالی یا نامعتبر است؛ لطفاً مقادیر را کامل کنید.',
   BOM_CHANGE_REQUEST_PATCH_EMPTY: 'حداقل یک فیلد را برای تغییر مشخص کنید.',
   /**
    * The platform audit read refused (`AuditReadRejectionCode.AUDIT_READ_FAILED`, Phase
@@ -132,7 +132,7 @@ export const PRODUCTION_ERROR_MESSAGES: Record<string, string> = {
    * sentence says the history is UNAVAILABLE, never «رویدادی ثبت نشده»: the two states
    * mean opposite things and the screen shows the empty state for the other one.
    */
-  AUDIT_READ_FAILED: 'تاریخچه رویدادها موقتاً در دسترس نیست.',
+  AUDIT_READ_FAILED: 'تاریخچه رویداد‌ها موقتاً در دسترس نیست.',
 };
 
 /**

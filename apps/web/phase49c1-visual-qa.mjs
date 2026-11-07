@@ -60,7 +60,7 @@ async function signIn(page) {
   throw new Error('could not sign in after 3 attempts');
 }
 
-/** Opens /admin/profile and waits until the account tablist settles. */
+/** Opens /home/profile and waits until the account tablist settles. */
 async function gotoAccount(page, tab) {
   const query = tab ? `?tab=${tab}` : '';
   await page.goto(`${BASE}/admin/profile${query}`, { waitUntil: 'domcontentloaded' });
@@ -68,7 +68,7 @@ async function gotoAccount(page, tab) {
   await sleep(2000); // dev-compile + layout/font stabilization
 }
 
-/** Opens /admin/settings and waits until the 49K appearance controls settle. */
+/** Opens /home/settings and waits until the 49K appearance controls settle. */
 async function gotoSettings(page) {
   await page.goto(`${BASE}/admin/settings`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#appearance-heading', { timeout: 60000 });
@@ -400,7 +400,7 @@ async function main() {
       });
       const card = document.querySelector('#appearance-heading')?.closest('section');
       const cr = card?.getBoundingClientRect();
-      const navCount = [...document.querySelectorAll('nav a, [role="navigation"] a')].filter((a) => a.getAttribute('href') === '/admin/settings').length;
+      const navCount = [...document.querySelectorAll('nav a, [role="navigation"] a')].filter((a) => a.getAttribute('href') === '/home/settings').length;
       const h1 = document.querySelector('header h1')?.textContent?.trim();
       return {
         h1,
@@ -463,7 +463,7 @@ async function main() {
     check(menu?.items.some((i) => i.label.includes('تنظیمات')), 'dropdown: ⚙ تنظیمات visible');
     check(menu?.items.some((i) => i.label.includes('خروج')), 'dropdown: خروج visible');
     const settingsItem = menu?.items.find((i) => i.label.includes('تنظیمات'));
-    check(settingsItem?.href === '/admin/settings', 'dropdown: تنظیمات targets /admin/settings', settingsItem?.href ?? 'null');
+    check(settingsItem?.href === '/home/settings', 'dropdown: تنظیمات targets /home/settings', settingsItem?.href ?? 'null');
     check(settingsItem?.hasIcon && settingsItem?.iconAriaHidden === 'true', 'dropdown: gear icon aligned + decorative');
     check(menu?.fitsViewport === true, 'dropdown: no viewport overflow', JSON.stringify(menu?.menu));
     check(menu?.items.every((i) => i.ariaHidden !== 'true'), 'dropdown: all items exposed to a11y tree');
@@ -484,7 +484,7 @@ async function main() {
       item.click();
     });
     await sleep(3000);
-    check(page.url().includes('/admin/settings'), 'menu: تنظیمات navigates to /admin/settings', page.url());
+    check(page.url().includes('/home/settings'), 'menu: تنظیمات navigates to /home/settings', page.url());
     check(Boolean(await page.$('#appearance-heading')), 'menu: settings page reached');
     await page.screenshot({ path: 'phase49c1-shots/qa-49c1-1440/09-menu-settings-nav.png', fullPage: true });
 
@@ -496,7 +496,7 @@ async function main() {
       item.click();
     });
     await sleep(3000);
-    check(page.url().includes('/admin/profile'), 'menu: حساب من navigates to /admin/profile', page.url());
+    check(page.url().includes('/home/profile'), 'menu: حساب من navigates to /home/profile', page.url());
     // خروج behaviour is exercised at the very END of the run (it ends the session).
   }
 

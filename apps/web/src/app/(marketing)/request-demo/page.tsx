@@ -5,31 +5,76 @@ import { BookDemoForm } from '@/components/forms/BookDemoForm';
 
 export const metadata: Metadata = {
   title: 'درخواست دموی سازمانی',
-  description: 'درخواستی برای دموی سفارشی با تیم آریا جهت ارزیابی پلتفرم در زمینهٔ سازمان شما ثبت کنید.',
+  description:
+    'درخواستی برای دموی سفارشی با تیم آریا جهت ارزیابی پلتفرم در زمینهٔ سازمان شما ثبت کنید.',
 };
+
+const DEMO_STEPS = [
+  {
+    title: 'شناخت سازمان',
+    description: 'آشنایی با حوزهٔ فعالیت، ساختار و فرایندهای کلیدی سازمان شما.',
+  },
+  {
+    title: 'بررسی قابلیت‌های مرتبط آریا',
+    description: 'نمایش بخش‌هایی از پلتفرم که با نیازها و اولویت‌های شما تناسب دارند.',
+  },
+  {
+    title: 'بررسی یکپارچگی فرایندها',
+    description: 'بررسی ارتباط میان اطلاعات، گردش کارها و بخش‌های مختلف سازمان.',
+  },
+  {
+    title: 'بررسی مسیر استقرار',
+    description: 'گفتگو دربارهٔ نیازهای اجرایی، ملاحظات و گام‌های بعدی.',
+  },
+];
 
 export default function RequestDemoPage() {
   return (
     <PublicLayout>
       <HeroSection
-        title="درخواست دموی سفارشی"
-        description="چند جزئیات دربارهٔ سازمان خود ارائه دهید تا گفتگویی متمرکز دربارهٔ معماری، گردش کارها و فعال‌سازی هوش برنامه‌ریزی کنیم."
+        eyebrow="درخواست دمو"
+        title="درخواست دموی سازمانی آریا"
+        description="اطلاعات سازمان خود را ثبت کنید تا جلسه‌ای متناسب با نیازها، ساختار و فرایندهای کسب‌وکار شما برنامه‌ریزی شود."
       />
 
-      <section className="section-shell">
-        <div className="container-shell max-w-4xl">
-          <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr]">
-            <div className="card-panel p-8">
-              <div className="eyebrow mb-5">انتظارات</div>
-              <h2 className="text-2xl font-semibold text-foreground">ارزیابی متمرکز، نه معرفی کلی</h2>
+      <section className="section-shell pt-0">
+        <div className="container-shell max-w-6xl">
+          <div className="grid items-start gap-6 lg:grid-cols-[0.85fr_1.15fr]">
+            <div className="card-panel order-2 p-8 lg:order-1">
+              <div className="eyebrow mb-5">فرایند جلسه</div>
+              <h2 className="text-2xl font-semibold text-foreground">
+                دموی متناسب با نیاز سازمان شما
+              </h2>
               <p className="mt-4 text-sm leading-8 text-muted-foreground">
-                دربارهٔ تناسب پلتفرم آریا با زمینهٔ کسب‌وکار شما، ملاحظات استقرار، مسیرهای یکپارچه‌سازی و نتایج عملیاتی کلیدی گفتگو خواهیم کرد.
+                در این جلسه، بخش‌های مرتبط پلتفرم آریا را بر اساس ساختار، فرایندها و اولویت‌های
+                سازمان شما بررسی می‌کنیم.
               </p>
-              <ul className="mt-6 space-y-3 text-sm text-muted-foreground">
-                <li>• یک بررسی ساختارمند ۳۰–۴۵ دقیقه‌ای</li>
-                <li>• بررسی سیستم‌ها و محدودیت‌های فعلی سازمان شما</li>
-                <li>• توصیهٔ عملی برای گام بعدی</li>
-              </ul>
+
+              <h3 className="mt-8 text-base font-semibold text-foreground">
+                در جلسهٔ دمو چه چیزی بررسی می‌شود؟
+              </h3>
+              <ol className="mt-5 space-y-5">
+                {DEMO_STEPS.map((step, index) => (
+                  <li key={step.title} className="flex items-start gap-4">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-sm font-semibold text-primary"
+                    >
+                      {(index + 1).toLocaleString('fa-IR')}
+                    </span>
+                    <div className="border-b border-border/60 pb-5 last:border-b-0 last:pb-0">
+                      <div className="text-sm font-semibold text-foreground">{step.title}</div>
+                      <p className="mt-1 text-sm leading-7 text-muted-foreground">
+                        {step.description}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+
+              <div className="mt-7 rounded-xl border border-border/70 bg-surface-muted/60 px-4 py-3 text-sm font-medium text-foreground">
+                زمان پیشنهادی جلسه: ۳۰ تا ۴۵ دقیقه
+              </div>
             </div>
 
             {/*
@@ -40,11 +85,12 @@ export default function RequestDemoPage() {
               `/api/book-demo`, whose handler forwards to the platform's public lead intake
               (`POST /api/v1/public/leads` → `core_db."Lead"`).
             */}
-            <div className="card-panel p-8 md:p-10">
+            <div className="card-panel order-1 p-8 md:p-10 lg:order-2">
               <div className="eyebrow mb-5">فرم درخواست</div>
               <h2 className="text-2xl font-semibold text-foreground">اطلاعات سازمان شما</h2>
               <p className="mt-4 text-sm leading-8 text-muted-foreground">
-                هر موردی که وارد می‌کنید در پلتفرم ثبت می‌شود تا گفتگو با زمینهٔ کافی آغاز شود. اگر موردی را نمی‌دانید، خالی بگذارید.
+                با چند اطلاعات ساده دربارهٔ سازمانتان، به ما کمک کنید جلسهٔ دمو را متناسب با نیازهای
+                واقعی شما آماده کنیم.
               </p>
               <div className="mt-6">
                 <BookDemoForm />

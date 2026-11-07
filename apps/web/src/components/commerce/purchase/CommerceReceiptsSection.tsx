@@ -132,11 +132,11 @@ export function CommerceReceiptsSection({
           quantity: Number(entry.quantity),
         })),
       });
-      setMessage('دریافت ثبت شد و وضعیت ردیف‌ها از سرور بازخوانی شد.');
+      setMessage('دریافت ثبت شد و وضعیت ردیف‌ها از سرور باز‌خوانی شد.');
       setEntries([newEntry(firstLineId)]);
       onMutated();
     } catch (err: unknown) {
-      setError(commerceActionErrorMessage(err, 'ثبت دریافت انجام نشد؛ مقادیر واردشده حفظ شده است.'));
+      setError(commerceActionErrorMessage(err, 'ثبت دریافت انجام نشد؛ مقادیر وارد‌شده حفظ شده است.'));
     } finally {
       setPending(null);
     }
@@ -157,7 +157,7 @@ export function CommerceReceiptsSection({
         quantity: Number(trimmed),
         ...(correctionReason.trim() ? { reason: correctionReason.trim() } : {}),
       });
-      setMessage('رویداد جبرانی ثبت شد؛ رویداد اصلی دست‌نخورده مانده و وضعیت بازخوانی شد.');
+      setMessage('رویداد جبرانی ثبت شد؛ رویداد اصلی دست‌نخورده مانده و وضعیت باز‌خوانی شد.');
       setCorrecting(null);
       setCorrectionQuantity('');
       setCorrectionReason('');
@@ -178,7 +178,7 @@ export function CommerceReceiptsSection({
     <div data-testid="commerce-receipts-section">
       <CommerceSectionHeading
         title="پیشرفت دریافت"
-        description="خالص دریافت‌شدهٔ هر ردیف، از مجموع رویدادهای ثبت‌شده."
+        description="خالص دریافت‌شدهٔ هر ردیف، از مجموع رویداد‌های ثبت‌شده."
       />
       <ul data-testid="commerce-receiving-progress" className="mb-6 divide-y divide-border">
         {(read?.lines ?? []).map((row) => {
@@ -317,7 +317,7 @@ export function CommerceReceiptsSection({
       )}
 
       <CommerceSectionHeading
-        title="رویدادهای دریافت"
+        title="رویداد‌های دریافت"
         description="از قدیمی به جدید؛ رویداد ثبت‌شده هرگز ویرایش نمی‌شود."
       />
       {(read?.receipts ?? []).length === 0 ? (

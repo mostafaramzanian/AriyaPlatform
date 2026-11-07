@@ -19,7 +19,7 @@ import {
 } from './hr-fixtures';
 
 /**
- * Phase 55 Step 8D: the Mission ADMIN CONFIGURATION screen (`/admin/hr/missions/configuration`).
+ * Phase 55 Step 8D: the Mission ADMIN CONFIGURATION screen (`/home/hr/missions/configuration`).
  *
  * WHAT THESE SPECS ARE FOR. The wire contract is frozen by `hr-mission-api.spec.ts` (Step 8A) and the
  * three configuration domains have their own focused specs. The claims worth pinning HERE are the
@@ -121,9 +121,9 @@ describe('DOMAIN 3 — the policy versions, observed and not edited', () => {
 
     expect(await screen.findByTestId('hr-mission-policy-version-9')).toBeInTheDocument();
     expect(screen.getByTestId('hr-mission-policy-version-status-9')).toHaveTextContent(
-      'اعتبارسنجی‌شده'
+      'اعتبار‌سنجی‌شده'
     );
-    // The meaning travels with the label: «اعتبارسنجی‌شده» alone does not tell an operator whether the
+    // The meaning travels with the label: «اعتبار‌سنجی‌شده» alone does not tell an operator whether the
     // version governs today's decisions.
     expect(screen.getByTestId('hr-mission-policy-version-meaning-9')).toHaveTextContent(/انتشار/);
   });
@@ -197,7 +197,7 @@ describe('DOMAIN 3 — the policy versions, observed and not edited', () => {
     render(<HrMissionConfigurationView />);
 
     expect(await screen.findByTestId('hr-mission-policy-version-actions-12')).toHaveTextContent(
-      'اعتبارسنجی'
+      'اعتبار‌سنجی'
     );
     // ...and only that one: the other two flags are false, so neither label may appear beside it.
     const actions = screen.getByTestId('hr-mission-policy-version-actions-12');
@@ -237,7 +237,7 @@ describe('DOMAIN 3 — the policy versions, observed and not edited', () => {
     // AUTHORED from this surface (no Policy editor exists yet), so shipping the transitions on a
     // read-only list would offer an act whose subject nobody can create here.
     const card = screen.getByTestId('hr-mission-policy-versions');
-    expect(within(card).queryByRole('button', { name: /اعتبارسنجی/ })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: /اعتبار‌سنجی/ })).not.toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: /انتشار/ })).not.toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: /بایگانی/ })).not.toBeInTheDocument();
     // No AUTHORING control either — and the claim is scoped to THIS card, because the catalogue and

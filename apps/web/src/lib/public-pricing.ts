@@ -2,7 +2,7 @@
  * PHASE 8.1 — the public price list, as a configuration surface that is EMPTY on purpose.
  *
  * WHAT THIS FILE REPLACES. `/pricing` used to render `$99` and `$299` per month, "کاربران نامحدود",
- * "تضمین SLA", "تمام ماژولها", and an English FAQ promising a 20% annual discount, a 14-day free
+ * "تضمین SLA", "تمام ماژول‌ها", and an English FAQ promising a 20% annual discount, a 14-day free
  * trial with full access and acceptance of "all major credit cards". None of those numbers or
  * promises exist in Aria's commercial reality: they were template text. Publishing them is not a
  * placeholder problem — a visitor can act on a price, and a price the business never agreed to is a
@@ -76,16 +76,16 @@ export const PUBLIC_PRICING_PROFILES: PublicPricingProfile[] = [
     fits: 'برای سازمان‌هایی که چند واحد را روی یک پلتفرم یکپارچه می‌آورند.',
     included: [
       'چند ماژول به‌هم‌پیوسته (منابع انسانی، خرید، انبار، مالی، تولید)',
-      'گردش‌کارها و سطوح تأیید',
+      'گردش‌کار‌ها و سطوح تأیید',
       'گزارش‌های مدیریتی',
       'یکپارچه‌سازی با سیستم‌های موجود',
     ],
-    scopeNotes: ['تعداد واحدها و شعبه‌ها', 'دامنهٔ یکپارچه‌سازی', 'آموزش کاربران'],
+    scopeNotes: ['تعداد واحد‌ها و شعبه‌ها', 'دامنهٔ یکپارچه‌سازی', 'آموزش کاربران'],
   },
   {
     code: 'enterprise',
     name: 'سازمان‌های بزرگ',
-    fits: 'برای سازمان‌هایی با چند شخصیت حقوقی، فرایندهای پیچیده و الزامات استقرار اختصاصی.',
+    fits: 'برای سازمان‌هایی با چند شخصیت حقوقی، فرایند‌های پیچیده و الزامات استقرار اختصاصی.',
     included: [
       'ترکیب سفارشی ماژول‌ها',
       'استقرار اختصاصی و تنظیمات امنیتی',

@@ -156,12 +156,12 @@ export function CommerceQuotationsSection({
           return;
         }
         if (!NUMBER_PATTERN.test(row.unitPrice.trim())) {
-          setFieldError('قیمت واحد هر ردیف باید عددی غیرمنفی با حداکثر چهار رقم اعشار باشد.');
+          setFieldError('قیمت واحد هر ردیف باید عددی غیر‌منفی با حداکثر چهار رقم اعشار باشد.');
           return;
         }
       }
     } else if (hasStatedTotal && (!NUMBER_PATTERN.test(totalAmount.trim()) || Number(totalAmount) < 0)) {
-      setFieldError('جمع کل باید عددی غیرمنفی با حداکثر چهار رقم اعشار باشد.');
+      setFieldError('جمع کل باید عددی غیر‌منفی با حداکثر چهار رقم اعشار باشد.');
       return;
     }
 
@@ -188,11 +188,11 @@ export function CommerceQuotationsSection({
             }
           : {}),
       });
-      setMessage('استعلام ثبت شد و فهرست از سرور بازخوانی شد.');
+      setMessage('استعلام ثبت شد و فهرست از سرور باز‌خوانی شد.');
       resetForm();
       onMutated();
     } catch (err: unknown) {
-      setError(commerceActionErrorMessage(err, 'ثبت استعلام انجام نشد؛ مقادیر واردشده حفظ شده است.'));
+      setError(commerceActionErrorMessage(err, 'ثبت استعلام انجام نشد؛ مقادیر وارد‌شده حفظ شده است.'));
     } finally {
       setPending(null);
     }
@@ -216,7 +216,7 @@ export function CommerceQuotationsSection({
       });
       setMessage(
         deciding === 'CONFIRM'
-          ? 'قیمت تأیید شد و فهرست از سرور بازخوانی شد.'
+          ? 'قیمت تأیید شد و فهرست از سرور باز‌خوانی شد.'
           : 'استعلام برای اصلاح برگردانده شد.'
       );
       setDeciding(null);
@@ -243,10 +243,10 @@ export function CommerceQuotationsSection({
     setMessage(null);
     try {
       await uploadCommerceQuotationAttachment(quotationId, file);
-      setMessage('سند اسکن بارگذاری شد و فهرست از سرور بازخوانی شد.');
+      setMessage('سند اسکن بار‌گذاری شد و فهرست از سرور باز‌خوانی شد.');
       onMutated();
     } catch (err: unknown) {
-      setError(commerceActionErrorMessage(err, 'بارگذاری سند اسکن انجام نشد.'));
+      setError(commerceActionErrorMessage(err, 'بار‌گذاری سند اسکن انجام نشد.'));
     } finally {
       setUploading(null);
     }
@@ -285,9 +285,9 @@ export function CommerceQuotationsSection({
           className="mb-4 flex flex-wrap items-center gap-2 text-sm text-foreground"
           data-testid="commerce-quotation-routing"
         >
-          مسیر پرداخت بر اساس قیمت تأییدشده:
+          مسیر پرداخت بر اساس قیمت تأیید‌شده:
           <CommerceBadge tone={read.paymentRouting.classification === 'CASH' ? 'info' : 'muted'}>
-            {read.paymentRouting.classification === 'CASH' ? 'نقدی' : 'غیرنقدی (چک)'}
+            {read.paymentRouting.classification === 'CASH' ? 'نقدی' : 'غیر‌نقدی (چک)'}
           </CommerceBadge>
           <span className="text-xs text-muted-foreground">
             سقف نقدی: {decimalDisplayLabel(read.paymentRouting.cashMaxAmount)}
@@ -351,7 +351,7 @@ export function CommerceQuotationsSection({
               data-testid="commerce-quotation-scan-required"
             >
               این استعلام بدون ردیف است؛ برای تأیید قیمت، ابتدا سند اسکن فاکتور را از بخش
-              نسخهٔ در انتظار بارگذاری کنید.
+              نسخهٔ در انتظار بار‌گذاری کنید.
             </p>
           )}
         </div>
@@ -419,7 +419,7 @@ export function CommerceQuotationsSection({
                 value={attachmentRef}
                 disabled={pending !== null}
                 onChange={(event) => setAttachmentRef(event.target.value)}
-                placeholder="شناسه یا نشانی فایل بارگذاری‌شده"
+                placeholder="شناسه یا نشانی فایل بار‌گذاری‌شده"
                 className="h-10 w-full rounded-xl border border-border bg-background px-3 text-start text-sm text-foreground outline-none transition focus:border-ring disabled:opacity-60"
               />
             </div>
@@ -627,10 +627,10 @@ export function CommerceQuotationsSection({
                       data-testid={`commerce-quotation-upload-label-${row.id}`}
                     >
                       {uploading === row.id
-                        ? 'در حال بارگذاری…'
+                        ? 'در حال بار‌گذاری…'
                         : row.hasAttachment
                           ? 'جایگزینی سند اسکن'
-                          : 'بارگذاری سند اسکن'}
+                          : 'بار‌گذاری سند اسکن'}
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp,application/pdf"

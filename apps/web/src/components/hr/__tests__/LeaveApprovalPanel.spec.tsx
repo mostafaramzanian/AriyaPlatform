@@ -453,11 +453,11 @@ describe('deciding (§10)', () => {
     expect(submit).toBeDisabled();
     expect(rejectMock).not.toHaveBeenCalled();
 
-    await userEvent.type(screen.getByLabelText('دلیل رد (الزامی)'), 'روزهای پرکار');
+    await userEvent.type(screen.getByLabelText('دلیل رد (الزامی)'), 'روز‌های پرکار');
     await userEvent.click(submit);
 
     await waitFor(() =>
-      expect(rejectMock).toHaveBeenCalledWith(REQUEST_ID, { reason: 'روزهای پرکار' })
+      expect(rejectMock).toHaveBeenCalledWith(REQUEST_ID, { reason: 'روز‌های پرکار' })
     );
     // A refusal is SHOWN, not retried into, and the row is not told it decided.
     expect(await screen.findByTestId('hr-notice-error')).toHaveTextContent('قبلاً تصمیم');

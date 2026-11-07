@@ -7,8 +7,10 @@ import { UserDirectoryModule } from '../../../platform/user-directory/user-direc
 import { CmsChangeFanout } from '../cms-realtime';
 import { RequestContextService } from '../../../common/request-context.service';
 
+import { TrashModule } from '../../../trash/trash.module';
+
 @Module({
-  imports: [UserDirectoryModule, CmsPrismaModule, StorageModule],
+  imports: [UserDirectoryModule, CmsPrismaModule, StorageModule, TrashModule],
   controllers: [MediaController],
   providers: [CmsChangeFanout, MediaService, RequestContextService],
   exports: [MediaService],

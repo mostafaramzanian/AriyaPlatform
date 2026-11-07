@@ -603,7 +603,7 @@ describe('InventoryTransfersView', () => {
     render(<InventoryTransfersView />);
 
     const mechanism = await screen.findByTestId('inventory-transfer-mechanism');
-    expect(mechanism).toHaveTextContent('سازوکار کسر و اضافه خودکار موجودی انبارها');
+    expect(mechanism).toHaveTextContent('سازوکار کسر و اضافه خودکار موجودی انبار‌ها');
     expect(mechanism).toHaveTextContent('انبار مبدأ — کسر');
     expect(mechanism).toHaveTextContent('انبار مقصد — شارژ');
   });

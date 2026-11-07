@@ -35,17 +35,17 @@ import {
 import { HrBadge, HrCard, HrNotice, HrPageHeading } from './hr-ui';
 
 /**
- * Phase 51-HR-2F: the Personnel Traffic Report — `/admin/hr/traffic-report`.
+ * Phase 51-HR-2F: the Personnel Traffic Report — `/home/hr/traffic-report`.
  *
  * WHY THIS IS A SECOND SCREEN RATHER THAN A SECOND REGISTER
  * --------------------------------------------------------
- * `/admin/hr/attendance` is the OPERATIONAL register: every date shape the contract offers,
- * including «همه روزها», read row by row. This screen answers the other question an
+ * `/home/hr/attendance` is the OPERATIONAL register: every date shape the contract offers,
+ * including «همه روز‌ها», read row by row. This screen answers the other question an
  * administrator asks — "what traffic did we record for this person / this source / this
  * window" — and it makes two choices the register deliberately does not, because a report is
  * read as an aggregate:
  *
- *   * THE WINDOW IS ALWAYS BOUNDED. There is no «همه روزها» mode here. The report runs on ONE
+ *   * THE WINDOW IS ALWAYS BOUNDED. There is no «همه روز‌ها» mode here. The report runs on ONE
  *     Jalali day (converted once by the SERVER, exactly as the register's day view) or on a
  *     Gregorian از/تا pair — and in range mode it issues NO request until BOTH bounds are
  *     present. An unbounded scan is therefore not a slow query this screen sometimes
@@ -210,7 +210,7 @@ function TrafficRow({ row, canLinkEmployee }: { row: HrAttendance; canLinkEmploy
       <td className="px-4 py-3 text-sm">
         {canLinkEmployee ? (
           <Link
-            href={`/admin/hr/employees/${row.employee.id}`}
+            href={`/home/hr/employees/${row.employee.id}`}
             className="text-primary hover:underline"
             data-testid={`hr-traffic-employee-${row.employee.employeeCode}`}
           >
@@ -425,7 +425,7 @@ export function HrTrafficReportView() {
   /**
    * THE BOUNDED-WINDOW RULE, AS A VALUE THE SCREEN CANNOT BYPASS: a day is a window, and a
    * range is a window only once BOTH bounds are present AND in order. While this is false no
-   * request is issued at all — so «همه روزها» is not a slow query this report sometimes
+   * request is issued at all — so «همه روز‌ها» is not a slow query this report sometimes
    * performs; it is a request this report cannot build.
    */
   const hasQuery = mode === 'day' ? isDayChosen : isRangeComplete && !isRangeInverted;
@@ -529,7 +529,7 @@ export function HrTrafficReportView() {
     })),
   ];
 
-  // TWO options, because there are two BOUNDED shapes. A third («همه روزها») would be exactly
+  // TWO options, because there are two BOUNDED shapes. A third («همه روز‌ها») would be exactly
   // the unbounded request this screen exists without.
   const dateModeOptions: SelectOption[] = [
     { value: 'day', label: 'یک روز (شمسی)' },
@@ -620,17 +620,17 @@ export function HrTrafficReportView() {
     <div data-testid="hr-traffic-report">
       <HrPageHeading
         title="گزارش رفت‌وآمد پرسنل"
-        description="خواندنی و بدون اثر: گزارش رکوردهای ثبت‌شده حضور و غیاب در یک بازه محدود"
+        description="خواندنی و بدون اثر: گزارش رکورد‌های ثبت‌شده حضور و غیاب در یک بازه محدود"
       />
 
       <p className="mb-4 text-xs text-muted-foreground" data-testid="hr-traffic-scope">
-        این گزارش فقط رکوردهای ثبت‌شده دفتر حضور و غیاب را می‌خواند و همیشه در یک بازه محدود اجرا
+        این گزارش فقط رکورد‌های ثبت‌شده دفتر حضور و غیاب را می‌خواند و همیشه در یک بازه محدود اجرا
         می‌شود. وضعیت محاسبه‌شده (حاضر، غایب، تأخیر)، مرخصی، اضافهکار و درصد حضور در این مرحله وجود
         ندارد و نمایش داده نمی‌شود؛ نبودِ رکورد برای یک روز هم به معنای غیبت نیست. خروجی‌گرفتن در
         این مرحله ارائه نمی‌شود.
       </p>
 
-      <HrCard title="فیلترها" testId="hr-traffic-filters">
+      <HrCard title="فیلتر‌ها" testId="hr-traffic-filters">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Input
             id="hr-traffic-search"
@@ -798,7 +798,7 @@ export function HrTrafficReportView() {
                 testId="hr-traffic-employees"
                 label="کارکنان در این صفحه"
                 value={employeesOnPage.toLocaleString('fa-IR')}
-                hint="فقط رکوردهای همین صفحه، نه فهرست کارکنان"
+                hint="فقط رکورد‌های همین صفحه، نه فهرست کارکنان"
               />
               <SummaryTile
                 testId="hr-traffic-page"
@@ -827,7 +827,7 @@ export function HrTrafficReportView() {
               <CoreEmpty
                 message={
                   hasExtraFilters
-                    ? 'در این بازه با این فیلترها رکوردی یافت نشد.'
+                    ? 'در این بازه با این فیلتر‌ها رکوردی یافت نشد.'
                     : 'در این بازه رکوردی ثبت نشده است.'
                 }
               />

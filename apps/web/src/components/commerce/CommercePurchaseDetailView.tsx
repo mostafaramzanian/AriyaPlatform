@@ -88,13 +88,13 @@ import { CommerceWorkflowStepDecisionPanel } from './purchase/CommerceWorkflowSt
 import { initialSectionState, type SectionState } from './purchase/section-state';
 
 /**
- * PHASE UI-2: Purchase Detail — `/admin/commerce/purchases/[id]`, the CENTRAL workspace
+ * PHASE UI-2: Purchase Detail — `/home/commerce/purchases/[id]`, the CENTRAL workspace
  * for one document (UI-0 §10). NOT a giant CRUD page: the header answers identity and
  * state, then every operational domain lives behind its own tab with its OWN loading,
  * error and empty state — so a failed payments read never blanks a document the user can
  * otherwise understand (UI-2 §28), and a mutation refetches only the section it changed.
  *
- * PHASE W3: the «رویدادها» tab now renders TWO REAL HISTORIES — the append-only
+ * PHASE W3: the «رویداد‌ها» tab now renders TWO REAL HISTORIES — the append-only
  * status-transition events (`GET …/status-events`) and the platform audit
  * timeline (`GET …/timeline`, paginated). A failed audit read is an error state,
  * never an empty list; no event is built from other sections' reads. The
@@ -106,15 +106,15 @@ import { initialSectionState, type SectionState } from './purchase/section-state
  * (`workflow-instances?subjectId=`), exactly as persisted; the WORKFLOW_STEP decision
  * panel (UI-6) posts only `{decision, comment?}` and never an actor.
  *
- * PHASE UI-5 (§9/§11): the header now also answers «چه کاری میتوانم انجام دهم؟». When the
+ * PHASE UI-5 (§9/§11): the header now also answers «چه کاری می‌توانم انجام دهم؟». When the
  * page's own approvals read reports a PENDING commercial record assigned to the session
  * user and the session holds `commerce.approve`, one callout states it and opens the
  * Commercial tab — no extra request, no invented assignee, and the decision is still
  * registered only in the one decision panel.
  */
 
-const DETAIL_BASE = '/admin/commerce/purchases';
-const LIST_BASE = '/admin/commerce/purchases';
+const DETAIL_BASE = '/home/commerce/purchases';
+const LIST_BASE = '/home/commerce/purchases';
 
 type TabId =
   | 'overview'
@@ -136,10 +136,10 @@ const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
   { id: 'payments', label: 'پرداخت‌ها' },
   // PAYMENT PLAN: دستور پرداخت / رژیم پرداخت — what was ORDERED to be paid,
   // separate from the history tab that records what WAS paid.
-  { id: 'payment-plans', label: 'دستورهای پرداخت' },
+  { id: 'payment-plans', label: 'دستور‌های پرداخت' },
   { id: 'receipts', label: 'دریافت‌ها' },
   { id: 'returns', label: 'مرجوعی‌ها' },
-  { id: 'events', label: 'رویدادها' },
+  { id: 'events', label: 'رویداد‌ها' },
 ];
 
 type SectionKey =
@@ -172,7 +172,7 @@ interface DetailSections {
   assignments: SectionState<Awaited<ReturnType<typeof fetchCommerceAssignments>>>;
   approvals: SectionState<Awaited<ReturnType<typeof fetchCommerceCommercialApprovals>>>;
   groups: SectionState<CommerceCommercialGroup[]>;
-  // PHASE W3: the two REAL histories behind «رویدادها» — the append-only
+  // PHASE W3: the two REAL histories behind «رویداد‌ها» — the append-only
   // status transitions and the platform audit timeline. Neither is fabricated
   // from other sections' reads.
   statusEvents: SectionState<CommercePurchaseStatusEventsRead>;
@@ -204,15 +204,15 @@ function freshSections(): DetailSections {
 /** Run and step statuses, verbatim members of the server's closed vocabularies. */
 const WORKFLOW_RUN_STATUS_LABELS: Record<CommerceWorkflowInstanceStatus, string> = {
   RUNNING: 'در حال اجرا',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
-  CANCELLED: 'لغوشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
+  CANCELLED: 'لغو‌شده',
   EXPIRED: 'منقضی',
 };
 const WORKFLOW_STEP_STATUS_LABELS: Record<CommerceWorkflowStepStatus, string> = {
   PENDING: 'در انتظار تصمیم',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
   SKIPPED: 'نادیده‌گرفته‌شده',
   DELEGATED: 'واگذار‌شده',
 };
@@ -727,7 +727,7 @@ export function CommercePurchaseDetailView({
       reloadSection('approvals');
     } catch (err: unknown) {
       setFeedback({
-        message: commerceActionErrorMessage(err, 'ارسال سند انجام نشد؛ وضعیت را بازخوانی کنید.'),
+        message: commerceActionErrorMessage(err, 'ارسال سند انجام نشد؛ وضعیت را باز‌خوانی کنید.'),
         tone: 'danger',
       });
       // Re-arm the primary read in the same commit as the token bump (the
@@ -759,7 +759,7 @@ export function CommercePurchaseDetailView({
       setFeedback({
         message: commerceActionErrorMessage(
           err,
-          'بازگردانی سند انجام نشد؛ وضعیت را بازخوانی کنید.'
+          'بازگردانی سند انجام نشد؛ وضعیت را باز‌خوانی کنید.'
         ),
         tone: 'danger',
       });
@@ -808,7 +808,7 @@ export function CommercePurchaseDetailView({
           : [];
       setCloseRefusals(reasons);
       setFeedback({
-        message: commerceActionErrorMessage(err, 'بستن سند انجام نشد؛ وضعیت را بازخوانی کنید.'),
+        message: commerceActionErrorMessage(err, 'بستن سند انجام نشد؛ وضعیت را باز‌خوانی کنید.'),
         tone: 'danger',
       });
       setDocStatus('loading');
@@ -1188,7 +1188,7 @@ export function CommercePurchaseDetailView({
                 <p className="text-xs text-muted-foreground">پرداخت</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {sections.payments.status === 'loading' && !sections.payments.data ? (
-                    <span className="text-xs text-muted-foreground">در حال بارگذاری…</span>
+                    <span className="text-xs text-muted-foreground">در حال بار‌گذاری…</span>
                   ) : sections.payments.status === 'error' && !sections.payments.data ? (
                     <span className="text-xs text-muted-foreground">در دسترس نیست</span>
                   ) : (
@@ -1217,7 +1217,7 @@ export function CommercePurchaseDetailView({
                 <p className="text-xs text-muted-foreground">دریافت</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {sections.receipts.status === 'loading' && !sections.receipts.data ? (
-                    <span className="text-xs text-muted-foreground">در حال بارگذاری…</span>
+                    <span className="text-xs text-muted-foreground">در حال بار‌گذاری…</span>
                   ) : sections.receipts.status === 'error' && !sections.receipts.data ? (
                     <span className="text-xs text-muted-foreground">در دسترس نیست</span>
                   ) : (
@@ -1254,7 +1254,7 @@ export function CommercePurchaseDetailView({
                 <p className="text-xs text-muted-foreground">مرجوعی</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {sections.returns.status === 'loading' && !sections.returns.data ? (
-                    <span className="text-xs text-muted-foreground">در حال بارگذاری…</span>
+                    <span className="text-xs text-muted-foreground">در حال بار‌گذاری…</span>
                   ) : sections.returns.status === 'error' && !sections.returns.data ? (
                     <span className="text-xs text-muted-foreground">در دسترس نیست</span>
                   ) : (sections.returns.data?.returns ?? []).length === 0 ? (
@@ -1282,7 +1282,7 @@ export function CommercePurchaseDetailView({
               <p className="text-xs text-muted-foreground">بازرگانی</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {sections.approvals.status === 'loading' && !sections.approvals.data ? (
-                  <span className="text-xs text-muted-foreground">در حال بارگذاری…</span>
+                  <span className="text-xs text-muted-foreground">در حال بار‌گذاری…</span>
                 ) : sections.approvals.status === 'error' && !sections.approvals.data ? (
                   <span className="text-xs text-muted-foreground">در دسترس نیست</span>
                 ) : (sections.approvals.data?.approvals ?? []).length === 0 ? (
@@ -1318,7 +1318,7 @@ export function CommercePurchaseDetailView({
             ) : (sections.workflow.data?.items.length ?? 0) === 0 ? (
               <p className="mt-4 text-xs text-muted-foreground">
                 {sections.workflow.status === 'loading'
-                  ? 'در حال بارگذاری گردش کار…'
+                  ? 'در حال بار‌گذاری گردش کار…'
                   : 'برای این سند گردش کاری ثبت نشده است.'}
               </p>
             ) : (
@@ -1486,7 +1486,7 @@ export function CommercePurchaseDetailView({
           id="commerce-tabpanel-payment-plans"
           aria-labelledby="commerce-tab-payment-plans"
         >
-          <CommerceCard title="دستورهای پرداخت" testId="commerce-detail-payment-plans">
+          <CommerceCard title="دستور‌های پرداخت" testId="commerce-detail-payment-plans">
             <CommercePaymentPlansSection
               documentId={documentId}
               state={sections.paymentPlans}
@@ -1635,7 +1635,7 @@ export function CommercePurchaseDetailView({
               per-layer views; nothing here is synthesized from client reads. */}
           <CommerceCard title="تاریخچه و ردیابی" testId="commerce-detail-history" className="mb-4">
             <p className="mb-3 text-xs text-muted-foreground">
-              رویدادهای واقعی سند از سه منبع معتبر — تغییر وضعیت‌ها، ممیزی و
+              رویداد‌های واقعی سند از سه منبع معتبر — تغییر وضعیت‌ها، ممیزی و
               عملیات یکپارچه‌سازی انبار — با امکان فیلتر در سمت سرور.
             </p>
 
@@ -1644,7 +1644,7 @@ export function CommercePurchaseDetailView({
                 className="mb-3 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
                 data-testid="commerce-history-audit-down"
               >
-                منبع ممیزی در حال حاضر در دسترس نیست؛ فهرست زیر ناقص است و رویدادهای ممیزی را
+                منبع ممیزی در حال حاضر در دسترس نیست؛ فهرست زیر ناقص است و رویداد‌های ممیزی را
                 نمایش نمی‌دهد.
               </p>
             )}
@@ -1654,7 +1654,7 @@ export function CommercePurchaseDetailView({
                   className="mb-3 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground"
                   data-testid="commerce-history-truncated"
                 >
-                  بخشی از تاریخچه به دلیل حجم بالا محدود شد؛ برای مشاهدهٔ کامل از فیلترها
+                  بخشی از تاریخچه به دلیل حجم بالا محدود شد؛ برای مشاهدهٔ کامل از فیلتر‌ها
                   استفاده کنید.
                 </p>
               )}
@@ -1793,7 +1793,7 @@ export function CommercePurchaseDetailView({
             {sections.history.data && sections.history.data.items.length === 0 && (
               <p className="text-sm text-muted-foreground" data-testid="commerce-history-empty">
                 {historySource || historyOutcome
-                  ? 'رویدادی با این فیلترها یافت نشد.'
+                  ? 'رویدادی با این فیلتر‌ها یافت نشد.'
                   : 'رویدادی برای این سند ثبت نشده است.'}
               </p>
             )}
@@ -1891,7 +1891,7 @@ export function CommercePurchaseDetailView({
                               )}
                               {item.changedFields && item.changedFields.length > 0 && (
                                 <div>
-                                  <dt className="inline">فیلدهای تغییرکرده: </dt>
+                                  <dt className="inline">فیلد‌های تغییرکرده: </dt>
                                   <dd className="inline" dir="ltr">
                                     {item.changedFields.join(', ')}
                                   </dd>
@@ -2017,9 +2017,9 @@ export function CommercePurchaseDetailView({
             )}
           </CommerceCard>
 
-          <CommerceCard title="رویدادهای ممیزی" testId="commerce-detail-events">
+          <CommerceCard title="رویداد‌های ممیزی" testId="commerce-detail-events">
             <p className="mb-4 text-xs text-muted-foreground">
-              رویدادهای ثبت‌شدهٔ ممیزی برای همین سند — فقط رکوردهای واقعی سامانهٔ ممیزی؛
+              رویداد‌های ثبت‌شدهٔ ممیزی برای همین سند — فقط رکورد‌های واقعی سامانهٔ ممیزی؛
               خوانش ناموفق ممیزی با خطا اعلام می‌شود و به‌صورت فهرست خالی نمایش داده نمی‌شود.
             </p>
             {sections.timeline.status === 'loading' && <CoreLoading lines={3} />}
@@ -2126,7 +2126,7 @@ export function CommercePurchaseDetailView({
         open={confirmReopen}
         testId="commerce-detail-confirm-reopen"
         title="بازگردانی سند به پیش‌نویس"
-        description="سند ردشده دوباره به پیش‌نویس برمی‌گردد و تا زمان ارسال دوباره قابل ویرایش می‌شود."
+        description="سند رد‌شده دوباره به پیش‌نویس برمی‌گردد و تا زمان ارسال دوباره قابل ویرایش می‌شود."
         consequences="رد قبلی از بین نمی‌رود و در تاریخچه می‌ماند؛ سند باید دوباره ارسال شود و امکان رد دوم وجود دارد."
         confirmLabel="بازگردانی به پیش‌نویس"
         pending={reopenPending}

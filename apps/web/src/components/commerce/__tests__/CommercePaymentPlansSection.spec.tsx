@@ -12,7 +12,7 @@ import {
 import { CoreApiError } from '@/lib/core-http';
 
 /**
- * PAYMENT PLANS («دستورهای پرداخت»): the instruction surface renders only what
+ * PAYMENT PLANS («دستور‌های پرداخت»): the instruction surface renders only what
  * the server states, sends no fabricated fields, and every act refetches —
  * never optimistic.
  */

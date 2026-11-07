@@ -75,12 +75,12 @@ to 10 and caps at 50; `NOTIFICATION_PAGE_SIZE = 20` and `NOTIFICATION_MAX_PAGE_S
 
 | id | label (fa) | component · file:line | derivation | channel(s) subscribed | refresh mechanism | compared in the reproduction? |
 |---|---|---|---|---|---|---|
-| **V1** | «اطلاعیههای خواندهنشده» | `CoreHomeMetrics.tsx` — label `:176`, value `:91-93` | **D2** | `inbox` only (`:57`, dep `:104`) | realtime bump → full 5-request re-read; **no poll**, no manual control | **yes** |
-| **V2** | «اعلانهای خواندهنشده» | `CoreHomeMetrics.tsx` — label `:168`, value `:89-90` | **D1** | `inbox` only (`:57`, dep `:104`) | same 5-request re-read; **no poll** | **yes** |
+| **V1** | «اطلاعیه‌های خوانده‌نشده» | `CoreHomeMetrics.tsx` — label `:176`, value `:91-93` | **D2** | `inbox` only (`:57`, dep `:104`) | realtime bump → full 5-request re-read; **no poll**, no manual control | **yes** |
+| **V2** | «اعلان‌های خوانده‌نشده» | `CoreHomeMetrics.tsx` — label `:168`, value `:89-90` | **D1** | `inbox` only (`:57`, dep `:104`) | same 5-request re-read; **no poll** | **yes** |
 | **V3** | bell badge (formatted `formatUnreadBadge`) | `CoreNotificationBell.tsx` — count `:78-87`, badge `:189` | **D1** | `notifications` (`:89`) | realtime bump **+ 60 s `setInterval`** (`:45, :94-96`) → self-healing | no |
-| **V4** | notifications page header «… خواندهنشده» | `CoreNotificationsView.tsx` — `:91-104`, rendered `:206-207` | **D1** | `notifications` (`:84`) | realtime bump + own mark-read/mark-all → `refreshCount()`; no poll | no |
-| **V5** | communications-centre «اعلانهای شخصی» tab chip | `CoreDashboardWidgets.tsx:195, 202` → `CoreCommunicationsCenter.tsx:53-55, 71, 88-95` | **D3** | `notifications` (`:185`) | realtime bump; body mounts only when the tab is opened (`CoreCommunicationsCenter.tsx:104-106`) | no |
-| **V6** | communications-centre «اطلاعیههای سازمانی» tab chip | `CoreAnnouncements.tsx:195` → `CoreCommunicationsCenter.tsx:102` | **D2** | `announcements` (`:184`) | realtime bump; lazy tab mount as V5 | no |
+| **V4** | notifications page header «… خوانده‌نشده» | `CoreNotificationsView.tsx` — `:91-104`, rendered `:206-207` | **D1** | `notifications` (`:84`) | realtime bump + own mark-read/mark-all → `refreshCount()`; no poll | no |
+| **V5** | communications-centre «اعلان‌های شخصی» tab chip | `CoreDashboardWidgets.tsx:195, 202` → `CoreCommunicationsCenter.tsx:53-55, 71, 88-95` | **D3** | `notifications` (`:185`) | realtime bump; body mounts only when the tab is opened (`CoreCommunicationsCenter.tsx:104-106`) | no |
+| **V6** | communications-centre «اطلاعیه‌های سازمانی» tab chip | `CoreAnnouncements.tsx:195` → `CoreCommunicationsCenter.tsx:102` | **D2** | `announcements` (`:184`) | realtime bump; lazy tab mount as V5 | no |
 | **V7** | announcements feed footer «N اطلاعیه فعال / در سازمان» | `CoreAnnouncements.tsx:210` (`data.total`) | **D4** | `announcements` (`:184`) | same effect as V6 — same component | no |
 
 Two adjacent, non-counted unread markers use the same rule as D2 and are recorded for completeness: the per-row «جدید»
@@ -136,7 +136,7 @@ a stale number until some unrelated `inbox`-bumping event, a remount or a manual
 **V5's page filter** (a duplicate of an authoritative aggregate) and **V1/V6's invalidation asymmetry**. The tile that
 started the phase (V1) is not wrong in its arithmetic; it is (a) a bounded projection whose bound is undocumented, and
 (b) the announcements surface with no read-state invalidation and no poll. Both are **`PRODUCT DECISION REQUIRED`**:
-whether «اطلاعیههای خواندهنشده» means "unread in your feed" (D2, page-bounded, cheap) or "unread anywhere in your
+whether «اطلاعیه‌های خوانده‌نشده» means "unread in your feed" (D2, page-bounded, cheap) or "unread anywhere in your
 organisation" (needs a **new** aggregate endpoint — A1), and whether the communications-centre chip must agree with the
 bell. The client comment describes the mechanism ("items' readAt on the first page", `CoreHomeMetrics.tsx:23`), not the
 product meaning. **R-1 is closed as a structural fact and escalated as a product decision; it is not closed as "correct".**
@@ -360,7 +360,7 @@ cleaned.
 
 | # | limitation / decision | status |
 |---|---|---|
-| 1 | **Whose number is «اطلاعیههای خواندهنشده»?** D2 (unread within the newest 10 visible published items) or a true aggregate (needs a new endpoint)? No code, test or comment states the intent | `PRODUCT DECISION REQUIRED` — decides whether A1's third bullet exists |
+| 1 | **Whose number is «اطلاعیه‌های خوانده‌نشده»?** D2 (unread within the newest 10 visible published items) or a true aggregate (needs a new endpoint)? No code, test or comment states the intent | `PRODUCT DECISION REQUIRED` — decides whether A1's third bullet exists |
 | 2 | **Must the communications-centre notifications chip (D3, ≤5) agree with the bell/page (D1)?** This is the one genuine duplicate divergence found | `PRODUCT DECISION REQUIRED` — decides whether `CoreDashboardWidgets.tsx` enters A1 |
 | 3 | **Should a `GROUPS` announcement reach anyone?** Today it reaches nobody on either path and the UI does not say so | `PRODUCT DECISION REQUIRED` + needs the directory contract; **not** a bug to fix silently |
 | 4 | **Which identity may publish (A3)**, and does any DEV identity hold `announcements.manage`? | **BLOCKED — OWNER DECISION REQUIRED**; source shows no grant exists on any seeding path, the database was not read |

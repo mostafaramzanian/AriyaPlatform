@@ -1,4 +1,4 @@
-import { coreGet, corePatch, corePost } from './core-http';
+import { coreDelete, coreGet, corePatch, corePost } from './core-http';
 
 /**
  * Phase W1-UI: the Inventory (انبار) client for apps/web.
@@ -78,12 +78,7 @@ export type InventoryMovementKind =
   | 'REVERSAL';
 export type InventoryTransferStatus = 'DRAFT' | 'DISPATCHED' | 'RECEIVED' | 'CANCELLED';
 export type InventoryAdjustmentReason =
-  | 'DAMAGE'
-  | 'EXPIRY'
-  | 'LOSS'
-  | 'FOUND'
-  | 'CORRECTION'
-  | 'OPENING_BALANCE';
+  'DAMAGE' | 'EXPIRY' | 'LOSS' | 'FOUND' | 'CORRECTION' | 'OPENING_BALANCE';
 export type InventoryCountStatus = 'OPEN' | 'POSTED' | 'CANCELLED';
 
 export const INVENTORY_MOVEMENT_KINDS: readonly InventoryMovementKind[] = [
@@ -331,7 +326,9 @@ export interface WarehouseListQuery {
   pageSize?: number;
 }
 
-export function fetchWarehouses(query: WarehouseListQuery = {}): Promise<InventoryPage<InventoryWarehouse>> {
+export function fetchWarehouses(
+  query: WarehouseListQuery = {}
+): Promise<InventoryPage<InventoryWarehouse>> {
   const params = new URLSearchParams();
   if (query.search) params.set('search', query.search);
   if (query.status) params.set('status', query.status);
@@ -492,7 +489,9 @@ export interface BalanceListQuery {
   pageSize?: number;
 }
 
-export function fetchBalances(query: BalanceListQuery = {}): Promise<InventoryPage<InventoryBalance>> {
+export function fetchBalances(
+  query: BalanceListQuery = {}
+): Promise<InventoryPage<InventoryBalance>> {
   const params = new URLSearchParams();
   if (query.itemId) params.set('itemId', query.itemId);
   if (query.warehouseId) params.set('warehouseId', query.warehouseId);
@@ -526,7 +525,9 @@ export interface StockOverviewQuery {
   search?: string;
 }
 
-export function fetchStockOverview(query: StockOverviewQuery = {}): Promise<InventoryStockOverview> {
+export function fetchStockOverview(
+  query: StockOverviewQuery = {}
+): Promise<InventoryStockOverview> {
   const params = new URLSearchParams();
   if (query.warehouseId) params.set('warehouseId', query.warehouseId);
   if (query.search) params.set('search', query.search);
@@ -551,7 +552,9 @@ export interface MovementListQuery {
   pageSize?: number;
 }
 
-export function fetchMovements(query: MovementListQuery = {}): Promise<InventoryPage<InventoryMovement>> {
+export function fetchMovements(
+  query: MovementListQuery = {}
+): Promise<InventoryPage<InventoryMovement>> {
   const params = new URLSearchParams();
   if (query.itemId) params.set('itemId', query.itemId);
   if (query.warehouseId) params.set('warehouseId', query.warehouseId);
@@ -726,7 +729,9 @@ export interface TransferListQuery {
   pageSize?: number;
 }
 
-export function fetchTransfers(query: TransferListQuery = {}): Promise<InventoryPage<InventoryTransfer>> {
+export function fetchTransfers(
+  query: TransferListQuery = {}
+): Promise<InventoryPage<InventoryTransfer>> {
   const params = new URLSearchParams();
   if (query.status) params.set('status', query.status);
   params.set('page', String(query.page ?? 1));
@@ -738,13 +743,13 @@ export function fetchTransfers(query: TransferListQuery = {}): Promise<Inventory
  * `GET /inventory/stock/transfers/overview` — the KPI strip above the transfer register.
  *
  * EVERY FIGURE IS A COUNT THE SERVER TAKES, and the four status counts partition `total`, so
- * the strip cannot print a «پیشنویسها» figure that is really a page of drafts. `thisMonth` and
+ * the strip cannot print a «پیشنویس‌ها» figure that is really a page of drafts. `thisMonth` and
  * `lastMonth` are the current and previous UTC calendar months, which is what the first card's
  * trend caption is measured against — with no previous month there is no baseline, and the card
  * says so instead of inventing a percentage.
  *
  * The strip takes NO filters on purpose: its captions are month/status facts, not properties of
- * the table's filter — a «پیشنویسها: ۰» shown while the table is filtered to «در راه» would be
+ * the table's filter — a «پیشنویس‌ها: ۰» shown while the table is filtered to «در راه» would be
  * a caption contradicting its own screen.
  */
 export interface InventoryTransfersOverview {
@@ -788,6 +793,14 @@ export function cancelTransfer(id: string): Promise<InventoryTransfer> {
   return corePost(`/inventory/transfers/${id}/cancel`);
 }
 
+/**
+ * Central-Trash delete — DRAFT rows only, enforced server-side; a 409 here
+ * means the register moved on underneath the screen (re-read, don't retry).
+ */
+export function deleteTransfer(id: string): Promise<void> {
+  return coreDelete(`/inventory/transfers/${id}`);
+}
+
 // ---------------------------------------------------------------------------
 // STOCK COUNTS
 // ---------------------------------------------------------------------------
@@ -807,7 +820,9 @@ export interface CountListQuery {
   pageSize?: number;
 }
 
-export function fetchCounts(query: CountListQuery = {}): Promise<InventoryPage<InventoryCountSummary>> {
+export function fetchCounts(
+  query: CountListQuery = {}
+): Promise<InventoryPage<InventoryCountSummary>> {
   const params = new URLSearchParams();
   if (query.status) params.set('status', query.status);
   if (query.warehouseId) params.set('warehouseId', query.warehouseId);
@@ -868,4 +883,9 @@ export function postCount(id: string): Promise<InventoryCount> {
 /** «توقف جلسه»: closes an OPEN session without writing ledger rows. */
 export function cancelCount(id: string): Promise<InventoryCount> {
   return corePost(`/inventory/stock-counts/${id}/cancel`);
+}
+
+/** Central-Trash delete — OPEN counts only; a 409 means the count moved on. */
+export function trashCount(id: string): Promise<void> {
+  return coreDelete(`/inventory/stock-counts/${id}`);
 }

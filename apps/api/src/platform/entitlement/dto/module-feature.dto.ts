@@ -154,7 +154,7 @@ export class UpdateFeatureDto {
  * route while naming another module's feature.
  */
 export class GrantFeatureDto {
-  @IsArray({ message: 'فهرست مستأجرها باید آرایه باشد.' })
+  @IsArray({ message: 'فهرست مستأجر‌ها باید آرایه باشد.' })
   @ArrayMinSize(MIN_GRANT_TENANT_IDS, { message: 'دست‌کم یک مستأجر لازم است.' })
   @ArrayMaxSize(MAX_GRANT_TENANT_IDS, { message: 'در هر درخواست حداکثر ۶۴ مستأجر مجاز است.' })
   @IsString({ each: true, message: 'شناسه مستأجر باید متن باشد.' })
@@ -177,9 +177,9 @@ export class GrantFeatureDto {
 export class ListFeatureTenantsQueryDto {
   @IsOptional()
   @Transform(toInt)
-  @IsInt({ message: 'تعداد سطرهای صفحه باید عدد باشد.' })
-  @Min(1, { message: 'تعداد سطرهای صفحه باید دست‌کم ۱ باشد.' })
-  @Max(MAX_FEATURE_TENANT_PAGE_SIZE, { message: 'تعداد سطرهای صفحه باید حداکثر ۱۰۰ باشد.' })
+  @IsInt({ message: 'تعداد سطر‌های صفحه باید عدد باشد.' })
+  @Min(1, { message: 'تعداد سطر‌های صفحه باید دست‌کم ۱ باشد.' })
+  @Max(MAX_FEATURE_TENANT_PAGE_SIZE, { message: 'تعداد سطر‌های صفحه باید حداکثر ۱۰۰ باشد.' })
   limit?: number;
 
   @IsOptional()

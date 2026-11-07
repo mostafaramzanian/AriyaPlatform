@@ -269,6 +269,10 @@ model PurchaseDocument {
   /// The commercial lifecycle of THIS document (§5.11) — never workflow,
   /// payment or receiving state. See the enum note.
   status                           PurchaseDocumentStatus @default(DRAFT)
+  /// Central-Trash soft delete: only ever set on DRAFT rows by the delete path.
+  deletedAt                        DateTime?              @map("deleted_at") @db.Timestamptz(6)
+  /// Who performed the trash delete — durable for reconciliation attribution.
+  deletedByUserId                  String?                @map("deleted_by_user_id") @db.Text
   /// WHO asked for the purchase: an OPAQUE Core identity id (the platform
   /// identity gateway is the only way to resolve it). Required — a purchase
   /// request with no requester is not a request.

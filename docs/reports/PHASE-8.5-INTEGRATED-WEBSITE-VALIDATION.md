@@ -337,7 +337,7 @@ CONTROL   as deployed, direct to web :23000                  -> 503
 
 FIX       identical image, same network, only
           INTERNAL_API_URL=http://api:3001/api/v1 added, :23999 -> 202
-          {"message":"درخواست شما ثبت شد. تیم آریا برای هماهنگی گام بعدی با شما تماس میگیرد."}
+          {"message":"درخواست شما ثبت شد. تیم آریا برای هماهنگی گام بعدی با شما تماس می‌گیرد."}
 
 EDGE      through nginx :8080                                -> 404
           <pre>Cannot POST /api/contact</pre>

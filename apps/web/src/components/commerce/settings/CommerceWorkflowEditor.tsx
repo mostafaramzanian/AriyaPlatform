@@ -52,7 +52,7 @@ import { useCommerceMemberNames } from './CommerceMemberPicker';
  * THE THREE LIFECYCLE RULES THIS UI ENFORCES VISUALLY (all backend facts):
  *  1. Only a DRAFT is editable — the form and every step action disappear on
  *     VALIDATED/PUBLISHED/ARCHIVED and the hint sentence says why.
- *  2. Publication walks DRAFT → VALIDATED → PUBLISHED: a DRAFT offers «اعتبارسنجی» and
+ *  2. Publication walks DRAFT → VALIDATED → PUBLISHED: a DRAFT offers «اعتبار‌سنجی» and
  *     only a VALIDATED version offers «انتشار».
  *  3. A refusal from validate/publish carries a structured report; every finding is
  *     rendered as «چه چیزی باید اصلاح شود» + «کدام مرحله» + the technical location as
@@ -240,13 +240,13 @@ export function CommerceWorkflowEditor({
         setPendingAction(null);
         setVersion(next);
         applyFormFrom(next);
-        setFeedback('نسخه اعتبارسنجی شد و اکنون آمادهٔ انتشار است.');
+        setFeedback('نسخه اعتبار‌سنجی شد و اکنون آمادهٔ انتشار است.');
         onChanged();
       })
       .catch((err: unknown) => {
         setPendingAction(null);
         takeIssues(err);
-        setActionError(commerceActionErrorMessage(err, 'نسخه از اعتبارسنجی عبور نکرد.'));
+        setActionError(commerceActionErrorMessage(err, 'نسخه از اعتبار‌سنجی عبور نکرد.'));
       });
   };
 
@@ -433,7 +433,7 @@ export function CommerceWorkflowEditor({
                 data-testid="commerce-workflow-validate"
                 className="text-xs"
               >
-                اعتبارسنجی و بررسی
+                اعتبار‌سنجی و بررسی
               </Button>
             </>
           )}
@@ -492,7 +492,7 @@ export function CommerceWorkflowEditor({
 
       {routingDirty && isDraft && (
         <p className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
-          تغییرات ذخیره‌نشده دارید؛ برای اعتبارسنجی یا انتشار، ابتدا «ذخیرهٔ تنظیمات نسخه» را
+          تغییرات ذخیره‌نشده دارید؛ برای اعتبار‌سنجی یا انتشار، ابتدا «ذخیرهٔ تنظیمات نسخه» را
           بزنید.
         </p>
       )}
@@ -528,7 +528,7 @@ export function CommerceWorkflowEditor({
           </ul>
           {issuesTruncated && (
             <p className="mt-2 text-[11px] text-muted-foreground">
-              فهرست کامل نیست؛ پس از اصلاح این موارد، دوباره اعتبارسنجی کنید.
+              فهرست کامل نیست؛ پس از اصلاح این موارد، دوباره اعتبار‌سنجی کنید.
             </p>
           )}
         </section>

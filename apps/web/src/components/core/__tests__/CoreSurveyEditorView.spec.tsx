@@ -1,16 +1,23 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { formatJalali } from '@/lib/jalali';
 import userEvent from '@testing-library/user-event';
 
 import { CoreSurveyEditorView } from '../CoreSurveyEditorView';
 import { CoreApiError } from '@/lib/core-http';
 import { fetchMyRbac } from '@/lib/rbac-api';
-import { createSurvey, getSurvey, updateSurvey, type SurveyDetail } from '@/lib/surveys-api';
+import {
+  createSurvey,
+  changeSurveyStatus,
+  getSurvey,
+  updateSurvey,
+  type SurveyDetail,
+} from '@/lib/surveys-api';
 
 const push = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: jest.fn() }),
-  usePathname: () => '/admin/surveys/new',
+  usePathname: () => '/home/surveys/new',
 }));
 
 jest.mock('@/lib/rbac-api', () => ({ fetchMyRbac: jest.fn() }));
@@ -21,6 +28,7 @@ jest.mock('@/lib/rbac-api', () => ({ fetchMyRbac: jest.fn() }));
 jest.mock('@/lib/surveys-api', () => ({
   ...jest.requireActual('@/lib/surveys-api'),
   createSurvey: jest.fn(),
+  changeSurveyStatus: jest.fn(),
   getSurvey: jest.fn(),
   updateSurvey: jest.fn(),
 }));
@@ -41,7 +49,7 @@ function rbac(permissions: string[]) {
 function detail(overrides: Partial<SurveyDetail> = {}): SurveyDetail {
   return {
     id: 's1',
-    title: 'نظرسنجی رضایت',
+    title: 'نظر‌سنجی رضایت',
     description: null,
     status: 'DRAFT',
     isAnonymous: false,
@@ -53,6 +61,7 @@ function detail(overrides: Partial<SurveyDetail> = {}): SurveyDetail {
     updatedAt: '2026-08-29T10:00:00.000Z',
     createdBy: { id: 'u1', firstName: 'بهار', lastName: 'نوری', avatarUrl: null, jobTitle: null },
     questionCount: 1,
+    responseCount: null,
     canManage: true,
     canViewResults: false,
     canRespond: false,
@@ -82,6 +91,12 @@ async function fillValidQuestion() {
   const options = screen.getAllByLabelText('عنوان گزینه');
   await userEvent.type(options[0], 'زیاد');
   await userEvent.type(options[1], 'کم');
+}
+
+function setClock(label: string, value: string) {
+  const [hour, minute] = value.split(':');
+  fireEvent.change(screen.getByLabelText(`ساعت ${label}`), { target: { value: hour } });
+  fireEvent.change(screen.getByLabelText(`دقیقه ${label}`), { target: { value: minute } });
 }
 
 describe('CoreSurveyEditorView', () => {
@@ -117,7 +132,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'شما اجازه ساخت یا ویرایش نظرسنجی را ندارید.',
+        'شما اجازه ساخت یا ویرایش نظر‌سنجی را ندارید.'
       );
       expect(screen.queryByTestId('survey-editor')).not.toBeInTheDocument();
     });
@@ -128,7 +143,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'شما اجازه ساخت یا ویرایش نظرسنجی را ندارید.',
+        'شما اجازه ساخت یا ویرایش نظر‌سنجی را ندارید.'
       );
     });
 
@@ -142,7 +157,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'شما اجازه ساخت یا ویرایش نظرسنجی را ندارید.',
+        'شما اجازه ساخت یا ویرایش نظر‌سنجی را ندارید.'
       );
       expect(screen.queryByTestId('survey-editor')).not.toBeInTheDocument();
     });
@@ -190,7 +205,7 @@ describe('CoreSurveyEditorView', () => {
       await userEvent.type(screen.getByLabelText('عنوان'), '     ');
       await userEvent.click(screen.getByTestId('survey-save'));
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('عنوان نظرسنجی الزامی است.');
+      expect(await screen.findByRole('alert')).toHaveTextContent('عنوان نظر‌سنجی الزامی است.');
       expect(createMock).not.toHaveBeenCalled();
     });
 
@@ -198,7 +213,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await userEvent.click(screen.getByTestId('survey-save'));
 
       expect(await screen.findByRole('alert')).toHaveTextContent('متن پرسش ۱ الزامی است.');
@@ -209,14 +224,14 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await userEvent.type(screen.getByLabelText('متن پرسش'), 'میزان رضایت شما؟');
       await userEvent.type(screen.getAllByLabelText('عنوان گزینه')[0], 'زیاد');
 
       await userEvent.click(screen.getByTestId('survey-save'));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'گزینه‌های پرسش ۱ نمی‌توانند خالی باشند.',
+        'گزینه‌های پرسش ۱ نمی‌توانند خالی باشند.'
       );
       expect(createMock).not.toHaveBeenCalled();
     });
@@ -226,7 +241,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await userEvent.type(screen.getByLabelText('متن پرسش'), 'میزان رضایت شما؟');
       const options = screen.getAllByLabelText('عنوان گزینه');
       await userEvent.type(options[0], 'زیاد');
@@ -234,9 +249,7 @@ describe('CoreSurveyEditorView', () => {
 
       await userEvent.click(screen.getByTestId('survey-save'));
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'گزینه‌های پرسش ۱ تکراری هستند.',
-      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('گزینه‌های پرسش ۱ تکراری هستند.');
       expect(createMock).not.toHaveBeenCalled();
     });
 
@@ -249,7 +262,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await userEvent.selectOptions(screen.getByLabelText('نوع پرسش'), 'MULTIPLE_CHOICE');
       await fillValidQuestion();
 
@@ -262,7 +275,7 @@ describe('CoreSurveyEditorView', () => {
       fireEvent.submit(screen.getByTestId('survey-editor'));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'حداکثر انتخاب پرسش ۱ باید عددی بین ۱ و تعداد گزینه‌ها باشد.',
+        'حداکثر انتخاب پرسش ۱ باید عددی بین ۱ و تعداد گزینه‌ها باشد.'
       );
       expect(createMock).not.toHaveBeenCalled();
     });
@@ -271,15 +284,21 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await fillValidQuestion();
-      await userEvent.type(screen.getByLabelText('زمان شروع (اختیاری)'), '2026-09-02T10:00');
-      await userEvent.type(screen.getByLabelText('زمان پایان (اختیاری)'), '2026-09-01T10:00');
+      fireEvent.change(screen.getByLabelText('زمان شروع (اختیاری)'), {
+        target: { value: formatJalali('2026-09-02') },
+      });
+      setClock('شروع', '10:00');
+      fireEvent.change(screen.getByLabelText('زمان پایان (اختیاری)'), {
+        target: { value: formatJalali('2026-09-01') },
+      });
+      setClock('پایان', '10:00');
 
       await userEvent.click(screen.getByTestId('survey-save'));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'زمان پایان باید بعد از زمان شروع باشد.',
+        'زمان پایان باید بعد از زمان شروع باشد.'
       );
       expect(createMock).not.toHaveBeenCalled();
     });
@@ -311,7 +330,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await fillValidQuestion();
       await userEvent.click(screen.getByTestId('survey-save'));
 
@@ -332,7 +351,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await fillValidQuestion();
       await userEvent.click(screen.getByTestId('survey-save'));
 
@@ -342,7 +361,7 @@ describe('CoreSurveyEditorView', () => {
       expect(payload).not.toHaveProperty('description');
       expect(payload).not.toHaveProperty('startsAt');
       expect(payload).not.toHaveProperty('endsAt');
-      expect(payload.title).toBe('نظرسنجی رضایت');
+      expect(payload.title).toBe('نظر‌سنجی رضایت');
       expect(payload.isAnonymous).toBe(false);
     });
 
@@ -353,7 +372,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await userEvent.type(screen.getByLabelText('متن پرسش'), '  میزان رضایت شما؟  ');
       const options = screen.getAllByLabelText('عنوان گزینه');
       await userEvent.type(options[0], '  زیاد  ');
@@ -379,7 +398,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await userEvent.selectOptions(screen.getByLabelText('نوع پرسش'), 'MULTIPLE_CHOICE');
       await fillValidQuestion();
       await userEvent.type(screen.getByLabelText('حداکثر انتخاب (خالی = بدون محدودیت)'), '2');
@@ -401,11 +420,11 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView />);
       await screen.findByTestId('survey-editor');
 
-      await userEvent.type(screen.getByLabelText('عنوان'), 'نظرسنجی رضایت');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'نظر‌سنجی رضایت');
       await fillValidQuestion();
       await userEvent.click(screen.getByTestId('survey-save'));
 
-      await waitFor(() => expect(push).toHaveBeenCalledWith('/admin/surveys/s9'));
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/home/surveys/s9'));
     });
   });
 
@@ -415,15 +434,13 @@ describe('CoreSurveyEditorView', () => {
     });
 
     it('hydrates the form from the loaded draft', async () => {
-      getMock.mockResolvedValue(
-        detail({ description: 'توضیح نظرسنجی', isAnonymous: true }),
-      );
+      getMock.mockResolvedValue(detail({ description: 'توضیح نظر‌سنجی', isAnonymous: true }));
 
       render(<CoreSurveyEditorView surveyId="s1" />);
 
       await screen.findByTestId('survey-editor');
-      expect(screen.getByLabelText('عنوان')).toHaveValue('نظرسنجی رضایت');
-      expect(screen.getByLabelText('توضیحات')).toHaveValue('توضیح نظرسنجی');
+      expect(screen.getByLabelText('عنوان')).toHaveValue('نظر‌سنجی رضایت');
+      expect(screen.getByLabelText('توضیحات')).toHaveValue('توضیح نظر‌سنجی');
       expect(screen.getByLabelText('متن پرسش')).toHaveValue('میزان رضایت شما؟');
       expect(screen.getAllByLabelText('عنوان گزینه')[0]).toHaveValue('زیاد');
     });
@@ -457,7 +474,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView surveyId="s1" />);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'تنها نظرسنجی‌های پیش‌نویس قابل ویرایش هستند.',
+        'تنها نظر‌سنجی‌های پیش‌نویس قابل ویرایش هستند.'
       );
       expect(screen.queryByTestId('survey-editor')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).not.toBeInTheDocument();
@@ -469,7 +486,7 @@ describe('CoreSurveyEditorView', () => {
       render(<CoreSurveyEditorView surveyId="s1" />);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'شما به این نظرسنجی دسترسی ندارید.',
+        'شما به این نظر‌سنجی دسترسی ندارید.'
       );
       expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).not.toBeInTheDocument();
     });
@@ -483,9 +500,7 @@ describe('CoreSurveyEditorView', () => {
 
       await userEvent.click(screen.getByTestId('survey-save'));
 
-      expect(
-        await screen.findByText('این نظرسنجی دیگر قابل ویرایش نیست.'),
-      ).toBeInTheDocument();
+      expect(await screen.findByText('این نظر‌سنجی دیگر قابل ویرایش نیست.')).toBeInTheDocument();
     });
 
     it('offers a retry when the load fails transiently', async () => {
@@ -499,6 +514,185 @@ describe('CoreSurveyEditorView', () => {
       await userEvent.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
 
       expect(await screen.findByTestId('survey-editor')).toBeInTheDocument();
+    });
+  });
+
+  describe('reference design interactions', () => {
+    beforeEach(() => {
+      rbacMock.mockResolvedValue(rbac([MANAGE]));
+    });
+
+    it('keeps save and publish only in the bottom action bar', async () => {
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      const toolbar = screen.getByRole('button', { name: 'پیش‌نمایش فرم' }).parentElement!;
+      expect(within(toolbar).getAllByRole('button')).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'ذخیره پیش‌نویس' })).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'ذخیره و انتشار نظرسنجی' })).toHaveLength(1);
+    });
+
+    it('supports typing hour and minute before selecting a date', async () => {
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      const hour = screen.getByLabelText('ساعت شروع');
+      expect(hour).not.toBeDisabled();
+      await userEvent.type(hour, '۰۹');
+      await userEvent.type(screen.getByLabelText('دقیقه شروع'), '۳۰');
+      expect(hour).toHaveValue('09');
+      expect(screen.getByLabelText('دقیقه شروع')).toHaveValue('30');
+    });
+
+    it.each(['09:', '24:00', '09:60'])(
+      'rejects an incomplete or invalid clock %s',
+      async (time) => {
+        render(<CoreSurveyEditorView />);
+        await screen.findByTestId('survey-editor');
+        await userEvent.type(screen.getByLabelText('عنوان'), 'زمان‌بندی');
+        await fillValidQuestion();
+        fireEvent.change(screen.getByLabelText('زمان شروع (اختیاری)'), {
+          target: { value: formatJalali('2026-09-02') },
+        });
+        setClock('شروع', time);
+        fireEvent.submit(screen.getByTestId('survey-editor'));
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'ساعت و دقیقهٔ شروع را کامل و معتبر وارد کنید.'
+        );
+        expect(createMock).not.toHaveBeenCalled();
+      }
+    );
+
+    it('uses a Jalali calendar while sending local dates and times as ISO timestamps', async () => {
+      createMock.mockResolvedValue(detail());
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'زمان‌بندی شمسی');
+      await fillValidQuestion();
+      const starts = screen.getByLabelText('زمان شروع (اختیاری)');
+      expect(starts).toHaveAttribute('type', 'text');
+      expect(screen.getByLabelText('ساعت شروع')).not.toBeDisabled();
+      fireEvent.change(starts, { target: { value: formatJalali('2026-09-02') } });
+      setClock('شروع', '08:30');
+      fireEvent.change(screen.getByLabelText('زمان پایان (اختیاری)'), {
+        target: { value: formatJalali('2026-09-03') },
+      });
+      setClock('پایان', '17:15');
+      await userEvent.click(screen.getByTestId('survey-save'));
+      await waitFor(() => expect(createMock).toHaveBeenCalled());
+      expect(createMock.mock.calls[0][0]).toMatchObject({
+        startsAt: new Date('2026-09-02T08:30').toISOString(),
+        endsAt: new Date('2026-09-03T17:15').toISOString(),
+      });
+    });
+
+    it('opens the shared Persian calendar and preserves loaded local time', async () => {
+      const iso = '2026-09-02T08:30:00.000Z';
+      getMock.mockResolvedValue(detail({ startsAt: iso }));
+      render(<CoreSurveyEditorView surveyId="s1" />);
+      await screen.findByTestId('survey-editor');
+      const local = new Date(iso);
+      const day = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
+      expect(screen.getByLabelText('زمان شروع (اختیاری)')).toHaveValue(formatJalali(day));
+      expect(screen.getByLabelText('ساعت شروع')).toHaveValue(
+        String(local.getHours()).padStart(2, '0')
+      );
+      expect(screen.getByLabelText('دقیقه شروع')).toHaveValue(
+        String(local.getMinutes()).padStart(2, '0')
+      );
+      await userEvent.click(screen.getByLabelText('زمان شروع (اختیاری)'));
+      expect(await screen.findByRole('dialog', { name: 'تقویم شمسی' })).toBeVisible();
+      expect(screen.getByRole('combobox', { name: 'ماه' })).toBeVisible();
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'تقویم شمسی' })).not.toBeInTheDocument()
+      );
+    });
+
+    it('uses the dashboard card surface for settings, questions and the action bar', async () => {
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      expect(
+        screen.getByRole('heading', { name: 'اطلاعات و تنظیمات پایه نظرسنجی' }).closest('section')
+      ).toHaveClass('core-card');
+      expect(screen.getByLabelText('متن پرسش').closest('fieldset')).toHaveClass('core-card');
+      expect(screen.getByTestId('survey-save').closest('.core-card')).toBeInTheDocument();
+    });
+
+    it('previews current unsaved values without making a write request', async () => {
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'پیش‌نمایش زنده');
+      await fillValidQuestion();
+      await userEvent.click(screen.getByRole('button', { name: 'پیش‌نمایش فرم' }));
+      expect(await screen.findByRole('dialog')).toHaveTextContent('پیش‌نمایش زنده');
+      await userEvent.click(screen.getByRole('radio', { name: 'زیاد' }));
+      expect(screen.getByRole('radio', { name: 'زیاد' })).toBeChecked();
+      expect(createMock).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'بستن پیش‌نمایش' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('duplicates a question with independent editable options', async () => {
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      await fillValidQuestion();
+      await userEvent.click(screen.getByRole('button', { name: 'تکثیر پرسش' }));
+      expect(screen.getAllByLabelText('متن پرسش')).toHaveLength(2);
+      const options = screen.getAllByLabelText('عنوان گزینه');
+      await userEvent.clear(options[2]);
+      await userEvent.type(options[2], 'متفاوت');
+      expect(options[0]).toHaveValue('زیاد');
+      expect(options[2]).toHaveValue('متفاوت');
+    });
+
+    it('adds each supported type using the quick-add panel', async () => {
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      await userEvent.click(screen.getByRole('button', { name: 'پاسخ متنی' }));
+      expect(screen.getAllByLabelText('نوع پرسش')[1]).toHaveValue('TEXT');
+      await userEvent.click(screen.getByRole('button', { name: 'امتیازی' }));
+      expect(screen.getAllByLabelText('نوع پرسش')[2]).toHaveValue('RATING');
+      expect(screen.getByText('۳ پرسش فعال')).toBeInTheDocument();
+    });
+
+    it('saves before publishing through the existing lifecycle API', async () => {
+      createMock.mockResolvedValue(detail());
+      const statusMock = changeSurveyStatus as jest.MockedFunction<typeof changeSurveyStatus>;
+      statusMock.mockResolvedValue(detail({ status: 'PUBLISHED' }));
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'انتشار واقعی');
+      await fillValidQuestion();
+      await userEvent.click(screen.getByRole('button', { name: 'ذخیره و انتشار نظرسنجی' }));
+      await waitFor(() => expect(statusMock).toHaveBeenCalledWith('s1', 'PUBLISHED'));
+      expect(createMock.mock.invocationCallOrder[0]).toBeLessThan(
+        statusMock.mock.invocationCallOrder[0]
+      );
+      expect(push).toHaveBeenCalledWith('/home/surveys/s1');
+    });
+
+    it('preserves a saved draft when publication fails and retries without duplicating it', async () => {
+      createMock.mockResolvedValue(detail());
+      updateMock.mockResolvedValue(detail());
+      const statusMock = changeSurveyStatus as jest.MockedFunction<typeof changeSurveyStatus>;
+      statusMock.mockRejectedValueOnce(new CoreApiError('offline', 500));
+      statusMock.mockResolvedValueOnce(detail({ status: 'PUBLISHED' }));
+      render(<CoreSurveyEditorView />);
+      await screen.findByTestId('survey-editor');
+      await userEvent.type(screen.getByLabelText('عنوان'), 'آزمون بازیابی');
+      await fillValidQuestion();
+      await userEvent.click(screen.getByRole('button', { name: 'ذخیره و انتشار نظرسنجی' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'پیش‌نویس ذخیره شد، اما انتشار انجام نشد'
+      );
+      expect(screen.getByRole('link', { name: 'مشاهدهٔ پیش‌نویس ذخیره‌شده' })).toHaveAttribute(
+        'href',
+        '/home/surveys/s1'
+      );
+      expect(push).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'ذخیره و انتشار نظرسنجی' }));
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/home/surveys/s1'));
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(updateMock).toHaveBeenCalledTimes(1);
     });
   });
 });

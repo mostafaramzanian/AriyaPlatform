@@ -32,7 +32,83 @@ export const EXTERNAL_SEARCH_SOURCE_TYPE = 'EXTERNAL' as const;
  * compile errors until done — while `EXTERNAL` rows are never processed by the
  * platform's own indexer or authorizer at all.
  */
-export type PlatformSearchSourceType = Exclude<SearchSourceType, typeof EXTERNAL_SEARCH_SOURCE_TYPE>;
+export type PlatformSearchSourceType = Exclude<
+  SearchSourceType,
+  typeof EXTERNAL_SEARCH_SOURCE_TYPE
+>;
+
+/**
+ * The cosine similarity at or above which a SEMANTIC-ONLY candidate is admitted as a result.
+ *
+ * WHAT IT FIXES, MEASURED. The vector arm always has a nearest neighbour — that is what a
+ * nearest-neighbour index does — so before this floor a nonsense query («qqzzxxnomatch») returned
+ * rows whose similarity was indistinguishable from zero, presented as matches, with no highlight
+ * and no lexical evidence behind any of them. The floor is what turns "the index answered" into
+ * "there is something here".
+ *
+ * WHY IT IS NOT AN ARBITRARY NUMBER, AND WHY IT MUST STILL BE RE-CALIBRATED PER MODEL. It comes
+ * from the score distribution measured over the labelled evaluation set
+ * (`persian-record-quality.e2e-spec.ts` prints the whole table on every run). On that set:
+ *
+ *   every UNRELATED query        0.00-0.13 («qqzzxxnomatch», «طرز تهیه غذای ساده», «۸۸۸۸۸», …)
+ *   an identifier that exists nowhere  0.19   («E-9999»)
+ *   the semantic-only query      0.81     («تعطیلات سالانه» → the annual-leave rows)
+ *   exact lexical matches        0.81–0.91
+ *
+ * (The unrelated column is a RANGE rather than a zero because the double's hashed tail can collide
+ * with a corpus token, which moves the top neighbour by about a tenth between runs. A single
+ * collision cannot reach this floor: one shared hashed dimension of a multi-token document
+ * contributes at most ~0.2. Both readings are far below the line, which is the point.)
+ *
+ * so the line sits with a wide margin above the noise cluster and below every genuine semantic
+ * match. A COSINE SIMILARITY'S SCALE IS A PROPERTY OF THE EMBEDDING MODEL, so a different model
+ * requires re-measuring this constant: it is calibrated against the vectors this deployment
+ * actually produces, not against a general claim about embeddings. The e2e suite asserts both
+ * halves of that statement — every unrelated query below the floor, the semantic-only query above
+ * it — so a model swap that invalidates the number fails a test rather than silently degrading
+ * recall or re-admitting gibberish.
+ *
+ * IT NEVER TOUCHES THE LEXICAL SIDE. The floor is applied ONLY to candidates the vector arm produced
+ * on its own: an exact document number, an employee code or a strong lexical hit is admitted by the
+ * arm that found it, and a row found by both arms keeps its lexical score whatever its similarity.
+ * That is why the filter runs at the arm boundary in `SearchService` and not over the merged set.
+ */
+export const MIN_SEMANTIC_RESULT_SIMILARITY = 0.35;
+
+/**
+ * The arm-native score of an EXACT identifier match (see `query-identifiers.ts` and
+ * `SearchRepository.identifierCandidates`).
+ *
+ * WHY AN IDENTIFIER HIT IS WORTH THE TOP OF THE SCALE, AND WHY IT IS NOT `ts_rank_cd`.
+ * `ts_rank_cd` measures COVER DENSITY: the share of a document's terms the query reaches. It says
+ * nothing about whether an identifier matched, and it DROPS as the document grows — measured on the
+ * evaluation corpus, `E-1042`'s leave rows reach it at about 0.09 while sharing the code the caller
+ * typed token for token, in order, adjacent. A number that goes down as a document gets more
+ * complete is the wrong instrument for an exact match, and using it would place a code query BELOW
+ * a weakly-related semantic neighbour (a 0.30 similarity outranks 0.09 on a 0.7/0.3 split).
+ *
+ * An identifier match is ALL-OR-NOTHING: the phrase `'e' <-> '1042'` either is in the stored vector
+ * or it is not, so the arm reports the strongest evidence the index can express rather than a
+ * density. It is a score, not a permission: the row still passes tenant scoping, source
+ * availability, its owning source's authorization and the platform's snippet path — an extracted
+ * identifier is a RETRIEVAL HINT, never proof the caller may read the row.
+ *
+ * IT CANNOT AFFECT ANY OTHER QUERY, which is why it is safe to put at the top of the scale: the arm
+ * runs only when a registered identifier FORMAT was recognised in the query text
+ * (`extractQueryIdentifiers`), so a query with no code in it pays no cost and changes no score.
+ * Measured effect on the evaluation set: the identifier cases move; every other case is untouched.
+ */
+export const IDENTIFIER_MATCH_SCORE = 1;
+
+/**
+ * How many distinct identifiers one query may be searched for.
+ *
+ * BOUNDED WORK, NOT A HEDGE. Each identifier costs one more `phraseto_tsquery` branch in one
+ * statement, and a search box is not a batch lookup: a query naming more than a handful of codes is
+ * either a paste of a document or someone probing, and neither should turn into an unbounded
+ * statement. The first candidates in the text are kept, in order, deterministically.
+ */
+export const MAX_QUERY_IDENTIFIERS = 3;
 
 /**
  * Weight of the LEXICAL signal in the hybrid score.
@@ -145,6 +221,26 @@ export const SEMANTIC_CANDIDATE_LIMIT = 60;
  * work, so the merged set is truncated by score before that stage runs.
  */
 export const MAX_MERGED_CANDIDATES = 150;
+
+/**
+ * Phase HR-SEARCH-5: how close two scores must be before the RESULT COMPOSITION stage
+ * treats them as the same score and lets the source's declared representative role
+ * decide which card survives.
+ *
+ * A NUMERICAL IDENTITY THRESHOLD, NOT A RELEVANCE BAND. It answers "are these two
+ * numbers the same number after a float pipeline", so it must sit above accumulated
+ * float error and far below any difference a relevance judgement is made of. The
+ * scores this stage compares are `min-max` normalized weights over a bounded corpus,
+ * so agreement to six decimals means the underlying evidence agreed.
+ *
+ * WHY IT CANNOT DISPLACE A MORE RELEVANT CARD. It is only consulted AFTER the score
+ * comparison, and only to decide that comparison was a tie: a pair differing by more
+ * than this is settled by score alone, whatever roles the sources declared. A pair
+ * differing by LESS than this is, by measurement, the same card scored twice — the
+ * same document reached through two sources lands on the same normalized score — so
+ * there is no relevance ranking being overridden, only a tie being broken.
+ */
+export const RESULT_IDENTITY_SCORE_EPSILON = 1e-6;
 
 /** Default page size when the caller does not ask for one. */
 export const DEFAULT_SEARCH_LIMIT = 20;

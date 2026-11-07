@@ -29,7 +29,7 @@ jest.mock('@/components/providers/AuthProvider', () => ({
 const mockRouterRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: mockRouterRefresh, push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/notifications',
+  usePathname: () => '/home/notifications',
 }));
 
 // The same mock shape as `CoreNotificationsView.spec.tsx`: only the four client
@@ -38,6 +38,16 @@ jest.mock('@/lib/notifications-api', () => ({
   ...jest.requireActual('@/lib/notifications-api'),
   listNotifications: jest.fn(),
   getUnreadCount: jest.fn(),
+  getNotificationSummary: jest.fn().mockResolvedValue({
+    unread: 0,
+    read: 0,
+    total: 0,
+    bySourceUnread: {},
+    systemUnread: 0,
+    remindersActive: 0,
+    nextReminderAt: null,
+    latestAt: null,
+  }),
   markNotificationRead: jest.fn(),
   markAllNotificationsRead: jest.fn(),
 }));
@@ -46,7 +56,7 @@ import { CoreNotificationsView } from '../CoreNotificationsView';
 import { RealtimeProvider } from '../../providers/RealtimeProvider';
 import { CoreApiError } from '@/lib/core-http';
 import {
-  getUnreadCount,
+  getNotificationSummary,
   listNotifications,
   type NotificationItem,
 } from '@/lib/notifications-api';
@@ -106,7 +116,7 @@ function frame(id: string, title: string) {
 }
 
 const listMock = listNotifications as jest.MockedFunction<typeof listNotifications>;
-const countMock = getUnreadCount as jest.MockedFunction<typeof getUnreadCount>;
+const countMock = getNotificationSummary as jest.MockedFunction<typeof getNotificationSummary>;
 
 /** Mounts the real page inside the real provider and opens the socket. */
 async function mountPage(): Promise<FakeWebSocket> {
@@ -114,7 +124,7 @@ async function mountPage(): Promise<FakeWebSocket> {
     render(
       <RealtimeProvider>
         <CoreNotificationsView />
-      </RealtimeProvider>,
+      </RealtimeProvider>
     );
   });
   await act(async () => {}); // let connect() resolve the token
@@ -146,7 +156,16 @@ describe('notification.created -> Notification Center page re-reads without a re
     // @ts-expect-error — the provider takes the global constructor.
     globalThis.WebSocket = FakeWebSocket;
     jest.clearAllMocks();
-    countMock.mockResolvedValue({ count: 1 });
+    countMock.mockResolvedValue({
+      unread: 1,
+      read: 0,
+      total: 1,
+      bySourceUnread: {},
+      systemUnread: 0,
+      remindersActive: 0,
+      nextReminderAt: null,
+      latestAt: null,
+    });
     listMock.mockResolvedValue({ items: [item('n1', OLD_TITLE)], hasMore: false });
   });
 
@@ -161,7 +180,16 @@ describe('notification.created -> Notification Center page re-reads without a re
       items: [item('n2', NEW_TITLE), item('n1', OLD_TITLE)],
       hasMore: false,
     });
-    countMock.mockResolvedValue({ count: 2 });
+    countMock.mockResolvedValue({
+      unread: 2,
+      read: 0,
+      total: 2,
+      bySourceUnread: {},
+      systemUnread: 0,
+      remindersActive: 0,
+      nextReminderAt: null,
+      latestAt: null,
+    });
     await deliver(ws, 'notification.created', frame('n2', NEW_TITLE));
 
     // Scoped to the LIST on purpose: the provider's toast carries the same
@@ -171,7 +199,7 @@ describe('notification.created -> Notification Center page re-reads without a re
 
     // The SAME authorized query, exactly one extra read, and the header count
     // moved with the list (a new unread row must not sit under a stale count).
-    expect(listMock).toHaveBeenLastCalledWith({ cursor: undefined, limit: 20 });
+    expect(listMock).toHaveBeenLastCalledWith({ cursor: undefined, limit: 10, order: 'desc' });
     expect(listReads()).toBe(readsBefore + 1);
     expect(countMock.mock.calls.length).toBe(countsBefore + 1);
 
@@ -180,7 +208,7 @@ describe('notification.created -> Notification Center page re-reads without a re
     expect(mockRouterRefresh).not.toHaveBeenCalled();
     expect(screen.queryByTestId('notifications-skeleton')).not.toBeInTheDocument();
     expect(
-      within(screen.getByTestId('notifications-filters')).getAllByRole('button')[0],
+      within(screen.getByTestId('notifications-filters')).getAllByRole('button')[0]
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -220,7 +248,9 @@ describe('notification.created -> Notification Center page re-reads without a re
 
     listMock.mockResolvedValue({ items: [item('n2', SECOND_TITLE)], hasMore: false });
     await userEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
-    await waitFor(() => expect(listMock).toHaveBeenLastCalledWith({ cursor: 'n1', limit: 20 }));
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith({ cursor: 'n1', limit: 10, order: 'desc' })
+    );
     const readsBefore = listReads();
 
     listMock.mockResolvedValue({
@@ -230,10 +260,10 @@ describe('notification.created -> Notification Center page re-reads without a re
     await deliver(ws, 'notification.created', frame('n3', NEW_TITLE));
 
     // Same cursor, same limit: the live read never touches the cursor stack.
-    expect(listMock).toHaveBeenLastCalledWith({ cursor: 'n1', limit: 20 });
+    expect(listMock).toHaveBeenLastCalledWith({ cursor: 'n1', limit: 10, order: 'desc' });
     expect(listReads()).toBe(readsBefore + 1);
     expect(
-      await within(screen.getByTestId('notifications-list')).findByText(NEW_TITLE),
+      await within(screen.getByTestId('notifications-list')).findByText(NEW_TITLE)
     ).toBeInTheDocument();
   });
 
@@ -244,7 +274,12 @@ describe('notification.created -> Notification Center page re-reads without a re
     const unreadTab = within(screen.getByTestId('notifications-filters')).getAllByRole('button')[1];
     await userEvent.click(unreadTab);
     await waitFor(() =>
-      expect(listMock).toHaveBeenLastCalledWith({ cursor: undefined, limit: 20, state: 'unread' }),
+      expect(listMock).toHaveBeenLastCalledWith({
+        cursor: undefined,
+        limit: 10,
+        order: 'desc',
+        state: 'unread',
+      })
     );
     const readsBefore = listReads();
 
@@ -252,10 +287,15 @@ describe('notification.created -> Notification Center page re-reads without a re
 
     // Still filtered, exactly one more read, tab still selected: a remount would
     // have dropped back to `all` and sent no `state` at all.
-    expect(listMock).toHaveBeenLastCalledWith({ cursor: undefined, limit: 20, state: 'unread' });
+    expect(listMock).toHaveBeenLastCalledWith({
+      cursor: undefined,
+      limit: 10,
+      order: 'desc',
+      state: 'unread',
+    });
     expect(listReads()).toBe(readsBefore + 1);
     expect(
-      within(screen.getByTestId('notifications-filters')).getAllByRole('button')[1],
+      within(screen.getByTestId('notifications-filters')).getAllByRole('button')[1]
     ).toHaveAttribute('aria-pressed', 'true');
   });
 

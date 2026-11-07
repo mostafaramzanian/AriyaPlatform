@@ -4,9 +4,12 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { MotionPreference, ThemePreference, UIDensity } from '../../generated/core-client';
@@ -64,7 +67,7 @@ export const MAX_NAV_RECENT = 10;
 
 /**
  * Longest href accepted into either list. Generous for the real routes
- * (`/admin/directory/<uuid>` is 60 characters) while still bounding what a single
+ * (`/home/directory/<uuid>` is 60 characters) while still bounding what a single
  * entry can cost, since the arrays themselves are bounded only by COUNT in SQL.
  */
 export const MAX_NAV_HREF = 200;
@@ -212,4 +215,20 @@ export class UpdatePreferenceDto {
   @IsOptional()
   @IsBoolean()
   resetDashboardLayout?: boolean;
+
+  // ── Desktop notifications ─────────────────────────────────────────────────
+  /**
+   * THE ONLY notification preference the platform exposes: how many notification
+   * items (1–5) one Windows desktop popup carries.
+   *
+   * `enableImplicitConversion` turns a numeric string into a number, so `"3"` from
+   * a `<select>` is accepted while `3.5` (`@IsInt`) and `7` (`@Min`/`@Max`) are
+   * refused. The same range is enforced by the
+   * `UserPreference_windowsNotificationBatchSize_range` CHECK.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  windowsNotificationBatchSize?: number;
 }

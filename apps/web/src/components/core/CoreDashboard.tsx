@@ -177,7 +177,7 @@ export function CoreDashboard() {
 
         <div className="relative z-10 mt-6 flex flex-wrap items-center gap-3">
           <Link
-            href="/admin/support/new"
+            href="/home/support/new"
             className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -218,7 +218,7 @@ export function CoreDashboard() {
       )}
 
       {layoutPending ? (
-        <CoreLoading label="در حال بارگذاری چیدمان صفحه..." lines={4} />
+        <CoreLoading label="در حال بار‌گذاری چیدمان صفحه..." lines={4} />
       ) : visible.length === 0 ? (
         <CoreEmpty
           message={
@@ -245,7 +245,7 @@ export function CoreDashboard() {
               >
                 {/* The action-centre widgets are lazy; the fallback is the same
                     skeleton any widget paints while its own request is in flight. */}
-                <React.Suspense fallback={<CoreLoading label="در حال بارگذاری کارت..." lines={2} />}>
+                <React.Suspense fallback={<CoreLoading label="در حال بار‌گذاری کارت..." lines={2} />}>
                   <Widget context={context} />
                 </React.Suspense>
               </CoreWidgetBoundary>

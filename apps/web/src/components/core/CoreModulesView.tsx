@@ -54,7 +54,7 @@ import { CoreEmpty, CoreError, CoreForbidden, CoreLoading } from './CoreStates';
 /**
  * Phase 49M §28/§29/§30/§44: the module registry screen — "ماژول‌ها و سرویس‌های متصل".
  *
- * Backed by `/admin/modules`, gated on `admin.modules.read` for the reads and
+ * Backed by `/home/modules`, gated on `admin.modules.read` for the reads and
  * `admin.modules.manage` for every write, the credential rotation and the connection test. Both
  * permissions are seeded in core_db, so gating the UI on them is real — but it is still presentation
  * only: the controller enforces the same strings.
@@ -285,7 +285,7 @@ function ModuleFeaturesSection({
     void runFeatureAction(`declare:${featureId}`, async () => {
       await declareModuleFeature(module.moduleId, { featureId, displayName });
       // NOT enabled here, and the notice says so: declaring is not offering (§43.3).
-      setNotice('قابلیت اعلام شد. برای ارائه آن به مستأجرها، ارائه را فعال کنید.');
+      setNotice('قابلیت اعلام شد. برای ارائه آن به مستأجر‌ها، ارائه را فعال کنید.');
       setDeclareFeatureId('');
       setDeclareDisplayName('');
       setIsDeclareOpen(false);
@@ -298,7 +298,7 @@ function ModuleFeaturesSection({
       await updateModuleFeature(module.moduleId, feature.featureId, { enabled: !feature.enabled });
       setNotice(
         feature.enabled
-          ? 'ارائه این قابلیت غیرفعال شد؛ داده‌ای حذف نشد و مجوزها بازنشانی نشدند.'
+          ? 'ارائه این قابلیت غیر‌فعال شد؛ داده‌ای حذف نشد و مجوز‌ها باز‌نشانی نشدند.'
           : 'ارائه این قابلیت فعال شد.'
       );
       reloadWithOpenPanel();
@@ -473,7 +473,7 @@ function ModuleFeaturesSection({
           )}
 
           {isLoading ? (
-            <p className="text-xs text-muted-foreground">در حال بارگذاری قابلیت‌ها...</p>
+            <p className="text-xs text-muted-foreground">در حال بار‌گذاری قابلیت‌ها...</p>
           ) : features.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               برای این ماژول هنوز هیچ قابلیتی اعلام نشده است.
@@ -491,7 +491,7 @@ function ModuleFeaturesSection({
                           <code>{feature.featureId}</code> · {feature.displayName}
                         </p>
                         <p className="text-muted-foreground">
-                          ارائه پلتفرم: {feature.enabled ? 'فعال' : 'غیرفعال'} · مستأجرهای دارای
+                          ارائه پلتفرم: {feature.enabled ? 'فعال' : 'غیر‌فعال'} · مستأجر‌های دارای
                           مجوز: {feature.grantedTenantCount}
                         </p>
                       </div>
@@ -516,7 +516,7 @@ function ModuleFeaturesSection({
                           }}
                           className="text-xs"
                         >
-                          {openFeatureId === feature.featureId ? 'بستن مستأجرها' : 'مستأجرها'}
+                          {openFeatureId === feature.featureId ? 'بستن مستأجر‌ها' : 'مستأجر‌ها'}
                         </Button>
 
                         {canManage && (
@@ -527,7 +527,7 @@ function ModuleFeaturesSection({
                               disabled={busy !== null}
                               className="text-xs"
                             >
-                              {feature.enabled ? 'غیرفعال‌سازی ارائه' : 'فعال‌سازی ارائه'}
+                              {feature.enabled ? 'غیر‌فعال‌سازی ارائه' : 'فعال‌سازی ارائه'}
                             </Button>
                             <Button
                               type="button"
@@ -580,7 +580,7 @@ function ModuleFeaturesSection({
                           >
                             {grantError && <Alert type="error" message={grantError} />}
                             <Textarea
-                              label="شناسه مستأجرها (با کاما یا خط جدید جدا کنید)"
+                              label="شناسه مستأجر‌ها (با کاما یا خط جدید جدا کنید)"
                               name={`grantTenantIds-${feature.featureId}`}
                               value={grantInput}
                               onChange={(event) => setGrantInput(event.target.value)}
@@ -593,10 +593,10 @@ function ModuleFeaturesSection({
                         )}
 
                         {isGrantsLoading ? (
-                          <p className="text-muted-foreground">در حال بارگذاری مستأجرها...</p>
+                          <p className="text-muted-foreground">در حال بار‌گذاری مستأجر‌ها...</p>
                         ) : rows.length === 0 ? (
                           <p className="text-muted-foreground">
-                            هنوز مستأجری در دامنه این ماژول یا در فهرست مجوزها نیست.
+                            هنوز مستأجری در دامنه این ماژول یا در فهرست مجوز‌ها نیست.
                           </p>
                         ) : (
                           <ul className="space-y-1">
@@ -651,8 +651,8 @@ function ModuleFeaturesSection({
                             an `ALL` module, whose rows are therefore grants alone and nothing else. */}
                         <p className="text-muted-foreground">
                           {module.tenantScope === 'ALL'
-                            ? 'دامنه این ماژول «همه مستأجرها» است؛ این فهرست فقط مستأجرهای دارای مجوز را نشان می‌دهد.'
-                            : 'این فهرست ترکیب مستأجرهای دامنه ماژول (شامل اعضای ثبت‌شده) و مجوزهای ثبت‌شده است.'}
+                            ? 'دامنه این ماژول «همه مستأجر‌ها» است؛ این فهرست فقط مستأجر‌های دارای مجوز را نشان می‌دهد.'
+                            : 'این فهرست ترکیب مستأجر‌های دامنه ماژول (شامل اعضای ثبت‌شده) و مجوز‌های ثبت‌شده است.'}
                           {statePage?.nextCursor
                             ? ` نمایش ${statePage.rows.length} سطر نخست از ${statePage.tenantCount ?? 'بیش از یک صفحه'}.`
                             : ''}
@@ -817,7 +817,7 @@ export function CoreModulesView() {
   const toggleEnabled = (module: ModuleRegistration) =>
     runRowAction(module.id, async () => {
       await updateModule(module.id, { enabled: !module.enabled });
-      setNotice(module.enabled ? 'ماژول غیرفعال شد.' : 'ماژول فعال شد.');
+      setNotice(module.enabled ? 'ماژول غیر‌فعال شد.' : 'ماژول فعال شد.');
       reload();
     });
 
@@ -845,7 +845,7 @@ export function CoreModulesView() {
     });
 
   if (isPermissionsLoading) {
-    return <CoreLoading label="در حال بارگذاری ماژول‌ها..." />;
+    return <CoreLoading label="در حال بار‌گذاری ماژول‌ها..." />;
   }
 
   // Presentation-only gate. The controller enforces the same permission on every route.
@@ -858,7 +858,7 @@ export function CoreModulesView() {
   }
 
   if (isLoading) {
-    return <CoreLoading label="در حال بارگذاری ماژول‌ها..." />;
+    return <CoreLoading label="در حال بار‌گذاری ماژول‌ها..." />;
   }
 
   if (error?.status === 403) {
@@ -993,7 +993,7 @@ export function CoreModulesView() {
             </label>
 
             <label className="block text-sm">
-              <span className="mb-2 block font-medium text-foreground">دامنه مستأجرها</span>
+              <span className="mb-2 block font-medium text-foreground">دامنه مستأجر‌ها</span>
               <select
                 name="tenantScope"
                 value={form.tenantScope}
@@ -1002,15 +1002,15 @@ export function CoreModulesView() {
                 }
                 className="w-full rounded-md border border-input bg-surface px-4 py-2 text-foreground"
               >
-                <option value="ALL">همه مستأجرها</option>
-                <option value="RESTRICTED">فقط مستأجرهای مشخص</option>
+                <option value="ALL">همه مستأجر‌ها</option>
+                <option value="RESTRICTED">فقط مستأجر‌های مشخص</option>
               </select>
             </label>
           </div>
 
           {form.tenantScope === 'RESTRICTED' && (
             <Input
-              label="شناسه مستأجرها (با کاما جدا کنید)"
+              label="شناسه مستأجر‌ها (با کاما جدا کنید)"
               name="tenantIds"
               value={form.tenantIds}
               onChange={(event) => setForm({ ...form, tenantIds: event.target.value })}
@@ -1065,7 +1065,7 @@ export function CoreModulesView() {
                     disabled={busyId === module.id}
                     className="text-xs"
                   >
-                    {module.enabled ? 'غیرفعال کردن' : 'فعال کردن'}
+                    {module.enabled ? 'غیر‌فعال کردن' : 'فعال کردن'}
                   </Button>
                   <Button
                     type="button"
@@ -1114,7 +1114,7 @@ export function CoreModulesView() {
                         </p>
                         {instance.capabilities.length > 0 && (
                           <p className="text-muted-foreground">
-                            توانمندی‌ها: {instance.capabilities.join('، ')}
+                            توان‌مندی‌ها: {instance.capabilities.join('، ')}
                           </p>
                         )}
                         {instance.healthErrorCode && (

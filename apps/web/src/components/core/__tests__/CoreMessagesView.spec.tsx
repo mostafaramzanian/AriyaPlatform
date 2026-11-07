@@ -15,7 +15,7 @@ import {
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/messages',
+  usePathname: () => '/home/messages',
 }));
 
 jest.mock('@/components/providers/AuthProvider', () => ({
@@ -139,7 +139,7 @@ describe('CoreMessagesView', () => {
     render(<CoreMessagesView />);
 
     expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(screen.getByText('در حال بارگذاری گفت‌وگوها...')).toBeInTheDocument();
+    expect(screen.getByText('در حال بار‌گذاری گفت‌وگو‌ها...')).toBeInTheDocument();
   });
 
   it('renders the empty state when the caller has no conversations', async () => {
@@ -443,7 +443,7 @@ describe('CoreMessagesView', () => {
 
     // Nothing set the status, so the fallback label shows while the thread is still
     // fully rendered — the socket is an optimisation, not a prerequisite.
-    expect(screen.getByTestId('socket-status')).toHaveTextContent('حالت بازخوانی');
+    expect(screen.getByTestId('socket-status')).toHaveTextContent('حالت باز‌خوانی');
     expect(screen.getByTestId('message-list')).toBeInTheDocument();
 
     emit('onStatusChange', 'open');

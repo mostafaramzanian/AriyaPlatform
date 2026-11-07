@@ -2,18 +2,18 @@
 
 import { useState, FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
+import { ArrowLeft, AtSign, Hash, Loader2, Lock } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
+import { RecoveryField } from './RecoveryField';
 import { PasswordResetError, resetPasswordWithCode } from '@/lib/auth-api';
 import { toLatinDigits } from '@/lib/digits';
 
 /**
  * Step 2 of the reset flow: the code, and the new password.
  *
- * THE ADDRESS IS A FIELD, NOT A HIDDEN VALUE. It arrives prefilled from step 1 (and from a link
- * that carries `?email=`), because the reset is keyed on ADDRESS + CODE — so the user must be
- * able to correct a typo in it.
+ * THE IDENTIFIER IS A FIELD, NOT A HIDDEN VALUE. It arrives prefilled from step 1 — `?email=` for the
+ * email channel, `?phone=` for the SMS one — because the reset is keyed on IDENTIFIER + CODE, so the
+ * user must be able to correct a typo in it.
  *
  * THE CODE FIELD IS ONE INPUT, not six boxes: six focus traps are harder to complete than one
  * field that accepts paste and Persian numerals, and the contract cares about the DIGITS, not
@@ -38,7 +38,12 @@ export function ResetPasswordForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [email, setEmail] = useState(searchParams.get('email') ?? '');
+  /*
+   * The identifier arrives from step 1 as `?email=` (the email channel) or `?phone=` (the SMS
+   * channel). Both land in this one field because the reset is keyed on whatever the code was issued
+   * for — and the field stays EDITABLE, since a typo in it is exactly what a person needs to fix.
+   */
+  const [email, setEmail] = useState(searchParams.get('email') ?? searchParams.get('phone') ?? '');
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -61,7 +66,7 @@ export function ResetPasswordForm() {
     setFieldError(null);
 
     if (digits.length !== CODE_LENGTH) {
-      setFieldError('کد بازیابی باید شش رقم باشد.');
+      setFieldError('کد باز‌یابی باید شش رقم باشد.');
       return;
     }
     if (newPassword.length < PASSWORD_MIN_LENGTH) {
@@ -75,13 +80,23 @@ export function ResetPasswordForm() {
 
     setIsLoading(true);
     try {
-      await resetPasswordWithCode({ email, code: digits, newPassword });
+      /*
+       * WHICH CHANNEL THE CODE BELONGS TO IS DECIDED BY THE VALUE'S OWN SHAPE. An address contains
+       * `@`; a mobile number cannot. Sending the wrong key would be refused by the API (it accepts
+       * exactly one identifier), so this is a routing decision, not a guess about validity.
+       */
+      const identifier = email.trim();
+      await resetPasswordWithCode(
+        identifier.includes('@')
+          ? { email: identifier, code: digits, newPassword }
+          : { phone: identifier, code: digits, newPassword }
+      );
       setDone(true);
     } catch (err: unknown) {
       setError(
         err instanceof PasswordResetError && err.status === 429
           ? 'تعداد تلاش‌ها بیش از حد مجاز است. چند دقیقه بعد دوباره تلاش کنید.'
-          : 'کد واردشده نامعتبر یا منقضی است. اگر کد را دریافت نکرده‌اید یا زمان آن گذشته است، کد تازه درخواست کنید.',
+          : 'کد وارد‌شده نامعتبر یا منقضی است. اگر کد را دریافت نکرده‌اید یا زمان آن گذشته است، کد تازه درخواست کنید.'
       );
     } finally {
       setIsLoading(false);
@@ -90,96 +105,118 @@ export function ResetPasswordForm() {
 
   if (done) {
     return (
-      <div className="space-y-6" data-testid="reset-password-done">
-        <Alert type="success" message="رمز عبور شما تغییر کرد و همهٔ نشست‌های فعال بسته شدند." />
-        <p className="text-sm text-muted-foreground leading-6">
-          از این پس با رمز جدید وارد می‌شوید. اگر این کار را شما انجام نداده‌اید، همین حالا رمز
-          عبور را دوباره تغییر دهید و با مدیر سامانه تماس بگیرید.
-        </p>
-        <Button
+      <div className="space-y-4" data-testid="reset-password-done">
+        <div className="space-y-2 rounded-xl border border-emerald-500/25 bg-emerald-950/25 p-4">
+          <p className="text-sm leading-6 text-emerald-100/90">
+            رمز عبور شما تغییر کرد و همه‌ی نشست‌های فعال بسته شدند.
+          </p>
+          <p className="text-xs leading-5 text-emerald-200/70">
+            از این پس با رمز جدید وارد می‌شوید. اگر این کار را شما انجام نداده‌اید، همین حالا رمز
+            عبور را دوباره تغییر دهید و با مدیر سامانه تماس بگیرید.
+          </p>
+        </div>
+        <button
           type="button"
-          className="w-full"
-          data-testid="reset-password-go-login"
           onClick={() => router.push('/login')}
+          data-testid="reset-password-go-login"
+          className="recovery-cta group flex w-full items-center justify-center gap-3 rounded-xl border border-blue-400/30 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-6 py-3.5 text-sm font-medium text-white shadow-btn-glow transition-all duration-200 hover:from-blue-500 hover:to-indigo-500 active:scale-[0.98] sm:text-base"
         >
-          رفتن به صفحهٔ ورود
-        </Button>
+          رفتن به صفحه‌ی ورود
+          <ArrowLeft
+            className="h-5 w-5 transition-transform duration-200 group-hover:-translate-x-1.5"
+            aria-hidden="true"
+          />
+        </button>
       </div>
     );
   }
-return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <p className="text-sm text-muted-foreground leading-6">
-        کد شش رقمی که به ایمیل شما ارسال شده و رمز عبور جدید را وارد کنید.
-      </p>
 
-      <Input
-        label="ایمیل"
-        name="email"
-        type="email"
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+      <RecoveryField
+        id="reset-identifier"
+        name="identifier"
+        label="ایمیل یا شماره‌ی همراه"
         value={email}
-        onChange={(event) => setEmail(event.target.value)}
-        placeholder="ایمیل شما"
-        autoComplete="email"
-        required
+        onChange={setEmail}
+        placeholder="name@organization.ir یا ۰۹۱۲XXXXXXX"
+        autoComplete="username"
         disabled={isLoading}
-        data-testid="reset-password-email"
+        hint="همان نشانی یا شماره‌ای که کد برای آن ارسال شده است."
+        icon={AtSign}
+        testId="reset-password-identifier"
       />
 
-      <Input
-        label="کد بازیابی"
+      <RecoveryField
+        id="reset-code"
         name="code"
+        label="کد بازیابی"
+        value={code}
+        onChange={setCode}
         inputMode="numeric"
         autoComplete="one-time-code"
         maxLength={CODE_LENGTH * 2}
-        value={code}
-        onChange={(event) => setCode(event.target.value)}
         placeholder="۱۲۳۴۵۶"
-        dir="ltr"
-        required
         disabled={isLoading}
-        hint="کد شش رقمی موجود در ایمیل «کد بازیابی رمز عبور»."
-        data-testid="reset-password-code"
+        hint="کد شش رقمی که برای شما ارسال شده است."
+        icon={Hash}
+        testId="reset-password-code"
       />
 
-      <Input
-        label="رمز عبور جدید"
+      <RecoveryField
+        id="reset-new-password"
         name="newPassword"
-        type="password"
+        label="رمز عبور جدید"
         value={newPassword}
-        onChange={(event) => setNewPassword(event.target.value)}
+        onChange={setNewPassword}
+        type="password"
         placeholder="••••••••"
         autoComplete="new-password"
         minLength={PASSWORD_MIN_LENGTH}
-        required
         disabled={isLoading}
-        data-testid="reset-password-new"
+        hint={`حداقل ${PASSWORD_MIN_LENGTH} نویسه.`}
+        icon={Lock}
+        testId="reset-password-new"
       />
 
-      <Input
-        label="تکرار رمز عبور جدید"
+      <RecoveryField
+        id="reset-confirm-password"
         name="confirmPassword"
-        type="password"
+        label="تکرار رمز عبور جدید"
         value={confirmPassword}
-        onChange={(event) => setConfirmPassword(event.target.value)}
+        onChange={setConfirmPassword}
+        type="password"
         placeholder="••••••••"
         autoComplete="new-password"
-        required
         disabled={isLoading}
-        data-testid="reset-password-confirm"
+        icon={Lock}
+        testId="reset-password-confirm"
       />
 
       {fieldError && <Alert type="error" message={fieldError} />}
       {error && <Alert type="error" message={error} />}
 
-      <Button
+      <button
         type="submit"
         disabled={!canSubmit}
-        className="w-full"
         data-testid="reset-password-submit"
+        className="recovery-cta group flex w-full items-center justify-center gap-3 rounded-xl border border-blue-400/30 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-6 py-3.5 text-sm font-medium text-white shadow-btn-glow transition-all duration-200 hover:from-blue-500 hover:to-indigo-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 sm:text-base"
       >
-        {isLoading ? 'در حال ثبت...' : 'تعیین رمز عبور جدید'}
-      </Button>
+        {isLoading ? (
+          <>
+            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+            <span>در حال ثبت...</span>
+          </>
+        ) : (
+          <>
+            <span>تعیین رمز عبور جدید</span>
+            <ArrowLeft
+              className="h-5 w-5 transition-transform duration-200 group-hover:-translate-x-1.5"
+              aria-hidden="true"
+            />
+          </>
+        )}
+      </button>
     </form>
   );
 }

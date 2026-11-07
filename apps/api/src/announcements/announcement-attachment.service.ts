@@ -49,7 +49,7 @@ export class AnnouncementAttachmentService {
     try {
       await this.storage.upload(storageKey, file.buffer, mime);
     } catch {
-      throw new BadRequestException('بارگذاری فایل ناموفق بود.');
+      throw new BadRequestException('بار‌گذاری فایل ناموفق بود.');
     }
     try {
       return await this.prisma.announcementAttachment.create({

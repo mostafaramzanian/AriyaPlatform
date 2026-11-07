@@ -4,10 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { ReceivingReportView } from '../ReceivingReportView';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
-import {
-  fetchReceivingReport,
-  type ReportingReceivingPage,
-} from '@/lib/receiving-report-api';
+import { fetchReceivingReport, type ReportingReceivingPage } from '@/lib/receiving-report-api';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
   useCorePermissions: jest.fn(),
@@ -148,9 +145,7 @@ describe('ReceivingReportView — «گزارش وضعیت دریافت‌های 
     });
     render(<ReceivingReportView />);
 
-    expect(await screen.findByTestId('receiving-report-summary-all-count')).toHaveTextContent(
-      '۷'
-    );
+    expect(await screen.findByTestId('receiving-report-summary-all-count')).toHaveTextContent('۷');
     expect(
       await screen.findByTestId('receiving-report-summary-count-NOT_RECEIVED')
     ).toHaveTextContent('۵');
@@ -187,7 +182,7 @@ describe('ReceivingReportView — «گزارش وضعیت دریافت‌های 
     );
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/commerce/receiving/33333333-3333-4333-8333-333333333333'
+      '/home/reporting/commerce/receiving/33333333-3333-4333-8333-333333333333'
     );
   });
 
@@ -219,4 +214,3 @@ describe('ReceivingReportView — «گزارش وضعیت دریافت‌های 
     expect(screen.queryByTestId('receiving-report-table')).not.toBeInTheDocument();
   });
 });
-

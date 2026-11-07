@@ -123,11 +123,11 @@ Two facts to carry into the audit — stated as facts, not yet as defects:
 
 | tile | source | how the number is produced |
 |---|---|---|
-| نامههای خواندهنشده | `GET /correspondence/inbox/unread-count` | server aggregate |
+| نامه‌های خوانده‌نشده | `GET /correspondence/inbox/unread-count` | server aggregate |
 | نیازمند اقدام | `GET /home/inbox` | **client-side sum** over `sources`, `pendingCount ?? unreadCount ?? 0`, `FORBIDDEN` excluded |
-| اعلانهای خواندهنشده | `GET /notifications/unread-count` | server aggregate |
-| اطلاعیههای خواندهنشده | `GET /announcements?page=1` | **client-side filter over page 1 only**: `items.filter(a => !a.readAt).length` |
-| یادآورهای پیش رو | `GET /calendar/reminders/upcoming` | client-side `.length` of a bounded list |
+| اعلان‌های خوانده‌نشده | `GET /notifications/unread-count` | server aggregate |
+| اطلاعیه‌های خوانده‌نشده | `GET /announcements?page=1` | **client-side filter over page 1 only**: `items.filter(a => !a.readAt).length` |
+| یادآور‌های پیش رو | `GET /calendar/reminders/upcoming` | client-side `.length` of a bounded list |
 
 Two structural risks the audit must settle with evidence, because either could produce the reported symptom
 independently of the realtime path:

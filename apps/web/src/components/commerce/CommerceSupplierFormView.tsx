@@ -24,8 +24,8 @@ import {
 } from '@/lib/supplier-api';
 
 /**
- * The supplier create/edit form — `/admin/commerce/suppliers/new` and
- * `/admin/commerce/suppliers/[id]/edit`.
+ * The supplier create/edit form — `/home/commerce/suppliers/new` and
+ * `/home/commerce/suppliers/[id]/edit`.
  *
  * WRITES GO ONLY WHERE THE SERVER ALLOWS THEM. Both modes require
  * `commerce.supplier.manage` (presentation gate; the API re-asks). The edit
@@ -143,7 +143,7 @@ export function CommerceSupplierFormView({ supplierId }: { supplierId?: string }
       } catch (err) {
         if (cancelled) return;
         setLoadError(
-          err instanceof CoreApiError ? err.message : 'بارگذاری اطلاعات تأمین‌کننده ناموفق بود.'
+          err instanceof CoreApiError ? err.message : 'بار‌گذاری اطلاعات تأمین‌کننده ناموفق بود.'
         );
       }
     })();
@@ -181,7 +181,7 @@ export function CommerceSupplierFormView({ supplierId }: { supplierId?: string }
       const saved = isEdit
         ? await updateSupplier(supplierId, payload as UpdateSupplierInput)
         : await createSupplier(payload);
-      router.push(`/admin/commerce/suppliers/${saved.id}`);
+      router.push(`/home/commerce/suppliers/${saved.id}`);
     } catch (err) {
       setSubmitError(
         err instanceof CoreApiError ? err.message : 'ثبت اطلاعات تأمین‌کننده ناموفق بود.'
@@ -207,13 +207,13 @@ export function CommerceSupplierFormView({ supplierId }: { supplierId?: string }
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {isEdit
-                ? 'تغییرات در سمت سرور اعتبارسنجی می‌شوند؛ فیلدهای بانکی از این فرم در دسترس نیستند.'
+                ? 'تغییرات در سمت سرور اعتبار‌سنجی می‌شوند؛ فیلد‌های بانکی از این فرم در دسترس نیستند.'
                 : 'نام و نوع تأمین‌کننده اجباری است؛ برای شخص حقوقی، نام شرکت نیز اجباری است.'}
             </p>
           </div>
         </div>
         <Link
-          href={isEdit ? `/admin/commerce/suppliers/${supplierId}` : '/admin/commerce/suppliers'}
+          href={isEdit ? `/home/commerce/suppliers/${supplierId}` : '/home/commerce/suppliers'}
           className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border px-4 text-sm font-medium text-foreground transition hover:bg-secondary"
         >
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -376,7 +376,7 @@ export function CommerceSupplierFormView({ supplierId }: { supplierId?: string }
             onChange={set('status')}
             options={SUPPLIER_STATUSES.map((value) => ({
               value,
-              label: value === 'ACTIVE' ? 'فعال' : 'غیرفعال',
+              label: value === 'ACTIVE' ? 'فعال' : 'غیر‌فعال',
             }))}
             ariaLabel="وضعیت تأمین‌کننده"
             testId="supplier-form-status"

@@ -29,7 +29,7 @@ import {
 } from '@/lib/kpi-labels';
 
 /**
- * Phase KPI-RUNTIME — the KPI overview at `/admin/kpis`: every approved KPI this caller may
+ * Phase KPI-RUNTIME — the KPI overview at `/home/kpis`: every approved KPI this caller may
  * read, for ONE Jalali month.
  *
  * WHAT THIS SCREEN IS: a READ-ONLY surface over five governed definitions. Structure:
@@ -157,7 +157,7 @@ function KpiCard({
       <p className="text-[11px] leading-5 text-muted-foreground">{KPI_PERFORMANCE_NOTE}</p>
 
       <Link
-        href={`/admin/kpis/${encodeURIComponent(kpi.technicalKey)}`}
+        href={`/home/kpis/${encodeURIComponent(kpi.technicalKey)}`}
         className="text-xs font-medium text-primary hover:underline"
       >
         جزئیات و شیوه محاسبه

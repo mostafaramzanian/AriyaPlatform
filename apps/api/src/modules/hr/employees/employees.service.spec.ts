@@ -367,6 +367,12 @@ describe('EmployeesService — directory surface (ui-redesign)', () => {
 
   it('summary composes directory counts with the organisation catalogue and gap-fills six months', async () => {
     const { service, employees, units } = harness();
+    // The bucket the fixture emits has to be the month the gap-fill window ENDS on: `summary()` walks
+    // back from `new Date()`. A hard-coded '2026-10' therefore measures the CALENDAR rather than the
+    // service — it lands in the last slot only while it is the current month, and the assertion below
+    // starts failing the day the clock leaves October 2026.
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     employees.directorySummary.mockResolvedValue({
       total: 5,
       active: 4,
@@ -374,7 +380,7 @@ describe('EmployeesService — directory surface (ui-redesign)', () => {
       unlinked: 2,
       withoutOpenInterval: 1,
       hiredLast90Days: 2,
-      monthlyHires: [{ month: '2026-10', count: 2 }],
+      monthlyHires: [{ month: currentMonth, count: 2 }],
     });
     units.summaryCounts.mockResolvedValue([9, 7, 11, 10, 5, 4]);
 
@@ -388,15 +394,10 @@ describe('EmployeesService — directory surface (ui-redesign)', () => {
     expect(summary.hiredLast90Days).toBe(2);
     expect(summary.units).toBe(9);
     expect(summary.activeUnits).toBe(7);
-    // Six slots, oldest first; only the months the GROUP BY emitted are non-zero.
+    // Six slots, oldest first; only the months the GROUP BY emitted are non-zero — and the ONLY such
+    // month here is the current one, which must close the window.
     expect(summary.monthlyHires).toHaveLength(6);
-    const [year, month] = (() => {
-      const d = new Date();
-      return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0')];
-    })();
-    const lastKey = `${year}-${month}`;
-    expect(summary.monthlyHires[5]).toBe(2);
-    void lastKey;
+    expect(summary.monthlyHires).toEqual([0, 0, 0, 0, 0, 2]);
   });
 
   it('exportXlsx produces a real workbook from the same filtered list the screen renders', async () => {
@@ -435,9 +436,7 @@ describe('EmployeesService — directory surface (ui-redesign)', () => {
 
   it('importRows resolves codes tenant-scoped, runs the real create, and reports per-row failures', async () => {
     const { service, employees, units, positions, employment } = harness();
-    units.findIdByCode
-      .mockResolvedValueOnce({ id: 'unit-1' })
-      .mockResolvedValueOnce(null);
+    units.findIdByCode.mockResolvedValueOnce({ id: 'unit-1' }).mockResolvedValueOnce(null);
     positions.findIdByCode.mockResolvedValue({ id: 'pos-1' });
     employees.findIdByCode.mockResolvedValue(null);
     // First row creates fine; second row's unit lookup fails → per-row error, batch continues.

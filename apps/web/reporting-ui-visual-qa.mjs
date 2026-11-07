@@ -8,7 +8,7 @@
 //   - truth      : exact Persian copy inside the workspace, NO Latin/technical text,
 //                  NO digits/fabricated figures, NO interactive element anywhere in the
 //                  workspace (no false affordances), no loading/error theater;
-//   - navigation : the rail carries NO row for /admin/reporting (a nav row is a
+//   - navigation : the rail carries NO row for /home/reporting (a nav row is a
 //                  platform-navigation decision — Production/Financial precedent);
 //                  direct load, refresh, back/forward and the protected-route
 //                  redirect to /login all behave;
@@ -64,7 +64,7 @@ const metrics = (page) =>
     workspaceInteractive: document.querySelectorAll(
       '[data-testid="reporting-workspace"] a, [data-testid="reporting-workspace"] button, [data-testid="reporting-workspace"] input, [data-testid="reporting-workspace"] select, [data-testid="reporting-workspace"] textarea, [data-testid="reporting-workspace"] [tabindex]'
     ).length,
-    railReportingLinks: [...document.querySelectorAll('a[href="/admin/reporting"]')].length,
+    railReportingLinks: [...document.querySelectorAll('a[href="/home/reporting"]')].length,
     contentTop: document.querySelector('#content')?.getBoundingClientRect().top ?? null,
     railRight: (() => {
       const rail = document.querySelector('[data-testid="core-sidebar"]');
@@ -151,7 +151,7 @@ async function assertReportingTruth(page, label) {
   );
   check(
     m.railReportingLinks === 0,
-    `${label}: NO navigation row points at /admin/reporting (platform-nav decision)`,
+    `${label}: NO navigation row points at /home/reporting (platform-nav decision)`,
     `found=${m.railReportingLinks}`
   );
   check(
@@ -236,7 +236,7 @@ async function main() {
   await page.goBack({ waitUntil: 'domcontentloaded', timeout: WAIT });
   await sleep(2500);
   check(
-    !page.url().includes('/admin/reporting'),
+    !page.url().includes('/home/reporting'),
     'back navigation: leaves the Reporting route normally',
     page.url()
   );

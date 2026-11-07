@@ -229,8 +229,8 @@ describe('the policy reads (§12, §15.4)', () => {
 describe('the labels (§27.7, §32.2, §32.3)', () => {
   it('names all four lifecycle states, and none of them as a fifth', () => {
     expect(hrLeavePolicyVersionStatusLabel('DRAFT')).toBe('پیش‌نویس');
-    expect(hrLeavePolicyVersionStatusLabel('VALIDATED')).toBe('اعتبارسنجی‌شده');
-    expect(hrLeavePolicyVersionStatusLabel('PUBLISHED')).toBe('منتشرشده');
+    expect(hrLeavePolicyVersionStatusLabel('VALIDATED')).toBe('اعتبار‌سنجی‌شده');
+    expect(hrLeavePolicyVersionStatusLabel('PUBLISHED')).toBe('منتشر‌شده');
     expect(hrLeavePolicyVersionStatusLabel('ARCHIVED')).toBe('بایگانی‌شده');
   });
 

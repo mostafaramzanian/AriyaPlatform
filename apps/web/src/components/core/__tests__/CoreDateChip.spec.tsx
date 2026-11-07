@@ -17,7 +17,7 @@ const pushMock = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock, replace: jest.fn() }),
-  usePathname: () => '/admin',
+  usePathname: () => '/home',
 }));
 
 jest.mock('@/lib/core-http', () => ({
@@ -233,7 +233,7 @@ describe('CoreDateChip', () => {
       await user.click(day);
 
       // Latin digits and the URL-encoded slash: the wire format, not the display one.
-      expect(pushMock).toHaveBeenCalledWith('/admin/calendar?date=1405%2F06%2F18');
+      expect(pushMock).toHaveBeenCalledWith('/home/calendar?date=1405%2F06%2F18');
       await waitFor(() =>
         expect(screen.queryByTestId('core-date-chip-surface')).not.toBeInTheDocument(),
       );

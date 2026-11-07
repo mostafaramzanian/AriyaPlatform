@@ -41,9 +41,8 @@ export class UsersController {
   constructor(
     private usersService: UsersService,
     private directoryService: DirectoryService,
-    private permissionService: PermissionService,
+    private permissionService: PermissionService
   ) {}
-
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
@@ -53,7 +52,10 @@ export class UsersController {
 
   @UseGuards(JwtAuthGuard)
   @Patch('me')
-  async updateProfile(@Request() req: AuthenticatedPrincipalRequest, @Body() dto: UpdateUserProfileDto) {
+  async updateProfile(
+    @Request() req: AuthenticatedPrincipalRequest,
+    @Body() dto: UpdateUserProfileDto
+  ) {
     return this.usersService.updateSelfProfile(req.user.sub, dto);
   }
 
@@ -69,9 +71,12 @@ export class UsersController {
     FileInterceptor('file', {
       storage: multer.memoryStorage(),
       limits: { fileSize: 10 * 1024 * 1024 },
-    }),
+    })
   )
-  async uploadAvatar(@Request() req: AuthenticatedPrincipalRequest, @UploadedFile() file: UploadedAvatarFile) {
+  async uploadAvatar(
+    @Request() req: AuthenticatedPrincipalRequest,
+    @UploadedFile() file: UploadedAvatarFile
+  ) {
     if (!file) throw new BadRequestException('Avatar file is required');
     return this.usersService.uploadAvatar(req.user.sub, file);
   }
@@ -95,11 +100,11 @@ export class UsersController {
     FileInterceptor('file', {
       storage: multer.memoryStorage(),
       limits: { fileSize: 10 * 1024 * 1024 },
-    }),
+    })
   )
   async uploadUserAvatar(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @UploadedFile() file: UploadedAvatarFile,
+    @UploadedFile() file: UploadedAvatarFile
   ) {
     if (!file) throw new BadRequestException('Avatar file is required');
     return this.usersService.uploadAvatar(id, file);
@@ -135,10 +140,7 @@ export class UsersController {
   @Post(':id/revoke-sessions')
   @Roles(Permissions.ADMIN_USERS_UPDATE)
   async revokeUserSessions(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.usersService.revokeAccessForUser(
-      RequestContextService.get()?.tenantId ?? null,
-      id,
-    );
+    return this.usersService.revokeAccessForUser(RequestContextService.get()?.tenantId ?? null, id);
   }
 
   /**
@@ -165,6 +167,13 @@ export class UsersController {
 
   @UseGuards(JwtAuthGuard)
   @Roles(Permissions.ADMIN_USERS_READ)
+  @Get('directory/summary')
+  async directorySummary() {
+    return this.directoryService.summaryDirectory();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Roles(Permissions.ADMIN_USERS_READ)
   @Get('directory/:id')
   async getDirectoryMember(@Param('id') id: string) {
     return this.directoryService.getDirectoryMember(id);
@@ -177,7 +186,7 @@ export class UsersController {
     if (id !== currentUserId) {
       const isAdmin = await this.permissionService.userHasPermission(
         currentUserId,
-        Permissions.ADMIN_USERS_READ,
+        Permissions.ADMIN_USERS_READ
       );
       if (!isAdmin) {
         throw new ForbiddenException('Cannot access other user profiles');

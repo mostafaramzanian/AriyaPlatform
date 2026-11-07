@@ -483,7 +483,7 @@ export class AIConfigService {
         status: 'FAILURE',
         message:
           this.registry.unsupportedReason(row.provider, row.capability as AICapabilityValue) ??
-          'این قابلیت برای ارائهدهنده انتخابشده پشتیبانی نمیشود.',
+          'این قابلیت برای ارائهدهنده انتخاب‌شده پشتیبانی نمی‌شود.',
       };
     }
 
@@ -496,7 +496,7 @@ export class AIConfigService {
         // later cannot silently fall through to an embedding probe.
         return {
           status: 'FAILURE',
-          message: 'این قابلیت برای ارائهدهنده انتخابشده پشتیبانی نمیشود.',
+          message: 'این قابلیت برای ارائهدهنده انتخاب‌شده پشتیبانی نمی‌شود.',
         };
     }
   }

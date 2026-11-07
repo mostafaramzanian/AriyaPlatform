@@ -54,7 +54,7 @@ Classified with the vocabulary the specification asks for — *implemented*, *in
 ## §5 Defects, with the measurement that found each
 
 **D1 — the public price list is fabricated, and the page's FAQ states commercial policy that does not exist.**
-`apps/web/src/app/(marketing)/pricing/page.tsx` rendered `price: 99` / `price: 299` and printed them as `${plan.price}` + `/month` (lines 21–77), "کاربران نامحدود", "تمام ماژولها", "تضمین SLA", plus an **English** FAQ promising a 20% annual discount, a 14-day free trial "with full access to all features", and acceptance of "all major credit cards, bank transfers, and wire transfers". Its three CTAs were bare `<button>` elements — the file contains no `onClick`, no `onSubmit`, no `action=`, no `fetch` (verified by scan), so they did nothing.
+`apps/web/src/app/(marketing)/pricing/page.tsx` rendered `price: 99` / `price: 299` and printed them as `${plan.price}` + `/month` (lines 21–77), "کاربران نامحدود", "تمام ماژول‌ها", "تضمین SLA", plus an **English** FAQ promising a 20% annual discount, a 14-day free trial "with full access to all features", and acceptance of "all major credit cards, bank transfers, and wire transfers". Its three CTAs were bare `<button>` elements — the file contains no `onClick`, no `onSubmit`, no `action=`, no `fetch` (verified by scan), so they did nothing.
 
 **D2 — the forms discard what a visitor types.**
 `(marketing)/request-demo/page.tsx` contained a `<form>` whose inputs had **zero `name` attributes**, no `action` and no handler; `(marketing)/contact/page.tsx` had two `name` attributes and the same missing wiring. The browser therefore dropped every submission while the page gave no feedback at all.

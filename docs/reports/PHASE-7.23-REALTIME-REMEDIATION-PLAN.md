@@ -86,9 +86,9 @@ The class matters: a PRODUCT decision cannot be delegated to the implementer, an
 - **Exact owner approval required:** "Authorise a commerce fan-out to **`inbox`** / **a new `commerce` channel** (choose one), with actor exclusion, for document-status and pending-decision transitions — and accept that the proving run creates a real commerce document."
 - **Class:** **PRODUCT** (emit at all, and whether commerce keeps counting inside «نیازمند اقدام») **+ TECHNICAL** (channel and audience mechanics).
 
-### D-722-2 · What «اطلاعیههای خواندهنشده» means
+### D-722-2 · What «اطلاعیه‌های خوانده‌نشده» means
 
-- **Verbatim:** "What is «اطلاعیههای خواندهنشده»: a true unread count (new endpoint) or 'unread among the newest 10' (declared in the UI)?"
+- **Verbatim:** "What is «اطلاعیه‌های خوانده‌نشده»: a true unread count (new endpoint) or 'unread among the newest 10' (declared in the UI)?"
 - **Options that exist:** **(a)** a bounded unread aggregate on the announcements service (a new `GET /announcements/unread-count`, or an added field on the existing list response) with both surfaces (**C-722-004** hero tile, **C-722-008** communications chip) reading it; **(b)** keep the page-local arithmetic and change the wording so the ceiling is declared on both surfaces — the honest-label pattern **C-722-019** already demonstrates; **(c)** remove the counter from the hero tile. Independently of (a)/(b), the **`GROUPS` blind spot** needs its own answer: `announcement.service.ts:200-201` guards the fan-out with `recipients.length > 0`, and a `GROUPS` publication resolves to an empty per-user set, so **no frame is emitted at all** — no computation change can repair that.
 - **Recommendation:** **(a)** for the number, because it sits beside the notification count on the hero strip and is therefore read as an aggregate; **(b)** is legitimate *only if* paired with **(a2)** for `GROUPS` — publishing on an audience predicate (the `inventory.changed` / `cms.changed` pattern at `inventory-realtime.ts:41` and `cms-realtime.ts:45`) rather than a per-user recipient list, so a `GROUPS` publication reaches every `announcements.read` holder.
 - **Consequence:** **yes** → a bounded aggregate plus two surfaces reading it, and with (a2) `GROUPS` publications refresh at all. **no** → the counter keeps a 10-row ceiling and **must say so in the UI**, while the `GROUPS` hole stays open silently.
@@ -134,7 +134,7 @@ The class matters: a PRODUCT decision cannot be delegated to the implementer, an
 - **Exact owner approval required:** "Confirm the communications-centre chip shows the **true unread aggregate** (not a page-local preview)."
 - **Class:** **PRODUCT** (which number is the product's number), with a zero-risk technical implementation.
 
-- **Decision (recorded `2026-10-28`) — `OWNER_DECIDED — OPTION A`.** The owner's words: *«چیپ مرکز ارتباطات باید از همان aggregate واقعی تعداد کل اعلانهای خواندهنشده استفاده کند که زنگوله استفاده میکند»* — "…not the unread count that merely exists inside the client's limited window." Read against the options above: **(a) is chosen**, **(b) and (c) are rejected**. The chip must show the **true total unread aggregate — the same one the bell already uses**. **Reason recorded:** semantic agreement between two counters that carry the same word ("unread") on one screen; one fact must have one number, and the user must have no way to tell which of the two is true.
+- **Decision (recorded `2026-10-28`) — `OWNER_DECIDED — OPTION A`.** The owner's words: *«چیپ مرکز ارتباطات باید از همان aggregate واقعی تعداد کل اعلان‌های خوانده‌نشده استفاده کند که زنگوله استفاده می‌کند»* — "…not the unread count that merely exists inside the client's limited window." Read against the options above: **(a) is chosen**, **(b) and (c) are rejected**. The chip must show the **true total unread aggregate — the same one the bell already uses**. **Reason recorded:** semantic agreement between two counters that carry the same word ("unread") on one screen; one fact must have one number, and the user must have no way to tell which of the two is true.
 - **Step status:** `R-723-01` = **`PLANNED — NOT AUTHORIZED FOR IMPLEMENTATION`** (§4.2). This entry records *what* was decided; it does not authorise the work.
 - **What this decision does *not* authorise:** implementation of `R-723-01`; any new endpoint, API change or contract change; any event, schema change, publish, durable row or demo record; any live-E2E run; and any other `D-722-*` decision — **14 remain `OPEN`** (§8).
 - **Code verification performed while recording this (read-only inspection; no file changed, no spec run):** the target aggregate already exists and is caller-scoped — `GET /notifications/unread-count` (`notification.controller.ts:24-41`, behind `JwtAuthGuard`) → `notificationService.getUnreadCount` → `prisma.notification.count({ where: { ...ownership(userId), readAt: null } })` (`notification.service.ts:162-172`). The bell already consumes exactly that (`CoreNotificationBell.tsx:13,78-98,189`), as do `CoreHomeMetrics.tsx:76` and `CoreNotificationsView.tsx:91`, through the existing web helper `getUnreadCount()` (`notifications-api.ts:83-84`). The chip's number is today a page-local derivation inside `CoreDashboardWidgets.tsx` — `:72` (`WIDGET_LIST_SIZE = 5`), `:170` (the limited fetch), `:195` (the value reported upward), `:202` (the widget's own badge) — consumed as the tab badge in `CoreCommunicationsCenter.tsx:71,88-94,105`. **Consequence: the owner's chosen option is a client-only change** — no new endpoint, no contract change, no API reload — subject to the open sub-question below.
@@ -448,7 +448,7 @@ Nineteen steps, each traceable to one gap and one decision, each with its own ac
 - **Acceptance:** the map's key count and its documented producer column agree; a reader of the map can no longer implement a subscriber for an event that never fires.
 
 #### R-723-05 · the reminders card · `SEMANTIC`/`WIRING` · G-722-013 · D-722-3
-- **Cards:** `C-722-005` (hero «یادآورهای پیش رو», hard 5 ceiling), `C-722-010` (widget badge «N مورد پیش رو», no invalidation at all).
+- **Cards:** `C-722-005` (hero «یادآور‌های پیش رو», hard 5 ceiling), `C-722-010` (widget badge «N مورد پیش رو», no invalidation at all).
 - **Current → expected:** a card that cannot show more than 5 and never re-reads → a card that shows the server total and re-reads on `inbox`.
 - **Minimum change:** one total field on the calendar reminders response (contract change) + `useRealtimeVersion('inbox')` in the two load callbacks (`CoreDashboardWidgets.tsx:248-274`).
 - **Layers:** `apps/api/src/**/calendar/**` (one field) + `apps/web/src` (two effects).
@@ -653,8 +653,8 @@ One row per displayed aggregate, in the inventory's own order and with its own c
 | C-722-010 | C1 | G-722-013 | D-722-3 | R-723-05 | reminders widget badge: no invalidation at all | fix |
 | C-722-011 | R2 | G-722-015 | D-722-1 | R-723-08 | «کل موارد باز» header chip: second rendering of the mixed number | fix |
 | C-722-012 | R2 | G-722-015 | D-722-1 | R-723-08 | attention chip: third rendering | fix |
-| C-722-013 | C1 | G-722-004 | D-722-6 | R-723-09 | «کارهای من» chip: 20-row page window remains after the fix (§8.2) | partial |
-| C-722-014 | C1 | G-722-004 | D-722-6 | R-723-09 | «تأییدهای تیم» chip: correct arithmetic, never re-read | fix |
+| C-722-013 | C1 | G-722-004 | D-722-6 | R-723-09 | «کار‌های من» chip: 20-row page window remains after the fix (§8.2) | partial |
+| C-722-014 | C1 | G-722-004 | D-722-6 | R-723-09 | «تأیید‌های تیم» chip: correct arithmetic, never re-read | fix |
 | C-722-015 | C1 | — | none | — | per-list badge: accurate for what it shows — the model the other C1 rows should follow | accepted |
 | C-722-016 | R2 | G-722-010 | D-722-7 | R-723-12 | per-conversation unread badge; also the 19-register cost | fix |
 | C-722-017 | R2 | — | none | — | a real messaging aggregate whose only consumer is `/home/inbox` | accepted |
@@ -666,11 +666,11 @@ One row per displayed aggregate, in the inventory's own order and with its own c
 | card | class | gap | decision | step | note | disposition |
 |---|---|---|---|---|---|---|
 | C-722-020 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: کارکنان کل; no producer for employee writes either | fix (partial without the producer half) |
-| C-722-021 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: واحدهای سازمانی | fix (as above) |
-| C-722-022 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: واحدهای فعال | fix (as above) |
-| C-722-023 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: سمتهای فعال | fix (as above) |
+| C-722-021 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: واحد‌های سازمانی | fix (as above) |
+| C-722-022 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: واحد‌های فعال | fix (as above) |
+| C-722-023 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: سمت‌های فعال | fix (as above) |
 | C-722-024 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: حضور و غیاب — a % over a page-capped array; the arithmetic is a meaning question (D-722-9) | fix + semantic note |
-| C-722-025 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: کارتابل درخواستها — two count semantics summed | fix + semantic note |
+| C-722-025 | S1 | G-722-006 | D-722-9 | R-723-13 | KPI: کارتابل درخواست‌ها — two count semantics summed | fix + semantic note |
 | C-722-026 | S1 | G-722-006 | D-722-9 | R-723-13 | employees summary strip: never refreshes when an employee changes | fix |
 | C-722-027 | S1 | G-722-006 | D-722-9 | R-723-13 | positions summary strip | fix |
 | C-722-028 | S1 | G-722-006 | D-722-9 | R-723-13 | organization summary strip | fix |
@@ -939,7 +939,7 @@ Recorded so they are not lost, and explicitly **not** proposed as new decisions 
 
 | observation | why it is not one of the 15 | what it would need if the owner wants it |
 |---|---|---|
-| `C-722-013`'s 20-row page window («کارهای من») | 7.22 scoped G-722-004 to the subscription; the ceiling was recorded inside the row's note, not as its own gap | a bounded server total for my-tasks — a contract change with its own design |
+| `C-722-013`'s 20-row page window («کار‌های من») | 7.22 scoped G-722-004 to the subscription; the ceiling was recorded inside the row's note, not as its own gap | a bounded server total for my-tasks — a contract change with its own design |
 | the HR organisation producer (employee/position/organisation) | it is *inside* D-722-9 as an option, so it is asked there | nothing new — answered by D-722-9 |
 | **multi-instance realtime** (a shared bus, or an explicit single-instance constraint) | no 7.22 gap covers it; 7.18A recorded the failure mode | a new, separately-numbered decision (e.g. `D-723-1`) **if** the owner wants it in scope; this phase does not register it |
 | the 7.21 **A3** owner answers (the items in 7.21 §H.1) | a prerequisite from an earlier phase, not a 7.23 question | the answers themselves; until then the announcements lane cannot run |

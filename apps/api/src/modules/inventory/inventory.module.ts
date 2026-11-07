@@ -28,6 +28,8 @@ import { InventoryChangeFanout } from './inventory-realtime';
  * document) are opaque `sourceType`/`sourceId` strings by design: no
  * cross-database foreign key exists and none is invented here.
  */
+import { TrashModule } from '../../trash/trash.module';
+
 @Module({
   imports: [
     InventoryPrismaModule,
@@ -36,6 +38,7 @@ import { InventoryChangeFanout } from './inventory-realtime';
     // Core identity, behind the module's single gateway — the counts register
     // renders «مسئول شمارش» names and cannot join `core_db` itself.
     UserDirectoryModule,
+    TrashModule,
   ],
 
   controllers: [WarehouseController, ItemController, StockController],

@@ -58,6 +58,7 @@ export const RolePermissions = {
     Permissions.ADMIN_SUPPORT_MANAGE,
     Permissions.ADMIN_SURVEYS_MANAGE,
     Permissions.ADMIN_SURVEYS_RESULTS,
+    Permissions.ADMIN_TRASH_MANAGE,
     Permissions.ADMIN_AI_MANAGE,
     Permissions.ADMIN_AI_READ,
     // Automation & integration configuration (Phase 49L). SUPER_ADMIN holds the
@@ -182,6 +183,7 @@ export const RolePermissions = {
     // silently upgraded into result access anywhere.
     Permissions.ADMIN_SURVEYS_MANAGE,
     Permissions.ADMIN_SURVEYS_RESULTS,
+    Permissions.ADMIN_TRASH_MANAGE,
     // Correspondence (Phase 50). ADMIN is the tenant's correspondence
     // administrator: tenant-wide reads (including BCC), classification changes
     // after send, and confidential authoring. Other roles gain none by default;

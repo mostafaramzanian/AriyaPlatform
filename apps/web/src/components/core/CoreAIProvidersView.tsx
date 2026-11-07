@@ -321,7 +321,7 @@ export function CoreAIProvidersView() {
 
     try {
       await updateAIProviderConfig(config.id, { enabled: !config.enabled });
-      setNotice(config.enabled ? 'ارائه‌دهنده غیرفعال شد.' : 'ارائه‌دهنده فعال شد.');
+      setNotice(config.enabled ? 'ارائه‌دهنده غیر‌فعال شد.' : 'ارائه‌دهنده فعال شد.');
       reload();
     } catch (err: unknown) {
       // The server refuses to disable the active default (409) — surfaced as-is, because
@@ -440,7 +440,7 @@ export function CoreAIProvidersView() {
         <div>
           <h1 className="text-2xl font-semibold text-foreground">ارائه‌دهندگان هوش مصنوعی</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            پیکربندی سرویس‌های هوش مصنوعی و کلیدهای دسترسی آن‌ها
+            پیکر‌بندی سرویس‌های هوش مصنوعی و کلید‌های دسترسی آن‌ها
           </p>
         </div>
 
@@ -573,7 +573,7 @@ export function CoreAIProvidersView() {
               "there is no key".
             */}
             <p className="text-xs text-muted-foreground">
-              کلید ذخیره‌شده هرگز بازخوانی نمی‌شود. خالی گذاشتن این فیلد، کلید فعلی را بدون تغییر
+              کلید ذخیره‌شده هرگز باز‌خوانی نمی‌شود. خالی گذاشتن این فیلد، کلید فعلی را بدون تغییر
               نگه می‌دارد.
             </p>
           </div>
@@ -666,12 +666,12 @@ export function CoreAIProvidersView() {
         </form>
       )}
 
-      {isLoading && <CoreLoading label="در حال بارگذاری تنظیمات هوش مصنوعی..." lines={4} />}
+      {isLoading && <CoreLoading label="در حال بار‌گذاری تنظیمات هوش مصنوعی..." lines={4} />}
 
       {!isLoading && error && <CoreError message={error.message} onRetry={reload} />}
 
       {!isLoading && !error && configs.length === 0 && (
-        <CoreEmpty message="هیچ ارائه‌دهنده‌ای پیکربندی نشده است. تا زمانی که پیش‌فرضی ثبت نشود، تنظیمات محیطی سرور استفاده می‌شود." />
+        <CoreEmpty message="هیچ ارائه‌دهنده‌ای پیکر‌بندی نشده است. تا زمانی که پیش‌فرضی ثبت نشود، تنظیمات محیطی سرور استفاده می‌شود." />
       )}
 
       {!isLoading && !error && configs.length > 0 && (
@@ -709,7 +709,7 @@ export function CoreAIProvidersView() {
                       : 'border-border bg-muted text-muted-foreground'
                   )}
                 >
-                  {config.enabled ? 'فعال' : 'غیرفعال'}
+                  {config.enabled ? 'فعال' : 'غیر‌فعال'}
                 </span>
               </div>
 
@@ -798,7 +798,7 @@ export function CoreAIProvidersView() {
                     data-testid="ai-toggle-enabled"
                     className="rounded-xl border border-border px-3 py-1.5 text-xs text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {config.enabled ? 'غیرفعال کردن' : 'فعال کردن'}
+                    {config.enabled ? 'غیر‌فعال کردن' : 'فعال کردن'}
                   </button>
 
                   <button

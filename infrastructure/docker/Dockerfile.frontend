@@ -20,10 +20,14 @@ FROM deps AS builder
 # --build-arg`) supplies them explicitly; setting them as container environment
 # on the runtime image would silently do nothing.
 #
-# NEXT_PUBLIC_API_URL must be `<origin>/api` — apps/web/src/lib/constants.ts
-# appends `/v1` itself. The default matches the local compose deployment.
-ARG NEXT_PUBLIC_API_URL=http://localhost:3001/api
-ARG NEXT_PUBLIC_APP_URL=http://localhost:3000
+# THE DEFAULT IS THE SAME-ORIGIN PATH, NOT A HOST. `/api` makes the browser call /api/v1/... on
+# the origin that served the page (apps/web/src/lib/constants.ts appends the `/v1`), and nginx
+# routes /api/ to the API — so this image deploys to any hostname with no rebuild, and no visitor
+# is ever told to call `localhost`. `npm run build` runs apps/web/scripts/validate-public-env.mjs,
+# which FAILS on a loopback or internal-service absolute value: that mistake is invisible on the
+# machine that makes it and breaks every other machine.
+ARG NEXT_PUBLIC_API_URL=/api
+ARG NEXT_PUBLIC_APP_URL=
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 

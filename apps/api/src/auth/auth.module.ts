@@ -17,6 +17,10 @@ import { RbacModule } from './rbac/rbac.module';
 import { AuditService } from '../common/audit.service';
 import { TokenAuthModule } from '../platform/auth/token-auth.module';
 import { PrincipalRevocationModule } from './principal-revocation.module';
+import { SsoAuthorizationService } from './sso-authorization.service';
+import { CaptchaController } from './captcha/captcha.controller';
+import { CaptchaService } from './captcha/captcha.service';
+import { LocalAuthGuard } from './guards/local-auth.guard';
 
 /**
  * Phase 51-HR-ARCH-3A: `JwtModule.registerAsync` used to live here, giving this module its
@@ -47,8 +51,15 @@ import { PrincipalRevocationModule } from './principal-revocation.module';
     RefreshTokenService,
     TokenHashService,
     SessionService,
+    // The SSO entry point's configuration reader. Provided here rather than inside `AuthService`
+    // so the login path's own dependency list is not widened by a feature it never runs.
+    SsoAuthorizationService,
+    // The login challenge: issued by `CaptchaController`, verified inside `LocalAuthGuard`
+    // before passport is allowed to run. Registered as providers so both resolve through DI.
+    CaptchaService,
+    LocalAuthGuard,
   ],
-  controllers: [AuthController, TokenJwksController],
+  controllers: [AuthController, TokenJwksController, CaptchaController],
   exports: [AuthService, AuditService, TokenHashService, SessionService, RbacModule],
 })
 export class AuthModule {}

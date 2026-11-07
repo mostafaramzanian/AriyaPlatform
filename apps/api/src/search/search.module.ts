@@ -3,11 +3,16 @@ import { PrismaModule } from '../database/prisma.module';
 import { RbacModule } from '../auth/rbac/rbac.module';
 import { PlatformAIModule } from '../platform/ai/platform-ai.module';
 import { PlatformSearchSourceModule } from '../platform/search-source/platform-search-source.module';
+import { PlatformEntitlementModule } from '../platform/entitlement/platform-entitlement.module';
 import { SearchController } from './search.controller';
 import { SearchService } from './search.service';
 import { SearchRepository } from './search.repository';
 import { SearchAuthorizer } from './search-authorizer.service';
 import { SearchIndexerService } from './search-indexer.service';
+import { IntentAvailabilityService } from './intent/intent-availability.service';
+import { IntentEmbeddingService } from './intent/intent-embedding.service';
+import { IntentResolverService } from './intent/intent-resolver.service';
+import { INTENT_AVAILABILITY_PORT, INTENT_RESOLVER } from './intent/intent.constants';
 
 /**
  * Phase 49J: Global Search.
@@ -20,11 +25,16 @@ import { SearchIndexerService } from './search-indexer.service';
  * -----------------------
  * PrismaModule — the repository, the authorizer and the indexer all read Core tables.
  *
- * RbacModule   — `PermissionService`, and ONLY for it: the two flags that decide whether
- *                a caller sees internal ticket comments (`admin.support.manage`) and
- *                draft surveys (`admin.surveys.manage`). No `@Roles(...)` is enforced on
- *                the controller, so RolesGuard has nothing to do here; the permissions
- *                are inputs to the authorization rules, not a gate on the route.
+ * RbacModule   — the platform's permission seam, and nothing else from it. `PermissionService`
+ *                (`intent-availability.service.ts`) answers "does this actor hold the
+ *                permission a suggested destination names", and `PermissionSource` (Phase
+ *                HR-SEARCH-1, `search.service.ts`) is the SAME port `RolesGuard` asks: it
+ *                resolves the actor's effective permission list once per search, from which
+ *                the two context flags (`admin.support.manage` for internal ticket comments,
+ *                `admin.surveys.manage` for drafts) are derived and which then travels to an
+ *                external source as identity. No `@Roles(...)` is enforced on the controller,
+ *                so RolesGuard has nothing to do here; the permissions are inputs to the
+ *                authorization rules, not a gate on the route.
  *
  * PlatformAIModule — the AI GATEWAY contract (`AI_GATEWAY`), the ONLY AI surface
  *                search may use since Phase AI-ARCH-HARDENING. `SearchService`
@@ -60,9 +70,33 @@ import { SearchIndexerService } from './search-indexer.service';
  * and no bounded context needs to import anything from `src/search/**`.
  */
 @Module({
-  imports: [PrismaModule, RbacModule, PlatformAIModule, PlatformSearchSourceModule],
+  imports: [
+    PrismaModule,
+    RbacModule,
+    PlatformAIModule,
+    PlatformSearchSourceModule,
+    // PHASE P-INTENT: the ENTITLEMENT seam, and ONLY its port. The availability stage asks the
+    // same question a route's `@RequiresModule`/`@RequiresFeature` guard asks, through the same
+    // exported token, so a suggestion cannot outlive the tenant's entitlement to the destination.
+    // `PlatformEntitlementModule` exports `ENTITLEMENT_PORT` and nothing else — the admin surface
+    // (`PlatformEntitlementService`, `ModuleFeatureService`) stays unreachable from here.
+    PlatformEntitlementModule,
+  ],
   controllers: [SearchController],
-  providers: [SearchService, SearchRepository, SearchAuthorizer, SearchIndexerService],
+  providers: [
+    SearchService,
+    SearchRepository,
+    SearchAuthorizer,
+    SearchIndexerService,
+    // PHASE P-INTENT providers. `useExisting` for the two ports, matching the platform's own
+    // convention: ONE instance of each, so there is no second copy of the availability rule or of
+    // the resolver to drift from the one under test.
+    IntentEmbeddingService,
+    IntentAvailabilityService,
+    { provide: INTENT_AVAILABILITY_PORT, useExisting: IntentAvailabilityService },
+    IntentResolverService,
+    { provide: INTENT_RESOLVER, useExisting: IntentResolverService },
+  ],
   exports: [SearchService, SearchIndexerService],
 })
 export class SearchModule {}

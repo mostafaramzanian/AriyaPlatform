@@ -30,6 +30,8 @@ export type BlogStatus = (typeof BLOG_STATUSES)[number];
  * BlogRepository.list() — `updatedAt` is intentionally absent because the
  * backend list projection does not return it.
  */
+export type BlogStatusFilter = BlogStatus | 'ALL';
+
 export interface AdminBlogListItem {
   id: string;
   title: string;
@@ -38,6 +40,7 @@ export interface AdminBlogListItem {
   publishedAt: string | null;
   status: BlogStatus | string;
   readingTimeMin: number;
+  viewCount?: number;
   featuredImageId: string | null;
   authorId: string | null;
 }
@@ -45,6 +48,18 @@ export interface AdminBlogListItem {
 export interface AdminBlogListResult {
   items: AdminBlogListItem[];
   hasMore: boolean;
+}
+
+export interface AdminBlogStats {
+  total: number;
+  published: number;
+  draft: number;
+  review: number;
+  scheduled: number;
+  archived: number;
+  inProgress: number;
+  totalViews: number;
+  averageReadingTimeMin: number;
 }
 
 export interface AdminBlogSeoMetadata {
@@ -86,6 +101,22 @@ export interface MediaAsset {
   deletedAt?: string | null;
 }
 
+export interface BlogCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  displayOrder?: number | null;
+}
+
+export interface BlogTag {
+  id: string;
+  name: string;
+  slug: string;
+  color?: string | null;
+  usage?: number | null;
+}
+
 export interface CreateBlogPayload {
   title: string;
   content: string;
@@ -94,13 +125,14 @@ export interface CreateBlogPayload {
   metaTitle?: string;
   metaDescription?: string;
   canonicalUrl?: string;
+  categories?: string[];
+  tags?: string[];
   featuredImageId?: string | null;
 }
 
 /**
- * Fields of UpdateBlogDto that BlogService.updatePost() actually applies.
- * SEO fields are accepted by the DTO but ignored by the update path, so they
- * are deliberately not sent from the edit form.
+ * Fields of UpdateBlogDto that BlogService.updatePost() applies: content fields,
+ * SEO upsert, taxonomy replacement and the guarded status transition.
  *
  * `status` is applied by updatePost() but is still validated through
  * isValidTransition(), so it is only used here for the one transition that has
@@ -111,6 +143,11 @@ export interface UpdateBlogPayload {
   content?: string;
   slug?: string;
   excerpt?: string;
+  metaTitle?: string;
+  metaDescription?: string;
+  canonicalUrl?: string;
+  categories?: string[];
+  tags?: string[];
   status?: BlogStatus;
   featuredImageId?: string | null;
   expectedUpdatedAt?: string;
@@ -237,17 +274,37 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function listAdminPosts(params: {
-  status: BlogStatus;
+  status: BlogStatusFilter;
   cursor?: string;
   limit?: number;
+  q?: string;
+  categoryId?: string;
+  tagId?: string;
 }): Promise<AdminBlogListResult> {
   const query = new URLSearchParams({ status: params.status, limit: String(params.limit ?? 20) });
   if (params.cursor) query.set('cursor', params.cursor);
+  if (params.q?.trim()) query.set('q', params.q.trim());
+  if (params.categoryId) query.set('category', params.categoryId);
+  if (params.tagId) query.set('tag', params.tagId);
   return request<AdminBlogListResult>(`/blog/admin?${query.toString()}`);
+}
+
+export async function getAdminBlogStats(): Promise<AdminBlogStats> {
+  return request<AdminBlogStats>('/blog/admin/stats');
 }
 
 export async function getAdminPost(id: string): Promise<AdminBlogPost> {
   return request<AdminBlogPost>(`/blog/admin/${encodeURIComponent(id)}`);
+}
+
+/** GET /blog/categories — authenticated taxonomy list used by the editor. */
+export async function listBlogCategories(): Promise<BlogCategory[]> {
+  return request<BlogCategory[]>('/blog/categories');
+}
+
+/** GET /blog/tags — authenticated taxonomy list used by the editor. */
+export async function listBlogTags(): Promise<BlogTag[]> {
+  return request<BlogTag[]>('/blog/tags');
 }
 
 /**
@@ -266,10 +323,13 @@ export async function getAdminPost(id: string): Promise<AdminBlogPost> {
  * archived post from a deleted draft.
  */
 export async function listTrashedPosts(
-  params: { cursor?: string; limit?: number } = {},
+  params: { cursor?: string; limit?: number; q?: string; categoryId?: string; tagId?: string } = {}
 ): Promise<AdminBlogListResult> {
   const query = new URLSearchParams({ limit: String(params.limit ?? 20) });
   if (params.cursor) query.set('cursor', params.cursor);
+  if (params.q?.trim()) query.set('q', params.q.trim());
+  if (params.categoryId) query.set('category', params.categoryId);
+  if (params.tagId) query.set('tag', params.tagId);
   return request<AdminBlogListResult>(`/blog/admin/trash?${query.toString()}`);
 }
 
@@ -316,7 +376,7 @@ export async function updatePost(id: string, payload: UpdateBlogPayload): Promis
  */
 export async function publishPost(
   id: string,
-  payload: PublishBlogPayload = {},
+  payload: PublishBlogPayload = {}
 ): Promise<AdminBlogPost> {
   return request<AdminBlogPost>(`/blog/${encodeURIComponent(id)}/publish`, {
     method: 'POST',
@@ -327,7 +387,7 @@ export async function publishPost(
 /** POST /blog/:id/schedule (permission `blog.publish`). */
 export async function schedulePost(
   id: string,
-  payload: ScheduleBlogPayload,
+  payload: ScheduleBlogPayload
 ): Promise<AdminBlogPost> {
   return request<AdminBlogPost>(`/blog/${encodeURIComponent(id)}/schedule`, {
     method: 'POST',
@@ -447,8 +507,8 @@ export function formatAdminDate(iso: string | null | undefined): string {
 
 export const BLOG_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'پیش‌نویس',
-  REVIEW: 'در بازبینی',
+  REVIEW: 'در باز‌بینی',
   SCHEDULED: 'زمان‌بندی‌شده',
-  PUBLISHED: 'منتشرشده',
+  PUBLISHED: 'منتشر‌شده',
   ARCHIVED: 'بایگانی‌شده',
 };

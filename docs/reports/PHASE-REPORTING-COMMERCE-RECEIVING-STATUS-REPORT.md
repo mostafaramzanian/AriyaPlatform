@@ -155,7 +155,7 @@ The receiving aggregate is OWNED by Commerce — ownership never crossed this ph
 ## N. XLSX / DOCX
 
 Shared writers over the `list()` result (structural scope equality — the export renders what `list()` answered, verified by list/export consistency tests):
-- XLSX columns: شماره سند · وضعیت دریافت · مقدار سفارش · مقدار دریافتی · آخرین تاریخ دریافت · رویدادهای جبرانی — line grain preserved; quantities exact; status words Persian; no tenant/actor internals. Parsed back in E2E (`parseXlsxSheet`).
+- XLSX columns: شماره سند · وضعیت دریافت · مقدار سفارش · مقدار دریافتی · آخرین تاریخ دریافت · رویداد‌های جبرانی — line grain preserved; quantities exact; status words Persian; no tenant/actor internals. Parsed back in E2E (`parseXlsxSheet`).
 - DOCX: title + scope + generated timestamp + active filters + server summary + line table; `<w:bidi/>` RTL; one table; row count `1 + items`; no scope leakage; no rate/SLA/KPI invention. Verified via `readZipEntry`.
 
 ## O. Audit / Timeline

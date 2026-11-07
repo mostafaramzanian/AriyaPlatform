@@ -22,6 +22,7 @@ import { PrincipalStatusGuard } from '../src/auth/guards/principal-status.guard'
 import { TenantContextGuard } from '../src/tenant/tenant-context.guard';
 import { REDIS_CLIENT } from '../src/common/redis.module';
 import { RequestContextMiddleware } from '../src/common/middleware/request-context.middleware';
+import { socketProtocols } from './support/messaging-socket-harness';
 
 /**
  * PHASE 7.29 — THE multi-process revocation scenario.
@@ -199,9 +200,15 @@ interface ProbeSocket {
   closedPromise: Promise<{ code: number; reason: string }>;
 }
 
-/** A real RFC 6455 client that knows when it became ready and when it was closed. */
-function openSocket(url: string): ProbeSocket {
-  const socket = new WebSocket(url);
+/**
+ * A real RFC 6455 client that knows when it became ready and when it was closed.
+ *
+ * `ticket` is the ONE-USE credential minted for this handshake by `mintTicket`. It travels in
+ * the subprotocol offer, never in the URL: a URL is recorded by access logs and proxy traces,
+ * and the whole point of the ticket is that recording it is worthless.
+ */
+function openSocket(url: string, ticket?: string): ProbeSocket {
+  const socket = new WebSocket(url, socketProtocols(ticket));
   const probe: ProbeSocket = {
     socket,
     closed: null,
@@ -262,8 +269,34 @@ async function assertStillOpen(probe: ProbeSocket, label: string): Promise<void>
   }
 }
 
-function wsUrl(port: number, token: string): string {
-  return `ws://127.0.0.1:${port}/ws/messaging?token=${encodeURIComponent(token)}`;
+function wsUrl(port: number): string {
+  return `ws://127.0.0.1:${port}/ws/messaging`;
+}
+
+/**
+ * Mints ONE ticket over the authenticated HTTP route — the exchange every browser client makes
+ * before it opens a socket.
+ *
+ * The ACCESS TOKEN stops here, on a transport that can carry it safely; what the socket then
+ * offers is a value that is spent by the handshake it authenticates.
+ */
+async function mintTicket(port: number, accessToken: string): Promise<string> {
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/messaging/socket-tickets`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`socket ticket issuance failed with ${response.status}`);
+  }
+
+  const body = (await response.json()) as { ticket?: unknown };
+  if (typeof body.ticket !== 'string' || body.ticket.length === 0) {
+    throw new Error('socket ticket issuance returned no ticket');
+  }
+
+  return body.ticket;
 }
 
 async function httpStatus(url: string, token: string, method = 'GET'): Promise<number> {
@@ -283,7 +316,16 @@ async function handshake(
   port: number,
   token: string,
 ): Promise<{ accepted: boolean; code?: number }> {
-  const socket = new WebSocket(wsUrl(port, token));
+  let ticket: string;
+  try {
+    ticket = await mintTicket(port, token);
+  } catch {
+    // The token could not buy a ticket, so no socket credential was ever issued: this is the
+    // same refused handshake the caller asked about, reported one step earlier.
+    return { accepted: false, code: 4401 };
+  }
+
+  const socket = new WebSocket(wsUrl(port), socketProtocols(ticket));
 
   const outcome = await new Promise<{ accepted: boolean; code?: number }>((resolve) => {
     const timer = setTimeout(() => resolve({ accepted: false, code: -1 }), 10_000);
@@ -332,9 +374,9 @@ describe('Phase 7.29 — revocation across real OS processes', () => {
         // nothing here is ever printed to a log.
         writeSignal('tokens.json', tokens);
 
-        const victimOne = openSocket(wsUrl(port, tokens.victim));
-        const victimTwo = openSocket(wsUrl(port, tokens.victim));
-        const bystander = openSocket(wsUrl(port, tokens.bystander));
+        const victimOne = openSocket(wsUrl(port), await mintTicket(port, tokens.victim));
+        const victimTwo = openSocket(wsUrl(port), await mintTicket(port, tokens.victim));
+        const bystander = openSocket(wsUrl(port), await mintTicket(port, tokens.bystander));
         await Promise.all([victimOne.ready, victimTwo.ready, bystander.ready]);
 
         const before = await httpStatus(`${base}/auth/me`, tokens.victim);
@@ -396,9 +438,9 @@ describe('Phase 7.29 — revocation across real OS processes', () => {
           30_000,
         );
 
-        const victimOne = openSocket(wsUrl(port, tokens.victim));
-        const victimTwo = openSocket(wsUrl(port, tokens.victim));
-        const bystander = openSocket(wsUrl(port, tokens.bystander));
+        const victimOne = openSocket(wsUrl(port), await mintTicket(port, tokens.victim));
+        const victimTwo = openSocket(wsUrl(port), await mintTicket(port, tokens.victim));
+        const bystander = openSocket(wsUrl(port), await mintTicket(port, tokens.bystander));
         await Promise.all([victimOne.ready, victimTwo.ready, bystander.ready]);
 
         writeSignal('b.ready.json', { port, sockets: 3 });

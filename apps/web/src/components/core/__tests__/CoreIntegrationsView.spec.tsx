@@ -236,7 +236,7 @@ describe('CoreIntegrationsView — status, test and boundaries', () => {
 
   it('surfaces the connection state distinctly for each situation', async () => {
     const cases: Array<[Partial<integrationsApi.Integration>, string]> = [
-      [{ enabled: false }, 'غیرفعال'],
+      [{ enabled: false }, 'غیر‌فعال'],
       [{ hasSecret: false }, 'کلید امضا تنظیم نشده'],
       [{ lastTestStatus: null, lastTestedAt: null }, 'فعال — آزمایش نشده'],
       [{ lastTestStatus: 'FAILURE' }, 'اتصال برقرار نشد'],

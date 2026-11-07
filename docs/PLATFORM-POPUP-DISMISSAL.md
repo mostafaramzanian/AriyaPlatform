@@ -138,6 +138,6 @@ clicks a point, which in jsdom is the panel's centre.
 
 **Live browser (real Chrome, real stack — web :13000 / API :13001)** — 14/14 checks passed
 driving the real UI: login, then for «گروه بازرگانی جدید» (`/admin/settings?tab=commerce&view=commercial`),
-«بارگذاری گروهی پرسنل», the inventory «ثبت رسید» dialog and the HR Jalali day popover:
+«بار‌گذاری گروهی پرسنل», the inventory «ثبت رسید» dialog and the HR Jalali day popover:
 opens → Escape closes; opens → a real click on the empty area closes; opens → a real click
 inside the panel does NOT close.

@@ -314,7 +314,7 @@ describe('Global Search E2E (tenant isolation, per-source authz, degraded mode)'
       await prisma.survey.create({
         data: {
           tenantId: tenantAId,
-          title: `نظرسنجی ${TOKEN} منتشرشده`,
+          title: `نظر‌سنجی ${TOKEN} منتشر‌شده`,
           description: `درباره سیاست ${TOKEN}`,
           status: 'PUBLISHED',
           publishedAt: new Date(),
@@ -327,7 +327,7 @@ describe('Global Search E2E (tenant isolation, per-source authz, degraded mode)'
       await prisma.survey.create({
         data: {
           tenantId: tenantAId,
-          title: `نظرسنجی ${TOKEN} پیش‌نویس`,
+          title: `نظر‌سنجی ${TOKEN} پیش‌نویس`,
           status: 'DRAFT',
           createdById: managerId,
         },
@@ -681,7 +681,7 @@ describe('Global Search E2E (tenant isolation, per-source authz, degraded mode)'
       const res = await search(TOKEN, memberId);
 
       for (const result of res.body.results) {
-        expect(result.navigation.href.startsWith('/admin/')).toBe(true);
+        expect(result.navigation.href.startsWith('/home/')).toBe(true);
         // No query string, no protocol, no user text: a result cannot inject a URL.
         expect(result.navigation.href).not.toContain('?');
         expect(result.navigation.href).not.toContain('://');
@@ -694,14 +694,14 @@ describe('Global Search E2E (tenant isolation, per-source authz, degraded mode)'
       const comment = agentRes.body.results.find(
         (r: SearchHit) => r.sourceType === 'TICKET_COMMENT' && r.sourceId === ids.publicComment,
       );
-      expect(comment.navigation.href).toBe(`/admin/support/${ids.ticket}`);
+      expect(comment.navigation.href).toBe(`/home/support/${ids.ticket}`);
       expect(comment.navigation.anchor).toBe(ids.publicComment);
 
       const memberRes = await search(TOKEN, memberId);
       const message = memberRes.body.results.find(
         (r: SearchHit) => r.sourceType === 'MESSAGE' && r.sourceId === ids.message,
       );
-      expect(message.navigation.href).toBe('/admin/messages');
+      expect(message.navigation.href).toBe('/home/messages');
       // The CONVERSATION id, not the message id: there is no per-message route.
       expect(message.navigation.anchor).toBe(ids.conversation);
     });

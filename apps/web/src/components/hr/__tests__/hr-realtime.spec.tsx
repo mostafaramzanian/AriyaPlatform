@@ -16,7 +16,7 @@ jest.mock('@/components/providers/AuthProvider', () => ({
 const routerRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
   useRouter: jest.fn(() => ({ refresh: routerRefresh })),
-  usePathname: jest.fn(() => '/admin/hr'),
+  usePathname: jest.fn(() => '/home/hr'),
   useSearchParams: jest.fn(() => new URLSearchParams()),
 }));
 
@@ -146,9 +146,7 @@ const attendanceMock = fetchHrAttendance as jest.MockedFunction<typeof fetchHrAt
 const myAttendanceMock = fetchMyHrAttendance as jest.MockedFunction<typeof fetchMyHrAttendance>;
 const employeesMock = fetchHrEmployees as jest.MockedFunction<typeof fetchHrEmployees>;
 const leaveQueueMock = fetchMyLeaveApprovals as jest.MockedFunction<typeof fetchMyLeaveApprovals>;
-const teamLeaveMock = fetchTeamLeaveRequests as jest.MockedFunction<
-  typeof fetchTeamLeaveRequests
->;
+const teamLeaveMock = fetchTeamLeaveRequests as jest.MockedFunction<typeof fetchTeamLeaveRequests>;
 const myLeaveMock = fetchMyHrLeaveRequests as jest.MockedFunction<typeof fetchMyHrLeaveRequests>;
 const balanceMock = fetchMyHrLeaveBalance as jest.MockedFunction<typeof fetchMyHrLeaveBalance>;
 const missionQueueMock = fetchPendingMissionApprovals as jest.MockedFunction<
@@ -229,7 +227,9 @@ function queueItem(id: string, requestId: string): HrLeaveApprovalQueueItem {
   };
 }
 
-function teamLeavePage(items: HrLeaveRequest[]): Awaited<ReturnType<typeof fetchTeamLeaveRequests>> {
+function teamLeavePage(
+  items: HrLeaveRequest[]
+): Awaited<ReturnType<typeof fetchTeamLeaveRequests>> {
   return {
     items,
     total: items.length,
@@ -272,9 +272,7 @@ function emptyBalancePage(): Awaited<ReturnType<typeof fetchMyHrLeaveBalance>> {
   };
 }
 
-function myAttendancePage(
-  items: HrAttendance[]
-): Awaited<ReturnType<typeof fetchMyHrAttendance>> {
+function myAttendancePage(items: HrAttendance[]): Awaited<ReturnType<typeof fetchMyHrAttendance>> {
   return {
     items,
     total: items.length,
@@ -323,7 +321,7 @@ beforeEach(() => {
   todayMock.mockResolvedValue(TODAY);
 });
 
-describe('HrAttendanceView (/admin/hr/attendance) — a frame repaints the register', () => {
+describe('HrAttendanceView (/home/hr/attendance) — a frame repaints the register', () => {
   beforeEach(() => {
     employeesMock.mockResolvedValue(page([employee()]));
     attendanceMock.mockResolvedValue(page([attendance()], 1));
@@ -380,7 +378,7 @@ describe('HrAttendanceView (/admin/hr/attendance) — a frame repaints the regis
   });
 });
 
-describe('HrLeaveApprovalView (/admin/hr/leave?tab=approvals) — the queue refreshes itself', () => {
+describe('HrLeaveApprovalView (/home/hr/leave?tab=approvals) — the queue refreshes itself', () => {
   it('re-reads the queue and repaints it on a routed request — no reload', async () => {
     grant(['hr.leave.approve']);
     leaveQueueMock.mockResolvedValue([queueItem('step-1', 'lr-1')]);
@@ -425,7 +423,7 @@ describe('HrLeaveApprovalView (/admin/hr/leave?tab=approvals) — the queue refr
   });
 });
 
-describe('HrLeaveTeamView (/admin/hr/leave?tab=team) — the reporting line refreshes itself', () => {
+describe('HrLeaveTeamView (/home/hr/leave?tab=team) — the reporting line refreshes itself', () => {
   it('re-reads the same page of the team register — no reload', async () => {
     grant(['hr.leave.read.team']);
     teamLeaveMock.mockResolvedValue(teamLeavePage([leaveRequest()]));
@@ -469,7 +467,7 @@ describe('HrLeaveTeamView (/admin/hr/leave?tab=team) — the reporting line refr
   });
 });
 
-describe('HrMissionApprovalView (/admin/hr/missions?tab=approvals) — the queue refreshes itself', () => {
+describe('HrMissionApprovalView (/home/hr/missions?tab=approvals) — the queue refreshes itself', () => {
   it('re-reads the queue and repaints it on a submitted mission — no reload', async () => {
     grant(['hr.mission.approve']);
     missionQueueMock.mockResolvedValue([missionRequest({ status: 'IN_APPROVAL' })]);
@@ -517,8 +515,7 @@ describe('HrMissionApprovalView (/admin/hr/missions?tab=approvals) — the queue
   });
 });
 
-describe('HrTrafficReportView (/admin/hr/traffic-report) — the same frame repaints it', () => {
-
+describe('HrTrafficReportView (/home/hr/traffic-report) — the same frame repaints it', () => {
   beforeEach(() => {
     employeesMock.mockResolvedValue(page([employee()]));
     attendanceMock.mockResolvedValue(page([attendance()], 1));
@@ -570,7 +567,7 @@ describe('HrTrafficReportView (/admin/hr/traffic-report) — the same frame repa
   });
 });
 
-describe('HrMissionTeamView (/admin/hr/missions?tab=team) — the reporting line refreshes itself', () => {
+describe('HrMissionTeamView (/home/hr/missions?tab=team) — the reporting line refreshes itself', () => {
   it('re-reads the same page of the team missions — no reload', async () => {
     grant(['hr.mission.read.team']);
     teamMissionMock.mockResolvedValue(teamMissionPage([missionRequest()]));
@@ -631,9 +628,7 @@ describe('HrSelfRequestsView (my leave tab) — a decision on MY request repaint
     const windowQuery = myLeaveMock.mock.calls[0][0];
     expect(screen.getByTestId('hr-my-leave-row-lr-1')).toBeInTheDocument();
 
-    myLeaveMock.mockResolvedValue(
-      myLeavePage([leaveRequest({ id: 'lr-2', status: 'APPROVED' })])
-    );
+    myLeaveMock.mockResolvedValue(myLeavePage([leaveRequest({ id: 'lr-2', status: 'APPROVED' })]));
     await act(async () => {
       socket.emit('request.status_changed', {
         id: 'leave-decided-1',

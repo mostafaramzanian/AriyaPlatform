@@ -3,6 +3,7 @@ import { Injectable, Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '../../common/redis.module';
+import { SESSION_LIFETIME_SECONDS } from '../session-lifetime';
 
 /**
  * Phase 49S-1: SessionService manages user sessions in Redis.
@@ -13,17 +14,21 @@ import { REDIS_CLIENT } from '../../common/redis.module';
  * - Per-session revocation
  *
  * Key design:
- * - session:{userId}:{sessionId}  -> session payload (TTL 30 days)
- * - sessions:user:{userId}        -> Redis SET of active sessionIds (TTL 30 days)
+ * - session:{userId}:{sessionId}  -> session payload (TTL = SESSION_LIFETIME_SECONDS)
+ * - sessions:user:{userId}        -> Redis SET of active sessionIds (same TTL)
+ *
+ * (The TTL was documented as "30 days" while the code said 9 hours; the number now comes from
+ * `SESSION_LIFETIME_HOURS`, so the comment cannot disagree with it again.)
  *
  * The set is maintained so invalidateAll can be bounded and never needs Redis KEYS.
  */
 @Injectable()
 export class SessionService {
   private readonly logger = new Logger(SessionService.name);
-  // Matches `AuthService.refreshTokenExpiration`: the session record must not
-  // outlive the refresh token it backs (9 hours, in seconds).
-  private readonly SESSION_TTL = 9 * 60 * 60;
+  // The session record must not outlive the refresh token it backs, so it reads the SAME
+  // constant `AuthService.refreshTokenExpiration` derives from — a second literal here is
+  // exactly how the two would drift.
+  private readonly SESSION_TTL = SESSION_LIFETIME_SECONDS;
 
   // Atomic Lua script that enforces a configurable per-user session cap.
   // It removes stale index entries, evicts the oldest sessions deterministically

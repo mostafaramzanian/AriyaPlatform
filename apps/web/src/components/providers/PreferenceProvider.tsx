@@ -22,10 +22,12 @@ import {
   ThemePreference,
   UIDensity,
   UserPreferences,
+  WindowsNotificationBatchSize,
   fetchPreferences,
   normalizePreferences,
   savePreferences,
 } from '@/lib/preferences-api';
+import { setDesktopBatchSize } from '@/lib/desktop-notifications';
 import { WidgetLayoutEntry, resolveWidgetLayout } from '@/components/core/core-widgets';
 
 /**
@@ -79,6 +81,8 @@ interface PreferenceContextValue extends PreferenceState {
    */
   setNavFavoritesEnabled: (enabled: boolean) => void;
   setNavRecentEnabled: (enabled: boolean) => void;
+  /** The ONLY notification preference: items per Windows popup, 1–5. */
+  setWindowsNotificationBatchSize: (size: WindowsNotificationBatchSize) => void;
   /** Adds or removes a favourite. Refuses silently past `MAX_NAV_FAVORITES`. */
   toggleFavorite: (href: string) => void;
   isFavorite: (href: string) => boolean;
@@ -125,7 +129,7 @@ function appearanceOf(preferences: UserPreferences): AppearanceAttributes {
   };
 }
 
-const READ_ERROR = 'تنظیمات شخصی‌سازی بارگیری نشد.';
+const READ_ERROR = 'تنظیمات شخصی‌سازی بار‌گیری نشد.';
 const SAVE_ERROR = 'ذخیره تنظیمات با خطا مواجه شد.';
 
 export function PreferenceProvider({ children }: { children: React.ReactNode }) {
@@ -182,7 +186,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       // theme cannot be mistaken for a user action and echoed straight back as a PATCH.
       syncThemeChoice(THEME_TO_CHOICE[next.theme]);
     },
-    [syncThemeChoice],
+    [syncThemeChoice]
   );
 
   /* ------------------------------- server read ------------------------------- */
@@ -311,14 +315,14 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
           applyToDocument(previous);
         });
     },
-    [applyToDocument],
+    [applyToDocument]
   );
 
   const setTheme = React.useCallback(
     (theme: ThemePreference) => {
       commit({ ...stateRef.current.preferences, theme }, { theme });
     },
-    [commit],
+    [commit]
   );
 
   /**
@@ -348,28 +352,28 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
             // over a working screen would be more confusing than the lost persistence.
           });
       }),
-    [],
+    []
   );
 
   const setDensity = React.useCallback(
     (density: UIDensity) => {
       commit({ ...stateRef.current.preferences, density }, { density });
     },
-    [commit],
+    [commit]
   );
 
   const setTextScale = React.useCallback(
     (textScale: TextScaleStep) => {
       commit({ ...stateRef.current.preferences, textScale }, { textScale });
     },
-    [commit],
+    [commit]
   );
 
   const setMotion = React.useCallback(
     (motion: MotionPreference) => {
       commit({ ...stateRef.current.preferences, motion }, { motion });
     },
-    [commit],
+    [commit]
   );
 
   const setSidebarCollapsed = React.useCallback(
@@ -379,10 +383,10 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       commit(
         { ...stateRef.current.preferences, sidebarCollapsed },
         { sidebarCollapsed },
-        { silent: true },
+        { silent: true }
       );
     },
-    [commit],
+    [commit]
   );
 
   const toggleSidebar = React.useCallback(() => {
@@ -391,26 +395,43 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
 
   const setNavFavoritesEnabled = React.useCallback(
     (navFavoritesEnabled: boolean) => {
-      commit(
-        { ...stateRef.current.preferences, navFavoritesEnabled },
-        { navFavoritesEnabled },
-      );
+      commit({ ...stateRef.current.preferences, navFavoritesEnabled }, { navFavoritesEnabled });
     },
-    [commit],
+    [commit]
   );
 
   const setNavRecentEnabled = React.useCallback(
     (navRecentEnabled: boolean) => {
       commit({ ...stateRef.current.preferences, navRecentEnabled }, { navRecentEnabled });
     },
-    [commit],
+    [commit]
   );
+
+  const setWindowsNotificationBatchSize = React.useCallback(
+    (windowsNotificationBatchSize: WindowsNotificationBatchSize) => {
+      commit(
+        { ...stateRef.current.preferences, windowsNotificationBatchSize },
+        { windowsNotificationBatchSize }
+      );
+    },
+    [commit]
+  );
+
+  /*
+   * Feeds the server-confirmed value into the desktop-notification engine
+   * whenever it settles — load, optimistic write, rollback, or sign-out
+   * (defaults). The engine caches nothing, so the very next batch honours the
+   * latest value; no reload needed for the setting to take effect.
+   */
+  React.useEffect(() => {
+    setDesktopBatchSize(state.preferences.windowsNotificationBatchSize);
+  }, [state.preferences.windowsNotificationBatchSize]);
 
   /* ---------------------------- nav personalization ---------------------------- */
 
   const isFavorite = React.useCallback(
     (href: string) => stateRef.current.preferences.navFavorites.includes(href),
-    [],
+    []
   );
 
   const toggleFavorite = React.useCallback(
@@ -432,7 +453,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
 
       commit({ ...current, navFavorites }, { navFavorites });
     },
-    [commit],
+    [commit]
   );
 
   /**
@@ -457,7 +478,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
 
     const navRecent = [href, ...current.navRecent.filter((entry) => entry !== href)].slice(
       0,
-      MAX_NAV_RECENT,
+      MAX_NAV_RECENT
     );
 
     setState((prev) => ({ ...prev, preferences: { ...prev.preferences, navRecent } }));
@@ -487,7 +508,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
    */
   const widgetLayout = React.useMemo(
     () => resolveWidgetLayout(state.preferences.dashboardLayout),
-    [state.preferences.dashboardLayout],
+    [state.preferences.dashboardLayout]
   );
 
   const setWidgetLayout = React.useCallback(
@@ -495,7 +516,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       const current = stateRef.current.preferences;
       commit({ ...current, dashboardLayout: layout }, { dashboardLayout: layout });
     },
-    [commit],
+    [commit]
   );
 
   const moveWidget = React.useCallback(
@@ -512,7 +533,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       [next[from], next[to]] = [next[to], next[from]];
       setWidgetLayout(next);
     },
-    [setWidgetLayout],
+    [setWidgetLayout]
   );
 
   const toggleWidget = React.useCallback(
@@ -521,10 +542,10 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       if (!layout.some((entry) => entry.id === id)) return;
 
       setWidgetLayout(
-        layout.map((entry) => (entry.id === id ? { ...entry, visible: !entry.visible } : entry)),
+        layout.map((entry) => (entry.id === id ? { ...entry, visible: !entry.visible } : entry))
       );
     },
-    [setWidgetLayout],
+    [setWidgetLayout]
   );
 
   /**
@@ -540,7 +561,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
     const current = stateRef.current.preferences;
     commit(
       { ...current, dashboardLayout: [], customized: current.customized },
-      { resetDashboardLayout: true },
+      { resetDashboardLayout: true }
     );
   }, [commit]);
 
@@ -556,6 +577,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       toggleSidebar,
       setNavFavoritesEnabled,
       setNavRecentEnabled,
+      setWindowsNotificationBatchSize,
       toggleFavorite,
       isFavorite,
       recordVisit,
@@ -576,6 +598,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       toggleSidebar,
       setNavFavoritesEnabled,
       setNavRecentEnabled,
+      setWindowsNotificationBatchSize,
       toggleFavorite,
       isFavorite,
       recordVisit,
@@ -584,7 +607,7 @@ export function PreferenceProvider({ children }: { children: React.ReactNode }) 
       moveWidget,
       toggleWidget,
       resetWidgetLayout,
-    ],
+    ]
   );
 
   return <PreferenceContext.Provider value={value}>{children}</PreferenceContext.Provider>;
@@ -617,6 +640,3 @@ export function usePreferences(): PreferenceContextValue {
 export function useOptionalPreferences(): PreferenceContextValue | null {
   return React.useContext(PreferenceContext) ?? null;
 }
-
-
-

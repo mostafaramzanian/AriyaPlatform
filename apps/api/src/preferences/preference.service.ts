@@ -65,6 +65,7 @@ const PREFERENCE_SELECT = {
   navFavorites: true,
   navRecent: true,
   dashboardLayout: true,
+  windowsNotificationBatchSize: true,
   updatedAt: true,
 } satisfies Prisma.UserPreferenceSelect;
 
@@ -85,6 +86,8 @@ export interface PreferenceDto {
   navRecent: string[];
   /** Always the full registry, ordered; hidden widgets carry `visible: false`. */
   dashboardLayout: WidgetLayoutEntry[];
+  /** Notification items per Windows popup — 1–5, the only notification preference. */
+  windowsNotificationBatchSize: number;
   /**
    * False when no row exists and every value above is a code-level default. Lets the
    * client show "using defaults" honestly instead of implying a saved choice.
@@ -107,6 +110,7 @@ export const PREFERENCE_DEFAULTS = {
   sidebarCollapsed: false,
   navFavoritesEnabled: false,
   navRecentEnabled: false,
+  windowsNotificationBatchSize: 1,
 } as const;
 
 /**
@@ -130,6 +134,7 @@ type PreferenceWriteData = {
   navFavorites?: string[];
   navRecent?: string[];
   dashboardLayout?: Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue;
+  windowsNotificationBatchSize?: number;
 };
 
 @Injectable()
@@ -218,6 +223,7 @@ export class PreferenceService {
         (href) => isNavTargetAllowed(href, granted) && !isExcludedFromRecent(href),
       ),
       dashboardLayout: this.resolveLayout(row.dashboardLayout),
+      windowsNotificationBatchSize: row.windowsNotificationBatchSize,
       customized: true,
       updatedAt: row.updatedAt,
     };
@@ -317,6 +323,8 @@ export class PreferenceService {
     if (dto.navFavoritesEnabled !== undefined)
       data.navFavoritesEnabled = dto.navFavoritesEnabled;
     if (dto.navRecentEnabled !== undefined) data.navRecentEnabled = dto.navRecentEnabled;
+    if (dto.windowsNotificationBatchSize !== undefined)
+      data.windowsNotificationBatchSize = dto.windowsNotificationBatchSize;
 
     if (dto.navFavorites !== undefined) {
       data.navFavorites = this.sanitizeFavorites(dto.navFavorites, granted);

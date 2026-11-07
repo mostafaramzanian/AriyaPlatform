@@ -42,7 +42,7 @@ export interface NavTarget {
    *
    * WHY IT EXISTS HERE AND NOT ONLY ON THE CLIENT. A stored favourite is re-filtered against
    * live RBAC on every READ, so a gate the shell applies but this file does not would let a
-   * user pin `/admin/kpis`, have the grant revoked, and keep receiving the href back — a row
+   * user pin `/home/kpis`, have the grant revoked, and keep receiving the href back — a row
    * pointing at a page that now refuses them. Stating the same union here makes both layers
    * answer the same question, exactly as the single `permission` field already does.
    */
@@ -60,12 +60,12 @@ export interface NavTarget {
  * the backend admits.
  */
 export const NAV_TARGETS: readonly NavTarget[] = [
-  { href: '/admin' },
+  { href: '/home' },
   // Phase MANAGEMENT-DASHBOARD-V1. The union of the four V1 source remits, mirroring the
   // `anyOfPermissions` on the shell row so the stored favourite and the rail answer the
   // same question.
   {
-    href: '/admin/management',
+    href: '/home/management',
     anyOfPermissions: [
       Permissions.PRODUCTION_BOM_READ,
       Permissions.COMMERCE_READ,
@@ -73,28 +73,33 @@ export const NAV_TARGETS: readonly NavTarget[] = [
       Permissions.HR_MISSION_APPROVE,
     ],
   },
-  { href: '/admin/profile' },
-  { href: '/admin/notifications' },
+  { href: '/home/profile' },
+  { href: '/home/notifications' },
   // The announcements destination added to the shell row above پیام‌ها: the page
   // serves the employee feed to any authenticated user and the management
   // workspace behind `announcements.manage` server-side — so no target-level gate.
-  { href: '/admin/announcements' },
-  { href: '/admin/messages' },
-  { href: '/admin/calendar' },
-  { href: '/admin/directory', permission: Permissions.ADMIN_USERS_READ },
-  { href: '/admin/blog', permission: Permissions.BLOG_READ },
-  { href: '/admin/support' },
-  { href: '/admin/surveys' },
-  { href: '/admin/ai', permission: Permissions.ADMIN_AI_READ },
+  { href: '/home/announcements' },
+  { href: '/home/messages' },
+  { href: '/home/calendar' },
+  { href: '/home/directory', permission: Permissions.ADMIN_USERS_READ },
+  { href: '/home/blog', permission: Permissions.BLOG_READ },
+  { href: '/home/support' },
+  { href: '/home/surveys' },
+  // Central Trash («سطل زباله»): a GLOBAL platform destination under system
+  // management, not a module row. UNGATED like support/surveys — the page serves
+  // the caller's OWN deleted items; tenant-wide administration is enforced
+  // server-side by `admin.trash.manage` on /trash.
+  { href: '/home/trash' },
+  { href: '/home/ai', permission: Permissions.ADMIN_AI_READ },
   // Phase 49L. Gated on the read permission the integration controller enforces, and
   // seeded in core_db — so a favourite pinned by an administrator stops resolving the
   // moment that grant is revoked, without an error and without a cleanup migration.
-  { href: '/admin/integrations', permission: Permissions.ADMIN_INTEGRATIONS_READ },
+  { href: '/home/integrations', permission: Permissions.ADMIN_INTEGRATIONS_READ },
   // Phase 49M. Same rule: gated on the read permission `ModuleRegistryController` enforces,
   // seeded by 20260905120500_seed_module_permission_grants. ONE entry for the registry page —
   // there is deliberately no per-module href, because a nav target that depends on database
   // rows could not be validated by an allowlist at all.
-  { href: '/admin/modules', permission: Permissions.ADMIN_MODULES_READ },
+  { href: '/home/modules', permission: Permissions.ADMIN_MODULES_READ },
   // Phase 49M-2. Same rule again: gated on `admin.observability.read`, the permission
   // `ObservabilityController` enforces, seeded by
   // 20260905160000_seed_observability_permission_grants.
@@ -103,44 +108,47 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   // has its first real occupant. A favourite is an explicit act by the person pinning it; a
   // "recent" entry is written automatically by the visitor's browser, and for a page that
   // displays the audit trail that would create a second, unaudited record of who read it.
-  { href: '/admin/observability', permission: Permissions.ADMIN_OBSERVABILITY_READ },
+  { href: '/home/observability', permission: Permissions.ADMIN_OBSERVABILITY_READ },
   // Phase 50. Official Correspondence — the personal workflow is ungated by design
   // (see permissions.ts: drafting, sending, receiving, referring and archiving into
   // one's own folders are ordinary authenticated-user capabilities bounded by
   // ownership/recipient edges and tenant scope inside CorrespondenceService, exactly
   // as 49H treated survey participation). The correspondence.* permissions gate
   // tenant-wide and confidential operations inside the pages, never the entry.
-  // Dynamic letter routes (/admin/correspondence/:id, /new/:draftId) are deliberately
+  // Dynamic letter routes (/home/correspondence/:id, /new/:draftId) are deliberately
   // NOT here — an allowlist target must be exact and database-independent, so letter
   // views stay unrecordable and un-favouritable, matching every other detail page.
-  { href: '/admin/correspondence' },
-  { href: '/admin/correspondence/new' },
-  { href: '/admin/correspondence/drafts' },
-  { href: '/admin/correspondence/sent' },
-  { href: '/admin/correspondence/search' },
-  { href: '/admin/correspondence/archive' },
+  { href: '/home/correspondence' },
+  { href: '/home/correspondence/new' },
+  { href: '/home/correspondence/drafts' },
+  { href: '/home/correspondence/sent' },
+  { href: '/home/correspondence/search' },
+  { href: '/home/correspondence/archive' },
   // Phase 51-HR-2. Human Resources: one entry per route the rail declares, each gated on
   // the read permission its OWN controller enforces — `hr.employees.read` on
   // GET /hr/employees, `hr.organization.read` on GET /hr/organization/summary,
   // `hr.positions.read` on GET /hr/positions — and seeded in core_db by
   // 20260916100100_seed_hr_permission_grants. Same rule as 49L/49M: a favourite pinned by an
   // HR user stops resolving the moment that grant is revoked, without an error and without
-  // a cleanup migration. The employee DETAIL route (`/admin/hr/employees/:id`) is
+  // a cleanup migration. The employee DETAIL route (`/home/hr/employees/:id`) is
   // deliberately absent, exactly like every other detail page — an allowlist target must be
   // exact and database-independent, so it stays unrecordable and un-favouritable.
-  { href: '/admin/hr', permission: Permissions.HR_ORGANIZATION_READ },
-  { href: '/admin/hr/employees', permission: Permissions.HR_EMPLOYEES_READ },
-  { href: '/admin/hr/organization', permission: Permissions.HR_ORGANIZATION_READ },
-  { href: '/admin/hr/positions', permission: Permissions.HR_POSITIONS_READ },
+  { href: '/home/hr', permission: Permissions.HR_ORGANIZATION_READ },
+  { href: '/home/hr/employees', permission: Permissions.HR_EMPLOYEES_READ },
+  { href: '/home/hr/organization', permission: Permissions.HR_ORGANIZATION_READ },
+  { href: '/home/hr/positions', permission: Permissions.HR_POSITIONS_READ },
   // Canonical personnel traffic report; legacy administrative routes redirect here.
-  { href: '/admin/reporting/hr/personnel-traffic', permission: Permissions.HR_ATTENDANCE_READ },
-  { href: '/admin/settings/attendance-visibility', permission: Permissions.HR_ATTENDANCE_SCOPE_MANAGE },
+  { href: '/home/reporting/hr/personnel-traffic', permission: Permissions.HR_ATTENDANCE_READ },
+  {
+    href: '/home/settings/attendance-visibility',
+    permission: Permissions.HR_ATTENDANCE_SCOPE_MANAGE,
+  },
   // Self-service attendance. ONE more entry, gated on its OWN permission —
   // `hr.attendance.read.self`, which `AttendanceController.listMine` enforces and
   // `20261023120000_seed_hr_attendance_self_permission` seeds for SUPER_ADMIN, ADMIN
   // and EMPLOYEE. A staff account holding ONLY this grant favourites exactly this page
   // and no other HR route, which is the boundary in one line.
-  { href: '/admin/hr/my-attendance', permission: Permissions.HR_ATTENDANCE_READ_SELF },
+  { href: '/home/hr/my-attendance', permission: Permissions.HR_ATTENDANCE_READ_SELF },
   // Phase 51-HR-3A. The leave register. Gated on `hr.leave.read` — the read BOTH leave
   // controllers enforce (`LeaveRequestsController.list` and `LeaveTypesController.list`) and the
   // read `20260919120000_seed_hr_leave_permission_grants` seeds, so the gate is real rather than
@@ -150,7 +158,15 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   // ONE entry. The tenant's leave CATALOGUE (`/hr/leave-types`) has no route of its own — it is
   // rendered inside the register — so the allowlist has nothing further to declare, and a
   // request's id is never a nav target for the same reason an employee's is not.
-  { href: '/admin/hr/leave', anyOfPermissions: [Permissions.HR_LEAVE_READ_SELF, Permissions.HR_LEAVE_READ_TEAM, Permissions.HR_LEAVE_READ, Permissions.HR_LEAVE_APPROVE] },
+  {
+    href: '/home/hr/leave',
+    anyOfPermissions: [
+      Permissions.HR_LEAVE_READ_SELF,
+      Permissions.HR_LEAVE_READ_TEAM,
+      Permissions.HR_LEAVE_READ,
+      Permissions.HR_LEAVE_APPROVE,
+    ],
+  },
   // The MANAGER leave surfaces. TWO further entries, each on the grant its own route enforces:
   // the approval queue answers to `hr.leave.approve` — the read `LeaveRequestsController.
   // listPendingApprovals` enforces, and the screen deliberately does not consult `hr.leave.read` —
@@ -167,8 +183,8 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   // `GET /hr/leave-policies` to list from, so the page asks "which policy governs this leave type
   // on this day?" and reaches the per-policy route with the id that comes back. A per-policy href
   // is therefore NEVER a nav target — it embeds a database id, which an allowlist entry must not,
-  // for the same reason `/admin/hr/employees/:id` is absent.
-  { href: '/admin/hr/leave-policies', permission: Permissions.HR_LEAVE_POLICY },
+  // for the same reason `/home/hr/employees/:id` is absent.
+  { href: '/home/hr/leave-policies', permission: Permissions.HR_LEAVE_POLICY },
   // Phase 55. Human Resources — Mission. THREE entries, one per route the rail declares, and the
   // three do NOT share a gate: each one asks for the grant ITS OWN screen consults.
   //
@@ -178,7 +194,7 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   //     enforces. NOT `hr.mission.read`: `HrMissionApprovalView` states that it deliberately does
   //     not consult that grant, and a queue an approver cannot decide from is not a useful favourite;
   //   * the configuration surface answers to `hr.mission.policy` — the grant every
-  //     `policy-versions` route enforces. NOT a read, for the reason `/admin/hr/leave-policies`
+  //     `policy-versions` route enforces. NOT a read, for the reason `/home/hr/leave-policies`
   //     above gives: the surface exists to exercise configuration authority, so a favourite pinned
   //     by a read-only operator would resolve to a page whose every action is refused.
   //
@@ -194,12 +210,20 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   //
   // ONE entry per route, and no fourth: `POST /hr/missions/:id/...` and the per-version policy
   // routes all embed an id, and an allowlist target must be exact and database-independent —
-  // exactly why `/admin/hr/employees/:id` is absent.
-  { href: '/admin/hr/missions', anyOfPermissions: [Permissions.HR_MISSION_READ_SELF, Permissions.HR_MISSION_READ_TEAM, Permissions.HR_MISSION_READ, Permissions.HR_MISSION_APPROVE] },
+  // exactly why `/home/hr/employees/:id` is absent.
+  {
+    href: '/home/hr/missions',
+    anyOfPermissions: [
+      Permissions.HR_MISSION_READ_SELF,
+      Permissions.HR_MISSION_READ_TEAM,
+      Permissions.HR_MISSION_READ,
+      Permissions.HR_MISSION_APPROVE,
+    ],
+  },
   // The direct-reports register — `hr.mission.read.team`, the grant `MissionController.listTeam`
   // enforces. NOT `hr.mission.read`: the team scope is resolved from the actor's reporting line
   // server-side, and a read-only operator is not entitled to it.
-  { href: '/admin/hr/missions/configuration', permission: Permissions.HR_MISSION_POLICY },
+  { href: '/home/hr/missions/configuration', permission: Permissions.HR_MISSION_POLICY },
   // PHASE UI-1: Procurement. THREE entries, one per declared row, each gated on the
   // permission its own read enforces: `commerce.read` on the module home and the register
   // (both are GET /commerce/purchase-documents), and `commerce.approve` on the task
@@ -207,46 +231,52 @@ export const NAV_TARGETS: readonly NavTarget[] = [
   // (POST /commerce/commercial-approvals/:id/decision). A document's own id, the create
   // route and the detail route do not exist in the UI yet, so — exact hrefs only — there
   // is nothing further to allowlist.
-  { href: '/admin/commerce', permission: Permissions.COMMERCE_READ },
-  { href: '/admin/commerce/tasks', permission: Permissions.COMMERCE_APPROVE },
-  { href: '/admin/commerce/purchases', permission: Permissions.COMMERCE_READ },
-// SUPPLIER MASTER DATA: the directory register's own target — same read remit
-// as the register; the writes behind it need `commerce.supplier.manage`.
-{ href: '/admin/commerce/suppliers', permission: Permissions.COMMERCE_READ },
+  { href: '/home/commerce', permission: Permissions.COMMERCE_READ },
+  { href: '/home/commerce/tasks', permission: Permissions.COMMERCE_APPROVE },
+  { href: '/home/commerce/purchases', permission: Permissions.COMMERCE_READ },
+  // SUPPLIER MASTER DATA: the directory register's own target — same read remit
+  // as the register; the writes behind it need `commerce.supplier.manage`.
+  { href: '/home/commerce/suppliers', permission: Permissions.COMMERCE_READ },
   /*
    * Production: the BOM register and its change-request queue — both reads gated
    * on `production.bom.read`, the grant each view enforces. Detail, edit and
    * create routes carry ids or are page-internal affordances, so like every
    * register above they stay off the allowlist.
    */
-  { href: '/admin/production', permission: Permissions.PRODUCTION_BOM_READ },
-  { href: '/admin/production/changes', permission: Permissions.PRODUCTION_BOM_READ },
+  { href: '/home/production', permission: Permissions.PRODUCTION_BOM_READ },
+  { href: '/home/production/changes', permission: Permissions.PRODUCTION_BOM_READ },
   /*
    * Financial: the check-request register — `financial.check.read`, the grant
    * `CheckRequestListView` answers to. `/new` and `/[id]` are affordance/detail
    * routes and are deliberately absent, the same rule as the other registers.
    */
-  { href: '/admin/financial/check-requests', permission: Permissions.FINANCIAL_CHECK_READ },
+  /*
+   * «پیشخوان مالی» — the operational home, same read gate as the register it
+   * summarises. Real page since this phase; `/new` and `/[id]` stay affordance
+   * routes off the allowlist, the same rule as the other registers.
+   */
+  { href: '/home/financial', permission: Permissions.FINANCIAL_CHECK_READ },
+  { href: '/home/financial/check-requests', permission: Permissions.FINANCIAL_CHECK_READ },
   /*
    * Phase W1 — INVENTORY UI: the inventory home and its registers — all gated on
    * `inventory.read`, the grant every GET route under `/inventory/*` enforces.
    * Detail routes (transfer/count ids) are page-internal affordances and stay off
    * the allowlist, the same rule as every register above.
    */
-  { href: '/admin/inventory', permission: Permissions.INVENTORY_READ },
-  { href: '/admin/inventory/warehouses', permission: Permissions.INVENTORY_READ },
-  { href: '/admin/inventory/items', permission: Permissions.INVENTORY_READ },
-  { href: '/admin/inventory/stock', permission: Permissions.INVENTORY_READ },
-  { href: '/admin/inventory/movements', permission: Permissions.INVENTORY_READ },
-  { href: '/admin/inventory/transfers', permission: Permissions.INVENTORY_READ },
-  { href: '/admin/inventory/counts', permission: Permissions.INVENTORY_READ },
+  { href: '/home/inventory', permission: Permissions.INVENTORY_READ },
+  { href: '/home/inventory/warehouses', permission: Permissions.INVENTORY_READ },
+  { href: '/home/inventory/items', permission: Permissions.INVENTORY_READ },
+  { href: '/home/inventory/stock', permission: Permissions.INVENTORY_READ },
+  { href: '/home/inventory/movements', permission: Permissions.INVENTORY_READ },
+  { href: '/home/inventory/transfers', permission: Permissions.INVENTORY_READ },
+  { href: '/home/inventory/counts', permission: Permissions.INVENTORY_READ },
   // Phase KPI-RUNTIME. The ONE row gated on a UNION rather than a single permission: the five
   // approved KPIs read from Production, Commerce and Financial alike, so any one of the three
   // read remits is enough — mirroring `CoreNavItem.anyOfPermissions` on the shell side. A
   // single `permission` here would either hide the page from callers the backend serves or
   // admit callers it refuses, and the drift test only checks hrefs, not gates.
   {
-    href: '/admin/kpis',
+    href: '/home/kpis',
     anyOfPermissions: [
       Permissions.PRODUCTION_BOM_READ,
       Permissions.COMMERCE_READ,
@@ -262,28 +292,28 @@ export const NAV_TARGETS: readonly NavTarget[] = [
  * one would turn a convenience list into a second, unaudited record of who inspected
  * the audit trail — written by the reader's own browser, outside `AuditLog`.
  *
- * PHASE 49M-2 GAVE THIS LIST ITS FIRST REAL OCCUPANT. `/admin/observability` IS in
+ * PHASE 49M-2 GAVE THIS LIST ITS FIRST REAL OCCUPANT. `/home/observability` IS in
  * `NAV_TARGETS` above — so it can be favourited deliberately — but it renders application
  * logs, audit events and security events, which is exactly the class of page this rule was
  * written for. The distinction that makes both correct: a favourite is an explicit act by
  * the person pinning it, whereas a recent entry is written automatically on every visit.
  *
- * The remaining entries are still forward-looking: `/admin/security` and `/admin/audit` do
- * not exist as routes today, and login history is a section inside `/admin/profile` rather
+ * The remaining entries are still forward-looking: `/home/security` and `/home/audit` do
+ * not exist as routes today, and login history is a section inside `/home/profile` rather
  * than a route of its own. Keeping them costs nothing and preserves the guard for whoever
  * adds such a page later without remembering this rule. Matching is by prefix, so a future
  * detail route under any of these paths is covered without another edit.
  *
- * `/admin/profile` itself is deliberately NOT here: it is an ordinary personal page
+ * `/home/profile` itself is deliberately NOT here: it is an ordinary personal page
  * that happens to render an audit section, and excluding it would cost a legitimate
  * favourite to protect nothing — the section is not addressable on its own.
  */
 export const RECENT_EXCLUDED_PREFIXES: readonly string[] = [
-  '/admin/security',
-  '/admin/audit',
-  '/admin/observability',
-  '/admin/profile/security',
-  '/admin/profile/login-history',
+  '/home/security',
+  '/home/audit',
+  '/home/observability',
+  '/home/profile/security',
+  '/home/profile/login-history',
 ];
 
 const TARGETS_BY_HREF = new Map(NAV_TARGETS.map((target) => [target.href, target]));

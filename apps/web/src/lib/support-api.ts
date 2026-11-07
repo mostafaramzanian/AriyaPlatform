@@ -18,23 +18,12 @@ import { coreGet, corePatch, corePost, corePostForm } from './core-http';
  */
 
 export type TicketType =
-  | 'BUG'
-  | 'SUPPORT'
-  | 'SUGGESTION'
-  | 'CRITICISM'
-  | 'COMPLAINT'
-  | 'FEATURE_REQUEST';
+  'BUG' | 'SUPPORT' | 'SUGGESTION' | 'CRITICISM' | 'COMPLAINT' | 'FEATURE_REQUEST';
 
 export type TicketPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
 
 export type TicketStatus =
-  | 'NEW'
-  | 'TRIAGED'
-  | 'ASSIGNED'
-  | 'IN_PROGRESS'
-  | 'WAITING_FOR_REQUESTER'
-  | 'RESOLVED'
-  | 'CLOSED';
+  'NEW' | 'TRIAGED' | 'ASSIGNED' | 'IN_PROGRESS' | 'WAITING_FOR_REQUESTER' | 'RESOLVED' | 'CLOSED';
 
 /**
  * Exactly the person fields the backend projects. Email, status, tokenVersion and
@@ -122,6 +111,8 @@ export interface TicketDetail extends Ticket {
   attachments: TicketAttachmentRef[];
   statusHistory: TicketStatusHistoryEntry[];
   satisfaction: TicketSatisfaction | null;
+  /** Read-only participants copied at creation — visibility only, never agents. */
+  ccRecipients?: TicketUser[];
 }
 
 export interface PageResult<T> {
@@ -132,7 +123,7 @@ export interface PageResult<T> {
 export interface TicketQuery {
   cursor?: string;
   limit?: number;
-  scope?: 'mine' | 'assigned' | 'all';
+  scope?: 'mine' | 'assigned' | 'cc' | 'all';
   status?: TicketStatus;
   type?: TicketType;
   priority?: TicketPriority;
@@ -257,6 +248,19 @@ export function listTickets(query: TicketQuery = {}): Promise<PageResult<Ticket>
   return coreGet<PageResult<Ticket>>(`/tickets${buildTicketQuery(query)}`);
 }
 
+/** The list page's KPI strip — status counts under the caller's own visibility. */
+export interface TicketSummary {
+  total: number;
+  createdToday: number;
+  open: number;
+  waitingForRequester: number;
+  resolved: number;
+}
+
+export function fetchTicketSummary(): Promise<TicketSummary> {
+  return coreGet<TicketSummary>('/tickets/summary');
+}
+
 export function getTicket(id: string): Promise<TicketDetail> {
   return coreGet<TicketDetail>(`/tickets/${encodeURIComponent(id)}`);
 }
@@ -275,13 +279,15 @@ export function createTicket(input: {
   subject: string;
   body: string;
   priority?: TicketPriority;
+  /** Optional read-only participants copied on the request (same-tenant users). */
+  ccUserIds?: string[];
 }): Promise<Ticket> {
   return corePost<Ticket>('/tickets', input);
 }
 
 export function listTicketComments(
   id: string,
-  query: { cursor?: string; limit?: number } = {},
+  query: { cursor?: string; limit?: number } = {}
 ): Promise<PageResult<TicketComment>> {
   const params = new URLSearchParams();
   if (query.cursor) params.set('cursor', query.cursor);
@@ -291,7 +297,7 @@ export function listTicketComments(
   const serialized = params.toString();
 
   return coreGet<PageResult<TicketComment>>(
-    `/tickets/${encodeURIComponent(id)}/comments${serialized ? `?${serialized}` : ''}`,
+    `/tickets/${encodeURIComponent(id)}/comments${serialized ? `?${serialized}` : ''}`
   );
 }
 
@@ -302,14 +308,14 @@ export function listTicketComments(
  */
 export function addTicketComment(
   id: string,
-  input: { body: string; isInternal?: boolean; attachmentIds?: string[] },
+  input: { body: string; isInternal?: boolean; attachmentIds?: string[] }
 ): Promise<TicketComment> {
   return corePost<TicketComment>(`/tickets/${encodeURIComponent(id)}/comments`, input);
 }
 
 export function submitTicketSatisfaction(
   id: string,
-  input: { rating: number; comment?: string },
+  input: { rating: number; comment?: string }
 ): Promise<TicketSatisfaction> {
   return corePost<TicketSatisfaction>(`/tickets/${encodeURIComponent(id)}/satisfaction`, input);
 }
@@ -330,14 +336,14 @@ export function getTicketAttachmentDownload(attachmentId: string): Promise<Attac
  */
 export function uploadTicketAttachment(
   ticketId: string,
-  file: File,
+  file: File
 ): Promise<PendingTicketAttachment> {
   const form = new FormData();
   form.append('file', file);
 
   return corePostForm<PendingTicketAttachment>(
     `/tickets/${encodeURIComponent(ticketId)}/attachments`,
-    form,
+    form
   );
 }
 
@@ -348,7 +354,7 @@ export function uploadTicketAttachment(
  */
 export function updateTicket(
   id: string,
-  input: { assigneeId?: string; priority?: TicketPriority; category?: string },
+  input: { assigneeId?: string; priority?: TicketPriority; category?: string }
 ): Promise<Ticket> {
   return corePatch<Ticket>(`/tickets/${encodeURIComponent(id)}`, input);
 }
@@ -360,7 +366,7 @@ export function updateTicket(
  */
 export function changeTicketStatus(
   id: string,
-  input: { status: TicketStatus; note?: string },
+  input: { status: TicketStatus; note?: string }
 ): Promise<Ticket> {
   return corePatch<Ticket>(`/tickets/${encodeURIComponent(id)}/status`, input);
 }
@@ -394,7 +400,7 @@ export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
   ASSIGNED: 'ارجاع‌شده',
   IN_PROGRESS: 'در حال بررسی',
   WAITING_FOR_REQUESTER: 'در انتظار پاسخ شما',
-  RESOLVED: 'حل‌شده',
+  RESOLVED: 'رفع‌شده',
   CLOSED: 'بسته‌شده',
 };
 
@@ -422,5 +428,3 @@ export function canSubmitSatisfaction(ticket: TicketDetail, selfId: string | nul
     ticket.requester.id === selfId
   );
 }
-
-

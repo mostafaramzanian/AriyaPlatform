@@ -187,7 +187,7 @@ describe('CommerceTasksView — server-authoritative inbox', () => {
     render(<CommerceTasksView />);
 
     const cta = await screen.findByRole('link', { name: /مشاهدهٔ کلیه درخواست‌های خرید/ });
-    expect(cta).toHaveAttribute('href', '/admin/commerce/purchases');
+    expect(cta).toHaveAttribute('href', '/home/commerce/purchases');
   });
 
   it('fetches pending decisions from the real endpoint', async () => {
@@ -233,7 +233,7 @@ describe('CommerceTasksView — server-authoritative inbox', () => {
     render(<CommerceTasksView />);
 
     const action = await screen.findByTestId('commerce-task-action-approval-1');
-    expect(action).toHaveAttribute('href', '/admin/commerce/purchases/doc-1?decision=approval-1');
+    expect(action).toHaveAttribute('href', '/home/commerce/purchases/doc-1?decision=approval-1');
     expect(action).toHaveTextContent('مشاهده و تصمیم‌گیری');
   });
 

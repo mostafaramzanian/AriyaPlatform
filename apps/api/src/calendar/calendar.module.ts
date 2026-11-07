@@ -3,6 +3,7 @@ import { PrismaModule } from '../database/prisma.module';
 import { NotificationModule } from '../notifications/notification.module';
 import { CalendarController } from './calendar.controller';
 import { ReminderService } from './reminder.service';
+import { TrashModule } from '../trash/trash.module';
 import { ReminderDispatcherService } from './reminder-dispatcher.service';
 
 /**
@@ -31,7 +32,7 @@ import { ReminderDispatcherService } from './reminder-dispatcher.service';
  * conditional UPDATE, so running it in several API replicas is safe.
  */
 @Module({
-  imports: [PrismaModule, NotificationModule],
+  imports: [PrismaModule, NotificationModule, TrashModule],
   controllers: [CalendarController],
   providers: [ReminderService, ReminderDispatcherService],
   exports: [ReminderService],

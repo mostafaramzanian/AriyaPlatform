@@ -12,7 +12,7 @@ import {
 } from '@/lib/hr-leave-policy-api';
 
 /**
- * Phase 54-I: the ENTRY SURFACE (`/admin/hr/leave-policies`).
+ * Phase 54-I: the ENTRY SURFACE (`/home/hr/leave-policies`).
  *
  * WHAT THESE SPECS ARE FOR. This page exists because the API has no policy directory (§12): an operator
  * enters by asking the GOVERNANCE QUESTION — which policy governs this leave type on this day — and the
@@ -159,7 +159,7 @@ describe('the leave-policy entry surface (§12, §15.4, §27)', () => {
 
       const link = await screen.findByTestId('hr-policy-open');
       // The id the RESOLUTION returned is the destination — nothing is hardcoded.
-      expect(link).toHaveAttribute('href', '/admin/hr/leave-policies/policy-1');
+      expect(link).toHaveAttribute('href', '/home/hr/leave-policies/policy-1');
     });
   });
 

@@ -433,7 +433,7 @@ describe('PHASE C9 (GAP-5) — Commerce in Platform Global Search over real HTTP
 
     // Navigation: the platform composed it from the registered TEMPLATE plus the
     // URL-encoded id — the existing Purchase Detail route, no new page.
-    expect(hit.navigation.href).toBe(`/admin/commerce/purchases/${encodeURIComponent(docA.id)}`);
+    expect(hit.navigation.href).toBe(`/home/commerce/purchases/${encodeURIComponent(docA.id)}`);
 
     // The envelope, unchanged by C9.
     expect(body.query).toBe(docA.documentNumber);

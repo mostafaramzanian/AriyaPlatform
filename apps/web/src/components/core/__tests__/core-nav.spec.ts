@@ -24,16 +24,16 @@ const NAV: CoreNavGroup[] = [
     id: 'overview',
     label: 'عمومی',
     items: [
-      { label: 'خانه', href: '/admin', icon: Home },
+      { label: 'خانه', href: '/home', icon: Home },
       {
         label: 'تنظیمات',
-        href: '/admin/settings',
+        href: '/home/settings',
         icon: FileText,
         children: [
-          { label: 'پیکربندی', href: '/admin/settings/general', icon: FileText },
+          { label: 'پیکر‌بندی', href: '/home/settings/general', icon: FileText },
           {
             label: 'امنیت',
-            href: '/admin/settings/security',
+            href: '/home/settings/security',
             icon: FileText,
             permission: 'settings.security',
           },
@@ -59,7 +59,7 @@ describe('core-nav structure helpers', () => {
 
   it('filters children by permission and keeps the parent expandable', () => {
     const [group] = visibleNavGroups(['settings.security'], true, NAV);
-    const settings = group.items.find((item) => item.href === '/admin/settings')!;
+    const settings = group.items.find((item) => item.href === '/home/settings')!;
 
     expect(settings.children).toHaveLength(2);
     expect(isExpandable(settings)).toBe(true);
@@ -73,12 +73,12 @@ describe('core-nav structure helpers', () => {
         items: [
           {
             label: 'تنظیمات',
-            href: '/admin/settings',
+            href: '/home/settings',
             icon: FileText,
             children: [
               {
                 label: 'امنیت',
-                href: '/admin/settings/security',
+                href: '/home/settings/security',
                 icon: FileText,
                 permission: 'settings.security',
               },
@@ -98,7 +98,7 @@ describe('core-nav structure helpers', () => {
 
   it('keeps gated children visible when enforcement is off', () => {
     const [group] = visibleNavGroups([], false, NAV);
-    const settings = group.items.find((item) => item.href === '/admin/settings')!;
+    const settings = group.items.find((item) => item.href === '/home/settings')!;
 
     expect(settings.children).toHaveLength(2);
   });
@@ -107,25 +107,25 @@ describe('core-nav structure helpers', () => {
     const flat = flattenNavItems(NAV[0].items).map((item) => item.href);
 
     expect(flat).toEqual([
-      '/admin',
-      '/admin/settings',
-      '/admin/settings/general',
-      '/admin/settings/security',
+      '/home',
+      '/home/settings',
+      '/home/settings/general',
+      '/home/settings/security',
     ]);
   });
 
   it('matches nested routes against their own href', () => {
-    expect(isNavItemActive('/admin/settings/security', '/admin/settings/security')).toBe(true);
-    expect(isNavItemActive('/admin/settings/security', '/admin/settings')).toBe(true);
-    // '/admin' stays exact so it does not light up for every nested route.
-    expect(isNavItemActive('/admin/settings', '/admin')).toBe(false);
+    expect(isNavItemActive('/home/settings/security', '/home/settings/security')).toBe(true);
+    expect(isNavItemActive('/home/settings/security', '/home/settings')).toBe(true);
+    // '/home' stays exact so it does not light up for every nested route.
+    expect(isNavItemActive('/home/settings', '/home')).toBe(false);
   });
 
   it('resolves page titles from nested navigation entries', () => {
     // Real CORE_NAV: leaf entries only, longest-prefix match.
-    expect(pageTitleFor('/admin')).toBe('خانه');
-    expect(pageTitleFor('/admin/blog/new')).toBe('وبلاگ');
-    expect(pageTitleFor('/admin/unknown')).toBe('پنل مدیریت');
+    expect(pageTitleFor('/home')).toBe('خانه');
+    expect(pageTitleFor('/home/blog/new')).toBe('وبلاگ');
+    expect(pageTitleFor('/home/unknown')).toBe('پنل مدیریت');
   });
 
   /**
@@ -136,13 +136,13 @@ describe('core-nav structure helpers', () => {
     const hrefs = (permissions: string[]) =>
       visibleNavGroups(permissions).flatMap((group) => group.items.map((item) => item.href));
 
-    expect(hrefs([])).not.toContain('/admin/directory');
-    expect(hrefs(['admin.users.read'])).toContain('/admin/directory');
+    expect(hrefs([])).not.toContain('/home/directory');
+    expect(hrefs(['admin.users.read'])).toContain('/home/directory');
     // Enforcement off (still loading / /rbac failed) keeps it visible; the
     // backend remains the authority.
     expect(
       visibleNavGroups([], false).flatMap((group) => group.items.map((item) => item.href))
-    ).toContain('/admin/directory');
+    ).toContain('/home/directory');
   });
 
   it('gates each commerce row on the permission its own surface answers to', () => {
@@ -154,17 +154,17 @@ describe('core-nav structure helpers', () => {
       );
 
     // Without any grant the whole group is gone — and with it every href that would 403.
-    expect(hrefs([])).not.toContain('/admin/commerce');
+    expect(hrefs([])).not.toContain('/home/commerce');
     // `commerce.read` opens the home and the register (the same list route feeds both)…
-    expect(hrefs(['commerce.read'])).toContain('/admin/commerce');
-    expect(hrefs(['commerce.read'])).toContain('/admin/commerce/purchases');
+    expect(hrefs(['commerce.read'])).toContain('/home/commerce');
+    expect(hrefs(['commerce.read'])).toContain('/home/commerce/purchases');
     // …and the supplier directory, whose writes are gated inside the screen itself.
-    expect(hrefs(['commerce.read'])).toContain('/admin/commerce/suppliers');
+    expect(hrefs(['commerce.read'])).toContain('/home/commerce/suppliers');
     // …but NOT the task workspace: its rows are decisions, and the decision grant is
     // `commerce.approve` — the permission the approval route itself enforces.
-    expect(hrefs(['commerce.read'])).not.toContain('/admin/commerce/tasks');
+    expect(hrefs(['commerce.read'])).not.toContain('/home/commerce/tasks');
     // The approval grant opens the task workspace without claiming the register's read.
-    expect(hrefs(['commerce.approve'])).toContain('/admin/commerce/tasks');
+    expect(hrefs(['commerce.approve'])).toContain('/home/commerce/tasks');
     // Enforcement off (still loading / /rbac failed) keeps every row visible; the backend
     // remains the authority.
     expect(
@@ -173,10 +173,10 @@ describe('core-nav structure helpers', () => {
       )
     ).toEqual(
       expect.arrayContaining([
-        '/admin/commerce',
-        '/admin/commerce/tasks',
-        '/admin/commerce/purchases',
-        '/admin/commerce/suppliers',
+        '/home/commerce',
+        '/home/commerce/tasks',
+        '/home/commerce/purchases',
+        '/home/commerce/suppliers',
       ])
     );
   });
@@ -197,20 +197,20 @@ describe('core-nav structure helpers', () => {
         group.items.map((item) => item.href)
       );
 
-    expect(hrefs([])).not.toContain('/admin/kpis');
-    expect(hrefs(['production.bom.read'])).toContain('/admin/kpis');
-    expect(hrefs(['commerce.read'])).toContain('/admin/kpis');
-    expect(hrefs(['financial.check.read'])).toContain('/admin/kpis');
+    expect(hrefs([])).not.toContain('/home/kpis');
+    expect(hrefs(['production.bom.read'])).toContain('/home/kpis');
+    expect(hrefs(['commerce.read'])).toContain('/home/kpis');
+    expect(hrefs(['financial.check.read'])).toContain('/home/kpis');
     // An unrelated grant is not a KPI remit — the row stays hidden.
-    expect(hrefs(['admin.users.read'])).not.toContain('/admin/kpis');
+    expect(hrefs(['admin.users.read'])).not.toContain('/home/kpis');
     // Enforcement off (still loading / /rbac failed) keeps it visible; the backend
     // remains the authority.
-    expect(hrefs([], false)).toContain('/admin/kpis');
+    expect(hrefs([], false)).toContain('/home/kpis');
   });
 
   it('titles the directory routes, including the member detail route', () => {
-    expect(pageTitleFor('/admin/directory')).toBe('دفترچه سازمانی');
-    expect(pageTitleFor('/admin/directory/user-1')).toBe('دفترچه سازمانی');
+    expect(pageTitleFor('/home/directory')).toBe('دفترچه سازمانی');
+    expect(pageTitleFor('/home/directory/user-1')).toBe('دفترچه سازمانی');
   });
 
   /**
@@ -225,9 +225,9 @@ describe('core-nav structure helpers', () => {
         group.items.map((item) => item.href)
       );
 
-    expect(hrefs([])).toContain('/admin/support');
-    expect(hrefs(['admin.support.manage'])).toContain('/admin/support');
-    expect(hrefs([], false)).toContain('/admin/support');
+    expect(hrefs([])).toContain('/home/support');
+    expect(hrefs(['admin.support.manage'])).toContain('/home/support');
+    expect(hrefs([], false)).toContain('/home/support');
   });
 
   /**
@@ -239,20 +239,20 @@ describe('core-nav structure helpers', () => {
    */
   it('hides support from the static rail while keeping it a nav target', () => {
     const railHrefs = railNavGroups([]).flatMap((group) => group.items.map((item) => item.href));
-    expect(railHrefs).not.toContain('/admin/support');
+    expect(railHrefs).not.toContain('/home/support');
     // The services group survives with its remaining entry — never an empty header.
-    expect(railHrefs).toContain('/admin/surveys');
+    expect(railHrefs).toContain('/home/surveys');
 
     const visibleHrefs = visibleNavGroups([]).flatMap((group) =>
       group.items.map((item) => item.href)
     );
-    expect(visibleHrefs).toContain('/admin/support');
+    expect(visibleHrefs).toContain('/home/support');
   });
 
   it('titles every support route, including the detail and create routes', () => {
-    expect(pageTitleFor('/admin/support')).toBe('پشتیبانی');
-    expect(pageTitleFor('/admin/support/new')).toBe('پشتیبانی');
-    expect(pageTitleFor('/admin/support/ticket-1')).toBe('پشتیبانی');
+    expect(pageTitleFor('/home/support')).toBe('پشتیبانی');
+    expect(pageTitleFor('/home/support/new')).toBe('پشتیبانی');
+    expect(pageTitleFor('/home/support/ticket-1')).toBe('پشتیبانی');
   });
 
   /**
@@ -270,7 +270,7 @@ describe('core-nav structure helpers', () => {
    */
   it('keeps the AI permission gate on the declared item, not on the manage grant', () => {
     const aiItem = flattenNavItems(CORE_NAV.flatMap((group) => group.items)).find(
-      (item) => item.href === '/admin/ai'
+      (item) => item.href === '/home/ai'
     );
 
     // The declared gate is the READ permission the backend enforces, never the manage one.
@@ -301,44 +301,44 @@ describe('core-nav structure helpers', () => {
     // drift test below still checks them against the server's allowlist, and direct
     // routes keep working.
     expect(uniqueNavHrefs(CORE_NAV.flatMap((group) => group.items)).map((i) => i.href)).toContain(
-      '/admin/ai'
+      '/home/ai'
     );
   });
 
   it('titles the AI route', () => {
-    expect(pageTitleFor('/admin/ai')).toBe('هوش مصنوعی');
+    expect(pageTitleFor('/home/ai')).toBe('هوش مصنوعی');
   });
 
   it('titles the settings page via the non-nav alias map', () => {
     // The settings destination is intentionally NOT a `CORE_NAV` item (the 49K drift
     // test pins the catalogue to the server's `NAV_TARGETS`), so its title comes from
     // the alias — and it must stay unrecordable, i.e. not a nav target.
-    expect(pageTitleFor('/admin/settings')).toBe('تنظیمات');
-    expect(isNavTarget('/admin/settings')).toBe(false);
+    expect(pageTitleFor('/home/settings')).toBe('تنظیمات');
+    expect(isNavTarget('/home/settings')).toBe(false);
   });
 
   it('titles the reporting landing route via the non-nav alias map', () => {
-    // Phase REPORTING-UI: `/admin/reporting` is a REAL route with NO rail row — a nav
+    // Phase REPORTING-UI: `/home/reporting` is a REAL route with NO rail row — a nav
     // row is a platform-navigation decision (Production/Financial first-UI-phase
     // precedent), and the rail must not advertise a business capability that does not
     // exist yet. So its shell title comes from the alias, exactly like settings, and
     // the route stays unrecordable: not a nav target, no favourite, no recent entry,
     // no server `NAV_TARGETS` row (the drift test below stays entry-for-entry).
-    expect(pageTitleFor('/admin/reporting')).toBe('گزارش‌گیری');
-    expect(isNavTarget('/admin/reporting')).toBe(false);
+    expect(pageTitleFor('/home/reporting')).toBe('گزارش‌گیری');
+    expect(isNavTarget('/home/reporting')).toBe(false);
   });
 
   it('titles the platform settings pages even though the rail hides them', () => {
     // Phase 49C-2: the «تنظیمات پلتفرم» group is hidden from the SIDEBAR only; the
     // hrefs stay declared nav targets, so direct URLs keep their resolved titles.
-    expect(pageTitleFor('/admin/ai')).toBe('هوش مصنوعی');
-    expect(pageTitleFor('/admin/modules')).toBe('ماژول‌ها و سرویس‌های متصل');
-    expect(isNavTarget('/admin/ai')).toBe(true);
+    expect(pageTitleFor('/home/ai')).toBe('هوش مصنوعی');
+    expect(pageTitleFor('/home/modules')).toBe('ماژول‌ها و سرویس‌های متصل');
+    expect(isNavTarget('/home/ai')).toBe(true);
   });
 
   it('keeps the AI entry a leaf, so it renders no chevron', () => {
     const ai = flattenNavItems(CORE_NAV.flatMap((group) => group.items)).find(
-      (item) => item.href === '/admin/ai'
+      (item) => item.href === '/home/ai'
     )!;
 
     expect(isExpandable(ai)).toBe(false);
@@ -356,60 +356,61 @@ describe('core-nav structure helpers', () => {
 describe('isNavTarget', () => {
   /** Hand-copied from the server's `NAV_TARGETS`; the drift test below is the point. */
   const SERVER_NAV_TARGETS = [
-    '/admin',
+    '/home',
     // Phase MANAGEMENT-DASHBOARD-V1: the management dashboard. Gated on the union of the four
     // V1 source remits; the drift test compares hrefs, the gate is pinned by `visibleNavGroups`.
-    '/admin/management',
+    '/home/management',
     // Phase KPI-RUNTIME: the KPI overview. Gated on a UNION of the three read remits
     // (`production.bom.read` / `commerce.read` / `financial.check.read`) rather than a single
     // permission, because the five approved KPIs span all three domains. The drift test
     // compares HREFS, so this line pins the entry's existence, not its gate — the gate is
     // pinned by the `visibleNavGroups` suite below.
-    '/admin/kpis',
-    '/admin/profile',
-    '/admin/notifications',
+    '/home/kpis',
+    '/home/profile',
+    '/home/notifications',
     // The announcements destination on the overview rail (above پیام‌ها).
-    '/admin/announcements',
-    '/admin/messages',
-    '/admin/calendar',
-    '/admin/directory',
-    '/admin/blog',
-    '/admin/support',
-    '/admin/surveys',
-    '/admin/ai',
-    '/admin/integrations',
-    '/admin/modules',
+    '/home/announcements',
+    '/home/messages',
+    '/home/calendar',
+    '/home/directory',
+    '/home/blog',
+    '/home/support',
+    '/home/surveys',
+    '/home/trash',
+    '/home/ai',
+    '/home/integrations',
+    '/home/modules',
     // Phase 49M-2. Present here and in `NAV_TARGETS`, so it is FAVOURITABLE. It is also in
     // the server's `RECENT_EXCLUDED_PREFIXES`, so it is never RECORDED — the two lists answer
     // different questions, and `isNavTarget` deliberately ignores the second one because
     // `CoreShell` checks it before recording anyway.
-    '/admin/observability',
+    '/home/observability',
     // Phase 50: Official Correspondence (ungated personal workflow; see core-nav).
     // Dynamic letter views stay off both allowlists by design — exact hrefs only.
-    '/admin/correspondence',
-    '/admin/correspondence/new',
-    '/admin/correspondence/drafts',
-    '/admin/correspondence/sent',
-    '/admin/correspondence/search',
-    '/admin/correspondence/archive',
+    '/home/correspondence',
+    '/home/correspondence/new',
+    '/home/correspondence/drafts',
+    '/home/correspondence/sent',
+    '/home/correspondence/search',
+    '/home/correspondence/archive',
     // Phase 51-HR-2: Human Resources. One entry per declared row, each gated on the read its
     // own controller enforces. The employee DETAIL route stays off both allowlists by design —
     // exact hrefs only, exactly like every other detail page.
-    '/admin/hr',
-    '/admin/hr/employees',
-    '/admin/hr/organization',
-    '/admin/hr/positions',
-    '/admin/reporting/hr/personnel-traffic',
-    '/admin/settings/attendance-visibility',
-    // The SELF-SERVICE page: `/admin/hr/my-attendance`, gated on `hr.attendance.read.self`
+    '/home/hr',
+    '/home/hr/employees',
+    '/home/hr/organization',
+    '/home/hr/positions',
+    '/home/reporting/hr/personnel-traffic',
+    '/home/settings/attendance-visibility',
+    // The SELF-SERVICE page: `/home/hr/my-attendance`, gated on `hr.attendance.read.self`
     // (NOT the register read). A staff account holding only that grant sees this row and
     // no other HR row — the same boundary the controller enforces.
-    '/admin/hr/my-attendance',
+    '/home/hr/my-attendance',
     // Phase 51-HR-3A: the leave register. ONE more entry, gated on `hr.leave.read` — the read
     // BOTH leave controllers enforce and the read the leave seed migration grants. A request's
     // own id is never a target, and the tenant's leave CATALOGUE has no route of its own: it is
     // rendered inside the register, so there is nothing further to allowlist.
-    '/admin/hr/leave',
+    '/home/hr/leave',
     // The MANAGER leave surfaces: the approval queue gated on `hr.leave.approve` (its screen
     // deliberately does not consult `hr.leave.read`) and the direct-reports register gated on
     // `hr.leave.read.team`, whose scope the server resolves from the reporting line.
@@ -418,7 +419,7 @@ describe('isNavTarget', () => {
     // configuration authority: a read-only operator reaching it would find every action refused.
     // It is the ENTRY page, not a directory (there is no policy-list endpoint), so the
     // per-policy route it leads to embeds a database id and is therefore never a target here.
-    '/admin/hr/leave-policies',
+    '/home/hr/leave-policies',
     // Phase 55: Mission. THREE entries, one per declared row, and — unlike the HR rows above — they
     // do NOT share a gate: the register answers to `hr.mission.read`, the approval queue to
     // `hr.mission.approve` (its screen deliberately does not consult the read), and the rule-set
@@ -428,30 +429,31 @@ describe('isNavTarget', () => {
     // 20260923131000_seed_hr_mission_permission_grant, so the gates are real rather than
     // aspirational. `hr.mission.read` still opens the configuration page, which renders its own
     // section list; the nav row is the AUTHORING entry and is gated on authoring authority.
-    '/admin/hr/missions',
-    '/admin/hr/missions/configuration',
+    '/home/hr/missions',
+    '/home/hr/missions/configuration',
     // PHASE UI-1: Procurement. THREE entries, one per declared row. Home and the register
     // share `commerce.read` (they read the same list route); the task workspace is gated on
     // `commerce.approve` — the grant C1's ONLY decision route answers to. The create and
     // detail routes do not exist yet, so — exact hrefs only — nothing else is allowlisted.
-    '/admin/commerce',
-    '/admin/commerce/tasks',
-    '/admin/commerce/purchases',
+    '/home/commerce',
+    '/home/commerce/tasks',
+    '/home/commerce/purchases',
     // SUPPLIER MASTER DATA: the directory register — gated on `commerce.read`
     // like the purchase register (see the visibility suite above).
-    '/admin/commerce/suppliers',
-    '/admin/production',
-    '/admin/production/changes',
-    '/admin/financial/check-requests',
+    '/home/commerce/suppliers',
+    '/home/production',
+    '/home/production/changes',
+    '/home/financial',
+    '/home/financial/check-requests',
     // PHASE W1-UI: the inventory module's seven nav targets — mirrors the
     // `INVENTORY_READ`-gated rows added to the server `NAV_TARGETS`.
-    '/admin/inventory',
-    '/admin/inventory/counts',
-    '/admin/inventory/items',
-    '/admin/inventory/movements',
-    '/admin/inventory/stock',
-    '/admin/inventory/transfers',
-    '/admin/inventory/warehouses',
+    '/home/inventory',
+    '/home/inventory/counts',
+    '/home/inventory/items',
+    '/home/inventory/movements',
+    '/home/inventory/stock',
+    '/home/inventory/transfers',
+    '/home/inventory/warehouses',
   ];
 
   it('accepts every href the server allowlists', () => {
@@ -462,16 +464,16 @@ describe('isNavTarget', () => {
 
   it('matches exactly, never by prefix', () => {
     // `isNavItemActive` DOES match descendants, to highlight the parent row. Recording
-    // must not: `/admin/blog/42` is a post, and storing it would put an href in the
+    // must not: `/home/blog/42` is a post, and storing it would put an href in the
     // recent list that resolves to no navigation row at all.
-    expect(isNavTarget('/admin/blog/42')).toBe(false);
-    expect(isNavTarget('/admin/surveys/7/results')).toBe(false);
-    expect(isNavTarget('/admin/profile/login-history')).toBe(false);
+    expect(isNavTarget('/home/blog/42')).toBe(false);
+    expect(isNavTarget('/home/surveys/7/results')).toBe(false);
+    expect(isNavTarget('/home/profile/login-history')).toBe(false);
   });
 
   it('rejects near-misses that would otherwise look plausible', () => {
-    expect(isNavTarget('/admin/')).toBe(false);
-    expect(isNavTarget('/admin/blog?page=2')).toBe(false);
+    expect(isNavTarget('/home/')).toBe(false);
+    expect(isNavTarget('/home/blog?page=2')).toBe(false);
     expect(isNavTarget('/Admin')).toBe(false);
     expect(isNavTarget('')).toBe(false);
     expect(isNavTarget('/login')).toBe(false);
@@ -481,8 +483,8 @@ describe('isNavTarget', () => {
     // The client cannot be the authority here: `/rbac` may still be loading when the
     // visit happens. The server filters the href against the caller's grants on write
     // and again on read, so admitting it here is safe and losing it would not be.
-    expect(isNavTarget('/admin/blog')).toBe(true);
-    expect(isNavTarget('/admin/ai')).toBe(true);
+    expect(isNavTarget('/home/blog')).toBe(true);
+    expect(isNavTarget('/home/ai')).toBe(true);
   });
 
   it('agrees with the server allowlist, entry for entry', () => {
@@ -503,7 +505,7 @@ describe('isNavTarget', () => {
  * must not lose them.
  */
 describe('Phase 49C-3: rail deduplication', () => {
-  const DEDICATED_ACCESS_HREFS = ['/admin/profile', '/admin/notifications', '/admin/calendar'];
+  const DEDICATED_ACCESS_HREFS = ['/home/profile', '/home/notifications', '/home/calendar'];
 
   const hrefsOf = (groups: CoreNavGroup[]) =>
     groups.flatMap((group) => group.items).map((item) => item.href);
@@ -528,15 +530,15 @@ describe('Phase 49C-3: rail deduplication', () => {
   it('keeps the unrelated primary navigation in the rail', () => {
     const rail = railHrefs(['admin.users.read', 'blog.read']);
 
-    expect(rail).toContain('/admin');
-    expect(rail).toContain('/admin/messages');
-    expect(rail).toContain('/admin/directory');
-    expect(rail).toContain('/admin/blog');
+    expect(rail).toContain('/home');
+    expect(rail).toContain('/home/messages');
+    expect(rail).toContain('/home/directory');
+    expect(rail).toContain('/home/blog');
     // Phase 49C-5: support is NO LONGER in the static rail — the header user menu's
     // «پشتیبانی» entry is its dedicated access path (asserted in CoreHeader.spec.tsx) —
     // while the rest of the services group stays.
-    expect(rail).not.toContain('/admin/support');
-    expect(rail).toContain('/admin/surveys');
+    expect(rail).not.toContain('/home/support');
+    expect(rail).toContain('/home/surveys');
   });
 
   it('keeps enforcing permissions in the rail', () => {
@@ -561,14 +563,14 @@ describe('Phase 49C-3: rail deduplication', () => {
         id: 'gone',
         label: 'گروه محو',
         items: [
-          { label: 'حساب من', href: '/admin/profile', icon: Home, sidebarHidden: true },
-          { label: 'اعلان‌ها', href: '/admin/notifications', icon: Home, sidebarHidden: true },
+          { label: 'حساب من', href: '/home/profile', icon: Home, sidebarHidden: true },
+          { label: 'اعلان‌ها', href: '/home/notifications', icon: Home, sidebarHidden: true },
         ],
       },
       {
         id: 'stays',
         label: 'گروه باقی',
-        items: [{ label: 'خانه', href: '/admin', icon: Home }],
+        items: [{ label: 'خانه', href: '/home', icon: Home }],
       },
     ];
 
@@ -587,13 +589,13 @@ describe('Phase 49C-3: rail deduplication', () => {
       expect(isNavTarget(href)).toBe(true);
     }
 
-    expect(pageTitleFor('/admin/profile')).toBe('حساب من');
-    expect(pageTitleFor('/admin/notifications')).toBe('اعلان‌ها');
-    expect(pageTitleFor('/admin/calendar')).toBe('تقویم');
+    expect(pageTitleFor('/home/profile')).toBe('حساب من');
+    expect(pageTitleFor('/home/notifications')).toBe('اعلان‌ها');
+    expect(pageTitleFor('/home/calendar')).toBe('تقویم');
   });
 
   it('is a pure pass-through when nothing declares sidebarHidden', () => {
-    const PLAIN: CoreNavItem[] = [{ label: 'خانه', href: '/admin', icon: Home }];
+    const PLAIN: CoreNavItem[] = [{ label: 'خانه', href: '/home', icon: Home }];
     const groups: CoreNavGroup[] = [{ id: 'g', label: 'گروه', items: PLAIN }];
 
     expect(toRailGroups(groups)).toEqual(groups);
@@ -601,7 +603,7 @@ describe('Phase 49C-3: rail deduplication', () => {
 });
 
 /**
- * Phase 51-HR-2: Human Resources enters the rail as a FLAT group. `/admin/hr` is a real
+ * Phase 51-HR-2: Human Resources enters the rail as a FLAT group. `/home/hr` is a real
  * page — counters plus the latest personnel files — so it is a row BESIDE its areas
  * rather than a section toggle above them, unlike the مکاتبات tree.
  *
@@ -631,7 +633,7 @@ describe('Phase 51-HR-2: the HR group', () => {
   /**
    * THE CONFIGURATION GRANT OPENS NO ROW IN THIS TREE, AND THAT IS THE POINT OF IT.
    *
-   * Phase 54-I added `/admin/hr/leave-policies`, which exists to exercise CONFIGURATION authority, so
+   * Phase 54-I added `/home/hr/leave-policies`, which exists to exercise CONFIGURATION authority, so
    * it answers to `hr.leave.policy` — the grant the simulate route enforces — and deliberately not to
    * a read: a read entitles an operator to see the register, not to reconfigure what governs it. The
    * CONFIGURATION BRIEF then moved that surface into the Settings Center, so the grant is still kept
@@ -649,7 +651,7 @@ describe('Phase 51-HR-2: the HR group', () => {
    *
    * `hr.mission.manage` is deliberately absent: it is a write grant and opens no row at all.
    *
-   * CONFIGURATION BRIEF: the rule-set row (`/admin/hr/missions/configuration`, Phase 55's third
+   * CONFIGURATION BRIEF: the rule-set row (`/home/hr/missions/configuration`, Phase 55's third
    * entry) is no longer in this tree at all — the surface moved into the Settings Center, so
    * `hr.mission.policy` opens no HR rail row and is asserted as such below.
    */
@@ -660,9 +662,7 @@ describe('Phase 51-HR-2: the HR group', () => {
     'hr.mission.policy',
   ];
 
-  const MISSION_HREFS = [
-    '/admin/hr/missions',
-  ];
+  const MISSION_HREFS = ['/home/hr/missions'];
 
   /**
    * The MANAGER leave surfaces do NOT share the register's read: the approval queue answers to
@@ -675,7 +675,7 @@ describe('Phase 51-HR-2: the HR group', () => {
   const LEAVE_MANAGER_HREFS: string[] = [];
 
   /** One unified administrative report, separate from the personal portal. */
-  const ATTENDANCE_HREFS = ['/admin/reporting/hr/personnel-traffic'];
+  const ATTENDANCE_HREFS = ['/home/reporting/hr/personnel-traffic'];
 
   const hrHrefs = (permissions: string[], enforce = true) =>
     visibleNavGroups(permissions, enforce)
@@ -699,19 +699,19 @@ describe('Phase 51-HR-2: the HR group', () => {
     expect(group.items).toHaveLength(1);
     const parent = group.items[0];
     expect(isExpandable(parent)).toBe(true);
-    expect(parent.href).toBe('/admin/hr');
+    expect(parent.href).toBe('/home/hr');
     // The parent is gated on the UNION of its children's grants: any one entitled
     // caller sees the toggle, and the sub-tree shrinks to what they may open.
     expect(parent.permission).toBeUndefined();
     expect(parent.anyOfPermissions).toBeDefined();
 
     expect(parent.children!.map((item) => item.href)).toEqual([
-      '/admin/hr',
-      '/admin/hr/employees',
-      '/admin/hr/organization',
-      '/admin/hr/positions',
+      '/home/hr',
+      '/home/hr/employees',
+      '/home/hr/organization',
+      '/home/hr/positions',
       ...ATTENDANCE_HREFS,
-      '/admin/hr/leave',
+      '/home/hr/leave',
       ...LEAVE_MANAGER_HREFS,
       ...MISSION_HREFS,
     ]);
@@ -725,9 +725,9 @@ describe('Phase 51-HR-2: the HR group', () => {
 
     // Holding ONE HR read opens exactly the rows that read covers. The module page is
     // gated on `hr.organization.read` — the read its summary endpoint enforces.
-    expect(hrHrefs(['hr.positions.read'])).toEqual(['/admin/hr/positions']);
-    expect(hrHrefs(['hr.organization.read'])).toEqual(['/admin/hr', '/admin/hr/organization']);
-    expect(hrHrefs(['hr.employees.read'])).toEqual(['/admin/hr/employees']);
+    expect(hrHrefs(['hr.positions.read'])).toEqual(['/home/hr/positions']);
+    expect(hrHrefs(['hr.organization.read'])).toEqual(['/home/hr', '/home/hr/organization']);
+    expect(hrHrefs(['hr.employees.read'])).toEqual(['/home/hr/employees']);
     // BOTH attendance surfaces answer to the one grant: the report asks the SAME read as the
     // register, so a caller who may see the punch log sees the report over it. And both are
     // READ pages: `hr.attendance.read` opens them, while `hr.attendance.manage` — the punch
@@ -737,39 +737,39 @@ describe('Phase 51-HR-2: the HR group', () => {
     // The SELF grant opens ONLY the personal page — never the register or the report.
     // The register grant, in turn, does NOT open the self page: that row asks for its
     // own permission, so an administrator without the self grant sees no dead link.
-    expect(hrHrefs(['hr.attendance.read.self'])).toEqual(['/admin/hr/my-attendance']);
-    expect(hrHrefs(['hr.attendance.read'])).not.toContain('/admin/hr/my-attendance');
+    expect(hrHrefs(['hr.attendance.read.self'])).toEqual(['/home/hr/my-attendance']);
+    expect(hrHrefs(['hr.attendance.read'])).not.toContain('/home/hr/my-attendance');
     // Phase 51-HR-3A: the register is READ-gated, exactly like the rows above. A manage grant
     // writes; it does not entitle anybody to open a page they cannot read.
-    expect(hrHrefs(['hr.leave.read'])).toEqual(['/admin/hr/leave']);
+    expect(hrHrefs(['hr.leave.read'])).toEqual(['/home/hr/leave']);
     expect(hrHrefs(['hr.leave.manage'])).toEqual([]);
     // CONFIGURATION BRIEF: the leave-configuration surface NO LONGER HAS AN HR ROW. It is a
     // section of the Settings Center's «منابع انسانی» tab (pinned in `CoreSettingsCenter.spec.tsx`)
     // and its declared item lives in the rail-hidden `platform` bucket, so the grant that opens it
     // opens nothing here — while the read still opens only the register.
     expect(hrHrefs(POLICY_GRANTS)).toEqual([]);
-    expect(hrHrefs(['hr.leave.read'])).not.toContain('/admin/hr/leave-policies');
-    expect(hrHrefs(POLICY_GRANTS)).not.toContain('/admin/hr/leave');
+    expect(hrHrefs(['hr.leave.read'])).not.toContain('/home/hr/leave-policies');
+    expect(hrHrefs(POLICY_GRANTS)).not.toContain('/home/hr/leave');
     // Phase 55: the TWO Mission rows that remain carry TWO different gates and never open one
     // another. The register's read does NOT open the approval queue (its screen refuses to be
     // operated by a reader), the approver grant opens ONLY the queue, and the rule-set grant opens no
     // row at all now that configuration moved into the Settings Center.
-    expect(hrHrefs(['hr.mission.read'])).toEqual(['/admin/hr/missions']);
-    expect(hrHrefs(['hr.mission.approve'])).toEqual(['/admin/hr/missions']);
+    expect(hrHrefs(['hr.mission.read'])).toEqual(['/home/hr/missions']);
+    expect(hrHrefs(['hr.mission.approve'])).toEqual(['/home/hr/missions']);
     expect(hrHrefs(['hr.mission.policy'])).toEqual([]);
-    expect(hrHrefs(['hr.mission.read'])).not.toContain('/admin/hr/missions/approvals');
-    expect(hrHrefs(['hr.mission.read.self'])).toEqual(['/admin/hr/missions']);
+    expect(hrHrefs(['hr.mission.read'])).not.toContain('/home/hr/missions/approvals');
+    expect(hrHrefs(['hr.mission.read.self'])).toEqual(['/home/hr/missions']);
     // The direct-reports registers answer to their OWN grants — a tenant read opens the register
     // only, never the team surfaces, and the team grants open their rows and nothing else.
-    expect(hrHrefs(['hr.leave.approve'])).toEqual(['/admin/hr/leave']);
-    expect(hrHrefs(['hr.leave.read.team'])).toEqual(['/admin/hr/leave']);
-    expect(hrHrefs(['hr.leave.read.self'])).toEqual(['/admin/hr/leave']);
-    expect(hrHrefs(['hr.mission.read.team'])).toEqual(['/admin/hr/missions']);
-    expect(hrHrefs(['hr.leave.read'])).not.toContain('/admin/hr/leave/approvals');
-    expect(hrHrefs(['hr.leave.read'])).not.toContain('/admin/hr/leave/team');
-    expect(hrHrefs(['hr.leave.approve'])).not.toContain('/admin/hr/leave/team');
-    expect(hrHrefs(['hr.mission.read'])).not.toContain('/admin/hr/missions/team');
-    expect(hrHrefs(HR_READS)).not.toContain('/admin/hr/missions/configuration');
+    expect(hrHrefs(['hr.leave.approve'])).toEqual(['/home/hr/leave']);
+    expect(hrHrefs(['hr.leave.read.team'])).toEqual(['/home/hr/leave']);
+    expect(hrHrefs(['hr.leave.read.self'])).toEqual(['/home/hr/leave']);
+    expect(hrHrefs(['hr.mission.read.team'])).toEqual(['/home/hr/missions']);
+    expect(hrHrefs(['hr.leave.read'])).not.toContain('/home/hr/leave/approvals');
+    expect(hrHrefs(['hr.leave.read'])).not.toContain('/home/hr/leave/team');
+    expect(hrHrefs(['hr.leave.approve'])).not.toContain('/home/hr/leave/team');
+    expect(hrHrefs(['hr.mission.read'])).not.toContain('/home/hr/missions/team');
+    expect(hrHrefs(HR_READS)).not.toContain('/home/hr/missions/configuration');
     // The MANAGE grant opens nothing: it drives the writes inside the register, and a write grant is
     // not what entitles a person to open a page — the same rule `hr.leave.manage` follows.
     expect(hrHrefs(['hr.mission.manage'])).toEqual([]);
@@ -793,80 +793,86 @@ describe('Phase 51-HR-2: the HR group', () => {
     // because the bucket that declares them is hidden for everyone — `visibleNavGroups` drops a
     // `sidebarHidden` group AFTER the permission pass, so hiding is not the same as ungating.
     expect(hrHrefs([], false)).toHaveLength(8);
-    expect(hrHrefs([], false).filter((href) => ['/admin/hr/leave', '/admin/hr/missions'].includes(href))).toHaveLength(2);
+    expect(
+      hrHrefs([], false).filter((href) => ['/home/hr/leave', '/home/hr/missions'].includes(href))
+    ).toHaveLength(2);
   });
 
   it('declares one canonical report and a scope-management settings target', () => {
     const items = uniqueNavHrefs(CORE_NAV.flatMap((group) => group.items));
-    expect(items.filter((item) => item.href === '/admin/reporting/hr/personnel-traffic')).toHaveLength(1);
-    expect(items.find((item) => item.href === '/admin/reporting/hr/personnel-traffic')?.permission).toBe('hr.attendance.read');
+    expect(
+      items.filter((item) => item.href === '/home/reporting/hr/personnel-traffic')
+    ).toHaveLength(1);
+    expect(
+      items.find((item) => item.href === '/home/reporting/hr/personnel-traffic')?.permission
+    ).toBe('hr.attendance.read');
     const settings = CORE_NAV.find((group) => group.id === 'platform')!.items.find(
-      (item) => item.href === '/admin/settings/attendance-visibility'
+      (item) => item.href === '/home/settings/attendance-visibility'
     );
     expect(settings?.permission).toBe('hr.attendance.scope.manage');
     expect(settings?.label).toBe('محدوده مشاهده تردد');
   });
 
   it('titles every HR route, including the personnel-file detail route', () => {
-    expect(pageTitleFor('/admin/hr')).toBe('منابع انسانی');
-    expect(pageTitleFor('/admin/hr/employees')).toBe('کارکنان');
-    expect(pageTitleFor('/admin/hr/employees/e-1')).toBe('کارکنان');
-    expect(pageTitleFor('/admin/hr/organization')).toBe('چارت سازمانی');
-    expect(pageTitleFor('/admin/hr/positions')).toBe('سمت‌ها');
-    expect(pageTitleFor('/admin/reporting/hr/personnel-traffic')).toBe('گزارش تردد پرسنل');
-    expect(pageTitleFor('/admin/settings/attendance-visibility')).toBe('محدوده مشاهده تردد');
-    expect(isNavTarget('/admin/hr/attendance')).toBe(false);
-    expect(isNavTarget('/admin/hr/traffic-report')).toBe(false);
-    expect(pageTitleFor('/admin/hr/leave')).toBe('مرخصی‌ها');
+    expect(pageTitleFor('/home/hr')).toBe('منابع انسانی');
+    expect(pageTitleFor('/home/hr/employees')).toBe('کارکنان');
+    expect(pageTitleFor('/home/hr/employees/e-1')).toBe('کارکنان');
+    expect(pageTitleFor('/home/hr/organization')).toBe('چارت سازمانی');
+    expect(pageTitleFor('/home/hr/positions')).toBe('سمت‌ها');
+    expect(pageTitleFor('/home/reporting/hr/personnel-traffic')).toBe('گزارش تردد پرسنل');
+    expect(pageTitleFor('/home/settings/attendance-visibility')).toBe('محدوده مشاهده تردد');
+    expect(isNavTarget('/home/hr/attendance')).toBe(false);
+    expect(isNavTarget('/home/hr/traffic-report')).toBe(false);
+    expect(pageTitleFor('/home/hr/leave')).toBe('مرخصی‌ها');
     // The manager leave surfaces carry the same labels their own pages declare in `metadata.title`.
-    expect(pageTitleFor('/admin/hr/leave/approvals')).toBe('مرخصی‌ها');
-    expect(pageTitleFor('/admin/hr/leave/team')).toBe('مرخصی‌ها');
-    expect(pageTitleFor('/admin/hr/leave-policies')).toBe('سیاست‌های مرخصی');
+    expect(pageTitleFor('/home/hr/leave/approvals')).toBe('مرخصی‌ها');
+    expect(pageTitleFor('/home/hr/leave/team')).toBe('مرخصی‌ها');
+    expect(pageTitleFor('/home/hr/leave-policies')).toBe('سیاست‌های مرخصی');
     // Phase 55: the three Mission rows carry the same labels their own pages declare in
     // `metadata.title`, so the header and the rail agree.
-    expect(pageTitleFor('/admin/hr/missions')).toBe('ماموریت‌ها');
-    expect(pageTitleFor('/admin/hr/missions/approvals')).toBe('ماموریت‌ها');
-    expect(pageTitleFor('/admin/hr/missions/team')).toBe('ماموریت‌ها');
-    expect(pageTitleFor('/admin/hr/missions/configuration')).toBe('پیکربندی ماموریت‌ها');
+    expect(pageTitleFor('/home/hr/missions')).toBe('ماموریت‌ها');
+    expect(pageTitleFor('/home/hr/missions/approvals')).toBe('ماموریت‌ها');
+    expect(pageTitleFor('/home/hr/missions/team')).toBe('ماموریت‌ها');
+    expect(pageTitleFor('/home/hr/missions/configuration')).toBe('پیکر‌بندی ماموریت‌ها');
   });
 
   it('records the module and its areas, but never a personnel file', () => {
     for (const href of [
-      '/admin/hr',
-      '/admin/hr/employees',
-      '/admin/hr/organization',
-      '/admin/hr/positions',
-      '/admin/reporting/hr/personnel-traffic',
-      '/admin/settings/attendance-visibility',
-      '/admin/hr/leave',
+      '/home/hr',
+      '/home/hr/employees',
+      '/home/hr/organization',
+      '/home/hr/positions',
+      '/home/reporting/hr/personnel-traffic',
+      '/home/settings/attendance-visibility',
+      '/home/hr/leave',
       ...LEAVE_MANAGER_HREFS,
-      '/admin/hr/leave-policies',
+      '/home/hr/leave-policies',
       ...MISSION_HREFS,
     ]) {
       expect(isNavTarget(href)).toBe(true);
     }
 
     // Same rule as every other detail page: an exact allowlist cannot hold a database id.
-    expect(isNavTarget('/admin/hr/employees/e-1')).toBe(false);
-    expect(isNavTarget('/admin/hr/attendance/att-1')).toBe(false);
+    expect(isNavTarget('/home/hr/employees/e-1')).toBe(false);
+    expect(isNavTarget('/home/hr/attendance/att-1')).toBe(false);
     // The report takes no path segment at all: its window lives in the query string, which
     // `usePathname()` never includes — so a deeper path is a different route, not this row.
-    expect(isNavTarget('/admin/hr/traffic-report/2026-09-18')).toBe(false);
+    expect(isNavTarget('/home/hr/traffic-report/2026-09-18')).toBe(false);
     // The leave register has NO detail route to exclude and no catalogue route of its own: the
     // catalogue is rendered on the register, so a request's own id is the only near-miss left.
-    expect(isNavTarget('/admin/hr/leave/req-1')).toBe(false);
-    expect(isNavTarget('/admin/hr/leave-types')).toBe(false);
+    expect(isNavTarget('/home/hr/leave/req-1')).toBe(false);
+    expect(isNavTarget('/home/hr/leave-types')).toBe(false);
     // Phase 54-I: the per-policy surface is reachable but NOT recordable, because its path IS a
     // policy id. An allowlist entry must be exact and database-independent, so history and
     // favourites stop at the entry page — the same rule as a personnel file.
-    expect(isNavTarget('/admin/hr/leave-policies/policy-1')).toBe(false);
+    expect(isNavTarget('/home/hr/leave-policies/policy-1')).toBe(false);
     // Phase 55: the Mission module's id-bearing routes are reachable but NOT recordable, for the same
     // reason as a personnel file: a per-mission, per-step or per-version href embeds a database id, and
     // an allowlist target must be exact and database-independent. The three declared rows are the only
     // Mission entries, and each appears EXACTLY ONCE — no alias and no trailing-slash variant.
-    expect(isNavTarget('/admin/hr/missions/mis-1')).toBe(false);
-    expect(isNavTarget('/admin/hr/missions/approvals/step-1')).toBe(false);
-    expect(isNavTarget('/admin/hr/missions/configuration/version-1')).toBe(false);
+    expect(isNavTarget('/home/hr/missions/mis-1')).toBe(false);
+    expect(isNavTarget('/home/hr/missions/approvals/step-1')).toBe(false);
+    expect(isNavTarget('/home/hr/missions/configuration/version-1')).toBe(false);
     for (const href of MISSION_HREFS) {
       expect(MISSION_HREFS.filter((candidate) => candidate === href)).toHaveLength(1);
       expect(isNavTarget(`${href}/`)).toBe(false);
@@ -896,7 +902,7 @@ const CONFIG_ONLY_GRANTS = ['hr.mission.policy', 'hr.leave.policy'];
 describe('the HR configuration surfaces live in the Settings Center bucket', () => {
   const hrConfigItems = () =>
     CORE_NAV.find((group) => group.id === 'platform')!.items.filter((item) =>
-      item.href.startsWith('/admin/hr/')
+      item.href.startsWith('/home/hr/')
     );
 
   const hrChildrenHrefs = (permissions: string[], enforce = true) =>
@@ -914,14 +920,11 @@ describe('the HR configuration surfaces live in the Settings Center bucket', () 
     const items = hrConfigItems();
 
     expect(items.map((item) => item.href)).toEqual([
-      '/admin/hr/missions/configuration',
-      '/admin/hr/leave-policies',
+      '/home/hr/missions/configuration',
+      '/home/hr/leave-policies',
     ]);
     // The SAME grants the removed rows carried: the move changed the path, never the authority.
-    expect(items.map((item) => item.permission)).toEqual([
-      'hr.mission.policy',
-      'hr.leave.policy',
-    ]);
+    expect(items.map((item) => item.permission)).toEqual(['hr.mission.policy', 'hr.leave.policy']);
     // Leaves, not trees: a settings destination carries no sub-navigation of its own.
     for (const item of items) {
       expect(isExpandable(item)).toBe(false);
@@ -937,16 +940,16 @@ describe('the HR configuration surfaces live in the Settings Center bucket', () 
       ['hr.organization.read', 'hr.employees.read', 'hr.leave.read', 'hr.mission.read'],
       ['hr.mission.read', 'hr.mission.approve', 'hr.mission.policy'],
     ]) {
-      expect(hrChildrenHrefs(permissions)).not.toContain('/admin/hr/missions/configuration');
-      expect(hrChildrenHrefs(permissions)).not.toContain('/admin/hr/leave-policies');
+      expect(hrChildrenHrefs(permissions)).not.toContain('/home/hr/missions/configuration');
+      expect(hrChildrenHrefs(permissions)).not.toContain('/home/hr/leave-policies');
       // Nor anywhere else in the rail: the bucket that declares them is hidden from every caller.
-      expect(railHrefs(permissions)).not.toContain('/admin/hr/leave-policies');
+      expect(railHrefs(permissions)).not.toContain('/home/hr/leave-policies');
     }
 
     // Enforcement off is not an exception: hiding a settings destination is not the same as hiding a
     // primary page behind a transient RBAC failure.
-    expect(hrChildrenHrefs([], false)).not.toContain('/admin/hr/missions/configuration');
-    expect(railHrefs([], false)).not.toContain('/admin/hr/missions/configuration');
+    expect(hrChildrenHrefs([], false)).not.toContain('/home/hr/missions/configuration');
+    expect(railHrefs([], false)).not.toContain('/home/hr/missions/configuration');
   });
 
   it('keeps the HR module row gated on reads only, so a configuration-only caller sees no row', () => {
@@ -972,9 +975,7 @@ describe('the HR configuration surfaces live in the Settings Center bucket', () 
     ]);
 
     // And the PROOF at the visible layer: a configuration-only caller gets no HR row at all.
-    expect(
-      visibleNavGroups(CONFIG_ONLY_GRANTS).find((group) => group.id === 'hr')
-    ).toBeUndefined();
+    expect(visibleNavGroups(CONFIG_ONLY_GRANTS).find((group) => group.id === 'hr')).toBeUndefined();
   });
 
   it('keeps both routes recorded targets with resolved titles and favourite support', () => {
@@ -986,8 +987,8 @@ describe('the HR configuration surfaces live in the Settings Center bucket', () 
     }
 
     // A detail route beneath them is still not a target: exact hrefs only, as everywhere else.
-    expect(isNavTarget('/admin/hr/leave-policies/policy-1')).toBe(false);
-    expect(isNavTarget('/admin/hr/missions/configuration/version-1')).toBe(false);
+    expect(isNavTarget('/home/hr/leave-policies/policy-1')).toBe(false);
+    expect(isNavTarget('/home/hr/missions/configuration/version-1')).toBe(false);
   });
 });
 
@@ -1010,13 +1011,15 @@ describe('the Financial module row', () => {
     const parent = group.items[0];
     expect(parent.label).toBe('مالی');
     // A real page, so the collapsed rail (which renders the parent as a LINK) cannot 404.
-    expect(parent.href).toBe('/admin/financial/check-requests');
+    expect(parent.href).toBe('/home/financial');
     expect(isExpandable(parent)).toBe(true);
 
-    // The check requests are the CHILD, and they ARE the register route.
-    expect(parent.children!.map((item) => item.label)).toEqual(['درخواست‌های چک']);
-    expect(parent.children![0].href).toBe('/admin/financial/check-requests');
+    // Two real surfaces: the operational home first, then the register.
+    expect(parent.children!.map((item) => item.label)).toEqual(['پیشخوان مالی', 'درخواست‌های چک']);
+    expect(parent.children![0].href).toBe('/home/financial');
+    expect(parent.children![1].href).toBe('/home/financial/check-requests');
     expect(isExpandable(parent.children![0])).toBe(false);
+    expect(isExpandable(parent.children![1])).toBe(false);
   });
 
   it('hides the whole row without financial.check.read, and leaves the href a nav target', () => {
@@ -1027,51 +1030,51 @@ describe('the Financial module row', () => {
     // The register stays reachable and RECORDABLE exactly as before: the restructure added no
     // href, so the server allowlist and the drift test are untouched, and a request's own id
     // is still not a target — an exact allowlist cannot hold a database id.
-    expect(isNavTarget('/admin/financial/check-requests')).toBe(true);
-    expect(isNavTarget('/admin/financial/check-requests/req-1')).toBe(false);
+    expect(isNavTarget('/home/financial/check-requests')).toBe(true);
+    expect(isNavTarget('/home/financial/check-requests/req-1')).toBe(false);
     // A request page keeps the module row selected, which is the parent+child href rule.
     expect(
       activeNavHref(
-        '/admin/financial/check-requests/req-1',
+        '/home/financial/check-requests/req-1',
         flattenNavItems(CORE_NAV.flatMap((entry) => entry.items))
       )
-    ).toBe('/admin/financial/check-requests');
+    ).toBe('/home/financial/check-requests');
   });
 });
 
 /**
  * Phase 51-HR-2: `activeNavHref` keeps exactly ONE row selected now that a declared href
- * (`/admin/hr`) can be the prefix of another declared row in the same group
- * (`/admin/hr/employees`). `CoreSidebar` renders the row this helper picks, and nothing else.
+ * (`/home/hr`) can be the prefix of another declared row in the same group
+ * (`/home/hr/employees`). `CoreSidebar` renders the row this helper picks, and nothing else.
  */
 describe('activeNavHref', () => {
   const declared = () => flattenNavItems(CORE_NAV.flatMap((group) => group.items));
 
   it('picks the most specific row when one declared href shadows another', () => {
-    expect(activeNavHref('/admin/hr/employees', declared())).toBe('/admin/hr/employees');
+    expect(activeNavHref('/home/hr/employees', declared())).toBe('/home/hr/employees');
     // The module page still wins on its own route.
-    expect(activeNavHref('/admin/hr', declared())).toBe('/admin/hr');
+    expect(activeNavHref('/home/hr', declared())).toBe('/home/hr');
   });
 
   it('still resolves a detail route to the row that owns it', () => {
     // A personnel file has no row of its own, so its AREA stays selected…
-    expect(activeNavHref('/admin/hr/employees/e-1', declared())).toBe('/admin/hr/employees');
+    expect(activeNavHref('/home/hr/employees/e-1', declared())).toBe('/home/hr/employees');
     // …exactly like a blog post keeps the blog row, which is why `isNavItemActive` is a
     // prefix rule in the first place.
-    expect(activeNavHref('/admin/blog/42', declared())).toBe('/admin/blog');
+    expect(activeNavHref('/home/blog/42', declared())).toBe('/home/blog');
   });
 
   it('leaves an expandable parent to its own href', () => {
     // مکاتبات is a SECTION TOGGLE: the sub-tree keeps it open, but the selected row is the
     // child. That is the Phase 50 rule, now expressed by the same helper.
-    expect(activeNavHref('/admin/correspondence/drafts', declared())).toBe(
-      '/admin/correspondence/drafts'
+    expect(activeNavHref('/home/correspondence/drafts', declared())).toBe(
+      '/home/correspondence/drafts'
     );
   });
 
   it('resolves nothing for a path the catalogue does not declare', () => {
-    expect(activeNavHref('/admin/unknown', declared())).toBeNull();
-    expect(activeNavHref('/admin', [])).toBeNull();
+    expect(activeNavHref('/home/unknown', declared())).toBeNull();
+    expect(activeNavHref('/home', [])).toBeNull();
   });
 });
 /**

@@ -8,7 +8,7 @@ const push = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace: jest.fn() }),
-  usePathname: () => '/admin/blog/new',
+  usePathname: () => '/home/blog/new',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the module is mocked
@@ -16,11 +16,13 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/cms-api', () => ({
   ...jest.requireActual('@/lib/cms-api'),
   createPost: jest.fn(),
+  listBlogCategories: jest.fn().mockResolvedValue([]),
+  listBlogTags: jest.fn().mockResolvedValue([]),
 }));
 
 const createPost = cmsApi.createPost as jest.MockedFunction<typeof cmsApi.createPost>;
 
-const VALID_CONTENT = 'این یک محتوای آزمایشی به‌اندازه کافی طولانی برای اعتبارسنجی است.';
+const VALID_CONTENT = 'این یک محتوای آزمایشی به‌اندازه کافی طولانی برای اعتبار‌سنجی است.';
 
 async function fillRequiredFields() {
   // Required-field labels render an asterisk from the Input/Textarea primitives.
@@ -44,16 +46,16 @@ describe('BlogCreateForm', () => {
       expect(createPost).toHaveBeenCalledWith({
         title: 'یک عنوان معتبر',
         content: VALID_CONTENT,
-      }),
+      })
     );
-    expect(push).toHaveBeenCalledWith('/admin/blog/new-id/edit');
+    expect(push).toHaveBeenCalledWith('/home/blog/new-id/edit');
   });
 
   it('renders backend validation errors with field details', async () => {
     createPost.mockRejectedValue(
       new CmsApiError(422, 'VALIDATION_FAILED', 'Validation failed', [
         { property: 'title', constraints: { minLength: 'title must be longer' } },
-      ]),
+      ])
     );
 
     render(<BlogCreateForm />);

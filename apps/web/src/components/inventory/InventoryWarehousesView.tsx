@@ -60,7 +60,7 @@ import {
 } from './inventory-shared';
 
 /**
- * Phase W1-UI (Stitch port): the warehouse register — `/admin/inventory/warehouses`.
+ * Phase W1-UI (Stitch port): the warehouse register — `/home/inventory/warehouses`.
  *
  * EVERY CONTROL IS A REAL CONTRACT: the list is `GET /inventory/warehouses`
  * (search + status + stocked + page), the strip is `GET …/warehouses/overview`,
@@ -86,7 +86,7 @@ const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 const STATUS_FILTERS: Array<{ value: '' | InventoryWarehouseStatus; label: string }> = [
   { value: '', label: 'وضعیت انبار (همه موارد)' },
   { value: 'ACTIVE', label: 'فعال و در گردش کالا' },
-  { value: 'INACTIVE', label: 'غیرفعال / خارج از مدار' },
+  { value: 'INACTIVE', label: 'غیر‌فعال / خارج از مدار' },
 ];
 
 const STOCKED_FILTERS: Array<{ value: '' | 'true' | 'false'; label: string }> = [
@@ -247,7 +247,7 @@ export function InventoryWarehousesView() {
         [
           w.code,
           w.name,
-          w.status === 'ACTIVE' ? 'فعال' : 'غیرفعال',
+          w.status === 'ACTIVE' ? 'فعال' : 'غیر‌فعال',
           String(w.locationCount ?? 0),
           String(w.occupiedLocations ?? 0),
           w.lastAuditAt ?? '',
@@ -268,7 +268,7 @@ export function InventoryWarehousesView() {
       URL.revokeObjectURL(url);
       if (result.truncated) {
         setFeedback(
-          `خروجی شامل ${toPersianDigits(result.items.length)} ردیف از ${toPersianDigits(result.total)} ردیف یافت‌شده شد؛ برای خروجی کامل فیلترها را محدودتر کنید.`
+          `خروجی شامل ${toPersianDigits(result.items.length)} ردیف از ${toPersianDigits(result.total)} ردیف یافت‌شده شد؛ برای خروجی کامل فیلتر‌ها را محدودتر کنید.`
         );
       }
     } catch (err) {
@@ -303,12 +303,12 @@ export function InventoryWarehousesView() {
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--im-grn)]" />
               انبار و زنجیره تأمین
               <span className="text-[var(--im-faint)]">/</span>
-              پیکربندی فیزیکی و جانمایی اقلام
+              پیکر‌بندی فیزیکی و جانمایی اقلام
             </span>
-            <h1 className={`${IM_TYPE.headlineXl} mt-1 text-[var(--im-fg)]`}>انبارها و محل‌های نگهداری</h1>
+            <h1 className={`${IM_TYPE.headlineXl} mt-1 text-[var(--im-fg)]`}>انبار‌ها و محل‌های نگهداری</h1>
             <p className={`${IM_TYPE.bodyMd} leading-relaxed text-[var(--im-mut)]`}>
-              مدیریت یکپارچه انبارها، قفسه‌بندی چندسطحی (Rack / Bin)، تفکیک انبارهای قرنطینه و بررسی کیفیت، و
-              هدایت هوشمند راهروهای تخلیه و بارگیری.
+              مدیریت یکپارچه انبار‌ها، قفسه‌بندی چندسطحی (Rack / Bin)، تفکیک انبار‌های قرنطینه و بررسی کیفیت، و
+              هدایت هوشمند راهرو‌های تخلیه و بار‌گیری.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -343,7 +343,7 @@ export function InventoryWarehousesView() {
               disabled={exporting}
               data-testid="inventory-wh-export"
               className={`${IM_BTN.tool}`}
-              title="خروجی CSV از انبارها"
+              title="خروجی CSV از انبار‌ها"
             >
               <FileDown className="h-4 w-4 text-[var(--im-grn)]" aria-hidden="true" />
               {exporting ? 'در حال خروجی…' : 'خروجی نقشه و اکسل'}
@@ -356,7 +356,7 @@ export function InventoryWarehousesView() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:gap-4 xl:grid-cols-4">
         <InventoryKpiCard
           testId="inventory-wh-kpi-warehouses"
-          label="انبارهای فعال سازمانی"
+          label="انبار‌های فعال سازمانی"
           value={overview ? `${toPersianDigits(overview.warehouses.active)} انبار` : '—'}
           icon={<Warehouse className="h-5 w-5" aria-hidden="true" />}
           accent="primary"
@@ -370,7 +370,7 @@ export function InventoryWarehousesView() {
           footnote={
             <>
               <span>{overview ? `${toPersianDigits(overview.warehouses.total)} انبار ثبت‌شده` : '—'}</span>
-              <span>{overview ? `${toPersianDigits(overview.warehouses.inactive)} غیرفعال` : '—'}</span>
+              <span>{overview ? `${toPersianDigits(overview.warehouses.inactive)} غیر‌فعال` : '—'}</span>
             </>
           }
         />
@@ -418,7 +418,7 @@ export function InventoryWarehousesView() {
           footnote={
             <>
               <span>{overview ? `${toPersianDigits(overview.locations.occupied)} اشغال‌شده` : '—'}</span>
-              <span>{overview ? `${toPersianDigits(overview.locations.inactive)} غیرفعال` : '—'}</span>
+              <span>{overview ? `${toPersianDigits(overview.locations.inactive)} غیر‌فعال` : '—'}</span>
             </>
           }
         />
@@ -461,7 +461,7 @@ export function InventoryWarehousesView() {
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
             placeholder="جستجو در کد یا نام انبار..."
-            aria-label="جستجو در انبارها"
+            aria-label="جستجو در انبار‌ها"
             data-testid="inventory-wh-search"
             className={`${IM_FIELD} h-10 py-0 ps-10`}
           />
@@ -512,7 +512,7 @@ export function InventoryWarehousesView() {
             </span>
             <div className="flex flex-col">
               <h2 className={`${IM_TYPE.headlineMd} flex items-center gap-2 text-[var(--im-fg)]`}>
-                فهرست تفصیلی انبارها و فضاهای نگهداری
+                فهرست تفصیلی انبار‌ها و فضا‌های نگهداری
                 <span className={`${IM_TYPE.labelSm} rounded-full bg-[var(--im-elev2)] px-2 py-0.5 font-mono text-[var(--im-mut)]`}>
                   صفحه {toPersianDigits(page)} از {toPersianDigits(totalPages)}
                 </span>
@@ -782,7 +782,7 @@ export function InventoryWarehousesView() {
           </span>
           <div className="flex flex-col gap-1">
             <span className={`${IM_TYPE.headlineMd} text-[var(--im-fg)]`}>
-              راهنمای ساختار سلسله‌مراتبی و کدگذاری فضاهای انبار
+              راهنمای ساختار سلسله‌مراتبی و کدگذاری فضا‌های انبار
             </span>
             <p className={`${IM_TYPE.bodySm} max-w-4xl leading-relaxed text-[var(--im-mut)]`}>
               سیستم انبارداری بر پایه ساختار درختی عمل می‌کند:{' '}

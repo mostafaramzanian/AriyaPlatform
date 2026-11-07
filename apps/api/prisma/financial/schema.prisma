@@ -246,6 +246,11 @@ model CheckRequest {
   /// enforced by the domain transition table (the column is never a wire input).
   status Int @default(0)
 
+  /// Central-Trash soft delete: only ever set on DRAFT (0) rows by the delete path.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  /// Who performed the trash delete — durable for reconciliation attribution.
+  deletedByUserId String? @map("deleted_by_user_id") @db.Text
+
   /// The process this row is PINNED to (brief §5). Written at create from the service's
   /// own constants — never a wire field — and never rewritten: the wizard,
   /// available-actions and every transition resolve the PINNED version's definition, so

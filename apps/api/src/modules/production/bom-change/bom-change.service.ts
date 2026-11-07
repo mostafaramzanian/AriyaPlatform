@@ -10,7 +10,15 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
+import {
+  CONNECTION_REGISTRY,
+  ConnectionRegistryPort,
+} from '../../../messaging/connection-registry';
+import { NotificationService } from '../../../notifications/notification.service';
+import {
+  persistRequestNotifications,
+  type RequestNotificationPayload,
+} from '../../../notifications/request-notification-copy';
 import {
   USER_DIRECTORY,
   type UserDirectoryContract,
@@ -25,10 +33,7 @@ import type { BomItemRecord } from '../bom/bom-item.repository';
 // TYPE only, so this file depends on no part of the header's runtime.
 import type { BomTimelineItem, BomTimelinePage } from '../bom/bom.service';
 import { BomChangeRequestRepository } from './bom-change.repository';
-import type {
-  BomChangeRequestItemRecord,
-  BomChangeRequestRecord,
-} from './bom-change.repository';
+import type { BomChangeRequestItemRecord, BomChangeRequestRecord } from './bom-change.repository';
 import {
   PRODUCTION_BOM_CHANGE_ERROR_CODES,
   bomChangeRequestStatusAfter,
@@ -184,7 +189,6 @@ export function toBomChangeRequestItemView(
   };
 }
 
-
 @Injectable()
 export class BomChangeRequestService {
   /**
@@ -201,7 +205,9 @@ export class BomChangeRequestService {
     private readonly audit: ProductionAuditGateway,
     @Inject(USER_DIRECTORY) private readonly directory: UserDirectoryContract,
     /** Live fan-out; optional so spec constructors stay positional-safe. */
-    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    /** Unified persistent-notification gateway; optional so specs stay positional-safe. */
+    @Optional() private readonly notifications?: NotificationService
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -290,7 +296,10 @@ export class BomChangeRequestService {
    * computed in the client, because a client-side filter over one page would silently
    * describe a subset while looking like the whole register.
    */
-  async list(actor: BomChangeActor, dto: ListBomChangeRequestsQueryDto): Promise<BomChangeRequestPage> {
+  async list(
+    actor: BomChangeActor,
+    dto: ListBomChangeRequestsQueryDto
+  ): Promise<BomChangeRequestPage> {
     const window = resolveBomChangeRequestPageWindow(dto);
     const { requests, total } = await this.repository.list(actor.tenantId, {
       skip: window.skip,
@@ -311,7 +320,7 @@ export class BomChangeRequestService {
 
   /**
    * Phase PRODUCTION-CHANGES-REDESIGN: the register summary consumed by the KPI strip and
-   * the status pills of `/admin/production/changes`. Zero-fills the closed lifecycle so a
+   * the status pills of `/home/production/changes`. Zero-fills the closed lifecycle so a
    * status the database has never held reads as `0` rather than an absent key.
    */
   async summary(actor: BomChangeActor): Promise<{
@@ -546,7 +555,9 @@ export class BomChangeRequestService {
         ? normalizeDelta(dto.drawingCoefficientDelta)
         : current.drawingCoefficientDelta;
     const spareDelta =
-      'spareCoefficientDelta' in dto ? normalizeDelta(dto.spareCoefficientDelta) : current.spareCoefficientDelta;
+      'spareCoefficientDelta' in dto
+        ? normalizeDelta(dto.spareCoefficientDelta)
+        : current.spareCoefficientDelta;
 
     this.assertDeltaPayload(changeType, drawingDelta, spareDelta);
 
@@ -616,11 +627,7 @@ export class BomChangeRequestService {
    * «جزئیات تغییر Bom» and nothing else, so the BOM item itself is untouched: removing a
    * change from a request is not removing the part from the BOM.
    */
-  async deleteItem(
-    actor: BomChangeActor,
-    id: string,
-    itemId: string
-  ): Promise<{ id: string }> {
+  async deleteItem(actor: BomChangeActor, id: string, itemId: string): Promise<{ id: string }> {
     const request = await this.requireRow(actor.tenantId, id);
     this.assertEditable(request);
 
@@ -733,7 +740,12 @@ export class BomChangeRequestService {
       });
     }
 
-    this.fanout(actor, [current.approverUserId], { id, kind: 'bom-change', status: 'SUBMITTED' });
+    this.fanout(actor, [current.approverUserId], {
+      id,
+      kind: 'bom-change',
+      status: 'SUBMITTED',
+      v: String(updated?.updatedAt ?? ''),
+    });
     return this.getOne(actor, updated.id);
   }
 
@@ -809,12 +821,18 @@ export class BomChangeRequestService {
       changedFields: ['status', 'managerOpinion', 'decidedAt', 'decidedByUserId', 'notes'],
     });
 
-    const updated = await this.repository.decide(actor.tenantId, id, 'SUBMITTED', {
-      status: next,
-      managerOpinion: expected,
-      notes: dto.notes ?? current.notes,
-      decidedByUserId: actor.userId,
-    }, outbox);
+    const updated = await this.repository.decide(
+      actor.tenantId,
+      id,
+      'SUBMITTED',
+      {
+        status: next,
+        managerOpinion: expected,
+        notes: dto.notes ?? current.notes,
+        decidedByUserId: actor.userId,
+      },
+      outbox
+    );
 
     if (!updated) {
       const now = await this.requireRow(actor.tenantId, id);
@@ -824,7 +842,12 @@ export class BomChangeRequestService {
       });
     }
 
-    this.fanout(actor, [current.requesterUserId], { id, kind: 'bom-change', status: next });
+    this.fanout(actor, [current.requesterUserId], {
+      id,
+      kind: 'bom-change',
+      status: next,
+      v: String(updated?.updatedAt ?? ''),
+    });
     return this.getOne(actor, updated.id);
   }
 
@@ -834,11 +857,24 @@ export class BomChangeRequestService {
    * response is the source of truth). The client re-reads through the
    * authorized endpoint; the payload carries ids and status only.
    */
-  private fanout(actor: BomChangeActor, userIds: (string | null | undefined)[], payload: unknown): void {
+  private fanout(
+    actor: BomChangeActor,
+    userIds: (string | null | undefined)[],
+    payload: unknown
+  ): void {
     if (!this.registry) return;
-    const audience = new Set(userIds.filter((id): id is string => typeof id === 'string' && id.length > 0));
+    const audience = new Set(
+      userIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    );
     if (actor.userId) audience.delete(actor.userId);
-    if (audience.size > 0) this.registry.publishToUsers([...audience], 'request.status_changed', payload);
+    if (audience.size > 0)
+      this.registry.publishToUsers([...audience], 'request.status_changed', payload);
+
+    persistRequestNotifications(
+      this.notifications,
+      audience,
+      payload as RequestNotificationPayload
+    );
   }
 
   /**
@@ -929,8 +965,6 @@ export class BomChangeRequestService {
     };
   }
 
-
-
   // ---------------------------------------------------------------------------
   // PRIVATE RULES
   // ---------------------------------------------------------------------------
@@ -1019,7 +1053,6 @@ export class BomChangeRequestService {
     }
   }
 
-
   /**
    * The pair rule for a `QUANTITY_CHANGE` (S2), and the integrality rule for BOTH types.
    *
@@ -1095,11 +1128,7 @@ export class BomChangeRequestService {
    * for a member and `null` otherwise, so a probing caller learns "not mine" rather than
    * "belongs to somebody else".
    */
-  private async assertTenantMember(
-    tenantId: string,
-    userId: string,
-    field: string
-  ): Promise<void> {
+  private async assertTenantMember(tenantId: string, userId: string, field: string): Promise<void> {
     const member = await this.directory.findTenantMember(tenantId, userId);
     if (!member) {
       throw new BadRequestException({
@@ -1138,4 +1167,3 @@ function normalizeDelta(value: number | null | undefined): number | null {
   if (value === undefined || value === null) return null;
   return value;
 }
-

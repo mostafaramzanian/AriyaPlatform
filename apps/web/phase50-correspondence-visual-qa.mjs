@@ -74,12 +74,12 @@ async function metrics(page) {
 }
 
 const FLOWS = [
-  ['/admin/correspondence', 'کارتابل مکاتبات (inbox)'],
-  ['/admin/correspondence/new', 'ایجاد نامه جدید (composer)'],
-  ['/admin/correspondence/drafts', 'پیش‌نویس‌ها'],
-  ['/admin/correspondence/sent', 'ارسال‌شده‌ها'],
-  ['/admin/correspondence/search', 'جست‌وجو'],
-  ['/admin/correspondence/archive', 'بایگانی'],
+  ['/home/correspondence', 'کارتابل مکاتبات (inbox)'],
+  ['/home/correspondence/new', 'ایجاد نامه جدید (composer)'],
+  ['/home/correspondence/drafts', 'پیش‌نویس‌ها'],
+  ['/home/correspondence/sent', 'ارسال‌شده‌ها'],
+  ['/home/correspondence/search', 'جست‌وجو'],
+  ['/home/correspondence/archive', 'بایگانی'],
 ];
 
 const run = async () => {
@@ -143,7 +143,7 @@ const run = async () => {
       check(detail.ok, `${w}×${h} :: resolve a letter WITH attachments from the API`, detail.attachment ?? 'none');
 
       if (detail.id) {
-        await gotoShell(page, `/admin/correspondence/${detail.id}`);
+        await gotoShell(page, `/home/correspondence/${detail.id}`);
         const m = await metrics(page);
         check(m.bodyTextLen > 400, `${w}×${h} :: letter detail renders`, `bodyLen=${m.bodyTextLen}`);
         check(m.attachmentsSection, `${w}×${h} :: attachments section present on letter view`);

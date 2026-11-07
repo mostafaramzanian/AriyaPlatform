@@ -190,7 +190,7 @@ export class PurchaseRepository {
     filter: PurchaseDocumentFilter,
     window: { skip: number; take: number }
   ) {
-    const where = { tenantId, ...PurchaseRepository.buildDocumentWhere(filter) };
+    const where = { tenantId, deletedAt: null, ...PurchaseRepository.buildDocumentWhere(filter) };
 
     return this.prisma.$transaction([
       this.prisma.purchaseDocument.findMany({
@@ -226,7 +226,7 @@ export class PurchaseRepository {
     tenantId: string,
     filter: PurchaseDocumentFilter
   ): Promise<Map<PurchaseDocumentStatus, number>> {
-    const where = { tenantId, ...PurchaseRepository.buildDocumentWhere(filter) };
+    const where = { tenantId, deletedAt: null, ...PurchaseRepository.buildDocumentWhere(filter) };
 
     const rows = await this.prisma.purchaseDocument.groupBy({
       by: ['status'],
@@ -247,7 +247,7 @@ export class PurchaseRepository {
    */
   async findSpendSince(tenantId: string, since: Date) {
     return this.prisma.purchaseDocument.findMany({
-      where: { tenantId, createdAt: { gte: since } },
+      where: { tenantId, deletedAt: null, createdAt: { gte: since } },
       select: { createdAt: true, totalAmount: true, status: true },
       orderBy: { createdAt: 'asc' },
     });
@@ -261,7 +261,7 @@ export class PurchaseRepository {
   async findCostCenters(tenantId: string): Promise<string[]> {
     const rows = await this.prisma.purchaseDocument.groupBy({
       by: ['costCenter'],
-      where: { tenantId, costCenter: { not: null } },
+      where: { tenantId, deletedAt: null, costCenter: { not: null } },
     });
     return rows
       .map((row) => row.costCenter)
@@ -281,7 +281,7 @@ export class PurchaseRepository {
   async findDocumentById(tenantId: string, id: string, tx?: CommerceTransactionHandle) {
     const client = tx ? unwrapCommerceTransaction(tx) : this.prisma;
     return client.purchaseDocument.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, deletedAt: null },
       include: PurchaseRepository.DOCUMENT_LABEL,
     });
   }
@@ -301,12 +301,8 @@ export class PurchaseRepository {
    */
   async listPendingForAging(tenantId: string) {
     return this.prisma.purchaseDocument.findMany({
-      where: { tenantId, status: { in: ['DRAFT', 'SUBMITTED', 'APPROVED'] } },
-      orderBy: [
-        { statusChangedAt: 'asc' },
-        { createdAt: 'asc' },
-        { id: 'asc' },
-      ],
+      where: { tenantId, deletedAt: null, status: { in: ['DRAFT', 'SUBMITTED', 'APPROVED'] } },
+      orderBy: [{ statusChangedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         documentNumber: true,
@@ -329,7 +325,7 @@ export class PurchaseRepository {
    */
   async listCostBasis(tenantId: string) {
     return this.prisma.purchaseDocument.findMany({
-      where: { tenantId, costCenter: { not: null } },
+      where: { tenantId, deletedAt: null, costCenter: { not: null } },
       orderBy: [{ costCenter: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
@@ -407,7 +403,7 @@ export class PurchaseRepository {
     if (unique.length === 0) return new Map();
 
     const rows = await this.prisma.purchaseDocument.findMany({
-      where: { tenantId, id: { in: unique } },
+      where: { tenantId, deletedAt: null, id: { in: unique } },
       select: { id: true, documentNumber: true },
     });
     return new Map(rows.map((row) => [row.id, row.documentNumber]));
@@ -425,7 +421,7 @@ export class PurchaseRepository {
     if (unique.length === 0) return new Map<string, PurchaseDocumentSummaryRow>();
 
     const rows = await this.prisma.purchaseDocument.findMany({
-      where: { tenantId, id: { in: unique } },
+      where: { tenantId, deletedAt: null, id: { in: unique } },
       select: {
         id: true,
         documentNumber: true,
@@ -467,11 +463,13 @@ export class PurchaseRepository {
     if (unique.length === 0) return new Map();
 
     const rows = await this.prisma.purchaseDocument.findMany({
-      where: { tenantId, id: { in: unique } },
+      where: { tenantId, deletedAt: null, id: { in: unique } },
       select: { id: true, documentNumber: true, updatedAt: true },
     });
 
-    return new Map(rows.map((row) => [row.id, { documentNumber: row.documentNumber, updatedAt: row.updatedAt }]));
+    return new Map(
+      rows.map((row) => [row.id, { documentNumber: row.documentNumber, updatedAt: row.updatedAt }])
+    );
   }
 
   /**
@@ -579,16 +577,14 @@ export class PurchaseRepository {
   ) {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.purchaseDocument.updateMany({
-        where: { id, tenantId, status: 'DRAFT' },
+        where: { id, tenantId, deletedAt: null, status: 'DRAFT' },
         data: {
           ...(edit.scalars.requesterId !== undefined
             ? { requesterId: edit.scalars.requesterId }
             : {}),
           ...(edit.scalars.supplierId !== undefined ? { supplierId: edit.scalars.supplierId } : {}),
           ...(edit.scalars.currency !== undefined ? { currency: edit.scalars.currency } : {}),
-          ...(edit.scalars.costCenter !== undefined
-            ? { costCenter: edit.scalars.costCenter }
-            : {}),
+          ...(edit.scalars.costCenter !== undefined ? { costCenter: edit.scalars.costCenter } : {}),
           ...(edit.totals
             ? {
                 subtotalAmount: edit.totals.subtotalAmount,
@@ -712,7 +708,7 @@ export class PurchaseRepository {
   ) {
     const tx = unwrapCommerceTransaction(handle);
     await tx.purchaseDocument.updateMany({
-      where: { id, tenantId, lineRoutingVersionId: null },
+      where: { id, tenantId, deletedAt: null, lineRoutingVersionId: null },
       data: { lineRoutingVersionId: versionId },
     });
     return PurchaseRepository.readDocument(tx, tenantId, id);
@@ -755,13 +751,9 @@ export class PurchaseRepository {
    * PHASE W3: re-read the document's status inside the lock — the completion
    * act decides on the state the lock froze, never on a pre-transaction read.
    */
-  async readDocumentStatusIn(
-    tenantId: string,
-    handle: CommerceTransactionHandle,
-    id: string
-  ) {
+  async readDocumentStatusIn(tenantId: string, handle: CommerceTransactionHandle, id: string) {
     return unwrapCommerceTransaction(handle).purchaseDocument.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, deletedAt: null },
       // `totalAmount` rides the same read: settlement is evaluated against the
       // total the lock froze, never a pre-transaction value.
       select: { id: true, status: true, totalAmount: true },
@@ -789,7 +781,7 @@ export class PurchaseRepository {
     const tx = unwrapCommerceTransaction(handle);
     const now = new Date();
     const { count } = await tx.purchaseDocument.updateMany({
-      where: { id, tenantId, status: 'SUBMITTED' },
+      where: { id, tenantId, deletedAt: null, status: 'SUBMITTED' },
       data: { status: to, statusChangedAt: now },
     });
     if (count === 0) return null;
@@ -896,7 +888,7 @@ export class PurchaseRepository {
     const tx = unwrapCommerceTransaction(handle);
     const now = new Date();
     const { count } = await tx.purchaseDocument.updateMany({
-      where: { id, tenantId, status: 'REJECTED' },
+      where: { id, tenantId, deletedAt: null, status: 'REJECTED' },
       data: { status: 'DRAFT', statusChangedAt: now },
     });
     if (count === 0) return null;
@@ -929,7 +921,7 @@ export class PurchaseRepository {
   ) {
     const now = new Date();
     const { count } = await tx.purchaseDocument.updateMany({
-      where: { id, tenantId, status: 'DRAFT' },
+      where: { id, tenantId, deletedAt: null, status: 'DRAFT' },
       data: { status: 'SUBMITTED', statusChangedAt: now },
     });
 
@@ -1055,7 +1047,7 @@ export class PurchaseRepository {
   /** Re-reads a just-written document through the SAME label the GET route uses. */
   private static async readDocument(tx: Prisma.TransactionClient, tenantId: string, id: string) {
     const document = await tx.purchaseDocument.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, deletedAt: null },
       include: PurchaseRepository.DOCUMENT_LABEL,
     });
 
@@ -1068,5 +1060,36 @@ export class PurchaseRepository {
     }
 
     return document;
+  }
+
+  softDeleteDocument(tenantId: string, id: string, deletedByUserId: string | null) {
+    return this.prisma.purchaseDocument.updateMany({
+      where: { id, tenantId, status: 'DRAFT', deletedAt: null },
+      data: { deletedAt: new Date(), deletedByUserId },
+    });
+  }
+
+  restoreTrashedDocument(tenantId: string, id: string) {
+    return this.prisma.purchaseDocument.updateMany({
+      where: { id, tenantId, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    });
+  }
+
+  findTrashedDocument(tenantId: string, id: string) {
+    return this.prisma.purchaseDocument.findFirst({
+      where: { id, tenantId, deletedAt: { not: null } },
+      include: { _count: { select: { lines: true } } },
+    });
+  }
+
+  /** Orphan scan for the central-Trash reconcile sweep (still-trashed rows only). */
+  listTrashedDocuments(limit: number) {
+    return this.prisma.purchaseDocument.findMany({
+      where: { deletedAt: { not: null } },
+      orderBy: { deletedAt: 'asc' },
+      take: limit,
+      select: { id: true, tenantId: true, deletedByUserId: true, documentNumber: true },
+    });
   }
 }

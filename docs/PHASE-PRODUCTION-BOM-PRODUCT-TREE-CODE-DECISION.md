@@ -230,7 +230,7 @@ Its criteria are `NameProje_MortabetBaBOM = project AND JazeDerakhteMahsol = tre
 * the **sequence** is 3-digit zero-padded, starts at `001`, increments by 1;
 * the **sequence scope** is `(project, product tree)` — the tree is half of the key, not decoration;
 * the **uniqueness probe** is `ListQuery3` = project + tree + exact code, refusing with
-  «کد استاندارد قطعه نمیتواند تکراری باشد!»;
+  «کد استاندارد قطعه نمی‌تواند تکراری باشد!»;
 * the **prefix is the tree's `code` field**, read into the header's `ProductTreeRef_x003A_code`
   snapshot at selection time — **generation does not perform a live tree lookup**;
 * the two sequence sources **disagree** (`max-in-scope` vs `last-in-list`), which is the earlier
@@ -306,7 +306,7 @@ than the reference.
 | First sequence | `001` |
 | Increment | `+1` |
 | Sequence scope | `(project, product tree)` — the tree is half of the key |
-| Uniqueness probe | project + tree + exact code → refuse with «کد استاندارد قطعه نمیتواند تکراری باشد!» |
+| Uniqueness probe | project + tree + exact code → refuse with «کد استاندارد قطعه نمی‌تواند تکراری باشد!» |
 | Where the prefix is read at generation time | the **snapshot on the BOM header** (`ProductTreeRef_x003A_code`), **not** a live tree lookup |
 | Cap adopted by the ERP (M-6d / B-3) | padding 3, renumbering prohibited, values beyond **999 refused** |
 | Immutability of an assigned code | **ERP decision, closed**: immutable once assigned |

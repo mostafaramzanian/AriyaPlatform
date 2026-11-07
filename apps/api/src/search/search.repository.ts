@@ -8,6 +8,7 @@ import {
 } from './search-ranking';
 import {
   EMBEDDING_DIMENSIONS,
+  IDENTIFIER_MATCH_SCORE,
   LEXICAL_CANDIDATE_LIMIT,
   SEMANTIC_CANDIDATE_LIMIT,
 } from './search.constants';
@@ -117,6 +118,74 @@ export class SearchRepository {
       sourceId: row.sourceId,
       tenantId: row.tenantId,
       score: saturateLexicalRank(Number(row.rank)),
+    }));
+  }
+
+  /**
+   * IDENTIFIER arm: an EXACT, in-order, ADJACENT token-phrase match on the same GIN index.
+   *
+   * `phraseto_tsquery`, not `plainto_tsquery`: the point is that the code's tokens must appear
+   * TOGETHER and IN ORDER, which is what makes `E-1042` different from a document that merely
+   * contains an `e` somewhere and a `1042` somewhere else. `phraseto_tsquery` also cannot fail on any
+   * input — like `plainto_tsquery` and unlike `to_tsquery`, it parses no operator syntax — so a
+   * caller cannot 500 the endpoint with a query string.
+   *
+   * WHERE THE PHRASES COME FROM. `query-identifiers.ts` extracts them from the RAW query, canonicalises
+   * them against the established HR code and ticket tracking-number contracts, and normalizes each one
+   * with the SAME `normalizeSearchText` the index used. This statement therefore receives `e 1042` for
+   * `E-1042` — the exact tokens `to_tsvector('simple', ...)` stored — and never a raw user string. The
+   * phrases are still PARAMETERS, not concatenated text.
+   *
+   * THE SCORE IS `IDENTIFIER_MATCH_SCORE`, NOT `ts_rank_cd`. See that constant: cover density falls as
+   * a document grows, so it cannot express "the code the caller typed is in this row". The statement
+   * still ORDERS by `ts_rank_cd` internally, so WHEN more rows match than the candidate budget allows,
+   * the ones that fit are chosen by evidence rather than by row order — then a stable `sourceId`
+   * tiebreak keeps the set deterministic.
+   *
+   * NOT AN AUTHORIZATION BOUNDARY, exactly like the two arms above: it returns candidates, the tenant
+   * predicate is applied redundantly, and every row is re-read from its authoritative table before it
+   * can reach a caller.
+   */
+  async identifierCandidates(
+    phrases: readonly string[],
+    tenantId: string | null,
+    sourceType?: SearchSourceType
+  ): Promise<RetrievedCandidate[]> {
+    if (phrases.length === 0) return [];
+
+    // One OR-ed branch per identifier, built from `Prisma.sql` fragments so the values stay bound
+    // parameters. `||` is tsquery's OR, and the alternative — one statement per identifier — would be
+    // N round trips for a single query string. The expression is wrapped in a SCALAR SUBQUERY rather
+    // than used as a FROM-list function call: `(phraseto_tsquery(...) || phraseto_tsquery(...))` is
+    // not valid in a FROM list, and the subquery keeps ONE spelling for the one-identifier and
+    // many-identifier cases. MEASURED (`EXPLAIN`, this cluster): the planner still resolves it to a
+    // Bitmap Index Scan on `SearchDocument_searchVector_idx`, so the GIN index is not lost.
+    const combined = Prisma.join(
+      phrases.map((phrase) => Prisma.sql`phraseto_tsquery('simple', ${phrase})`),
+      ' || '
+    );
+
+    const rows = await this.prisma.$queryRaw<LexicalRow[]>(Prisma.sql`
+      SELECT d."sourceType" AS "sourceType",
+             d."sourceKey"  AS "sourceKey",
+             d."sourceId"   AS "sourceId",
+             d."tenantId"   AS "tenantId",
+             ts_rank_cd(d."searchVector", q.query) AS rank
+      FROM "SearchDocument" d,
+           (SELECT ${combined} AS query) AS q
+      WHERE d."searchVector" @@ q.query
+        AND ${this.tenantPredicate(tenantId)}
+        ${this.sourcePredicate(sourceType)}
+      ORDER BY rank DESC, d."sourceId" ASC
+      LIMIT ${LEXICAL_CANDIDATE_LIMIT}
+    `);
+
+    return rows.map((row) => ({
+      sourceType: row.sourceType,
+      sourceKey: row.sourceKey,
+      sourceId: row.sourceId,
+      tenantId: row.tenantId,
+      score: IDENTIFIER_MATCH_SCORE,
     }));
   }
 

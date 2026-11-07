@@ -36,7 +36,7 @@ const summaryMock = fetchCommercePurchaseSummary as jest.MockedFunction<
 >;
 
 /**
- * PHASE UI-1: the module home (`/admin/commerce`).
+ * PHASE UI-1: the module home (`/home/commerce`).
  *
  * THE CLAIMS WORTH PINNING are the ones only this screen can get wrong: that every counter
  * is the SERVER's `total` (never arithmetic over the rows it received — the fixture returns
@@ -191,11 +191,11 @@ describe('CommerceHomeView', () => {
 
     expect(screen.getByTestId('commerce-home-cta-register')).toHaveAttribute(
       'href',
-      '/admin/commerce/purchases'
+      '/home/commerce/purchases'
     );
     expect(screen.getByTestId('commerce-area-purchases')).toHaveAttribute(
       'href',
-      '/admin/commerce/purchases'
+      '/home/commerce/purchases'
     );
     // The default grant set here has no commerce.manage: the create CTA stays hidden.
     expect(screen.queryByTestId('commerce-home-cta-create')).not.toBeInTheDocument();
@@ -208,7 +208,7 @@ describe('CommerceHomeView', () => {
 
     expect(await screen.findByTestId('commerce-home-cta-create')).toHaveAttribute(
       'href',
-      '/admin/commerce/purchases/new'
+      '/home/commerce/purchases/new'
     );
   });
 
@@ -222,7 +222,7 @@ describe('CommerceHomeView', () => {
     const tasksLinks = await screen.findAllByTestId('commerce-area-tasks');
     // Only the second render carries the shortcut — the first one had no approval grant.
     expect(tasksLinks).toHaveLength(1);
-    expect(tasksLinks[0]).toHaveAttribute('href', '/admin/commerce/tasks');
+    expect(tasksLinks[0]).toHaveAttribute('href', '/home/commerce/tasks');
   });
 
   it('renders the shared empty state when the register has no rows', async () => {

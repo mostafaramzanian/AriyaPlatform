@@ -3,23 +3,40 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Pencil } from 'lucide-react';
+import {
+  ArrowRight,
+  BarChart3,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  ListChecks,
+  Pencil,
+  ShieldCheck,
+  Table,
+  TrendingUp,
+  User,
+  Users,
+} from 'lucide-react';
 
 import { CoreApiError } from '@/lib/core-http';
 import { useReloadToken } from '@/hooks/use-reload-token';
+import { useRealtimeVersion } from '@/components/providers/RealtimeProvider';
 import {
   MAX_ANSWER_TEXT,
   MAX_RATING,
   MIN_RATING,
   changeSurveyStatus,
   deleteSurvey,
+  fetchSurveySummary,
   formatSurveyTime,
   getSurvey,
+  markSurveyRead,
   getSurveyResults,
   isMultiSelect,
   sharePercent,
   submitSurveyResponse,
   surveyQuestionTypeLabel,
+  surveyStatusLabel,
   surveyUserName,
   type SurveyDetail,
   type SurveyQuestion,
@@ -27,6 +44,7 @@ import {
 } from '@/lib/surveys-api';
 import { CoreError, CoreForbidden, CoreLoading } from './CoreStates';
 import { SurveyStatusBadge } from './CoreSurveysView';
+import styles from './CoreSurveyDetailView.module.css';
 
 /**
  * Phase 49H: survey detail, participation form and results panel.
@@ -116,6 +134,7 @@ function firstMissingRequired(
 }
 
 export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
+  const realtimeVersion = useRealtimeVersion('surveys');
   const router = useRouter();
   const [survey, setSurvey] = React.useState<SurveyDetail | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -148,6 +167,10 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
   const [statusBusy, setStatusBusy] = React.useState(false);
   const [statusError, setStatusError] = React.useState<string | null>(null);
 
+  const [audienceSize, setAudienceSize] = React.useState<number | null>(null);
+  const [resultsView, setResultsView] = React.useState<'chart' | 'table'>('chart');
+  const [lastSyncedAt, setLastSyncedAt] = React.useState<Date | null>(null);
+
   React.useEffect(() => {
     let cancelled = false;
 
@@ -155,6 +178,11 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
       .then((data) => {
         if (cancelled) return;
         setSurvey(data);
+        // Opening the page IS the explicit read action — marks the survey read
+        // (unlike the realtime refetch effect below, which never marks). Failure
+        // is non-blocking: the survey still renders, the badge just stays stale
+        // until the next event.
+        markSurveyRead(surveyId).catch(() => {});
         // Reset drafts to a clean map for exactly this survey's questions.
         const next: Record<string, AnswerDraft> = {};
         for (const question of data.questions) next[question.id] = { ...EMPTY_DRAFT };
@@ -165,7 +193,7 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
         if (cancelled) return;
         setSurvey(null);
         setError({
-          message: err instanceof Error ? err.message : 'دریافت نظرسنجی با خطا مواجه شد.',
+          message: err instanceof Error ? err.message : 'دریافت نظر‌سنجی با خطا مواجه شد.',
           status: err instanceof CoreApiError ? err.status : null,
         });
         setIsLoading(false);
@@ -175,6 +203,27 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
       cancelled = true;
     };
   }, [surveyId, reloadToken]);
+
+  React.useEffect(() => {
+    if (realtimeVersion === 0) return;
+    let cancelled = false;
+    getSurvey(surveyId)
+      .then((data) => {
+        if (!cancelled) {
+          setSurvey(data);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled && err instanceof CoreApiError && [403, 404].includes(err.status)) {
+          setSurvey(null);
+          setError({ message: 'این نظرسنجی دیگر در دسترس نیست.', status: err.status });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [surveyId, realtimeVersion]);
 
   // Results are fetched only when the server says this caller may read them, and only
   // after the survey itself resolves — never speculatively.
@@ -216,6 +265,7 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
       .then((data) => {
         if (cancelled) return;
         setResults(data);
+        setLastSyncedAt(new Date());
         setIsResultsLoading(false);
       })
       .catch((err: unknown) => {
@@ -223,7 +273,7 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
         setResults(null);
         setResultsError(
           err instanceof CoreApiError && err.status === 403
-            ? 'شما به نتایج این نظرسنجی دسترسی ندارید.'
+            ? 'شما به نتایج این نظر‌سنجی دسترسی ندارید.'
             : 'دریافت نتایج با خطا مواجه شد.'
         );
         setIsResultsLoading(false);
@@ -232,7 +282,25 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [surveyId, canViewResults, submittedAt]);
+  }, [surveyId, canViewResults, submittedAt, realtimeVersion]);
+
+  // The participation-rate denominator is the tenant's user count — the same
+  // `audienceSize` the register summary reports. Fetched only for a results
+  // viewer; a participant never needs it.
+  React.useEffect(() => {
+    if (!canViewResults) return;
+    let cancelled = false;
+    fetchSurveySummary()
+      .then((data) => {
+        if (!cancelled) setAudienceSize(data.audienceSize);
+      })
+      .catch(() => {
+        // The rate badge is optional; the results themselves are not blocked.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canViewResults]);
 
   const setDraft = (questionId: string, patch: Partial<AnswerDraft>) => {
     setDrafts((prev) => ({
@@ -300,7 +368,7 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
       // 409 means a response already exists. Retrying cannot succeed, so the state is
       // reported and the form is closed by the reload instead.
       if (err instanceof CoreApiError && err.status === 409) {
-        setFormError('شما پیش‌تر به این نظرسنجی پاسخ داده‌اید.');
+        setFormError('شما پیش‌تر به این نظر‌سنجی پاسخ داده‌اید.');
         reload();
       } else {
         setFormError(err instanceof Error ? err.message : 'ثبت پاسخ با خطا مواجه شد.');
@@ -330,165 +398,223 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
   /** Deletion is offered only while DRAFT; a published survey is closed, not deleted. */
   const handleDelete = async () => {
     if (!survey || statusBusy) return;
-    if (!window.confirm('این نظرسنجی پیش‌نویس حذف شود؟ این عمل بازگشت‌پذیر نیست.')) return;
+    if (!window.confirm('این نظر‌سنجی پیش‌نویس حذف شود؟ این عمل بازگشت‌پذیر نیست.')) return;
 
     setStatusBusy(true);
     setStatusError(null);
 
     try {
       await deleteSurvey(surveyId);
-      router.push('/admin/surveys');
+      router.push('/home/surveys');
     } catch (err: unknown) {
-      setStatusError(err instanceof Error ? err.message : 'حذف نظرسنجی با خطا مواجه شد.');
+      setStatusError(err instanceof Error ? err.message : 'حذف نظر‌سنجی با خطا مواجه شد.');
       setStatusBusy(false);
     }
   };
 
   if (isLoading) {
-    return <CoreLoading label="در حال بارگذاری نظرسنجی..." lines={5} />;
+    return <CoreLoading label="در حال بار‌گذاری نظر‌سنجی..." lines={5} />;
   }
 
   if (error?.status === 403) {
-    return <CoreForbidden message="شما به این نظرسنجی دسترسی ندارید." />;
+    return <CoreForbidden message="شما به این نظر‌سنجی دسترسی ندارید." />;
   }
 
   if (error?.status === 404) {
-    return <CoreError message="نظرسنجی مورد نظر یافت نشد." />;
+    return <CoreError message="نظر‌سنجی مورد نظر یافت نشد." />;
   }
 
   if (error || !survey) {
-    return (
-      <CoreError
-        message={error?.message ?? 'نظرسنجی مورد نظر یافت نشد.'}
-        onRetry={reload}
-      />
-    );
+    return <CoreError message={error?.message ?? 'نظر‌سنجی مورد نظر یافت نشد.'} onRetry={reload} />;
   }
 
-  return (
-    <div className="space-y-6">
-      <Link
-        href="/admin/surveys"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground transition hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        بازگشت به نظرسنجی‌ها
-      </Link>
+  const responseCount = results?.responseCount ?? survey.responseCount ?? 0;
+  const participationRate =
+    canViewResults && audienceSize && audienceSize > 0
+      ? Math.min(100, Math.round((responseCount / audienceSize) * 100))
+      : null;
 
-      <header className="rounded-2xl border border-border bg-card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="text-xl font-semibold text-foreground">{survey.title}</h1>
-            <p className="text-xs text-muted-foreground">
-              سازنده: {surveyUserName(survey.createdBy)} — ایجاد:{' '}
-              {formatSurveyTime(survey.createdAt)}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
+  return (
+    <div className={styles.register} dir="rtl" data-testid="survey-detail-register">
+      <div className={styles.crumbs}>
+        <span>
+          نظرسنجی‌های سازمانی /{' '}
+          {survey.status === 'PUBLISHED' ? 'فعال' : surveyStatusLabel(survey.status)} / نتایج و
+          تحلیل پاسخ‌ها
+        </span>
+        <Link href="/home/surveys" className={styles.backLink}>
+          <ArrowRight size={15} aria-hidden="true" />
+          بازگشت به فهرست نظرسنجی‌ها
+        </Link>
+      </div>
+
+      <header className={styles.hero}>
+        <div className={styles.heroTop}>
+          <div className={styles.badgeGroup}>
+            <SurveyStatusBadge status={survey.status} />
+            <span className={styles.badge} data-tone="id" dir="ltr">
+              ID: {survey.id.slice(0, 8)}
+            </span>
             {survey.isAnonymous && (
-              <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground">
-                بی‌نام
+              <span className={styles.badge} data-tone="anonymous">
+                پاسخ‌ها بدون نام نمایش داده می‌شوند
               </span>
             )}
-            <SurveyStatusBadge status={survey.status} />
           </div>
+          {survey.canManage && (
+            <div className={styles.heroActions}>
+              {survey.status === 'DRAFT' && (
+                <Link href={`/home/surveys/${survey.id}/edit`}>
+                  <Pencil size={15} aria-hidden="true" />
+                  ویرایش
+                </Link>
+              )}
+              {survey.availableTransitions
+                .filter((next): next is 'PUBLISHED' | 'CLOSED' => next !== 'DRAFT')
+                .map((next) => (
+                  <button
+                    key={next}
+                    type="button"
+                    onClick={() => handleStatusChange(next)}
+                    disabled={statusBusy}
+                    data-testid={`survey-transition-${next}`}
+                  >
+                    {next === 'PUBLISHED' ? 'انتشار نظرسنجی' : 'بستن نظرسنجی'}
+                  </button>
+                ))}
+              {survey.status === 'DRAFT' && (
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={statusBusy}
+                  data-danger="true"
+                >
+                  حذف پیش‌نویس
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
-        {survey.description && (
-          <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">
-            {survey.description}
-          </p>
-        )}
+        <h1>{survey.title}</h1>
+        {survey.description && <p className={styles.heroDescription}>{survey.description}</p>}
 
-        <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
+        <div className={styles.heroMeta}>
+          <div>
+            <User size={14} aria-hidden="true" />
+            سازنده: {surveyUserName(survey.createdBy)}
+          </div>
+          <div>
+            <Calendar size={14} aria-hidden="true" />
+            تاریخ ایجاد: {formatSurveyTime(survey.createdAt)}
+          </div>
           {survey.startsAt && (
-            <div className="flex gap-1">
-              <dt>شروع:</dt>
-              <dd>{formatSurveyTime(survey.startsAt)}</dd>
+            <div>
+              <Calendar size={14} aria-hidden="true" />
+              شروع: {formatSurveyTime(survey.startsAt)}
             </div>
           )}
           {survey.endsAt && (
-            <div className="flex gap-1">
-              <dt>پایان:</dt>
-              <dd>{formatSurveyTime(survey.endsAt)}</dd>
+            <div>
+              <Calendar size={14} aria-hidden="true" />
+              پایان: {formatSurveyTime(survey.endsAt)}
             </div>
           )}
-          <div className="flex gap-1">
-            <dt>پرسش‌ها:</dt>
-            <dd>{survey.questions.length.toLocaleString('fa-IR')}</dd>
+          <div>
+            <ListChecks size={14} aria-hidden="true" />
+            تعداد پرسش‌ها: {survey.questions.length.toLocaleString('fa-IR')}
           </div>
-        </dl>
-
-        {survey.canManage && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-            {survey.status === 'DRAFT' && (
-              <Link
-                href={`/admin/surveys/${survey.id}/edit`}
-                className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-1.5 text-sm text-foreground transition hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Pencil className="h-4 w-4" aria-hidden="true" />
-                ویرایش
-              </Link>
-            )}
-
-            {survey.availableTransitions
-              .filter((next): next is 'PUBLISHED' | 'CLOSED' => next !== 'DRAFT')
-              .map((next) => (
-                <button
-                  key={next}
-                  type="button"
-                  onClick={() => handleStatusChange(next)}
-                  disabled={statusBusy}
-                  data-testid={`survey-transition-${next}`}
-                  className="rounded-xl border border-border px-3 py-1.5 text-sm text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {next === 'PUBLISHED' ? 'انتشار' : 'بستن'}
-                </button>
-              ))}
-
-            {survey.status === 'DRAFT' && (
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={statusBusy}
-                className="rounded-xl border border-destructive/40 px-3 py-1.5 text-sm text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                حذف پیش‌نویس
-              </button>
-            )}
-          </div>
-        )}
+        </div>
 
         {statusError && (
-          <p role="alert" className="mt-3 text-sm text-destructive">
+          <p role="alert" className="text-sm text-destructive">
             {statusError}
           </p>
         )}
       </header>
 
       {survey.hasResponded && (
-        <p
-          data-testid="survey-already-responded"
-          className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-700 dark:text-emerald-400"
-        >
+        <p data-testid="survey-already-responded" className={styles.notice} data-tone="success">
+          <CheckCircle2 size={18} aria-hidden="true" />
           پاسخ شما ثبت شده است. هر کاربر تنها یک‌بار می‌تواند پاسخ دهد.
         </p>
       )}
 
-      {!survey.hasResponded && !survey.canRespond && (
-        <p className="rounded-2xl border border-border bg-muted p-4 text-sm text-muted-foreground">
-          در حال حاضر امکان پاسخ‌دهی به این نظرسنجی وجود ندارد.
+      {survey.canViewResults && (
+        <p className={styles.notice} data-tone="privacy">
+          <ShieldCheck size={18} aria-hidden="true" />
+          حریم خصوصی: <span>هویت پاسخ‌دهندگان برای مشاهده‌کنندگان نتایج نمایش داده نمی‌شود.</span>
         </p>
       )}
 
+      {!survey.hasResponded && !survey.canRespond && (
+        <p className={styles.notice} data-tone="privacy">
+          <ShieldCheck size={18} aria-hidden="true" />
+          در حال حاضر امکان پاسخ‌دهی به این نظر‌سنجی وجود ندارد.
+        </p>
+      )}
+
+      {canViewResults && (
+        <section className={styles.metrics} aria-label="شاخص‌های نظرسنجی">
+          <section className={styles.metric}>
+            <div className={styles.metricTop}>
+              <span className={styles.metricIcon}>
+                <Users size={18} aria-hidden="true" />
+              </span>
+              <span>کل پاسخ‌های ثبت‌شده</span>
+            </div>
+            <div className={styles.metricValue} data-tone="success">
+              {results ? responseCount.toLocaleString('fa-IR') : '—'}
+            </div>
+            <p>تعداد پاسخ‌های ثبت‌شدهٔ معتبر</p>
+          </section>
+          <section className={styles.metric}>
+            <div className={styles.metricTop}>
+              <span className={styles.metricIcon} data-tone="success">
+                <TrendingUp size={18} aria-hidden="true" />
+              </span>
+              <span>نرخ مشارکت</span>
+            </div>
+            <div className={styles.metricValue}>
+              {participationRate !== null ? `٪${participationRate.toLocaleString('fa-IR')}` : '—'}
+            </div>
+            <p>نسبت پاسخ‌ها به کاربران سازمان</p>
+          </section>
+          <section className={styles.metric}>
+            <div className={styles.metricTop}>
+              <span className={styles.metricIcon}>
+                <ListChecks size={18} aria-hidden="true" />
+              </span>
+              <span>تعداد پرسش‌ها</span>
+            </div>
+            <div className={styles.metricValue}>
+              {survey.questions.length.toLocaleString('fa-IR')}
+            </div>
+            <p>پرسش‌های تعریف‌شده در این نظرسنجی</p>
+          </section>
+          <section className={styles.metric}>
+            <div className={styles.metricTop}>
+              <span className={styles.metricIcon} data-tone="warning">
+                <Calendar size={18} aria-hidden="true" />
+              </span>
+              <span>مهلت پاسخ‌گویی</span>
+            </div>
+            <div className={styles.metricValue} style={{ fontSize: 18 }}>
+              {survey.endsAt ? formatSurveyTime(survey.endsAt) : '—'}
+            </div>
+            <p>{survey.endsAt ? 'پایان بازهٔ پاسخ‌گویی' : 'بدون مهلت تعریف‌شده'}</p>
+          </section>
+        </section>
+      )}
+
       {survey.canRespond && (
-        <form onSubmit={handleSubmit} className="space-y-4" data-testid="survey-response-form">
+        <form onSubmit={handleSubmit} className="grid gap-4" data-testid="survey-response-form">
           {survey.questions.map((question, index) => {
             const draft = drafts[question.id] ?? EMPTY_DRAFT;
 
             return (
-              <fieldset key={question.id} className="rounded-2xl border border-border bg-card p-4">
-                <legend className="px-1 text-sm font-medium text-foreground">
+              <fieldset key={question.id} className={styles.formCard}>
+                <legend className="px-1 text-sm font-bold text-foreground">
                   {(index + 1).toLocaleString('fa-IR')}. {question.text}
                   {question.isRequired && (
                     <span className="text-destructive" aria-hidden="true">
@@ -508,11 +634,12 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
                 </p>
 
                 {(question.type === 'SINGLE_CHOICE' || question.type === 'MULTIPLE_CHOICE') && (
-                  <div className="mt-3 space-y-2">
+                  <div className="mt-3 grid gap-2">
                     {question.options.map((option) => (
                       <label
                         key={option.id}
-                        className="flex cursor-pointer items-center gap-2 text-sm text-foreground"
+                        className={styles.optionInput}
+                        data-selected={draft.optionIds.includes(option.id)}
                       >
                         <input
                           type={isMultiSelect(question) ? 'checkbox' : 'radio'}
@@ -555,11 +682,7 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
                         type="button"
                         onClick={() => setDraft(question.id, { ratingValue: value })}
                         aria-pressed={draft.ratingValue === value}
-                        className={
-                          draft.ratingValue === value
-                            ? 'h-9 w-9 rounded-xl border border-primary bg-primary text-sm text-primary-foreground'
-                            : 'h-9 w-9 rounded-xl border border-border bg-background text-sm text-foreground transition hover:bg-muted'
-                        }
+                        className={styles.ratingButton}
                       >
                         {value.toLocaleString('fa-IR')}
                       </button>
@@ -580,133 +703,209 @@ export function CoreSurveyDetailView({ surveyId }: { surveyId: string }) {
             type="submit"
             disabled={isSubmitting}
             data-testid="survey-submit"
-            className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={styles.submitButton}
           >
-            {isSubmitting ? 'در حال ثبت...' : 'ثبت پاسخ'}
+            {isSubmitting ? 'در حال ثبت…' : 'ثبت پاسخ'}
           </button>
         </form>
       )}
 
       {survey.canViewResults && (
-        <section className="space-y-3" data-testid="survey-results">
-          <h2 className="text-lg font-semibold text-foreground">نتایج</h2>
+        <section className="grid gap-4" data-testid="survey-results">
+          <div className={styles.sectionHeading}>
+            <h2>
+              <BarChart3 size={18} aria-hidden="true" />
+              نتایج تفصیلی نظرسنجی
+              <span>
+                {results ? `${results.questions.length.toLocaleString('fa-IR')} پرسش درج‌شده` : '—'}
+              </span>
+            </h2>
+            {results &&
+              results.questions.some((q) => q.options.length > 0 || q.type === 'RATING') && (
+                <div className={styles.viewToggle} role="group" aria-label="حالت نمایش نتایج">
+                  <button
+                    type="button"
+                    aria-pressed={resultsView === 'chart'}
+                    onClick={() => setResultsView('chart')}
+                  >
+                    <BarChart3 size={13} aria-hidden="true" /> نمودار
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={resultsView === 'table'}
+                    onClick={() => setResultsView('table')}
+                  >
+                    <Table size={13} aria-hidden="true" /> جدول
+                  </button>
+                </div>
+              )}
+          </div>
 
-          {/*
-            Anonymity notice. Worded as a statement about what results VIEWERS see,
-            because the backend enforces no minimum-respondent threshold — with a
-            single respondent the aggregate is that person's answer set. It therefore
-            must not promise that respondents cannot be identified.
-          */}
-          <p className="rounded-2xl border border-border bg-muted p-4 text-sm text-muted-foreground">
-            هویت پاسخ‌دهندگان برای مشاهده‌کنندگان نتایج نمایش داده نمی‌شود.
-          </p>
-
-          {isResultsLoading && <CoreLoading label="در حال بارگذاری نتایج..." lines={3} />}
+          {isResultsLoading && <CoreLoading label="در حال بار‌گذاری نتایج..." lines={3} />}
 
           {!isResultsLoading && resultsError && <CoreError message={resultsError} />}
 
           {!isResultsLoading && !resultsError && results && (
-            <div className="space-y-3">
+            <>
               <p className="text-sm text-muted-foreground">
                 تعداد پاسخ‌ها: {results.responseCount.toLocaleString('fa-IR')}
               </p>
+              <div className="grid gap-4">
+                {results.questions.map((question) => {
+                  const maxCount =
+                    question.options.length > 0
+                      ? Math.max(...question.options.map((o) => o.count))
+                      : question.ratingDistribution.length > 0
+                        ? Math.max(...question.ratingDistribution.map((b) => b.count))
+                        : 0;
+                  const optionRows = [
+                    ...question.options.map((o) => ({
+                      id: o.optionId,
+                      label: o.label,
+                      count: o.count,
+                    })),
+                    ...question.ratingDistribution.map((b) => ({
+                      id: `rating-${b.value}`,
+                      label: b.value.toLocaleString('fa-IR'),
+                      count: b.count,
+                    })),
+                  ];
+                  return (
+                    <article key={question.questionId} className={styles.resultCard}>
+                      <div className={styles.resultHead}>
+                        <h3 className={styles.resultTitle}>
+                          <ClipboardList size={16} aria-hidden="true" />
+                          <span>
+                            {question.text}
+                            <p>
+                              {surveyQuestionTypeLabel(question.type)}
+                              {question.type === 'RATING' && question.ratingAverage !== null
+                                ? ` — میانگین ${question.ratingAverage.toLocaleString('fa-IR', { maximumFractionDigits: 2 })}`
+                                : ''}
+                            </p>
+                          </span>
+                        </h3>
+                        <div className={styles.badgeGroup}>
+                          <span className={styles.badge}>
+                            {surveyQuestionTypeLabel(question.type)}
+                          </span>
+                          <span className={styles.badge} data-tone="id">
+                            پاسخ‌داده‌شده: {question.answeredCount.toLocaleString('fa-IR')}
+                          </span>
+                        </div>
+                      </div>
 
-              {results.questions.map((question) => (
-                <article
-                  key={question.questionId}
-                  className="rounded-2xl border border-border bg-card p-4"
-                >
-                  <h3 className="text-sm font-medium text-foreground">{question.text}</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {surveyQuestionTypeLabel(question.type)} — پاسخ‌داده‌شده:{' '}
-                    {question.answeredCount.toLocaleString('fa-IR')}
-                  </p>
-
-                  {question.options.length > 0 && (
-                    <ul className="mt-3 space-y-2">
-                      {question.options.map((option) => {
-                        const percent = sharePercent(option.count, question.answeredCount);
-                        return (
-                          <li key={option.optionId} className="space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-xs text-foreground">
-                              <span>{option.label}</span>
-                              <span className="text-muted-foreground">
-                                {option.count.toLocaleString('fa-IR')} (
-                                {percent.toLocaleString('fa-IR')}٪)
-                              </span>
-                            </div>
-                            {/* CSS bar — no chart library is introduced. */}
-                            <div
-                              className="h-2 w-full overflow-hidden rounded-full bg-muted"
-                              role="presentation"
-                            >
-                              <div
-                                className="h-full rounded-full bg-primary"
-                                style={{ width: `${percent}%` }}
-                              />
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-
-                  {question.type === 'RATING' && (
-                    <div className="mt-3 space-y-2">
-                      <p className="text-xs text-muted-foreground">
-                        میانگین:{' '}
-                        {question.ratingAverage === null
-                          ? '—'
-                          : question.ratingAverage.toLocaleString('fa-IR', {
-                              maximumFractionDigits: 2,
-                            })}
-                      </p>
-                      <ul className="space-y-2">
-                        {question.ratingDistribution.map((bucket) => {
-                          const percent = sharePercent(bucket.count, question.answeredCount);
-                          return (
-                            <li key={bucket.value} className="space-y-1">
-                              <div className="flex items-center justify-between gap-2 text-xs text-foreground">
-                                <span>{bucket.value.toLocaleString('fa-IR')}</span>
-                                <span className="text-muted-foreground">
-                                  {bucket.count.toLocaleString('fa-IR')} (
-                                  {percent.toLocaleString('fa-IR')}٪)
-                                </span>
-                              </div>
-                              <div
-                                className="h-2 w-full overflow-hidden rounded-full bg-muted"
-                                role="presentation"
+                      {optionRows.length > 0 && resultsView === 'chart' && (
+                        <ul className="grid gap-3">
+                          {optionRows.map((option) => {
+                            const percent = sharePercent(option.count, question.answeredCount);
+                            const isLeader = option.count === maxCount && maxCount > 0;
+                            return (
+                              <li
+                                key={option.id}
+                                className={styles.optionRow}
+                                data-leader={isLeader}
                               >
+                                <div className={styles.optionTop}>
+                                  <strong>
+                                    {isLeader ? (
+                                      <CheckCircle2 size={14} aria-hidden="true" />
+                                    ) : (
+                                      <span className="inline-block h-3.5 w-3.5 rounded-full border border-border" />
+                                    )}
+                                    {option.label}
+                                  </strong>
+                                  <span className={styles.optionPct}>
+                                    {percent.toLocaleString('fa-IR')}٪
+                                    <small>
+                                      {option.count.toLocaleString('fa-IR')} (
+                                      {percent.toLocaleString('fa-IR')}٪)
+                                    </small>
+                                  </span>
+                                </div>
                                 <div
-                                  className="h-full rounded-full bg-primary"
-                                  style={{ width: `${percent}%` }}
-                                />
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  )}
-
-                  {question.type === 'TEXT' && (
-                    <ul className="mt-3 space-y-2">
-                      {question.textAnswers.length === 0 && (
-                        <li className="text-xs text-muted-foreground">پاسخ متنی ثبت نشده است.</li>
+                                  className={styles.progressTrack}
+                                  role="progressbar"
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={percent}
+                                  aria-label={`سهم ${option.label} ٪${percent.toLocaleString('fa-IR')}`}
+                                >
+                                  <div
+                                    className={styles.progressFill}
+                                    style={{ width: `${percent}%` }}
+                                  />
+                                </div>
+                                <div className={styles.optionFoot}>
+                                  <span>{isLeader ? 'بیشترین فراوانی پاسخ' : ' '}</span>
+                                  <span>
+                                    {option.count > 0
+                                      ? `${option.count.toLocaleString('fa-IR')} مورد`
+                                      : 'بدون ثبت بازخورد منفی'}
+                                  </span>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
                       )}
-                      {question.textAnswers.map((answer, index) => (
-                        <li
-                          key={index}
-                          className="whitespace-pre-wrap rounded-xl border border-border bg-background p-3 text-sm text-foreground"
-                        >
-                          {answer}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </article>
-              ))}
-            </div>
+
+                      {optionRows.length > 0 && resultsView === 'table' && (
+                        <table className={styles.resultsTable}>
+                          <thead>
+                            <tr>
+                              <th>گزینه</th>
+                              <th>تعداد رأی</th>
+                              <th>سهم</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {optionRows.map((option) => (
+                              <tr key={option.id}>
+                                <td>{option.label}</td>
+                                <td>{option.count.toLocaleString('fa-IR')}</td>
+                                <td>
+                                  {sharePercent(
+                                    option.count,
+                                    question.answeredCount
+                                  ).toLocaleString('fa-IR')}
+                                  ٪
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+
+                      {question.type === 'TEXT' && (
+                        <ul className={styles.textAnswers}>
+                          {question.textAnswers.length === 0 && (
+                            <li className="text-xs text-muted-foreground">
+                              پاسخ متنی ثبت نشده است.
+                            </li>
+                          )}
+                          {question.textAnswers.map((answer, index) => (
+                            <li key={index}>{answer}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+
+              {lastSyncedAt && (
+                <p className={styles.syncNote}>
+                  <CheckCircle2 size={13} aria-hidden="true" />
+                  آخرین همگام‌سازی نتایج:{' '}
+                  {lastSyncedAt.toLocaleTimeString('fa-IR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}{' '}
+                  — با رویدادهای بی‌درنگ به‌روزرسانی می‌شود
+                </p>
+              )}
+            </>
           )}
         </section>
       )}

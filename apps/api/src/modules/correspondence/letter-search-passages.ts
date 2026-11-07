@@ -12,6 +12,12 @@
  * client and the RBAC service to answer a question about strings), so the arithmetic lives here: pure, small,
  * and importable by anything.
  *
+ * PHASE SEARCH-CORRESPONDENCE-11 extends it a FIFTH time — ONE passage carrying the letter's OFFICIAL DATE (the
+ * Jalali day the organization put on it, `${letterId}#d`) — and again changes no id any earlier phase minted.
+ * The five families are `#0..#119` (body/metadata), `#a<attachmentId>` (file name), `#c<attachmentId>_<index>`
+ * (extracted content), `#f<archiveEntryId>` (personal folder) and `#d` (official date), and they are disjoint by
+ * ALPHABET rather than by length: three different initials, a fixed marker and a digit range.
+ *
  * A PASSAGE IS NOT AN ENTITY. `#0` always exists — a letter with no readable body still has its metadata — and
  * the body index is positional and derives from the text alone, so re-indexing the same body mints the same
  * ids. That is what makes the projection idempotent rather than cumulative.
@@ -210,7 +216,11 @@ export type LetterSearchPassage =
       readonly attachmentId: string;
       readonly chunkIndex: number;
     }
-  | { readonly kind: 'ARCHIVE'; readonly letterId: string; readonly archiveEntryId: string };
+  | { readonly kind: 'ARCHIVE'; readonly letterId: string; readonly archiveEntryId: string }
+  // PHASE SEARCH-CORRESPONDENCE-11: the FIFTH family — one passage per letter, carrying its OFFICIAL DATE. It has
+  // no second component at all, because a letter states one date: `DATE` is the only kind whose identity is the
+  // letter alone, and that asymmetry is why the selector is the bare marker `d` and not `d<something>`.
+  | { readonly kind: 'DATE'; readonly letterId: string };
 
 export function parseLetterPassageId(entityId: string): LetterSearchPassage | null {
   const body = parseLetterChunkEntityId(entityId);
@@ -247,6 +257,11 @@ export function parseLetterPassageId(entityId: string): LetterSearchPassage | nu
       archiveEntryId: archive.archiveEntryId,
     };
   }
+
+  // PHASE SEARCH-CORRESPONDENCE-11: and the FIFTH family, tried last for the same readability reason as the
+  // others — the alphabets are disjoint, so the order decides nothing about correctness.
+  const date = parseLetterDatePassageId(entityId);
+  if (date) return { kind: 'DATE', letterId: date.letterId };
 
   return null;
 }
@@ -496,4 +511,70 @@ export function letterArchivePassageIds(
   return archiveEntryIds
     .filter((id): id is string => typeof id === 'string' && id.length > 0)
     .map((archiveEntryId) => letterArchivePassageId(letterId, archiveEntryId));
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+ * THE OFFICIAL-DATE FAMILY (PHASE SEARCH-CORRESPONDENCE-11)
+ * ------------------------------------------------------------------------------------------------------ */
+
+/**
+ * The selector marker of the date family.
+ *
+ * `d`, and this is the ONLY family whose selector is a BARE mark with nothing after it. The reason is the fact
+ * the family describes: a letter has ONE official date, so there is nothing to identify beyond the letter — no
+ * attachment, no entry, no window index. `#d` is therefore complete, and `parseLetterDatePassageId` refuses every
+ * selector that carries anything else, which is what keeps a hypothetical `${letterId}#d0` from being read as a
+ * second date passage of the same letter.
+ *
+ * DISJOINTNESS, IN BOTH DIRECTIONS, BY ALPHABET: a body selector is 1-3 digits, a name selector starts with `a`,
+ * a content selector starts with `c`, an archive selector starts with `f`, and this one IS `d`. No parser accepts
+ * another family's id, so a misparse — which every caller must treat as "refuse" — cannot happen by accident.
+ */
+const DATE_PASSAGE_MARKER = 'd';
+
+/**
+ * The entity id of ONE letter's official-date passage: `${letterId}#d`.
+ *
+ * WHY THE PARENT COMES FIRST AND NOTHING FOLLOWS IT. The parent-first shape is the same one every other family
+ * uses, because reconciliation and withdrawal find the owning letter with `split_part(sourceId, '#', 1)` and a
+ * passage whose first segment were not the letter would be invisible to both. What follows the `#` is the family
+ * mark alone, because the VALUE this passage carries — the date — must never be part of its identity: a letter
+ * whose date is CORRECTED would otherwise mint a new id, and the old passage would become unnameable, so the
+ * correction would leave a superseded date in the shared index forever. With the stable id, a corrected date is
+ * an ordinary idempotent upsert of the same row.
+ */
+export function letterDatePassageId(letterId: string): string {
+  return `${letterId}${LETTER_CHUNK_SEPARATOR}${DATE_PASSAGE_MARKER}`;
+}
+
+/** One date passage id, parsed. `null` for anything this module did not mint. */
+export function parseLetterDatePassageId(entityId: string): { letterId: string } | null {
+  if (typeof entityId !== 'string' || entityId.length === 0) return null;
+  if (entityId.length > MAX_ENTITY_ID_LENGTH) return null;
+
+  const at = entityId.lastIndexOf(LETTER_CHUNK_SEPARATOR);
+  if (at <= 0 || at === entityId.length - 1) return null;
+
+  const letterId = entityId.slice(0, at);
+  const selector = entityId.slice(at + 1);
+
+  // NOT `startsWith`: the selector must be EXACTLY the marker. `#d0` and `#dx` are refused, because this module
+  // never mints them and an id it did not mint is not evidence of anything (see `parseLetterPassageId`).
+  if (selector !== DATE_PASSAGE_MARKER) return null;
+
+  if (!isPlausiblePassageOwner(letterId)) return null;
+
+  return { letterId };
+}
+
+/**
+ * EVERY date passage id one letter could have — which is exactly one.
+ *
+ * A RANGE OF ONE, and it is a range on purpose: `discard` names the whole possible range of every family and lets
+ * the platform's idempotent delete prune, because the adapter holds no handle on the index and cannot ask whether
+ * the row is there. Naming it unconditionally and letting the delete be inert is the same rule the body family
+ * follows with its 120 candidates; the difference is only that this family's worst case is a single no-op.
+ */
+export function letterDatePassageIds(letterId: string): string[] {
+  return [letterDatePassageId(letterId)];
 }

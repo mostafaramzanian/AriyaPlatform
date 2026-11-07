@@ -39,6 +39,33 @@ export interface LeaveRequestFilter {
   to?: Date;
 }
 
+/**
+ * Phase HR-SEARCH-1: the row a SEARCH read returns — declared STRUCTURALLY, like the filter
+ * above, because this file imports nothing from the generated client (see the class header).
+ *
+ * It is the subset the search source may turn into a TITLE, a SNIPPET and a TIMESTAMP after it
+ * has authorized the row: the person's stable `employeeCode`, the leave type's `code`/`name`,
+ * the lifecycle `status`, the period (`startDate`/`endDate`, plus the hour window an HOURLY
+ * request carries) and the row's own `updatedAt`.
+ *
+ * `reason` IS ABSENT ON PURPOSE. It is free text a person wrote, it is not an indexed field,
+ * and a type that cannot carry it is one more place the decision is enforced rather than
+ * remembered.
+ */
+export interface LeaveRequestSearchRow {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly employeeId: string;
+  readonly status: string;
+  readonly startDate: Date;
+  readonly endDate: Date;
+  readonly startTime: string | null;
+  readonly endTime: string | null;
+  readonly updatedAt: Date;
+  readonly employee: { readonly employeeCode: string };
+  readonly leaveType: { readonly code: string; readonly name: string };
+}
+
 @Injectable()
 export class LeaveRepository {
   constructor(private readonly prisma: HrPrismaService) {}
@@ -166,6 +193,41 @@ export class LeaveRepository {
       where: { id, tenantId },
       include: LeaveRepository.REQUEST_LABEL,
     });
+  }
+
+  /**
+   * Phase HR-SEARCH-1: ONE batch of requests by id, for the search source's authorization
+   * question — tenant-scoped, and deliberately NOT a listing.
+   *
+   * WHY A MAP AND NOT A LOOP OVER `findRequestById`: the platform asks a source about a
+   * BOUNDED set of candidate ids in ONE call, and answering it one id at a time is exactly
+   * the N+1 the search-source contract refuses by construction. The map is keyed by id so the
+   * caller can re-order, drop absent ids and dedupe without a second read.
+   *
+   * THE SAME `REQUEST_LABEL` THE REGISTER USES, on purpose: the search source builds an
+   * authorized result's title and snippet from `employeeCode` and the leave type's `code` /
+   * `name`, so the text a caller sees always comes from the AUTHORITATIVE row and never from
+   * the index.
+   *
+   * `reason` IS NOT SELECTED BEYOND WHAT `REQUEST_LABEL` BRINGS, and the projection never
+   * names it: the stated reason is free text a person wrote, and it is not an indexed field
+   * (see the search source's `WHAT IS SEARCHABLE` header).
+   */
+  async findRequestSearchRows(
+    tenantId: string,
+    ids: readonly string[]
+  ): Promise<Map<string, LeaveRequestSearchRow>> {
+    const found = new Map<string, LeaveRequestSearchRow>();
+    if (ids.length === 0) return found;
+
+    const rows = await this.prisma.leaveRequest.findMany({
+      where: { tenantId, id: { in: [...ids] } },
+      include: LeaveRepository.REQUEST_LABEL,
+    });
+
+    for (const row of rows) found.set(row.id, row);
+
+    return found;
   }
 
   /**

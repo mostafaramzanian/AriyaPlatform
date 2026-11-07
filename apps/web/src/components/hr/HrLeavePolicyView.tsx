@@ -195,7 +195,7 @@ export function HrLeavePolicyView({
   return (
     <div data-testid="hr-leave-policy">
       <nav className="mb-4 text-xs text-muted-foreground" aria-label="مسیر">
-        <Link href="/admin/hr/leave-policies" className="underline" data-testid="hr-policy-back">
+        <Link href="/home/hr/leave-policies" className="underline" data-testid="hr-policy-back">
           بازگشت به بررسی سیاست
         </Link>
       </nav>
@@ -205,7 +205,7 @@ export function HrLeavePolicyView({
         description={`کد سیاست: ${policy.code}`}
         actions={
           <Link
-            href={`/admin/hr/leave-policies?leaveTypeId=${encodeURIComponent(leaveTypeId)}`}
+            href={`/home/hr/leave-policies?leaveTypeId=${encodeURIComponent(leaveTypeId)}`}
             className="text-sm underline"
           >
             بررسی دوباره
@@ -254,7 +254,7 @@ export function HrLeavePolicyView({
       {published !== null && (
         <div className="mt-4">
           <HrCard
-            title="نسخه منتشرشده (حاکم بر تصمیم‌های جدید)"
+            title="نسخه منتشر‌شده (حاکم بر تصمیم‌های جدید)"
             testId="hr-policy-published-version"
           >
             <dl className="grid gap-4 sm:grid-cols-2">

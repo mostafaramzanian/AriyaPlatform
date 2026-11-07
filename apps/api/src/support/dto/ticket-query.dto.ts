@@ -36,8 +36,8 @@ export class TicketQueryDto {
 
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsIn(['mine', 'assigned', 'all'])
-  scope?: 'mine' | 'assigned' | 'all';
+  @IsIn(['mine', 'assigned', 'cc', 'all'])
+  scope?: 'mine' | 'assigned' | 'cc' | 'all';
 
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

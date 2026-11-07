@@ -82,13 +82,13 @@ active === "hr-attendance" → <PersonalAttendancePage userName="محمد رضا
 ├── مرخصی              (hr-leave)      → SIDEBAR ONLY — no component, no route
 ├── ماموریت            (hr-mission)    → SIDEBAR ONLY — no component, no route
 ├── اضافه کاری          (hr-overtime)   → SIDEBAR ONLY — no component, no route
-└── نظرسنجی کارکنان     (hr-survey)     → SIDEBAR ONLY — no component, no route
+└── نظر‌سنجی کارکنان     (hr-survey)     → SIDEBAR ONLY — no component, no route
 ```
 
 So brief §4 must be read as:
 - (A) Personal Attendance and (B) Personnel Traffic Report → **real reference UI exists**;
   reproduce their hierarchy and behavior (§3b, §3c).
-- (C) مرخصی, (D) مأموریت, (E) اضافه‌کاری, (F) نظرسنجی → **label + icon only, zero screens.**
+- (C) مرخصی, (D) مأموریت, (E) اضافه‌کاری, (F) نظر‌سنجی → **label + icon only, zero screens.**
   Per §4 we must **not fabricate** their visuals; build Aria-native UX and record them as
   `NEW / NOT PRESENT IN REFERENCE`.
 
@@ -144,8 +144,8 @@ filter    PersianDatePicker from/to + PRESETS (current/previous/3mo/this-year, P
           draft from/to separate from appliedFrom/appliedTo (Apply pattern), activePreset highlight
 leave     TWO hero cards: rounded-3xl border-indigo-400/20 (320) and border-cyan-400/20 (351),
           p-7 lg:p-8, value text-2xl lg:text-3xl font-bold text-white (۵۸٪ / ۴۲٪)
-stats     FOUR StatCard (386-389): Clock "حضور این ماه (ساعت)", AlertTriangle "تعداد روزهای
-          تأخیر", CalendarX "تعداد روزهای غیبت", TrendingUp "میانگین حضور روزانه"
+stats     FOUR StatCard (386-389): Clock "حضور این ماه (ساعت)", AlertTriangle "تعداد روز‌های
+          تأخیر", CalendarX "تعداد روز‌های غیبت", TrendingUp "میانگین حضور روزانه"
           StatCard (520-533): icon tile size-10 rounded-xl bg-white/10 grid place-items-center;
           value text-3xl font-bold text-foreground tabular-nums; accent = from-{hue}-500/25 to-{hue}-500/5
           NOTE the hardcoded ۵۸٪/۴۲٪ + these 4 labels are the *shape* to keep, values must be computed.
@@ -255,7 +255,7 @@ conventions so the family looks coherent.
 - **مأموریت**: destination, start/end, reason, approval; suppresses late/absent for its
   window (§13).
 - **اضافه‌کاری**: request/record + approval; feeds the analytics totals (§14).
-- **نظرسنجی کارکنان**: **do not build.** Core already ships a Surveys platform
+- **نظر‌سنجی کارکنان**: **do not build.** Core already ships a Surveys platform
   (`src/surveys/**`, `admin/surveys`, `lib/surveys-api.ts`, `ADMIN_SURVEYS_*`). HR should
   segment its audience as employees, not fork a second engine. Open question §16-Q4.
 
@@ -813,7 +813,7 @@ Four of six HR surfaces have **no** reference UI. Budget must be explicit that t
   Core, and no FK from `hr_db` to `core_db`?
 - **Q2.** Holidays: sync projection into `hr_db`, or in-process calendar read?
 - **Q3.** Export format: server-side XLSX (new dependency) or BOM CSV?
-- **Q4.** `نظرسنجی کارکنان`: segment the existing Surveys platform, or build HR-owned?
+- **Q4.** `نظر‌سنجی کارکنان`: segment the existing Surveys platform, or build HR-owned?
 - **Q5.** Team scope authority: HR org tree, Core `managerId`, or a defined merge?
 
 ---

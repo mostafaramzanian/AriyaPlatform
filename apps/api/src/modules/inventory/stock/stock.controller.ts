@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -242,6 +243,19 @@ export class StockController {
     return this.stock.receiveTransfer(actor, id);
   }
 
+  /**
+   * CENTRAL-TRASH DELETE — DRAFT transfers only. `DELETE` (not a `cancel` POST):
+   * cancel is a business transition that keeps a CANCELLED row in the register;
+   * this removes the draft from every operational view into Central Trash,
+   * where a handler-based restore can bring it back. Same manage permission.
+   */
+  @Delete('transfers/:id')
+  @Roles(Permissions.INVENTORY_MANAGE)
+  deleteTransfer(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const actor = resolveInventoryActor(req);
+    return this.stock.deleteTransfer(actor, id);
+  }
+
   @Post('transfers/:id/cancel')
   @Roles(Permissions.INVENTORY_MANAGE)
   cancelTransfer(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
@@ -314,6 +328,13 @@ export class StockController {
   postCount(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
     const actor = resolveInventoryActor(req);
     return this.stock.postCount(actor, id);
+  }
+
+  @Delete('stock-counts/:id')
+  @Roles(Permissions.INVENTORY_MANAGE)
+  deleteCount(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const actor = resolveInventoryActor(req);
+    return this.stock.deleteCount(actor, id);
   }
 
   /**

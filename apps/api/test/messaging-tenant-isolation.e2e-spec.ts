@@ -28,6 +28,10 @@ import { TenantContextInterceptor } from '../src/tenant/tenant-context.intercept
 import { TenantModule } from '../src/tenant/tenant.module';
 import { TokenAuthModule } from '../src/platform/auth/token-auth.module';
 import { TOKEN_AUDIENCE, TOKEN_ISSUER } from '../src/platform/auth/token-contract';
+import {
+  issueSocketTicket,
+  socketProtocols,
+} from './support/messaging-socket-harness';
 
 /**
  * Phase 7.26 — S12: TENANT ISOLATION, PROVED BETWEEN TWO REAL TENANTS.
@@ -234,9 +238,21 @@ describe('Phase 7.26 — tenant isolation between two real tenants (HTTP + WebSo
 
   // ---------------------------------------------------------------- socket harness
 
-  const openSocket = (token?: string): Promise<SocketHarness> => {
-    const query = token === undefined ? '' : `?token=${encodeURIComponent(token)}`;
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/messaging${query}`);
+  /**
+   * Opens a socket for `accessToken` — the token is exchanged for ONE ticket over the
+   * authenticated HTTPS route, and only the ticket is offered to the socket.
+   *
+   * `accessToken === undefined` opens a socket with NO credential at all, which is the
+   * "unauthenticated handshake" case; the token never appears in a URL either way.
+   */
+  const openSocket = async (accessToken?: string): Promise<SocketHarness> => {
+    const ticket =
+      accessToken === undefined ? undefined : await issueSocketTicket({ port, accessToken });
+
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${port}/ws/messaging`,
+      socketProtocols(ticket),
+    );
     const events: SocketFrame[] = [];
     const waiters: { event: string; resolve: (data: unknown) => void }[] = [];
 

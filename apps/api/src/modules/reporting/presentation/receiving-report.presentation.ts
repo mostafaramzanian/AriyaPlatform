@@ -93,7 +93,7 @@ export function toReceivingReportExportDocument(
       { header: 'مقدار سفارش', kind: 'number' },
       { header: 'مقدار دریافتی', kind: 'number' },
       { header: 'آخرین تاریخ دریافت', kind: 'text' },
-      { header: 'رویدادهای جبرانی', kind: 'number' },
+      { header: 'رویداد‌های جبرانی', kind: 'number' },
     ],
     rows: result.items.map((row) => [
       row.purchaseDocumentNumber,

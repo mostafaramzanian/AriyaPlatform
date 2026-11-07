@@ -34,7 +34,7 @@ import {
 import { KpiTrendChart } from './KpiTrendChart';
 
 /**
- * Phase KPI-RUNTIME — the KPI detail at `/admin/kpis/[technicalKey]`: ONE governed
+ * Phase KPI-RUNTIME — the KPI detail at `/home/kpis/[technicalKey]`: ONE governed
  * definition, its number for one Jalali month, and every fact needed to trust it.
  *
  * WHAT THIS SCREEN PROMISES, as five statements:
@@ -189,7 +189,7 @@ export function KpiDetailView({ technicalKey }: { technicalKey: string }) {
     return (
       <div data-testid="kpi-detail-view">
         <CoreEmpty message="چنین شاخصی در فهرست شاخص‌های مصوب وجود ندارد." />
-        <Link href="/admin/kpis" className="mt-4 inline-block text-sm text-primary hover:underline">
+        <Link href="/home/kpis" className="mt-4 inline-block text-sm text-primary hover:underline">
           بازگشت به فهرست شاخص‌ها
         </Link>
       </div>
@@ -223,7 +223,7 @@ export function KpiDetailView({ technicalKey }: { technicalKey: string }) {
     <div data-testid="kpi-detail-view">
       <div className="mb-6 flex flex-col gap-3">
         <Link
-          href="/admin/kpis"
+          href="/home/kpis"
           className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -486,7 +486,7 @@ export function KpiDetailView({ technicalKey }: { technicalKey: string }) {
 
         <dl className="mt-4">
           <Row label="جامعه آماری" value={data.supportingContext.population} />
-          <Row label="استثناها" value={data.supportingContext.exclusions} />
+          <Row label="استثنا‌ها" value={data.supportingContext.exclusions} />
         </dl>
 
         {data.supportingContext.evidence.length > 0 ? (

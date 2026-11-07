@@ -218,6 +218,11 @@ model BomHeader {
   /// The business lifecycle (M-5). Closes at DRAFT: a new document is always a draft.
   status BomStatus @default(DRAFT)
 
+  /// Central-Trash soft delete: only ever set on DRAFT rows by the delete path.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  /// Who performed the trash delete — durable for reconciliation attribution.
+  deletedByUserId String? @map("deleted_by_user_id") @db.Text
+
   /// The approver's decision (M-5b). NULL until the approver acts — never a default.
   managerOpinion ManagerOpinion? @map("manager_opinion")
 

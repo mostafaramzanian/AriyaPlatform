@@ -115,7 +115,7 @@ describe('attendance fanout — clockIn', () => {
     const [users, event, payload] = registry.publishToUsers.mock.calls[0];
     expect(users).toEqual([EMPLOYEE_USER, MANAGER_USER]);
     expect(event).toBe('request.status_changed');
-    expect(payload).toEqual({ id: 'att-1', kind: 'attendance', status: 'recorded' });
+    expect(payload).toEqual({ id: 'att-1', kind: 'attendance', status: 'recorded', v: expect.any(String) });
   });
 
   it("reaches the subject's own login even with NO manager — another session converges", async () => {
@@ -181,7 +181,7 @@ describe('attendance fanout — clockOut', () => {
     expect(registry.publishToUsers).toHaveBeenCalledTimes(1);
     const [users, , payload] = registry.publishToUsers.mock.calls[0];
     expect(users).toEqual([EMPLOYEE_USER, MANAGER_USER]);
-    expect(payload).toEqual({ id: 'att-1', kind: 'attendance', status: 'closed' });
+    expect(payload).toEqual({ id: 'att-1', kind: 'attendance', status: 'closed', v: expect.any(String) });
   });
 
   it('publishes nothing when the day is already closed', async () => {

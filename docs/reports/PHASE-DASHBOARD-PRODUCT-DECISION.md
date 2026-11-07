@@ -117,7 +117,7 @@ Candidate questions from the brief were filtered against source/business evidenc
 | Q1 | کدام شاخص‌های مصوب این ماه نسبت به ماه قبل تغییر محسوس داشتند؟ | any holder of a KPI remit | `GET /kpis` (values + `previousPeriod` + `comparisons`) | KPI runtime (source-owned remits) | monthly cohort, read on page load | current Jalali month, **server-resolved** | `/admin/kpis/[key]` | `KPI_READ_REMITS` union + per-definition filter, server-side | server-resolved actor |
 | Q2 | وضعیت فعلی درخواست‌های چک چیست؟ | `financial.check.read` | `GET reporting/financial/check-requests` → `summary` | Financial (its reporting seam) | on demand (stock) | tenant, default filter | `/admin/reporting/check-requests` | `financial.check.read` + entitlement | server-resolved |
 | Q3 | وضعیت فعلی اسناد خرید چیست؟ | `commerce.read` | `GET reporting/commerce/purchase-documents` → `summary` | Commerce (its reporting seam) | on demand (stock) | tenant, default filter | `/admin/reporting/purchase-requests` | `commerce.read` + entitlement | server-resolved |
-| Q4 | وضعیت فعلی ساختارهای BOM چیست؟ | `production.bom.read` | `GET reporting/production/boms` → `summary` | Production (its reporting seam) | on demand (stock) | tenant, default filter | `/admin/reporting/production` | `production.bom.read` + entitlement | server-resolved |
+| Q4 | وضعیت فعلی ساختار‌های BOM چیست؟ | `production.bom.read` | `GET reporting/production/boms` → `summary` | Production (its reporting seam) | on demand (stock) | tenant, default filter | `/admin/reporting/production` | `production.bom.read` + entitlement | server-resolved |
 | Q5 | چه تصمیم‌های بازرگانی در انتظار مانده‌اند؟ | `commerce.read` | `GET commerce/pending-decisions` (`total`) | Commerce (operational inbox) | on demand (stock) | tenant, route's own assignee scope | `/admin/commerce/tasks` | `commerce.read` + entitlement | server-resolved |
 | Q6 | چه مأموریت‌هایی در انتظار تأیید مانده‌اند؟ | `hr.mission.approve` | `GET hr/missions/approvals/pending` (`length`) | HR | on demand (stock) | tenant | `/admin/hr/missions/approvals` | `hr.mission.approve` + entitlement | server-resolved |
 
@@ -177,7 +177,7 @@ personalization, period selector, auto-refresh, caching, exports.
 | MGT-KPI-01 | شاخص‌های کلیدی — ماه جاری | KPI CARD | `GET /kpis` | KPI runtime / governance | **IS KPI display** (read-only reuse; drill → `/admin/kpis/[key]`) | P0 |
 | MGT-FIN-01 | وضعیت درخواست‌های چک | STATUS DISTRIBUTION | `GET reporting/financial/check-requests` (`summary`) | Financial via reporting seam | report summary reuse; drill → `/admin/reporting/check-requests` | P0 |
 | MGT-COM-01 | وضعیت اسناد خرید | STATUS DISTRIBUTION | `GET reporting/commerce/purchase-documents` (`summary`) | Commerce via reporting seam | report summary reuse; drill → `/admin/reporting/purchase-requests` | P0 |
-| MGT-PRD-01 | وضعیت ساختارهای BOM | STATUS DISTRIBUTION | `GET reporting/production/boms` (`summary`) | Production via reporting seam | report summary reuse; drill → `/admin/reporting/production` | P0 |
+| MGT-PRD-01 | وضعیت ساختار‌های BOM | STATUS DISTRIBUTION | `GET reporting/production/boms` (`summary`) | Production via reporting seam | report summary reuse; drill → `/admin/reporting/production` | P0 |
 | MGT-QUE-01 | در انتظار تصمیم بازرگانی | ACTION / WORK QUEUE | `GET commerce/pending-decisions` (`total`) | Commerce | NOT a report, NOT a KPI — operational inbox count; drill → `/admin/commerce/tasks` | P1 |
 | MGT-QUE-02 | در انتظار تأیید مأموریت | ACTION / WORK QUEUE | `GET hr/missions/approvals/pending` (`length`) | HR | operational approvals count; drill → `/admin/hr/missions/approvals` | P1 |
 
@@ -309,7 +309,7 @@ explicitly rejected.
     filter at query time; labeled «وضعیت فعلی».
 - Incompatible periods are never compared: no card subtracts a stock from a flow, and no
   client-side date math exists (no browser-clock Gregorian/Jalali derivation).
-- **Refresh:** page-load fetch + one manual «بروزرسانی» control. NO polling, NO auto
+- **Refresh:** page-load fetch + one manual «بهروز‌رسانی» control. NO polling, NO auto
   refresh, NO scheduler, NO background computation [PRODUCT-DECISION].
 - **Freshness requirements:** none beyond «fetched at page load/refresh»; V1 shows no
   as-of timestamp because it holds no cache (a timestamp on a live read would imply
@@ -322,7 +322,7 @@ information-dense but not crowded, accessible, responsive, dark/light via existi
 
 ```text
 ┌ header (existing AdminShell) ──────────────────────────────────────────┐
-│ h2 «نمای مدیریت»   ·  scope line: «ماه جاری: … (سمت سرور)» + دکمه بروزرسانی │
+│ h2 «نمای مدیریت»   ·  scope line: «ماه جاری: … (سمت سرور)» + دکمه بهروز‌رسانی │
 ├ Band A ────────────────────────────────────────────────────────────────┤
 │ [کارت شاخص ۱] [۲] [۳] [۴] [۵]   ← value + «نسبت به ماه قبل» + link      │
 ├ Band C ────────────────────────────────────────────────────────────────┤
@@ -330,7 +330,7 @@ information-dense but not crowded, accessible, responsive, dark/light via existi
 ├ Band B ────────────────────────────────────────────────────────────────┤
 │ [وضعیت درخواست‌های چک + bars] [وضعیت اسناد خرید + bars] [وضعیت BOM + bars] │
 ├ footer ────────────────────────────────────────────────────────────────┤
-│ پیوندهای سریع: شاخص‌ها · گزارش چک‌ها · گزارش خرید · گزارش BOM              │
+│ پیوند‌های سریع: شاخص‌ها · گزارش چک‌ها · گزارش خرید · گزارش BOM              │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 

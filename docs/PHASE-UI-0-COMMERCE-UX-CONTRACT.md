@@ -291,12 +291,12 @@ capabilities. The result — **[UX DECISION]** — is this shape:
 Commerce (group «تدارکات» in the rail)
 ├── خانهٔ تدارکات        /admin/commerce                  module home (overview + my work)
 ├── نیازمند اقدام من    /admin/commerce/tasks            task workspace (permission-gated)
-├── درخواستهای خرید     /admin/commerce/purchases        register (list/search/filter)
+├── درخواست‌های خرید     /admin/commerce/purchases        register (list/search/filter)
 │   ├── جدید             /admin/commerce/purchases/new    create (leaf, not in rail)
 │   └── [id]             /admin/commerce/purchases/[id]   detail (leaf, not in rail)
-├── بازرگانی (پیکربندی) /admin/commerce/commercial       groups + configuration versions
+├── بازرگانی (پیکر‌بندی) /admin/commerce/commercial       groups + configuration versions
 │   └── [id]             /admin/commerce/commercial/configurations/[id]
-└── گردش کار (پیکربندی) /admin/commerce/workflows        definitions + versions
+└── گردش کار (پیکر‌بندی) /admin/commerce/workflows        definitions + versions
     ├── [definitionId]   /admin/commerce/workflows/[definitionId]
     └── نسخه              /admin/commerce/workflows/versions/[versionId]
 ```
@@ -306,7 +306,7 @@ Per-node documentation:
 | Node | Purpose | Primary user | Key action | Level | Visibility | Relationships |
 |---|---|---|---|---|---|---|
 | `/admin/commerce` home | Overview of procurement + what needs me | Anyone with `commerce.read` | Jump to request / decision | Top-level | Gated `commerce.read` | Module landing page in the rail |
-| `/admin/commerce/tasks` | "چه کاری از من میخواهد؟" — actionable queue | Approvers / commerce officers | Decide / open context | Top-level | Gated (exact permission per tab, §8) | Reads the same decisions surfaces as detail screens |
+| `/admin/commerce/tasks` | "چه کاری از من می‌خواهد؟" — actionable queue | Approvers / commerce officers | Decide / open context | Top-level | Gated (exact permission per tab, §8) | Reads the same decisions surfaces as detail screens |
 | `/admin/commerce/purchases` | The register of purchase documents | Requesters, officers, admins | Create / open | Top-level | `commerce.read` | Detail pages are leaves under it |
 | `purchases/new` | Progressive creation | Holders of `commerce.manage` | Submit (or leave as draft) | Contextual | Not in rail | Returns to detail on success |
 | `purchases/[id]` | THE central experience (§10) | Anyone with `commerce.read` | The single next action | Contextual | Not in rail (id = data) | Hosts lines, workflow progress*, commercial, payments, receipts, returns |
@@ -373,15 +373,15 @@ The six permissions and what each REALLY gates (from controller `@Roles`):
 
 ### 5.2 Functional personas (how the UI composes those grants) [UX DECISION]
 
-1. **درخواستکننده (Requester)** — `commerce.manage` (+`commerce.read`): creates, edits,
+1. **درخواست‌کننده (Requester)** — `commerce.manage` (+`commerce.read`): creates, edits,
    submits, tracks; no decision controls.
 2. **کارشناس بازرگانی (Commercial officer)** — `commerce.read`+`commerce.manage`
    (+`commerce.approve` when named): watches assignments/approvals; records
    payments/receipts/returns operations; manual reassignment.
-3. **تصمیمگیرنده (Decider)** — `commerce.approve`: sees "My Tasks"; acts only where the
+3. **تصمیم‌گیرنده (Decider)** — `commerce.approve`: sees "My Tasks"; acts only where the
    backend made *them* the actor (commercial: stored `approverUserId`; workflow:
    not verifiable over HTTP today).
-4. **مدیر پیکربندی (Configuration administrator)** — `commerce.configure` and/or
+4. **مدیر پیکر‌بندی (Configuration administrator)** — `commerce.configure` and/or
    `commerce.workflow.manage`: authors versions; never a business-data actor.
 5. **ناظر (Read-only auditor)** — `commerce.read` only: sees everything, changes
    nothing; action affordances degrade to information.
@@ -461,7 +461,7 @@ and are designed as-if, but gated behind §26.
   `unroutedLineIds`.
 - **Feedback:** success + refreshed status badge; a note if some lines were left
   unrouted (configuration issue, not user error) **[UX DECISION]** wording:
-  «برخی ردیف‌ها مسیر تصمیم ندارند — پیکربندی گردش کار را بررسی کنید.»
+  «برخی ردیف‌ها مسیر تصمیم ندارند — پیکر‌بندی گردش کار را بررسی کنید.»
 - **Error:** 409 with the actual status in the message (server text shown verbatim
   after a Persian wrapper). **Confusion:** user expects undo. **Prevention:**
   confirmation is explicit that no un-submit route exists (no such route
@@ -589,7 +589,7 @@ and are designed as-if, but gated behind §26.
   create/patch/validate/publish/archive and step create/patch/delete/reorder
   (`commerce.workflow.manage`).
 - **Core UX rule [CONFIRMED + UX DECISION]:** PUBLISHED versions are immutable —
-  the UI renders them fully read-only with «نسخهٔ منتشرشده قابل ویرایش نیست» and
+  the UI renders them fully read-only with «نسخهٔ منتشر‌شده قابل ویرایش نیست» and
   offers «ایجاد نسخهٔ جدید» (create version) as the only path forward; DRAFT alone is
   editable; VALIDATED offers only publish; ARCHIVED offers nothing (terminal).
 - **Steps editor:** ordering via full-permutation `PUT …/steps/order` (drag or
@@ -629,7 +629,7 @@ and are designed as-if, but gated behind §26.
    - «درخواست‌های در جریان» ← `GET …?status=SUBMITTED` (total) [CONFIRMED].
    **No invented KPIs** — no spend charts (no aggregate endpoint [BACKEND GAP-6]).
 3. **Area cards** (link rows like HR's AREAS): درخواست‌های خرید / نیازمند اقدام من /
-   پیکربندی بازرگانی (gated `commerce.configure`) / پیکربندی گردش کار (gated
+   پیکر‌بندی بازرگانی (gated `commerce.configure`) / پیکر‌بندی گردش کار (gated
    `commerce.workflow.manage`).
 4. **«آخرین درخواست‌های خرید»** — last 5 rows from `GET purchase-documents`
    (documentNumber, requester display name, status badge, updatedAt) with link to
@@ -726,7 +726,7 @@ AFTER create, so a multi-page wizard has nothing to persist to on page 1).
 ### 9.2 Line editing experience
 
 - Inline table rows (desktop) → stacked field groups under 768px (§18).
-- Columns: lineType (segmented select: استاندارد/غیراستاندارد/خدمات — with a one-line
+- Columns: lineType (segmented select: استاندارد/غیر‌استاندارد/خدمات — with a one-line
   helper from the C1 vocabulary meaning), quantity, unit, unitPrice, tax (optional),
   lineTotal (computed client-side for preview ONLY; server recomputes and its numbers
   win), expandable «جزئیات فنی» (externalRef, itemReference, technicalDescription).
@@ -780,7 +780,7 @@ One page, always in context; **no navigation away from the purchase** to act.
 │ گردش کار* | بازرگانی | ردیف‌ها | پرداخت | رسید | مرجوعی │
 ├ Tabs (contextual detail) ────────────────────────────┤
 │ خلاصه | ردیف‌ها | گردش کار* | بازرگانی | پرداخت‌ها |   │
-│ رسیدها | مرجوعی‌ها | فعالیت‌ها*                        │
+│ رسید‌ها | مرجوعی‌ها | فعالیت‌ها*                        │
 └──────────────────────────────────────────────────────┘
 * = GAP-dependent, see below
 ```
@@ -814,12 +814,12 @@ Each cell = domain word + tone + one-line state, computed ONLY from its own read
   business verdicts (never "is this line complete").
 - **گردش کار:** progress presentation (§10.5) [GAP-1-gated].
 - **بازرگانی:** assignments + history + approvals (J6) with decision panel (J5).
-- **پرداخت‌ها / رسیدها / مرجوعی‌ها:** J7/J8/J9 screens in place (tables + actions).
+- **پرداخت‌ها / رسید‌ها / مرجوعی‌ها:** J7/J8/J9 screens in place (tables + actions).
 - **فعالیت‌ها (Timeline):** **[BACKEND GAP-9]** — no Commerce activity/timeline read
   exists (audit lives in the platform trail, not exposed through Commerce routes).
   Until a route exists, this tab shows ONLY facts of reads already present
   (createdAt, updatedAt, return transitions, receipt/payment dates) labelled
-  «رویدادهای ثبت‌شده» — clearly not an audit log [UX DECISION].
+  «رویداد‌های ثبت‌شده» — clearly not an audit log [UX DECISION].
 
 ### 10.5 Workflow progress (GAP-1-gated design)
 
@@ -951,7 +951,7 @@ Tabs-section «بازرگانی»:
 - **States:** empty «هنوز پرداختی ثبت نشده است.»; loading skeleton rows; section error
   independent of the page.
 
-## 14. RECEIVING UX (detail tab «رسیدها»)
+## 14. RECEIVING UX (detail tab «رسید‌ها»)
 
 **[CONFIRMED contract, UX DECISION presentation]**
 
@@ -1349,7 +1349,7 @@ The four primitives are `CoreLoading`, `CoreEmpty`, `CoreError`, `CoreForbidden`
 
 ### CONFLICT / STALE DATA
 - 409 messages are shown as the server phrased them + a refresh path:
-  «وضعیت سند تغییر کرده است — داده‌ها به‌روزرسانی شوند؟» with «بروزرسانی» that
+  «وضعیت سند تغییر کرده است — داده‌ها به‌روزرسانی شوند؟» with «بهروز‌رسانی» that
   re-reads; **user-entered form data is preserved** across the refresh where the
   conflict doesn't invalidate it (create form, decision comment); if it does
   invalidate (e.g. lines replaced by another editor), the conflict is stated
@@ -1411,7 +1411,7 @@ The four primitives are `CoreLoading`, `CoreEmpty`, `CoreError`, `CoreForbidden`
 | R10 | No poll/refresh — stale queues after another approver acts | **[UX DECISION]** | 409 handling + manual refresh + re-read on focus; revisit if GAP-1b lands |
 | R11 | `metadata.title`/headings for leaf routes not handled by `pageTitleFor` | **[CONFIRMED]** mechanism | Follow existing per-page `metadata` conventions; dynamic leaves may use `CoreShellProps.title` override if needed |
 | R12 | Workflow config editor allows drafting values publish will refuse | **[CONFIRMED from N §18]** | Pre-warn in editor (§16.B) |
-| R13 | Payments list is paged while receipts/returns are not — inconsistent UX patterns | **[CONFIRMED]** contract | Payment tab gets pager; others state «تمام رویدادها»; never invent pagination for unpaged reads |
+| R13 | Payments list is paged while receipts/returns are not — inconsistent UX patterns | **[CONFIRMED]** contract | Payment tab gets pager; others state «تمام رویداد‌ها»; never invent pagination for unpaged reads |
 
 ---
 
@@ -1668,7 +1668,7 @@ here still stands exactly as written above.
 ## UI-C3 — Line-routing configuration routes available (amends the §26-GAP-2 row and the §4.1 "structurally absent" sentence for line routing)
 
 - **Previous (still the UI's live behavior):** line-routing configuration had NO HTTP surface.
-  UI-4's `CommerceSettingsOverview.tsx` documents the «مسیردهی اقلام» branch as **absent, not
+  UI-4's `CommerceSettingsOverview.tsx` documents the «مسیر‌دهی اقلام» branch as **absent, not
   disabled**, because a card would have promised a save that could not exist, and no client or
   type in `commerce-api.ts` models routing.
 - **New (backend only, PHASE C3 / GAP-2):** the capability step O built is now reachable:
@@ -1683,13 +1683,13 @@ here still stands exactly as written above.
 
 - **NOT available (and therefore not to be rendered):** no update/draft-edit route, no
   `/validate`, no `/archive`, no `DELETE`, and no per-line routing badge: routing is evaluated
-  server-side and only published configuration is readable. A «مسیردهی اقلام» settings branch may
+  server-side and only published configuration is readable. A «مسیر‌دهی اقلام» settings branch may
   be built against the table above; it must not imply those missing operations.
 - **Reason:** the UI-0 §4.1 sentence ("`workflow-line-routing.controller.ts` … structurally
   absent") and the §26-GAP-2 row are now superseded by the surface above; the O contract's own
   status note records the same change. Nothing else in this contract moved.
 - **Affected screens (when adopted, not now):** Settings → تدارکات و فرآیند خرید (a new
-  «مسیردهی اقلام» branch) only. **No UI file changed in C3.**
+  «مسیر‌دهی اقلام» branch) only. **No UI file changed in C3.**
 
 ---
 

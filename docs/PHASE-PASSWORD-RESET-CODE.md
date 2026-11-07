@@ -151,7 +151,7 @@ Details that are deliberate:
 
 **Live, through Mailpit (real stack, web :13000 / API :13001, SMTP :11025) — a throwaway account,
 never the seeded admin:** 17 of 17 checks passed on a process running this exact build. The code
-was requested, **read back out of the mailbox** (`کد بازیابی رمز عبور: …`), and spent: the reset
+was requested, **read back out of the mailbox** (`کد باز‌یابی رمز عبور: …`), and spent: the reset
 returned 200, `POST /auth/login` with the NEW password returned an access token, the OLD password
 returned 401, the same code could not be spent twice, the wrong code was refused, the unknown
 address was answered identically and received no mail, a malformed code was rejected by validation

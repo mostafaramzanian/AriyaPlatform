@@ -95,13 +95,13 @@ export function supportingReportFor(technicalKey: string): {
   titleFa: string;
 } | null {
   if (technicalKey.startsWith('production-bom-')) {
-    return { href: '/admin/reporting/production', titleFa: 'گزارش عملیات تولید' };
+    return { href: '/home/reporting/production', titleFa: 'گزارش عملیات تولید' };
   }
   if (technicalKey.startsWith('commerce-purchase-')) {
-    return { href: '/admin/reporting/purchase-requests', titleFa: 'گزارش درخواست‌های خرید' };
+    return { href: '/home/reporting/purchase-requests', titleFa: 'گزارش درخواست‌های خرید' };
   }
   if (technicalKey === 'financial-check-request-decision-time') {
-    return { href: '/admin/reporting', titleFa: 'گزارش درخواست‌های صدور چک' };
+    return { href: '/home/reporting', titleFa: 'گزارش درخواست‌های صدور چک' };
   }
   return null;
 }

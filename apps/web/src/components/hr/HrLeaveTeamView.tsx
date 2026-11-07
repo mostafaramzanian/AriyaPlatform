@@ -19,7 +19,7 @@ import {
 import { HrBadge, HrCard, HrPageHeading } from './hr-ui';
 
 /**
- * The DIRECT REPORTS' leave register (`/admin/hr/leave/team`) — «درخواست‌های زیرمجموعه».
+ * The DIRECT REPORTS' leave register (`/home/hr/leave/team`) — «درخواست‌های زیرمجموعه».
  *
  * WHOSE REQUESTS THESE ARE, AND WHO DECIDES THAT
  * ----------------------------------------------
@@ -40,7 +40,7 @@ import { HrBadge, HrCard, HrPageHeading } from './hr-ui';
  * states it rather than rendering one vague "nothing found".
  *
  * NO WRITE REACHES THIS SCREEN. There is no approve/reject control: deciding is the queue's act
- * (`/admin/hr/leave/approvals`, `hr.leave.approve`), and a team row that could be decided here would
+ * (`/home/hr/leave/approvals`, `hr.leave.approve`), and a team row that could be decided here would
  * either duplicate that surface or offer a control that 403s. This is a HISTORY read.
  */
 
@@ -155,7 +155,7 @@ export function HrLeaveTeamView() {
           linked === false ? (
             <CoreEmpty message="حساب شما به پروندهٔ پرسنلی‌ای متصل نیست؛ زیرمجموعه‌ای برای نمایش وجود ندارد." />
           ) : hasDirectReports === false ? (
-            <CoreEmpty message="هیچ کارمندی مستقیم به شما گزارش نمی‌دهد." />
+            <CoreEmpty message="هیچ کار‌مندی مستقیم به شما گزارش نمی‌دهد." />
           ) : (
             <CoreEmpty message="در حال حاضر درخواست مرخصی‌ای از زیرمجموعهٔ شما ثبت نشده است." />
           )

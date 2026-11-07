@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../database/prisma.module';
+import { RedisModule } from '../common/redis.module';
 import { StorageModule } from '../storage/storage.module';
 import { NotificationModule } from '../notifications/notification.module';
 import { TokenAuthModule } from '../platform/auth/token-auth.module';
@@ -8,6 +9,8 @@ import { MessagingService } from './messaging.service';
 import { MessagingAttachmentService } from './messaging-attachment.service';
 import { MessagingController } from './messaging.controller';
 import { MessagingGateway } from './messaging.gateway';
+import { SocketTicketController } from './socket-ticket.controller';
+import { SocketTicketService } from './socket-ticket.service';
 import { ConnectionRegistryModule } from './connection-registry.module';
 
 /**
@@ -28,11 +31,24 @@ import { ConnectionRegistryModule } from './connection-registry.module';
  * uses the platform `TokenVerifier` through `TokenAuthModule`, so this module holds no
  * signing material and cannot drift from the HTTP path's definition of an acceptable token.
  *
- * No Kafka, Redis, Bull or Socket.IO import appears anywhere in this module.
+ * No Kafka, Bull or Socket.IO import appears anywhere in this module. Redis appears only as
+ * the shared `REDIS_CLIENT` the one-use ticket records live in — the ticket must be
+ * spendable by whichever instance receives the handshake, so the record cannot live in
+ * process memory.
  */
 @Module({
   imports: [
     PrismaModule,
+    /*
+     * The shared Redis client (`@Global()`, imported here explicitly).
+     *
+     * A GLOBAL MODULE IS NOT IN THE GRAPH UNTIL SOMETHING IMPORTS IT, and this module is the
+     * one that needs it: `SocketTicketService` cannot verify a ticket without Redis, and a
+     * runtime that composed this module without the import would fail to construct the
+     * gateway rather than fail open at the socket boundary. Stating the dependency here also
+     * means a trimmed test graph that imports only `MessagingModule` still boots.
+     */
+    RedisModule,
     StorageModule,
     // The shared fan-out registry (global singleton — see connection-registry.module.ts).
     ConnectionRegistryModule,
@@ -53,11 +69,16 @@ import { ConnectionRegistryModule } from './connection-registry.module';
      */
     PrincipalRevocationModule,
   ],
-  controllers: [MessagingController],
+  controllers: [MessagingController, SocketTicketController],
   providers: [
     MessagingService,
     MessagingAttachmentService,
     MessagingGateway,
+    // The one-use ticket authority. Registered HERE because the gateway that consumes a
+    // ticket and the HTTP route that issues one are the same boundary, and a ticket minted
+    // by one process must be spendable by any process — which is why the record lives in
+    // Redis rather than in either of them.
+    SocketTicketService,
   ],
   exports: [MessagingService],
 })

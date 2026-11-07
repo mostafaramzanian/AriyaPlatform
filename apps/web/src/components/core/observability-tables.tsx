@@ -12,7 +12,7 @@ import type {
 } from '@/lib/observability-api';
 
 /**
- * Phase 49M-2: the read-only result tables for `/admin/observability`.
+ * Phase 49M-2: the read-only result tables for `/home/observability`.
  *
  * Split out of `CoreObservabilityView` because that component owns state, fetching and filter
  * construction, while everything here is a pure function of its props — one row in, one `<tr>`
@@ -262,7 +262,7 @@ export function AuditTable({rows}: { rows: AuditEventRow[] }) {
                 'منبع',
                 'عامل',
                 'نتیجه',
-                'فیلدهای تغییریافته',
+                'فیلد‌های تغییریافته',
                 'همبستگی',
                 'مقادیر',
             ]}

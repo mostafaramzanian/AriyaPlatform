@@ -94,7 +94,7 @@ describe('production-labels — the change-request refusals', () => {
     expect(productionErrorMessage('BOM_CHANGE_ITEM_DUPLICATE')).toContain(
       'قبلا جزئیات این قطعه را تغییر و ثبت نموده اید'
     );
-    // «حداقل یکی از فیلد های افزایش ضریب مصرف … باید مقداردهی گردد» — the delta pair rule.
+    // «حداقل یکی از فیلد های افزایش ضریب مصرف … باید مقدار‌دهی گردد» — the delta pair rule.
     expect(productionErrorMessage('BOM_CHANGE_ITEM_DELTA_REQUIRED')).toContain(
       'حداقل یکی از دو ضریب مصرف'
     );

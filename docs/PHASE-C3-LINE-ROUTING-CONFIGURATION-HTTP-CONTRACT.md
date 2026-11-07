@@ -45,7 +45,7 @@ Where this document is silent, those decide.
    (`findPublishedForTrigger`, no tie-break) or the PINNED version on an already-routed document
    (`findById`, O4-D7). Publishing is therefore a tenant-level act with runtime consequences — which
    is why no C3 test creates a second published version for a trigger the runtime already resolves.
-6. **Frontend**: UI-4 documented the «مسیردهی اقلام» branch of the settings overview as ABSENT (not
+6. **Frontend**: UI-4 documented the «مسیر‌دهی اقلام» branch of the settings overview as ABSENT (not
    disabled) because no HTTP surface existed, and no client/type models routing. The UI-0 §26-GAP-2
    row and the UI-5 gap report both record that absence. Nothing in the frontend expects a shape that
    would constrain this phase.
@@ -342,7 +342,7 @@ silence, recorded in §Y), and no `tenantId` appears in a DTO.
 ## T. FRONTEND COMPATIBILITY
 
 **No change, and none required.** UI-4 contains no routing client or type: it documents the
-«مسیردهی اقلام» branch as ABSENT because no HTTP surface existed, so there is no shape to stay
+«مسیر‌دهی اقلام» branch as ABSENT because no HTTP surface existed, so there is no shape to stay
 compatible with. The backend API was not bent toward any UI expectation, and the UI was not bent
 toward the API: the settings branch can be added in a later UI phase against this documented
 contract. No web file was touched, so no web gate was re-run (the frontend suite's own honesty

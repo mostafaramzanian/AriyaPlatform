@@ -989,7 +989,7 @@ describe('Reporting — Commerce Return Lifecycle Report (ninth vertical slice)'
     }
     // The FIVE state words, exactly once each — the vocabulary the web already shows.
     expect(sheet.data.map((row) => row[1]).sort()).toEqual(
-      ['درخواست‌شده', 'تأییدشده', 'کالا برگشت خورد', 'بازپرداخت‌شده', 'ردشده'].sort()
+      ['درخواست‌شده', 'تأیید‌شده', 'کالا برگشت خورد', 'باز‌پرداخت‌شده', 'رد‌شده'].sort()
     );
     // The run-scoped reason crosses verbatim; the replacement flag speaks «بله»/«خیر».
     expect(sheet.data.some((row) => String(row[2]).includes(RUN_ID))).toBe(true);
@@ -1051,7 +1051,7 @@ describe('Reporting — Commerce Return Lifecycle Report (ninth vertical slice)'
     ).expect(200);
     const sheet = parseXlsxSheet(responseBuffer(rejected), 'شماره سند خرید');
     expect(sheet.data).toHaveLength(1);
-    expect(sheet.data[0][1]).toBe('ردشده');
+    expect(sheet.data[0][1]).toBe('رد‌شده');
     expect(sheet.data[0][2]).toBe('انصراف خریدار');
   });
 

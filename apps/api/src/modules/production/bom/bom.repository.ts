@@ -129,7 +129,7 @@ export class BomHeaderRepository {
    * 404 either way.
    */
   async findById(tenantId: string, id: string): Promise<BomHeaderRecord | null> {
-    return this.prisma.bomHeader.findFirst({ where: { id, tenantId } });
+    return this.prisma.bomHeader.findFirst({ where: { id, tenantId, deletedAt: null } });
   }
 
   /**
@@ -173,7 +173,7 @@ export class BomHeaderRepository {
    * rather than composing its own.
    */
   private buildListWhere(tenantId: string, query: BomHeaderFilter): Prisma.BomHeaderWhereInput {
-    const where: Prisma.BomHeaderWhereInput = { tenantId };
+    const where: Prisma.BomHeaderWhereInput = { tenantId, deletedAt: null };
 
     if (query.status) where.status = query.status;
     if (query.projectRef) where.projectRef = query.projectRef;
@@ -252,8 +252,39 @@ export class BomHeaderRepository {
     id: string
   ): Promise<BomHeaderWithItemCount | null> {
     return this.prisma.bomHeader.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, deletedAt: null },
       include: { _count: { select: { items: true } } },
+    });
+  }
+
+  softDeleteHeader(tenantId: string, id: string, deletedByUserId: string | null) {
+    return this.prisma.bomHeader.updateMany({
+      where: { id, tenantId, status: 'DRAFT', deletedAt: null },
+      data: { deletedAt: new Date(), deletedByUserId },
+    });
+  }
+
+  restoreTrashedHeader(tenantId: string, id: string) {
+    return this.prisma.bomHeader.updateMany({
+      where: { id, tenantId, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    });
+  }
+
+  findTrashedHeader(tenantId: string, id: string) {
+    return this.prisma.bomHeader.findFirst({
+      where: { id, tenantId, deletedAt: { not: null } },
+      include: { _count: { select: { items: true } } },
+    });
+  }
+
+  /** Orphan scan for the central-Trash reconcile sweep (still-trashed rows only). */
+  listTrashedHeaders(limit: number) {
+    return this.prisma.bomHeader.findMany({
+      where: { deletedAt: { not: null } },
+      orderBy: { deletedAt: 'asc' },
+      take: limit,
+      select: { id: true, tenantId: true, deletedByUserId: true, title: true },
     });
   }
 
@@ -281,7 +312,7 @@ export class BomHeaderRepository {
 
   /**
    * Phase PRODUCTION-REGISTER-REDESIGN: the register summary — the bounded aggregations
-   * the redesigned `/admin/production` KPI strip and project dropdown are built from.
+   * the redesigned `/home/production` KPI strip and project dropdown are built from.
    *
    * Every statement carries `tenantId`; each is a bounded `count`/`groupBy`, never a row
    * scan:

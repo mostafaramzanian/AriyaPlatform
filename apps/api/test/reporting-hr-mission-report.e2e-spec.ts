@@ -1246,9 +1246,9 @@ describe('Reporting - HR Mission Request Report (seventh vertical slice)', () =>
         'ارسال‌شده',
         'در گردش تأیید',
         'نیازمند اصلاح',
-        'تأییدشده',
-        'ردشده',
-        'لغوشده',
+        'تأیید‌شده',
+        'رد‌شده',
+        'لغو‌شده',
       ])
     );
     // The HOURLY row carries its clock times verbatim in the file.

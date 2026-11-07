@@ -12,7 +12,11 @@ export interface FeaturedImagePickerProps {
   label?: string;
 }
 
-export function FeaturedImagePicker({ value, onChange, label = 'تصویر شاخص' }: FeaturedImagePickerProps) {
+export function FeaturedImagePicker({
+  value,
+  onChange,
+  label = 'تصویر شاخص',
+}: FeaturedImagePickerProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
   const [isUploading, setIsUploading] = React.useState(false);
@@ -66,7 +70,7 @@ export function FeaturedImagePicker({ value, onChange, label = 'تصویر شا�
       setPreviewUrl(media.url ?? null);
       onChange(media.id ?? null);
     } catch (err) {
-      setError(err instanceof CmsApiError ? err.message : 'آپلود تصویر شاخص ناموفق بود.');
+      setError(err instanceof CmsApiError ? err.message : 'بارگذاری تصویر شاخص ناموفق بود.');
     } finally {
       setIsUploading(false);
       event.target.value = '';
@@ -92,7 +96,7 @@ export function FeaturedImagePicker({ value, onChange, label = 'تصویر شا�
 
       {!previewUrl ? (
         <div className="flex min-h-32 items-center justify-center rounded-md border border-dashed border-muted-foreground/40 bg-muted/20 p-4 text-center text-sm text-muted-foreground">
-          {isUploading ? 'در حال آپلود تصویر...' : 'هنوز تصویری انتخاب نشده است.'}
+          {isUploading ? 'در حال بارگذاری تصویر…' : 'هنوز تصویری انتخاب نشده است.'}
         </div>
       ) : (
         <div className="overflow-hidden rounded-md border border-border bg-muted/10">
@@ -112,7 +116,7 @@ export function FeaturedImagePicker({ value, onChange, label = 'تصویر شا�
 
       <div className="flex flex-wrap gap-2">
         <Button type="button" onClick={() => inputRef.current?.click()} disabled={isUploading}>
-          {isUploading ? 'در حال آپلود...' : value ? 'تغییر تصویر' : 'انتخاب تصویر'}
+          {isUploading ? 'در حال بارگذاری…' : value ? 'تغییر تصویر' : 'انتخاب تصویر'}
         </Button>
         {value && (
           <Button

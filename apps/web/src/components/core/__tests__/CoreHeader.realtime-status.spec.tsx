@@ -18,7 +18,7 @@ import { useRealtimeStatus } from '@/components/providers/RealtimeProvider';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin',
+  usePathname: () => '/home',
 }));
 
 jest.mock('@/components/providers/RealtimeProvider', () => ({

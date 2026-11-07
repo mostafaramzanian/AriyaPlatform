@@ -17,20 +17,20 @@ import {
 
 /**
  * PHASE UI-4: the Commerce / procurement CONFIGURATION domain, mounted inside the
- * existing Settings Center (`/admin/settings?tab=commerce`) — never a second settings
+ * existing Settings Center (`/home/settings?tab=commerce`) — never a second settings
  * architecture, never a Commerce sidebar item.
  *
  * THE MENTAL MODEL THIS PANEL PRESENTS (the brief's own sequence):
  *   تنظیمات → بازرگانی و فرآیند خرید → فرآیند → نسخه → مرحله → جزئیات
  * The backend's entities (WorkflowDefinition, WorkflowDefinitionVersion, WorkflowStep,
  * CommercialConfigurationVersion) are NEVER the primary vocabulary: the sections speak
- * «فرآیندهای خرید» and «تنظیمات بازرگانی», and the technical identifiers appear only as
+ * «فرآیند‌های خرید» and «تنظیمات بازرگانی», and the technical identifiers appear only as
  * secondary detail inside the editors.
  *
  * THE SUB-NAVIGATION extends the center's established `?tab=` convention one level down:
  * `?tab=commerce&view=…` with `view` ∈ {overview, workflows, commercial} —
  * `replace` navigation like the settings tabs themselves, refresh-restorable, and an
- * unknown value falls back to both the domain's landing panel. «مسیردهی اقلام» is NOT a
+ * unknown value falls back to both the domain's landing panel. «مسیر‌دهی اقلام» is NOT a
  * branch: the backend exposes no HTTP configuration surface for it (UI-0 GAP-2), and a
  * hidden branch beats a fake screen.
  *
@@ -58,7 +58,7 @@ function resolveView(raw: string | null): CommerceSettingsViewKey {
 
 const SUB_NAV: ReadonlyArray<{ key: CommerceSettingsViewKey; label: string }> = [
   { key: 'overview', label: 'نمای کلی' },
-  { key: 'workflows', label: 'فرآیندهای خرید' },
+  { key: 'workflows', label: 'فرآیند‌های خرید' },
   { key: 'commercial', label: 'تنظیمات بازرگانی' },
   // PHASE C4-R (GAP-3): the completion rule joined the domain as its own section rather
   // than as another block of «تنظیمات بازرگانی» — it governs the DOCUMENT's completion,
@@ -119,7 +119,7 @@ function CommerceSettingsViewInner() {
       // Leaving the current section may discard unsaved edits: the guard decides.
       requestGuard(() => {
         setView(next);
-        router.replace(`${pathname ?? '/admin/settings'}?tab=commerce&view=${next}`, {
+        router.replace(`${pathname ?? '/home/settings'}?tab=commerce&view=${next}`, {
           scroll: false,
         });
       });
@@ -142,7 +142,7 @@ function CommerceSettingsViewInner() {
       <div className="space-y-1">
         <h2 className="text-lg font-semibold text-foreground">بازرگانی و فرآیند خرید</h2>
         <p className="text-xs text-muted-foreground">
-          پیکربندی فرآیند خرید، مراحل بررسی و تنظیمات بازرگانی
+          پیکر‌بندی فرآیند خرید، مراحل بررسی و تنظیمات بازرگانی
         </p>
       </div>
 

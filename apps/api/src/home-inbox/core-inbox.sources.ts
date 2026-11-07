@@ -1,6 +1,6 @@
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { MessagingService } from '../messaging/messaging.service';
-import { NotificationService } from '../notifications/notification.service';
+import { SurveysService } from '../surveys/surveys.service';
 import { HOME_INBOX_SOURCES, type InboxSourceRegistryPort } from '../platform/home-inbox/inbox-source.contract';
 
 @Injectable()
@@ -8,7 +8,7 @@ export class CoreInboxSources implements OnModuleInit {
   constructor(
     @Inject(HOME_INBOX_SOURCES) private readonly registry: InboxSourceRegistryPort,
     private readonly messaging: MessagingService,
-    private readonly notifications: NotificationService,
+    private readonly surveys: SurveysService,
   ) {}
 
   onModuleInit() {
@@ -20,35 +20,40 @@ export class CoreInboxSources implements OnModuleInit {
           this.messaging.unreadCount(actor.userId),
         ]);
         return {
-          items: page.items.map((item) => {
-            const other = item.members.find((member) => member.id !== actor.userId);
-            const name = other ? [other.firstName, other.lastName].filter(Boolean).join(' ') : '';
-            return {
-              id: item.id, title: item.name ?? (name || 'گفت‌وگو'), status: item.unreadCount > 0 ? 'خوانده‌نشده' : 'خوانده‌شده',
-              unread: item.unreadCount > 0, timestamp: (item.lastMessageAt ?? item.createdAt).toISOString(), href: '/admin/messages',
-            };
-          }),
+          /*
+           * The Smart Inbox lists only what still needs the reader: a fully-read conversation
+           * stays in the messenger itself — this panel is the NEW-items queue, not the archive.
+           * The filter runs on the source page's own per-conversation unread flag, so the
+           * `unread` badge below can never disagree with the row it decorates.
+           */
+          items: page.items
+            .filter((item) => item.unreadCount > 0)
+            .map((item) => {
+              const other = item.members.find((member) => member.id !== actor.userId);
+              const name = other ? [other.firstName, other.lastName].filter(Boolean).join(' ') : '';
+              return {
+                id: item.id, title: item.name ?? (name || 'گفت‌وگو'), status: 'خوانده‌نشده',
+                unread: true, timestamp: (item.lastMessageAt ?? item.createdAt).toISOString(), href: '/home/messages',
+              };
+            }),
           nextCursor: page.hasMore ? page.items.at(-1)?.id ?? null : null,
           unreadCount: unread.count,
         };
       },
     });
+
+    /*
+     * Phase 2 (Smart Inbox): surveys as a first-class ACTION source. The same
+     * visibility predicate as the survey list decides eligibility, so a draft or
+     * another tenant's survey can never appear; an answered survey leaves the
+     * queue (participation, not reading, is the completion edge); a read-but-
+     * unanswered one stays as «خوانده‌شده» so it is not re-flagged as new work.
+     * Displaying the card does NOT mark the survey read — only opening the
+     * survey page does (POST /surveys/:id/read in CoreSurveyDetailView).
+     */
     this.registry.register({
-      id: 'NOTIFICATION', label: 'اعلان‌ها', category: 'NOTIFICATION', permissions: [],
-      read: async (actor, cursor) => {
-        const [page, unread] = await Promise.all([
-          this.notifications.listNotifications(actor.userId, { limit: 20, cursor }),
-          this.notifications.getUnreadCount(actor.userId),
-        ]);
-        return {
-          items: page.items.map((item) => ({
-            id: item.id, title: item.title, status: item.readAt ? 'خوانده‌شده' : 'خوانده‌نشده',
-            unread: !item.readAt, timestamp: item.createdAt.toISOString(), href: '/admin/notifications',
-          })),
-          nextCursor: page.hasMore ? page.items.at(-1)?.id ?? null : null,
-          unreadCount: unread.count,
-        };
-      },
+      id: 'SURVEY', label: 'نظر‌سنجی', category: 'ACTION', permissions: [],
+      read: (actor, cursor) => this.surveys.inboxPending(actor.userId, cursor),
     });
   }
 }

@@ -113,7 +113,7 @@ const LIFECYCLE_ACTIONS: readonly {
   label: string;
   run: (versionId: string) => Promise<HrMissionPolicyVersion>;
 }[] = [
-  { flag: 'canValidate', label: 'اعتبارسنجی', run: validateMissionPolicyVersion },
+  { flag: 'canValidate', label: 'اعتبار‌سنجی', run: validateMissionPolicyVersion },
   { flag: 'canPublish', label: 'انتشار', run: publishMissionPolicyVersion },
   { flag: 'canArchive', label: 'بایگانی', run: archiveMissionPolicyVersion },
 ];
@@ -250,7 +250,7 @@ function describeAllowedTransitions(actions: HrMissionPolicyVersionActions): str
 
   return allowed.length === 0
     ? 'گذار بعدی برای این نسخه مجاز نیست.'
-    : `گذارهای مجاز: ${allowed.join('، ')}`;
+    : `گذار‌های مجاز: ${allowed.join('، ')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1586,7 +1586,7 @@ function MissionPolicyVersionRow({
         <span className="text-xs text-muted-foreground">مجموعه قواعد: {version.ruleSetId}</span>
       </div>
 
-      {/* The consequence sentence travels WITH the badge, because «منتشرشده» alone does not tell an
+      {/* The consequence sentence travels WITH the badge, because «منتشر‌شده» alone does not tell an
           operator whether the version governs today's decisions. */}
       <p
         className="text-xs text-muted-foreground"
@@ -1608,7 +1608,7 @@ function MissionPolicyVersionRow({
           className="bg-muted text-foreground hover:bg-muted/80"
           onClick={() => setOpen((value) => !value)}
         >
-          {isOpen ? 'بستن سند پیکربندی' : 'نمایش سند پیکربندی'}
+          {isOpen ? 'بستن سند پیکر‌بندی' : 'نمایش سند پیکر‌بندی'}
         </Button>
       </div>
 
@@ -2236,8 +2236,8 @@ function MissionPolicyCreateForm({
             server sets, and STORED-only members beside it; a version is authored once and thereafter only
             transitions, because no route updates one. */}
         <p className="rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-          نسخه به‌صورت «پیش‌نویس» ثبت می‌شود و وضعیت سند همان وضعیت ردیف است؛ پس از ثبت فقط گذارهای
-          اعتبارسنجی، انتشار و بایگانی در دسترس‌اند و سند دیگر ویرایش نمی‌شود.
+          نسخه به‌صورت «پیش‌نویس» ثبت می‌شود و وضعیت سند همان وضعیت ردیف است؛ پس از ثبت فقط گذار‌های
+          اعتبار‌سنجی، انتشار و بایگانی در دسترس‌اند و سند دیگر ویرایش نمی‌شود.
         </p>
 
         <MissionPolicyFieldsBuilder fields={fields} onChange={setFields} disabled={disabled} />
@@ -2395,7 +2395,7 @@ export function MissionPolicyVersionPanel({ canWrite }: { canWrite: boolean }) {
   if (!canWrite) {
     return (
       <HrCard testId="hr-mission-policy-versions-forbidden">
-        <CoreForbidden message="برای پیکربندی خط‌مشی ماموریت به مجوز hr.mission.policy نیاز دارید." />
+        <CoreForbidden message="برای پیکر‌بندی خط‌مشی ماموریت به مجوز hr.mission.policy نیاز دارید." />
       </HrCard>
     );
   }

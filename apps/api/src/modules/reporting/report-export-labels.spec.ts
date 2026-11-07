@@ -119,8 +119,8 @@ describe('report-export-labels — the file and the screen agree on every word',
   it('pins the five Commerce return lifecycle words to the web', () => {
     // Phase REPORTING-COMMERCE-RETURN-LIFECYCLE: the ninth report's export columns and
     // the screen's state select must speak the SAME five words the Commerce returns
-    // section already shows («درخواست‌شده»/«تأییدشده»/«کالا برگشت خورد»/«بازپرداخت‌شده»/
-    // «ردشده») — one lifecycle vocabulary, two surfaces.
+    // section already shows («درخواست‌شده»/«تأیید‌شده»/«کالا برگشت خورد»/«باز‌پرداخت‌شده»/
+    // «رد‌شده») — one lifecycle vocabulary, two surfaces.
     const web = labelsOf('commerce-labels.ts', 'RETURN_STATE_LABELS');
     expect(Object.keys(web).sort()).toEqual(
       ['REQUESTED', 'APPROVED', 'RECEIVED_BACK', 'REFUNDED', 'REJECTED'].sort()

@@ -19,6 +19,7 @@ import {
   Search,
   Sparkles,
   StopCircle,
+  Trash2,
 } from 'lucide-react';
 
 import { CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
@@ -31,6 +32,7 @@ import { toPersianDigits } from '@/lib/calendar-api';
 import {
   cancelCount,
   createCount,
+  trashCount,
   enterCountLine,
   fetchCount,
   fetchCounts,
@@ -78,7 +80,7 @@ import {
 } from './inventory-shared';
 
 /**
- * Phase W1-UI (Stitch port): the stock-count workspace — `/admin/inventory/counts`.
+ * Phase W1-UI (Stitch port): the stock-count workspace — `/home/inventory/counts`.
  *
  * THE TWO-ACTOR RULE IS VISIBLE: entering counts needs `inventory.manage`
  * (data entry), but posting the variances — the act that writes ledger rows
@@ -99,7 +101,9 @@ const COUNT_STATUS_FILTERS: Array<{ value: '' | InventoryCountStatus; label: str
 /** The «مسئول شمارش» cell's display name — profile, else a system fallback. */
 function counterLabel(count: InventoryCountSummary): string {
   const profile = count.counter;
-  const name = profile ? [profile.firstName, profile.lastName].filter(Boolean).join(' ').trim() : '';
+  const name = profile
+    ? [profile.firstName, profile.lastName].filter(Boolean).join(' ').trim()
+    : '';
   if (name) return name;
   return count.createdByUserId === 'system' ? 'سیستم' : 'کاربر سامانه';
 }
@@ -149,6 +153,7 @@ export function InventoryCountsView() {
   const [openingId, setOpeningId] = React.useState<string | null>(null);
   const [postTarget, setPostTarget] = React.useState<InventoryCount | null>(null);
   const [cancelTarget, setCancelTarget] = React.useState<InventoryCountSummary | null>(null);
+  const [trashTarget, setTrashTarget] = React.useState<InventoryCountSummary | null>(null);
   const [exporting, setExporting] = React.useState(false);
   const [pending, setPending] = React.useState(false);
 
@@ -209,7 +214,18 @@ export function InventoryCountsView() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, rbac.isLoading, canRead, page, pageSize, statusFilter, warehouseFilter, search, reloadToken, sharedVersion]);
+  }, [
+    isAuthenticated,
+    rbac.isLoading,
+    canRead,
+    page,
+    pageSize,
+    statusFilter,
+    warehouseFilter,
+    search,
+    reloadToken,
+    sharedVersion,
+  ]);
 
   /**
    * THE DETAIL IS FETCHED BEFORE THE DIALOG OPENS — it is not seeded with the
@@ -260,7 +276,16 @@ export function InventoryCountsView() {
           search: search || undefined,
         })
       );
-      const header = ['شناسه جلسه', 'کد انبار', 'نام انبار', 'وضعیت', 'تعداد ردیف', 'ردیف مغایر', 'مسئول شمارش', 'تاریخ ثبت'];
+      const header = [
+        'شناسه جلسه',
+        'کد انبار',
+        'نام انبار',
+        'وضعیت',
+        'تعداد ردیف',
+        'ردیف مغایر',
+        'مسئول شمارش',
+        'تاریخ ثبت',
+      ];
       const lines = result.items.map((c) => {
         const wh = lookups.warehousesById.get(c.warehouseId);
         return [
@@ -287,7 +312,7 @@ export function InventoryCountsView() {
       URL.revokeObjectURL(url);
       if (result.truncated) {
         setFeedback(
-          `خروجی شامل ${toPersianDigits(result.items.length)} ردیف از ${toPersianDigits(result.total)} ردیف یافت‌شده شد؛ برای خروجی کامل فیلترها را محدودتر کنید.`
+          `خروجی شامل ${toPersianDigits(result.items.length)} ردیف از ${toPersianDigits(result.total)} ردیف یافت‌شده شد؛ برای خروجی کامل فیلتر‌ها را محدودتر کنید.`
         );
       }
     } catch (err) {
@@ -312,8 +337,14 @@ export function InventoryCountsView() {
     <InventoryShell testId="inventory-counts-shell">
       {/* HERO BANNER — status pill, title, description and the action toolbar. */}
       <section className="relative overflow-hidden rounded-[1rem] border border-[var(--im-wha07)] bg-[var(--im-s1)] p-5 shadow-[0_8px_24px_-4px_var(--im-sha45)] md:p-6">
-        <div aria-hidden="true" className={`${IM_GLOW} -left-16 -top-16 h-80 w-80 bg-[var(--im-pria1)]`} />
-        <div aria-hidden="true" className={`${IM_GLOW} -bottom-16 end-1/4 h-64 w-64 bg-[var(--im-grna12)]`} />
+        <div
+          aria-hidden="true"
+          className={`${IM_GLOW} -left-16 -top-16 h-80 w-80 bg-[var(--im-pria1)]`}
+        />
+        <div
+          aria-hidden="true"
+          className={`${IM_GLOW} -bottom-16 end-1/4 h-64 w-64 bg-[var(--im-grna12)]`}
+        />
         <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
           <div className="flex max-w-2xl flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -321,13 +352,17 @@ export function InventoryCountsView() {
                 <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--im-grn)]" />
                 انبار و موجودی • فعال
               </span>
-              <span className={`${IM_TYPE.labelSm} text-[var(--im-faint)]`}>سامانه ردیابی موجودی زنده و موازنه کاردکس</span>
+              <span className={`${IM_TYPE.labelSm} text-[var(--im-faint)]`}>
+                سامانه ردیابی موجودی زنده و موازنه کاردکس
+              </span>
             </div>
-            <h1 className={`${IM_TYPE.headlineXl} mt-1 text-[var(--im-fg)]`}>شمارش موجودی و انبارگردانی</h1>
+            <h1 className={`${IM_TYPE.headlineXl} mt-1 text-[var(--im-fg)]`}>
+              شمارش موجودی و انبارگردانی
+            </h1>
             <p className={`${IM_TYPE.bodyMd} leading-relaxed text-[var(--im-mut)]`}>
               شمارش فیزیکی، ثبت ادواری و اعمال خودکار مابه‌التفاوت‌ها به‌عنوان سند رسمی{' '}
-              <span className="font-semibold text-[var(--im-pri2)]">«اختلاف شمارش»</span> در دفتر گردش کالا با اعتبارسنجی دو
-              مرحله‌ای.
+              <span className="font-semibold text-[var(--im-pri2)]">«اختلاف شمارش»</span> در دفتر
+              گردش کالا با اعتبار‌سنجی دو مرحله‌ای.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -380,7 +415,9 @@ export function InventoryCountsView() {
           icon={<ClipboardList className="h-5 w-5" aria-hidden="true" />}
           accent="primary"
           valuePill={
-            <span className={`${IM_TYPE.labelSm} font-semibold text-[var(--im-faint)]`}>جلسه ثبت‌شده</span>
+            <span className={`${IM_TYPE.labelSm} font-semibold text-[var(--im-faint)]`}>
+              جلسه ثبت‌شده
+            </span>
           }
           footnote={
             <>
@@ -417,7 +454,9 @@ export function InventoryCountsView() {
               <div className="flex-1">
                 <InventoryTrack percent={accuracyPercent ?? 0} accent="tertiary" />
               </div>
-              <span className={`${IM_TYPE.labelSm} shrink-0 text-[var(--im-faint)]`}>استاندارد ISO</span>
+              <span className={`${IM_TYPE.labelSm} shrink-0 text-[var(--im-faint)]`}>
+                استاندارد ISO
+              </span>
             </div>
           }
         />
@@ -427,7 +466,11 @@ export function InventoryCountsView() {
           value={overview ? signedPersian(varianceNet) : '—'}
           icon={<Scale className="h-5 w-5" aria-hidden="true" />}
           accent="secondary"
-          valuePill={<span className={`${IM_TYPE.labelSm} font-semibold text-[var(--im-faint)]`}>در واحد پایه</span>}
+          valuePill={
+            <span className={`${IM_TYPE.labelSm} font-semibold text-[var(--im-faint)]`}>
+              در واحد پایه
+            </span>
+          }
           footnote={
             <>
               <span className="text-[var(--im-grn)]">
@@ -446,14 +489,16 @@ export function InventoryCountsView() {
         <InventoryKpiCard
           testId="inventory-count-kpi-last"
           label="آخرین دور کامل انبارگردانی"
-          value={overview?.lastPosted?.postedAt ? inventoryDateLabel(overview.lastPosted.postedAt) : '—'}
+          value={
+            overview?.lastPosted?.postedAt ? inventoryDateLabel(overview.lastPosted.postedAt) : '—'
+          }
           icon={<CalendarRange className="h-5 w-5" aria-hidden="true" />}
           accent="secondary"
           footnote={
             <>
               <span className="text-[var(--im-mut)]">
                 {overview?.lastPosted
-                  ? overview.lastPosted.warehouseName ?? overview.lastPosted.warehouseCode ?? '—'
+                  ? (overview.lastPosted.warehouseName ?? overview.lastPosted.warehouseCode ?? '—')
                   : 'هنوز دوره‌ای نهایی نشده'}
               </span>
               {overview?.lastPosted && (
@@ -500,7 +545,10 @@ export function InventoryCountsView() {
             }}
             ariaLabel="فیلتر وضعیت"
             testId="inventory-count-status-filter"
-            options={COUNT_STATUS_FILTERS.map((option) => ({ value: option.value, label: option.label }))}
+            options={COUNT_STATUS_FILTERS.map((option) => ({
+              value: option.value,
+              label: option.label,
+            }))}
             className="w-40"
             triggerClassName={`${IM_SELECT_TRIGGER} h-10 py-0 text-[0.875rem]`}
             listClassName="scrollbar-hide"
@@ -514,8 +562,11 @@ export function InventoryCountsView() {
             ariaLabel="فیلتر انبار"
             testId="inventory-count-warehouse-filter"
             options={[
-              { value: '', label: 'همه انبارها' },
-              ...lookups.warehouses.map((wh) => ({ value: wh.id, label: `${wh.code} (${wh.name})` })),
+              { value: '', label: 'همه انبار‌ها' },
+              ...lookups.warehouses.map((wh) => ({
+                value: wh.id,
+                label: `${wh.code} (${wh.name})`,
+              })),
             ]}
             className="w-56"
             triggerClassName={`${IM_SELECT_TRIGGER} h-10 py-0 text-[0.875rem]`}
@@ -545,7 +596,9 @@ export function InventoryCountsView() {
 
         {(error || feedback) && (
           <div className="px-5">
-            {error && <InventoryFeedback message={error} tone="danger" testId="inventory-count-error" />}
+            {error && (
+              <InventoryFeedback message={error} tone="danger" testId="inventory-count-error" />
+            )}
             {feedback && <InventoryFeedback message={feedback} testId="inventory-count-feedback" />}
           </div>
         )}
@@ -554,13 +607,27 @@ export function InventoryCountsView() {
           <InventoryTable testId="inventory-count-table">
             <thead>
               <tr className="bg-[var(--im-s0)]/70 text-[0.6875rem] leading-[0.875rem] font-semibold uppercase tracking-wider text-[var(--im-faint)]">
-                <th scope="col" className="whitespace-nowrap px-5 py-3.5 text-right">نام و کد انبار</th>
-                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-center">تعداد ردیف</th>
-                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-center">وضعیت جلسه</th>
-                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-right">زمان و تاریخ ثبت</th>
-                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-right">مسئول شمارش</th>
-                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-center">نرخ مغایرت</th>
-                <th scope="col" className="whitespace-nowrap px-5 py-3.5 text-left">عملیات مدیریت</th>
+                <th scope="col" className="whitespace-nowrap px-5 py-3.5 text-right">
+                  نام و کد انبار
+                </th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-center">
+                  تعداد ردیف
+                </th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-center">
+                  وضعیت جلسه
+                </th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-right">
+                  زمان و تاریخ ثبت
+                </th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-right">
+                  مسئول شمارش
+                </th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-center">
+                  نرخ مغایرت
+                </th>
+                <th scope="col" className="whitespace-nowrap px-5 py-3.5 text-left">
+                  عملیات مدیریت
+                </th>
               </tr>
             </thead>
             <InventoryTableBody>
@@ -604,10 +671,14 @@ export function InventoryCountsView() {
                             }`}
                           />
                           <div className="flex flex-col">
-                            <span className={`${IM_TYPE.labelLg} font-bold tracking-tight text-[var(--im-fg)]`}>
+                            <span
+                              className={`${IM_TYPE.labelLg} font-bold tracking-tight text-[var(--im-fg)]`}
+                            >
                               {wh?.code ?? c.warehouseId}
                             </span>
-                            <span className={`${IM_TYPE.labelSm} text-[var(--im-mut)]`}>{wh?.name ?? ''}</span>
+                            <span className={`${IM_TYPE.labelSm} text-[var(--im-mut)]`}>
+                              {wh?.name ?? ''}
+                            </span>
                           </div>
                         </div>
                       </InventoryCell>
@@ -712,6 +783,17 @@ export function InventoryCountsView() {
                                   <StopCircle className="h-4 w-4" aria-hidden="true" />
                                 </button>
                               )}
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTrashTarget(c)}
+                                  title="حذف جلسه"
+                                  data-testid={`inventory-count-trash-${c.id}`}
+                                  className="rounded-lg bg-[var(--im-elev)] p-1.5 text-[var(--im-mut)] transition-colors hover:bg-[var(--im-hov)] hover:text-[var(--im-err)]"
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                              )}
                             </>
                           ) : (
                             <>
@@ -754,8 +836,8 @@ export function InventoryCountsView() {
         <div className="flex flex-col items-center justify-between gap-3 bg-[var(--im-s0)]/80 px-5 py-4 sm:flex-row">
           <div className="flex items-center gap-3 text-[0.75rem] leading-[1.25rem] text-[var(--im-mut)]">
             <span data-testid="inventory-count-range">
-              نمایش ردیف {toPersianDigits(rangeStart)} تا {toPersianDigits(rangeEnd)} از {toPersianDigits(total)} جلسه
-              انبارگردانی
+              نمایش ردیف {toPersianDigits(rangeStart)} تا {toPersianDigits(rangeEnd)} از{' '}
+              {toPersianDigits(total)} جلسه انبارگردانی
             </span>
             <span className="h-4 w-px bg-[var(--im-elev2)]" />
             <span className="flex items-center gap-2">
@@ -768,13 +850,20 @@ export function InventoryCountsView() {
                 }}
                 ariaLabel="ردیف در صفحه"
                 testId="inventory-count-pagesize"
-                options={PAGE_SIZE_OPTIONS.map((size) => ({ value: String(size), label: toPersianDigits(size) }))}
+                options={PAGE_SIZE_OPTIONS.map((size) => ({
+                  value: String(size),
+                  label: toPersianDigits(size),
+                }))}
                 triggerClassName="flex h-7 items-center justify-between gap-1.5 rounded-lg bg-[var(--im-elev)] px-2 text-[0.6875rem] leading-[0.875rem] text-[var(--im-fg)] outline-none"
                 listClassName="scrollbar-hide"
               />
             </span>
           </div>
-          <nav aria-label="صفحه‌بندی" className="flex items-center gap-1" data-testid="inventory-pagination">
+          <nav
+            aria-label="صفحه‌بندی"
+            className="flex items-center gap-1"
+            data-testid="inventory-pagination"
+          >
             <button
               type="button"
               aria-label="صفحه قبلی"
@@ -836,12 +925,14 @@ export function InventoryCountsView() {
             <Sparkles className="h-7 w-7" aria-hidden="true" />
           </span>
           <div className="flex flex-col gap-1">
-            <span className={`${IM_TYPE.headlineMd} text-[var(--im-fg)]`}>فرآیند هوشمند تسویه و ثبت مغایرت‌ها</span>
+            <span className={`${IM_TYPE.headlineMd} text-[var(--im-fg)]`}>
+              فرآیند هوشمند تسویه و ثبت مغایرت‌ها
+            </span>
             <p className={`${IM_TYPE.bodySm} max-w-4xl leading-relaxed text-[var(--im-mut)]`}>
-              پس از بستن هر جلسه شمارش توسط سرپرست انبار، سیستم به شکل مکانیزه کاردکس تعدادی و ریالی را با مقادیر
-              فیزیکی مقایسه کرده و در صورت کشف هرگونه مغایرت، سند اصلاحی{' '}
-              <span className="font-bold text-[var(--im-pri2)]">«اختلاف شمارش انبار»</span> را به عنوان رکورد حسابداری قطعی
-              صادر و در دفتر گردش کالا درج می‌کند.
+              پس از بستن هر جلسه شمارش توسط سرپرست انبار، سیستم به شکل مکانیزه کاردکس تعدادی و ریالی
+              را با مقادیر فیزیکی مقایسه کرده و در صورت کشف هرگونه مغایرت، سند اصلاحی{' '}
+              <span className="font-bold text-[var(--im-pri2)]">«اختلاف شمارش انبار»</span> را به
+              عنوان رکورد حسابداری قطعی صادر و در دفتر گردش کالا درج می‌کند.
             </p>
           </div>
         </div>
@@ -853,25 +944,29 @@ export function InventoryCountsView() {
         </div>
       </section>
 
-      {createOpen && <CountFormDialog
-        lookups={lookups}
-        onClose={() => setCreateOpen(false)}
-        onDone={(message) => {
-          setCreateOpen(false);
-          setFeedback(message);
-          reload();
-        }}
-      />}
+      {createOpen && (
+        <CountFormDialog
+          lookups={lookups}
+          onClose={() => setCreateOpen(false)}
+          onDone={(message) => {
+            setCreateOpen(false);
+            setFeedback(message);
+            reload();
+          }}
+        />
+      )}
 
-      {detail && <CountDetailDialog
-        key={detail.id}
-        count={detail}
-        lookups={lookups}
-        canManage={canManage}
-        canApprove={canApprove}
-        onClose={() => setDetail(null)}
-        onRequestPost={() => setPostTarget(detail)}
-      />}
+      {detail && (
+        <CountDetailDialog
+          key={detail.id}
+          count={detail}
+          lookups={lookups}
+          canManage={canManage}
+          canApprove={canApprove}
+          onClose={() => setDetail(null)}
+          onRequestPost={() => setPostTarget(detail)}
+        />
+      )}
 
       {/*
         THE POST GUARD. «ثبت نهایی» is the one irreversible action on this screen — it
@@ -914,7 +1009,7 @@ export function InventoryCountsView() {
       <InventoryConfirmDialog
         open={cancelTarget !== null}
         title="توقف جلسه شمارش"
-        description="جلسه در وضعیت «لغو‌شده» بسته می‌شود و هیچ گردشی در دفتر ثبت نمی‌گردد؛ مقادیر واردشده از بین می‌روند."
+        description="جلسه در وضعیت «لغو‌شده» بسته می‌شود و هیچ گردشی در دفتر ثبت نمی‌گردد؛ مقادیر وارد‌شده از بین می‌روند."
         consequences="برای ادامه باید جلسه شمارش جدیدی ایجاد شود."
         confirmLabel="توقف جلسه"
         pending={pending}
@@ -931,6 +1026,33 @@ export function InventoryCountsView() {
           } catch (err) {
             setFeedback(err instanceof Error ? err.message : 'توقف جلسه ناموفق بود.');
             setCancelTarget(null);
+          } finally {
+            setPending(false);
+          }
+        }}
+      />
+
+      {/* THE TRASH GUARD — the OPEN session moves to Central Trash; lines and
+          the snapshot stay stored and the card carries the restore path. */}
+      <InventoryConfirmDialog
+        open={trashTarget !== null}
+        title="انتقال جلسه شمارش به سطل زباله"
+        description="جلسه از فهرست شمارش‌ها خارج می‌شود؛ خطوط و Snapshot آن حفظ می‌مانند و بازیابی از «سطل زباله» ممکن است."
+        confirmLabel="انتقال به سطل زباله"
+        pending={pending}
+        testId="inventory-count-trash-dialog"
+        onCancel={() => setTrashTarget(null)}
+        onConfirm={async () => {
+          if (!trashTarget) return;
+          setPending(true);
+          try {
+            await trashCount(trashTarget.id);
+            setFeedback('جلسه شمارش به سطل زباله منتقل شد.');
+            setTrashTarget(null);
+            reload();
+          } catch (err) {
+            setFeedback(err instanceof Error ? err.message : 'حذف جلسه ناموفق بود.');
+            setTrashTarget(null);
           } finally {
             setPending(false);
           }
@@ -1005,7 +1127,11 @@ function printCountSheet(count: InventoryCount, warehouseLabel: string, counterN
 }
 
 function escapeHtml(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 // ---------------------------------------------------------------------------
@@ -1049,7 +1175,9 @@ function CountFormDialog({
         note: note.trim() || undefined,
         lines: lines.map((l) => ({ itemId: l.itemId, locationId: l.locationId || undefined })),
       });
-      onDone(`جلسه شمارش با ${toPersianDigits(lines.length)} ردیف ایجاد شد — اکنون مقادیر را وارد کنید.`);
+      onDone(
+        `جلسه شمارش با ${toPersianDigits(lines.length)} ردیف ایجاد شد — اکنون مقادیر را وارد کنید.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ایجاد شمارش ناموفق بود.');
     } finally {
@@ -1067,10 +1195,22 @@ function CountFormDialog({
       testId="inventory-count-form-dialog"
       footer={
         <>
-          <Button type="button" onClick={onClose} disabled={pending} className="border border-border bg-background text-foreground hover:bg-secondary">
+          <Button
+            type="button"
+            onClick={onClose}
+            disabled={pending}
+            className="border border-border bg-background text-foreground hover:bg-secondary"
+          >
             انصراف
           </Button>
-          <Button type="submit" form="inventory-count-form" disabled={pending} aria-busy={pending} className="bg-primary text-primary-foreground" data-testid="inventory-count-form-submit">
+          <Button
+            type="submit"
+            form="inventory-count-form"
+            disabled={pending}
+            aria-busy={pending}
+            className="bg-primary text-primary-foreground"
+            data-testid="inventory-count-form-submit"
+          >
             {pending ? 'در حال ایجاد…' : 'ایجاد شمارش'}
           </Button>
         </>
@@ -1078,7 +1218,13 @@ function CountFormDialog({
     >
       <form id="inventory-count-form" onSubmit={submit}>
         <InventoryField label="انبار" htmlFor="count-wh" required>
-          <WarehousePicker id="count-wh" value={warehouseId} onChange={setWarehouseId} warehouses={lookups.warehouses} disabled={pending} />
+          <WarehousePicker
+            id="count-wh"
+            value={warehouseId}
+            onChange={setWarehouseId}
+            warehouses={lookups.warehouses}
+            disabled={pending}
+          />
         </InventoryField>
 
         <p className="mb-2 text-xs font-medium text-foreground">ردیف‌های شمارش</p>
@@ -1125,10 +1271,19 @@ function CountFormDialog({
         </button>
 
         <InventoryField label="یادداشت" htmlFor="count-note">
-          <input id="count-note" value={note} onChange={(e) => setNote(e.target.value)} className={INVENTORY_INPUT_CLASS} maxLength={500} />
+          <input
+            id="count-note"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            className={INVENTORY_INPUT_CLASS}
+            maxLength={500}
+          />
         </InventoryField>
         {error && (
-          <p className="mt-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
+          <p
+            className="mt-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            role="alert"
+          >
             {error}
           </p>
         )}
@@ -1200,7 +1355,11 @@ function CountDetailDialog({
       testId="inventory-count-detail-dialog"
       footer={
         <>
-          <Button type="button" onClick={onClose} className="border border-border bg-background text-foreground hover:bg-secondary">
+          <Button
+            type="button"
+            onClick={onClose}
+            className="border border-border bg-background text-foreground hover:bg-secondary"
+          >
             بستن
           </Button>
           {open && canApprove && (
@@ -1211,11 +1370,16 @@ function CountDetailDialog({
               className="bg-primary text-primary-foreground"
               data-testid="inventory-count-post"
             >
-              {uncounted > 0 ? `ثبت نهایی (${toPersianDigits(uncounted)} ردیف باقی)` : 'ثبت نهایی اختلاف‌ها'}
+              {uncounted > 0
+                ? `ثبت نهایی (${toPersianDigits(uncounted)} ردیف باقی)`
+                : 'ثبت نهایی اختلاف‌ها'}
             </Button>
           )}
           {open && !canApprove && (
-            <span className="text-xs text-muted-foreground" data-testid="inventory-count-approve-denied">
+            <span
+              className="text-xs text-muted-foreground"
+              data-testid="inventory-count-approve-denied"
+            >
               ثبت نهایی نیازمند مجوز «تأیید اختلاف انبار» است.
             </span>
           )}
@@ -1239,16 +1403,27 @@ function CountDetailDialog({
             {local.lines.map((line) => {
               const item = line.item ?? lookups.itemsById.get(line.itemId);
               const negative = line.variance?.startsWith('-');
-              const positive = line.variance && !line.variance.startsWith('-') && Number(line.variance) !== 0;
+              const positive =
+                line.variance && !line.variance.startsWith('-') && Number(line.variance) !== 0;
               return (
-                <tr key={line.id} className="border-b border-border/60" data-testid={`inventory-count-line-${line.id}`}>
-                  <td className="px-2 py-2 text-foreground">{item ? `${item.sku} — ${item.name}` : line.itemId}</td>
+                <tr
+                  key={line.id}
+                  className="border-b border-border/60"
+                  data-testid={`inventory-count-line-${line.id}`}
+                >
+                  <td className="px-2 py-2 text-foreground">
+                    {item ? `${item.sku} — ${item.name}` : line.itemId}
+                  </td>
                   <td className="px-2 py-2 text-muted-foreground">{line.locationId || '—'}</td>
-                  <td className="px-2 py-2 text-end text-foreground">{inventoryQuantityLabel(line.expectedQty)}</td>
+                  <td className="px-2 py-2 text-end text-foreground">
+                    {inventoryQuantityLabel(line.expectedQty)}
+                  </td>
                   <td className="px-2 py-2 text-end text-foreground">
                     {line.countedQty !== null ? inventoryQuantityLabel(line.countedQty) : '—'}
                   </td>
-                  <td className={`px-2 py-2 text-end font-semibold ${negative ? 'text-destructive' : positive ? 'text-emerald-600' : 'text-muted-foreground'}`}>
+                  <td
+                    className={`px-2 py-2 text-end font-semibold ${negative ? 'text-destructive' : positive ? 'text-emerald-600' : 'text-muted-foreground'}`}
+                  >
                     {line.variance !== null ? inventoryQuantityLabel(line.variance) : '—'}
                   </td>
                   {open && canManage && (
@@ -1261,7 +1436,9 @@ function CountDetailDialog({
                             step="any"
                             min="0"
                             value={inputs[line.id] ?? ''}
-                            onChange={(e) => setInputs((prev) => ({ ...prev, [line.id]: e.target.value }))}
+                            onChange={(e) =>
+                              setInputs((prev) => ({ ...prev, [line.id]: e.target.value }))
+                            }
                             className="w-24 rounded-lg border border-border bg-background px-2 py-1 text-sm"
                             dir="ltr"
                             data-testid={`inventory-count-input-${line.id}`}

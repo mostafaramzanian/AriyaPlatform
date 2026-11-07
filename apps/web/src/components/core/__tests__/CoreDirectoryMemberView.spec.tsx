@@ -7,7 +7,7 @@ import { fetchDirectoryMember, type DirectoryMember } from '@/lib/directory-api'
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/directory/u1',
+  usePathname: () => '/home/directory/u1',
 }));
 
 jest.mock('@/lib/directory-api', () => ({
@@ -52,7 +52,7 @@ describe('CoreDirectoryMemberView', () => {
     render(<CoreDirectoryMemberView memberId="u1" />);
 
     expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(screen.getByText('در حال بارگذاری اطلاعات همکار...')).toBeInTheDocument();
+    expect(screen.getByText('در حال بار‌گذاری اطلاعات همکار...')).toBeInTheDocument();
   });
 
   it('renders every approved directory field', async () => {
@@ -61,12 +61,15 @@ describe('CoreDirectoryMemberView', () => {
     render(<CoreDirectoryMemberView memberId="u1" />);
 
     expect(await screen.findByRole('heading', { name: 'بهار نوری' })).toBeInTheDocument();
-    expect(screen.getByText('bahar@example.com')).toBeInTheDocument();
+    // The reference hero echoes the email under the name AND lists it in the
+    // contact card — assert both instances, not just "at least one".
+    expect(screen.getAllByText('bahar@example.com')).toHaveLength(2);
     expect(screen.getByText('021-2001')).toBeInTheDocument();
     expect(screen.getByText('201')).toBeInTheDocument();
     expect(screen.getAllByText('مالی').length).toBeGreaterThan(0);
     expect(screen.getAllByText('حسابدار').length).toBeGreaterThan(0);
-    expect(screen.getByText('کارمند')).toBeInTheDocument();
+    // Employment status surfaces in the hero badge AND the org-position row.
+    expect(screen.getAllByText('کارمند')).toHaveLength(2);
     expect(fetchMemberMock).toHaveBeenCalledWith('u1');
   });
 
@@ -76,7 +79,7 @@ describe('CoreDirectoryMemberView', () => {
     render(<CoreDirectoryMemberView memberId="u1" />);
 
     const link = await screen.findByRole('link', { name: /آرش کریمی/ });
-    expect(link).toHaveAttribute('href', '/admin/directory/mgr-1');
+    expect(link).toHaveAttribute('href', '/home/directory/mgr-1');
   });
 
   it('renders a dash instead of a manager when the relation is null', async () => {
@@ -92,7 +95,7 @@ describe('CoreDirectoryMemberView', () => {
 
   it('never renders a sensitive field even if the API returns one', async () => {
     fetchMemberMock.mockResolvedValue(
-      member({ passwordHash: 'leaked-hash', tenantId: 'tenant-a' } as never),
+      member({ passwordHash: 'leaked-hash', tenantId: 'tenant-a' } as never)
     );
 
     render(<CoreDirectoryMemberView memberId="u1" />);
@@ -142,8 +145,8 @@ describe('CoreDirectoryMemberView', () => {
     await waitFor(() =>
       expect(screen.getByRole('link', { name: /بازگشت به دفترچه سازمانی/ })).toHaveAttribute(
         'href',
-        '/admin/directory',
-      ),
+        '/home/directory'
+      )
     );
   });
 });

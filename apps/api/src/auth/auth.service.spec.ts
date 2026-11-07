@@ -10,6 +10,7 @@ import { TokenHashService } from './services/token-hash.service';
 import { SessionService } from './services/session.service';
 import { PrismaService } from '../database/prisma.service';
 import { EmailService } from '../notifications/email/email.service';
+import { SmsService } from '../notifications/sms/sms.service';
 import { AuditService } from '../common/audit.service';
 import { TokenIssuer } from '../platform/auth/token-issuer';
 import { TokenPolicy } from '../platform/auth/token-policy';
@@ -54,6 +55,8 @@ describe('AuthService', () => {
           provide: UsersService,
           useValue: {
             findByEmail: jest.fn(),
+            // PHASE PASSWORD-RECOVERY-CHANNELS: the second resolver, doubled for the same reason.
+            findByPhone: jest.fn(),
             create: jest.fn(),
           },
         },
@@ -101,7 +104,7 @@ describe('AuthService', () => {
             new PrincipalRevocationService(
               prismaService,
               new InMemoryRevocationRegistry(300),
-              publisher,
+              publisher
             ),
           inject: [PrismaService, NotificationPublisher],
         },
@@ -116,7 +119,7 @@ describe('AuthService', () => {
             // it stores. Both doubles are deterministic so assertions can name them.
             generateNumericCode: jest.fn().mockReturnValue('123456'),
             hashPasswordResetCode: jest.fn(
-              (code: string, userId: string) => `code-hash:${code}:${userId}`,
+              (code: string, userId: string) => `code-hash:${code}:${userId}`
             ),
           },
         },
@@ -129,6 +132,18 @@ describe('AuthService', () => {
           provide: EmailService,
           useValue: {
             sendMail: jest.fn().mockResolvedValue(null),
+          },
+        },
+        {
+          /**
+           * PHASE PASSWORD-RECOVERY-CHANNELS: the SMS seam, doubled for the same reason as the mail
+           * one — injected rather than read from the environment, so a test can assert exactly what a
+           * phone would receive, including the code, without a gateway.
+           */
+          provide: SmsService,
+          useValue: {
+            isConfigured: jest.fn().mockReturnValue(true),
+            sendText: jest.fn().mockResolvedValue({ messageId: 'sms-1' }),
           },
         },
         {
@@ -244,7 +259,9 @@ describe('AuthService', () => {
       expect(result.refreshTokenId).toBe('refresh-id');
       expect(result.expiresIn).toBe(900);
       expect(refreshService.createToken).toHaveBeenCalledWith(mockUser.id);
-      expect(auditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'login', resource: 'auth', success: true }));
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'login', resource: 'auth', success: true })
+      );
     });
 
     /**
@@ -265,11 +282,11 @@ describe('AuthService', () => {
       const payload = decoder.decode<Record<string, unknown>>(result.accessToken)!;
       const { header } = decoder.decode<{ header: { alg: string; kid?: string } }>(
         result.accessToken,
-        { complete: true },
+        { complete: true }
       );
 
       expect(Object.keys(payload).sort()).toEqual(
-        ['aud', 'email', 'exp', 'iat', 'iss', 'sub', 'tokenVersion'].sort(),
+        ['aud', 'email', 'exp', 'iat', 'iss', 'sub', 'tokenVersion'].sort()
       );
       expect(payload.sub).toBe(mockUser.id);
       expect(payload.email).toBe(mockUser.email);
@@ -300,7 +317,7 @@ describe('AuthService', () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
 
       await expect(service.login({ id: mockUser.id, email: mockUser.email })).rejects.toThrow(
-        UnauthorizedException,
+        UnauthorizedException
       );
     });
   });
@@ -343,7 +360,7 @@ describe('AuthService', () => {
       const payload = new JwtService({}).decode<Record<string, unknown>>(result.accessToken)!;
 
       expect(Object.keys(payload).sort()).toEqual(
-        ['aud', 'email', 'exp', 'iat', 'iss', 'sub', 'tokenVersion'].sort(),
+        ['aud', 'email', 'exp', 'iat', 'iss', 'sub', 'tokenVersion'].sort()
       );
       expect(payload.sub).toBe(mockUser.id);
       expect(payload.tokenVersion).toBe(mockUser.tokenVersion);
@@ -359,7 +376,9 @@ describe('AuthService', () => {
       });
 
       await expect(service.refreshTokens('revoked-token')).rejects.toThrow(UnauthorizedException);
-      expect(auditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'refresh_token_misuse', success: false }));
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'refresh_token_misuse', success: false })
+      );
     });
 
     it('should reject an expired refresh token', async () => {
@@ -371,7 +390,9 @@ describe('AuthService', () => {
       });
 
       await expect(service.refreshTokens('expired-token')).rejects.toThrow(UnauthorizedException);
-      expect(auditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'refresh_token_misuse', success: false }));
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'refresh_token_misuse', success: false })
+      );
     });
   });
 
@@ -396,7 +417,7 @@ describe('AuthService', () => {
 
     it('never trusts a caller-supplied tenantId or role to make the signup succeed', async () => {
       await expect(
-        service.register({ ...signup, role: 'ADMIN', tenantId: 'tenant-1' } as never),
+        service.register({ ...signup, role: 'ADMIN', tenantId: 'tenant-1' } as never)
       ).rejects.toBeInstanceOf(ForbiddenException);
 
       expect(usersService.create).not.toHaveBeenCalled();
@@ -412,7 +433,9 @@ describe('AuthService', () => {
 
       expect(result).toBe(true);
       expect(refreshService.revokeAllForUser).toHaveBeenCalledWith(mockUser.id);
-      expect(auditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'logout', resource: 'auth', success: true }));
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'logout', resource: 'auth', success: true })
+      );
     });
   });
 
@@ -430,9 +453,11 @@ describe('AuthService', () => {
         expect.objectContaining({
           where: { id: mockUser.id },
           data: { tokenVersion: { increment: 1 } },
-        }),
+        })
       );
-      expect(auditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'logout_all', resource: 'auth', success: true }));
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'logout_all', resource: 'auth', success: true })
+      );
     });
   });
 
@@ -477,7 +502,7 @@ describe('AuthService', () => {
       expect(eventType).toBe('auth.password.reset.requested');
       expect(JSON.stringify(payload)).not.toContain('123456');
       expect(auditService.log).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'password_reset_requested', success: true }),
+        expect.objectContaining({ action: 'password_reset_requested', success: true })
       );
     });
 
@@ -539,8 +564,155 @@ describe('AuthService', () => {
           action: 'password_reset_failed',
           success: false,
           reason: 'reset_email_dispatch_failed',
-        }),
+        })
       );
+    });
+  });
+
+  /**
+   * PHASE PASSWORD-RECOVERY-CHANNELS: the mobile channel of the SAME request.
+   *
+   * These tests exist because the second channel is not a second feature — it is the same code
+   * issued to a different mailbox, and every invariant of the first channel has to hold here too:
+   * the code is never stored in the clear, an unknown or ambiguous number gets the same neutral
+   * answer, a delivery failure is recorded rather than thrown, and the account's OWN number is the
+   * one dialled.
+   */
+  describe('requestPasswordResetByPhone', () => {
+    let smsService: SmsService;
+    const phoneUser = { ...mockUser, phone: '0912 345 6789' };
+
+    beforeEach(() => {
+      smsService = moduleRef.get<SmsService>(SmsService);
+      (usersService.findByPhone as jest.Mock).mockResolvedValue(phoneUser);
+      (prisma.passwordReset.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.passwordReset.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+      (prisma.passwordReset.create as jest.Mock).mockResolvedValue({ id: 'reset-sms' });
+    });
+
+    it('stores the same salted hash and texts the code to the ACCOUNT’s number', async () => {
+      const result = await service.requestPasswordResetByPhone('+989123456789');
+
+      expect(result).toBe(true);
+      const created = (prisma.passwordReset.create as jest.Mock).mock.calls[0][0].data;
+      expect(created.codeHash).toBe(`code-hash:123456:${mockUser.id}`);
+      expect(created.codeHash).not.toBe('123456');
+
+      const [to, text] = (smsService.sendText as jest.Mock).mock.calls[0];
+      // The spelling the caller used is not what is dialled — the account's own number is.
+      expect(to).toBe('+989123456789');
+      expect(text).toContain('123456');
+      expect(text).toContain('10');
+      expect(text).toContain('نادیده');
+      // An SMS carrying a URL is the shape of a phishing message; the copy never has one.
+      expect(text).not.toContain('http');
+    });
+
+    it('never falls back to email when the SMS channel was the one asked for', async () => {
+      const emailService = moduleRef.get<EmailService>(EmailService);
+
+      await service.requestPasswordResetByPhone('09123456789');
+
+      expect(emailService.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('answers the same for an unknown number, and sends nothing', async () => {
+      (usersService.findByPhone as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.requestPasswordResetByPhone('09120000000')).resolves.toBe(true);
+      expect(prisma.passwordReset.create).not.toHaveBeenCalled();
+      expect(smsService.sendText).not.toHaveBeenCalled();
+    });
+
+    it('records an account with no dialable number instead of dialling anything', async () => {
+      (usersService.findByPhone as jest.Mock).mockResolvedValue({ ...mockUser, phone: null });
+
+      await expect(service.requestPasswordResetByPhone('09123456789')).resolves.toBe(true);
+      expect(smsService.sendText).not.toHaveBeenCalled();
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'password_reset_failed',
+          success: false,
+          reason: 'reset_sms_no_dialable_number',
+        })
+      );
+    });
+
+    it('records a gateway failure and still answers neutrally', async () => {
+      (smsService.sendText as jest.Mock).mockRejectedValue(new Error('gateway 502'));
+
+      await expect(service.requestPasswordResetByPhone('09123456789')).resolves.toBe(true);
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'password_reset_failed',
+          success: false,
+          reason: 'reset_sms_dispatch_failed',
+        })
+      );
+    });
+
+    it('audits the channel the code was issued on', async () => {
+      await service.requestPasswordResetByPhone('09123456789');
+
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'password_reset_requested',
+          reason: 'code_issued_via_sms',
+        })
+      );
+    });
+  });
+
+  /**
+   * The same reset, keyed on the MOBILE NUMBER — the second channel's last step.
+   *
+   * The assertions are deliberately identical to the email path's, because the point of this channel
+   * is that it changes only WHERE the code was sent: the account is still resolved quietly, the code
+   * is still looked up under the account, and a successful reset still ends every live session.
+   */
+  describe('resetPasswordByPhone', () => {
+    const pendingRow = (overrides: Record<string, unknown> = {}) => ({
+      id: 'reset-1',
+      userId: mockUser.id,
+      codeHash: `code-hash:123456:${mockUser.id}`,
+      attempts: 0,
+      used: false,
+      createdAt: new Date(Date.now() - 60 * 1000),
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      (usersService.findByPhone as jest.Mock).mockResolvedValue({
+        ...mockUser,
+        phone: '0912 345 6789',
+      });
+      (prisma.passwordReset.findFirst as jest.Mock).mockResolvedValue(pendingRow());
+      (prisma.passwordReset.update as jest.Mock).mockResolvedValue({});
+      (prisma.user.update as jest.Mock).mockResolvedValue({ ...mockUser, tokenVersion: 3 });
+    });
+
+    it('accepts the texted code and ends every session, exactly like the email path', async () => {
+      const result = await service.resetPasswordByPhone('09123456789', '123456', 'NewPass123!');
+
+      expect(result).toBe(true);
+      expect(prisma.passwordReset.update).toHaveBeenCalledWith({
+        where: { id: 'reset-1' },
+        data: { used: true },
+      });
+      expect(refreshService.revokeAllForUser).toHaveBeenCalledWith(mockUser.id);
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'password_reset_success', success: true })
+      );
+    });
+
+    it('refuses an unknown number with the SAME sentence a wrong code gets', async () => {
+      (usersService.findByPhone as jest.Mock).mockResolvedValue(null);
+
+      await expect(
+        service.resetPasswordByPhone('09120000000', '123456', 'NewPass123!')
+      ).rejects.toThrow('Invalid or expired reset code');
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
   });
 
@@ -581,17 +753,17 @@ describe('AuthService', () => {
         expect.objectContaining({
           where: { id: mockUser.id },
           data: { tokenVersion: { increment: 1 } },
-        }),
+        })
       );
       expect(auditService.log).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'password_reset_success', success: true }),
+        expect.objectContaining({ action: 'password_reset_success', success: true })
       );
     });
 
     it('refuses a WRONG code with the generic sentence and counts the attempt', async () => {
-      await expect(
-        service.resetPassword(mockUser.email, '000000', 'NewPass123!'),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.resetPassword(mockUser.email, '000000', 'NewPass123!')).rejects.toThrow(
+        BadRequestException
+      );
 
       expect(prisma.passwordReset.update).toHaveBeenCalledWith({
         where: { id: 'reset-1' },
@@ -603,68 +775,68 @@ describe('AuthService', () => {
           action: 'password_reset_failed',
           reason: 'invalid_code',
           success: false,
-        }),
+        })
       );
     });
 
     it('BURNS the row on the last allowed wrong attempt, so guessing must start over', async () => {
       (prisma.passwordReset.findFirst as jest.Mock).mockResolvedValue(
-        pendingRow({ attempts: MAX_PASSWORD_RESET_ATTEMPTS - 1 }),
+        pendingRow({ attempts: MAX_PASSWORD_RESET_ATTEMPTS - 1 })
       );
 
-      await expect(
-        service.resetPassword(mockUser.email, '000000', 'NewPass123!'),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.resetPassword(mockUser.email, '000000', 'NewPass123!')).rejects.toThrow(
+        BadRequestException
+      );
 
       expect(prisma.passwordReset.update).toHaveBeenCalledWith({
         where: { id: 'reset-1' },
         data: { attempts: MAX_PASSWORD_RESET_ATTEMPTS, used: true },
       });
       expect(auditService.log).toHaveBeenCalledWith(
-        expect.objectContaining({ reason: 'code_burned_after_attempt_cap', success: false }),
+        expect.objectContaining({ reason: 'code_burned_after_attempt_cap', success: false })
       );
     });
 
     it('refuses a row already at the cap, without comparing anything', async () => {
       (prisma.passwordReset.findFirst as jest.Mock).mockResolvedValue(
-        pendingRow({ attempts: MAX_PASSWORD_RESET_ATTEMPTS }),
+        pendingRow({ attempts: MAX_PASSWORD_RESET_ATTEMPTS })
       );
 
-      await expect(
-        service.resetPassword(mockUser.email, '123456', 'NewPass123!'),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.resetPassword(mockUser.email, '123456', 'NewPass123!')).rejects.toThrow(
+        BadRequestException
+      );
 
       expect(prisma.passwordReset.update).not.toHaveBeenCalled();
       expect(prisma.user.update).not.toHaveBeenCalled();
       expect(auditService.log).toHaveBeenCalledWith(
-        expect.objectContaining({ reason: 'code_attempt_cap_reached', success: false }),
+        expect.objectContaining({ reason: 'code_attempt_cap_reached', success: false })
       );
     });
 
     it('refuses an EXPIRED code and tells the operator why', async () => {
       (prisma.passwordReset.findFirst as jest.Mock).mockResolvedValue(
-        pendingRow({ expiresAt: new Date(Date.now() - 1000) }),
+        pendingRow({ expiresAt: new Date(Date.now() - 1000) })
       );
 
-      await expect(
-        service.resetPassword(mockUser.email, '123456', 'NewPass123!'),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.resetPassword(mockUser.email, '123456', 'NewPass123!')).rejects.toThrow(
+        BadRequestException
+      );
 
       expect(prisma.user.update).not.toHaveBeenCalled();
       expect(auditService.log).toHaveBeenCalledWith(
-        expect.objectContaining({ reason: 'code_expired', success: false }),
+        expect.objectContaining({ reason: 'code_expired', success: false })
       );
     });
 
     it('refuses when no live code exists — a used or never-issued row', async () => {
       (prisma.passwordReset.findFirst as jest.Mock).mockResolvedValue(null);
 
-      await expect(
-        service.resetPassword(mockUser.email, '123456', 'NewPass123!'),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.resetPassword(mockUser.email, '123456', 'NewPass123!')).rejects.toThrow(
+        BadRequestException
+      );
 
       expect(auditService.log).toHaveBeenCalledWith(
-        expect.objectContaining({ reason: 'no_live_code', success: false }),
+        expect.objectContaining({ reason: 'no_live_code', success: false })
       );
     });
 
@@ -681,7 +853,7 @@ describe('AuthService', () => {
 
       expect(unknown).toBe(wrongCode);
       expect(auditService.log).toHaveBeenCalledWith(
-        expect.objectContaining({ reason: 'unknown_account', success: false }),
+        expect.objectContaining({ reason: 'unknown_account', success: false })
       );
     });
   });
@@ -704,7 +876,7 @@ describe('AuthService', () => {
         expect.objectContaining({
           where: { id: mockUser.id },
           data: { emailVerified: true },
-        }),
+        })
       );
       expect(prisma.emailVerification.update).toHaveBeenCalledWith({
         where: { id: 'verify-1' },
@@ -718,76 +890,73 @@ describe('AuthService', () => {
       await expect(service.verifyEmail('bad-token')).rejects.toThrow(BadRequestException);
     });
   });
-/**
- * TARGETED-REMEDIATION (P2): `incrementTokenVersion` is the revocation act, and it must
- * ALSO publish `platform.revocation@v1` so the deny-set hears within the TTL window.
- * The publish is asserted on the publisher double — what the contract demands is
- * "the exact vocabulary on the right routing key", not a broker.
- *
- * F-87-03 (regression pin, corrected at the Scope A closure): the `ver` this event carries is the
- * HIGHEST DEAD version — the version the durable write just superseded — and NOT the version it
- * created. Every enforcement point reads it that way: `TokenRevocationRegistry.isRevoked` is
- * "at or below" (`ver <= entry.ver`), and `CorePrincipalStatusAuthority` calls a token revoked only
- * when the durable `tokenVersion` is AHEAD of the token's own. Naming the live version therefore
- * denies the very token the user receives by authenticating again — the defect `36376af` fixed in
- * the producer. This test carried the pre-fix expectation until the closure corrected it.
- */
-describe('incrementTokenVersion — the platform.revocation@v1 emission', () => {
-  it('publishes the revocation event AFTER the version bump, naming the highest DEAD version', async () => {
-    const publisher = moduleRef.get(NotificationPublisher);
-    (prisma.user.update as jest.Mock).mockResolvedValue({
-      tokenVersion: 8,
-      tenantId: 'tenant-1',
+  /**
+   * TARGETED-REMEDIATION (P2): `incrementTokenVersion` is the revocation act, and it must
+   * ALSO publish `platform.revocation@v1` so the deny-set hears within the TTL window.
+   * The publish is asserted on the publisher double — what the contract demands is
+   * "the exact vocabulary on the right routing key", not a broker.
+   *
+   * F-87-03 (regression pin, corrected at the Scope A closure): the `ver` this event carries is the
+   * HIGHEST DEAD version — the version the durable write just superseded — and NOT the version it
+   * created. Every enforcement point reads it that way: `TokenRevocationRegistry.isRevoked` is
+   * "at or below" (`ver <= entry.ver`), and `CorePrincipalStatusAuthority` calls a token revoked only
+   * when the durable `tokenVersion` is AHEAD of the token's own. Naming the live version therefore
+   * denies the very token the user receives by authenticating again — the defect `36376af` fixed in
+   * the producer. This test carried the pre-fix expectation until the closure corrected it.
+   */
+  describe('incrementTokenVersion — the platform.revocation@v1 emission', () => {
+    it('publishes the revocation event AFTER the version bump, naming the highest DEAD version', async () => {
+      const publisher = moduleRef.get(NotificationPublisher);
+      (prisma.user.update as jest.Mock).mockResolvedValue({
+        tokenVersion: 8,
+        tenantId: 'tenant-1',
+      });
+
+      const result = await service.incrementTokenVersion('user-1');
+
+      expect(result).toBe(8);
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { tokenVersion: { increment: 1 } },
+        select: { tokenVersion: true, tenantId: true },
+      });
+      // The durable write took the row to 8, so the tokens this act revokes are the ones minted
+      // BEFORE it — they carry 7 — and 7 is what the other processes must be told.
+      expect(publisher.publish).toHaveBeenCalledWith(
+        'platform.revocation',
+        expect.objectContaining({
+          contract: 'platform.revocation@v1',
+          userId: 'user-1',
+          ver: 7,
+          tid: 'tenant-1',
+        })
+      );
+
+      // The wire value is asserted, then ENFORCED: the exact payload handed to the publisher is fed
+      // to the deny-set the way a cross-process feed feeds it (`apply`), and the verifier's question
+      // is asked of the result. The versions this act superseded are dead; the version it created —
+      // the one `login` mints from the committed row on the next legitimate login — is accepted.
+      const publishMock = publisher.publish as unknown as jest.Mock;
+      const [routingKey, publishedEvent] = publishMock.mock.calls[0];
+      const registry = new InMemoryRevocationRegistry(300);
+
+      expect(routingKey).toBe('platform.revocation');
+      expect(registry.apply(publishedEvent)).toBe('applied');
+      expect(registry.isRevoked('user-1', 6)).toBe(true);
+      expect(registry.isRevoked('user-1', 7)).toBe(true);
+      expect(registry.isRevoked('user-1', 8)).toBe(false);
     });
 
-    const result = await service.incrementTokenVersion('user-1');
+    it('emits NO event for a tenant-less user — the contract cannot name it', async () => {
+      const publisher = moduleRef.get(NotificationPublisher);
+      (prisma.user.update as jest.Mock).mockResolvedValue({
+        tokenVersion: 3,
+        tenantId: null,
+      });
 
-    expect(result).toBe(8);
-    expect(prisma.user.update).toHaveBeenCalledWith({
-      where: { id: 'user-1' },
-      data: { tokenVersion: { increment: 1 } },
-      select: { tokenVersion: true, tenantId: true },
+      await service.incrementTokenVersion('user-orphan');
+
+      expect(publisher.publish).not.toHaveBeenCalledWith('platform.revocation', expect.anything());
     });
-    // The durable write took the row to 8, so the tokens this act revokes are the ones minted
-    // BEFORE it — they carry 7 — and 7 is what the other processes must be told.
-    expect(publisher.publish).toHaveBeenCalledWith(
-      'platform.revocation',
-      expect.objectContaining({
-        contract: 'platform.revocation@v1',
-        userId: 'user-1',
-        ver: 7,
-        tid: 'tenant-1',
-      })
-    );
-
-    // The wire value is asserted, then ENFORCED: the exact payload handed to the publisher is fed
-    // to the deny-set the way a cross-process feed feeds it (`apply`), and the verifier's question
-    // is asked of the result. The versions this act superseded are dead; the version it created —
-    // the one `login` mints from the committed row on the next legitimate login — is accepted.
-    const publishMock = publisher.publish as unknown as jest.Mock;
-    const [routingKey, publishedEvent] = publishMock.mock.calls[0];
-    const registry = new InMemoryRevocationRegistry(300);
-
-    expect(routingKey).toBe('platform.revocation');
-    expect(registry.apply(publishedEvent)).toBe('applied');
-    expect(registry.isRevoked('user-1', 6)).toBe(true);
-    expect(registry.isRevoked('user-1', 7)).toBe(true);
-    expect(registry.isRevoked('user-1', 8)).toBe(false);
   });
-
-  it('emits NO event for a tenant-less user — the contract cannot name it', async () => {
-    const publisher = moduleRef.get(NotificationPublisher);
-    (prisma.user.update as jest.Mock).mockResolvedValue({
-      tokenVersion: 3,
-      tenantId: null,
-    });
-
-    await service.incrementTokenVersion('user-orphan');
-
-    expect(publisher.publish).not.toHaveBeenCalledWith(
-      'platform.revocation',
-      expect.anything()
-    );
-  });
-});
 });

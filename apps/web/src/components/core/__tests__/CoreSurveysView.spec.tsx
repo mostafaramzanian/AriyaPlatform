@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { CoreSurveysView } from '../CoreSurveysView';
 import { CoreApiError } from '@/lib/core-http';
 import { fetchMyRbac } from '@/lib/rbac-api';
-import { listSurveys, type Survey } from '@/lib/surveys-api';
+import { fetchSurveySummary, listSurveys, type Survey } from '@/lib/surveys-api';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/surveys',
+  usePathname: () => '/home/surveys',
 }));
 
 jest.mock('@/lib/rbac-api', () => ({ fetchMyRbac: jest.fn() }));
@@ -18,9 +18,11 @@ jest.mock('@/lib/rbac-api', () => ({ fetchMyRbac: jest.fn() }));
 jest.mock('@/lib/surveys-api', () => ({
   ...jest.requireActual('@/lib/surveys-api'),
   listSurveys: jest.fn(),
+  fetchSurveySummary: jest.fn(),
 }));
 
 const listMock = listSurveys as jest.MockedFunction<typeof listSurveys>;
+const summaryMock = fetchSurveySummary as jest.MockedFunction<typeof fetchSurveySummary>;
 const rbacMock = fetchMyRbac as jest.MockedFunction<typeof fetchMyRbac>;
 
 const MANAGE = 'admin.surveys.manage';
@@ -38,7 +40,7 @@ function author(id: string) {
 function survey(overrides: Partial<Survey> = {}): Survey {
   return {
     id: 's1',
-    title: 'نظرسنجی رضایت',
+    title: 'نظر‌سنجی رضایت',
     description: null,
     status: 'PUBLISHED',
     isAnonymous: false,
@@ -50,6 +52,7 @@ function survey(overrides: Partial<Survey> = {}): Survey {
     updatedAt: '2026-08-29T10:00:00.000Z',
     createdBy: author('u1'),
     questionCount: 3,
+    responseCount: null,
     canManage: false,
     canViewResults: false,
     canRespond: true,
@@ -63,6 +66,13 @@ describe('CoreSurveysView', () => {
   beforeEach(() => {
     // Default: a participant with no survey permissions at all.
     rbacMock.mockResolvedValue(rbac([]));
+    summaryMock.mockResolvedValue({
+      total: 28,
+      answerableNow: 5,
+      respondedByMe: 12,
+      drafts: 11,
+      audienceSize: 10,
+    });
   });
 
   afterEach(() => {
@@ -75,7 +85,7 @@ describe('CoreSurveysView', () => {
     render(<CoreSurveysView />);
 
     expect(screen.getByRole('status')).toBeInTheDocument();
-    expect(screen.getByText('در حال بارگذاری نظرسنجی‌ها...')).toBeInTheDocument();
+    expect(screen.getByText('در حال بار‌گذاری نظر‌سنجی‌ها...')).toBeInTheDocument();
   });
 
   it('requests the first page with the default scope, default limit and no status', async () => {
@@ -115,12 +125,12 @@ describe('CoreSurveysView', () => {
 
     render(<CoreSurveysView />);
 
-    expect(await screen.findByText('نظرسنجی رضایت')).toBeInTheDocument();
-    expect(screen.getByTestId('survey-status')).toHaveTextContent('منتشرشده');
+    expect(await screen.findByText('نظر‌سنجی رضایت')).toBeInTheDocument();
+    expect(screen.getByTestId('survey-status')).toHaveTextContent('منتشر‌شده');
     expect(screen.getByText('بهار نوری')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /نظرسنجی رضایت/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /شروع پاسخ‌گویی/ })).toHaveAttribute(
       'href',
-      '/admin/surveys/s1',
+      '/home/surveys/s1'
     );
   });
 
@@ -140,7 +150,7 @@ describe('CoreSurveysView', () => {
 
     render(<CoreSurveysView />);
 
-    expect(await screen.findByText('نظرسنجی‌ای برای نمایش وجود ندارد.')).toBeInTheDocument();
+    expect(await screen.findByText('نظر‌سنجی‌ای برای نمایش وجود ندارد.')).toBeInTheDocument();
     expect(screen.queryByTestId('survey-list')).not.toBeInTheDocument();
   });
 
@@ -166,7 +176,7 @@ describe('CoreSurveysView', () => {
 
     expect(await screen.findByTestId('survey-create-link')).toHaveAttribute(
       'href',
-      '/admin/surveys/new',
+      '/home/surveys/new'
     );
   });
 
@@ -231,7 +241,7 @@ describe('CoreSurveysView', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
 
-    expect(await screen.findByText('نظرسنجی رضایت')).toBeInTheDocument();
+    expect(await screen.findByText('نظر‌سنجی رضایت')).toBeInTheDocument();
   });
 
   it('re-requests with the status filter and drops the cursor stack', async () => {
@@ -240,7 +250,8 @@ describe('CoreSurveysView', () => {
     render(<CoreSurveysView />);
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(1));
 
-    await userEvent.selectOptions(screen.getByLabelText('وضعیت'), 'DRAFT');
+    await userEvent.click(screen.getByTestId('survey-status-filter'));
+    await userEvent.click(screen.getByTestId('survey-status-filter-option-DRAFT'));
 
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith({
@@ -248,7 +259,7 @@ describe('CoreSurveysView', () => {
         limit: 20,
         scope: 'available',
         status: 'DRAFT',
-      }),
+      })
     );
   });
 
@@ -264,65 +275,154 @@ describe('CoreSurveysView', () => {
     render(<CoreSurveysView />);
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(1));
 
-    await userEvent.selectOptions(screen.getByLabelText('نمایش'), 'all');
+    await userEvent.click(screen.getByTestId('survey-scope-filter'));
+    await userEvent.click(screen.getByTestId('survey-scope-filter-option-all'));
 
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith({
         cursor: undefined,
         limit: 20,
         scope: 'all',
-      }),
+      })
     );
   });
 
   /** Cursor pagination: the next cursor is the last row's id, never an offset. */
   it('pages forward using the last row id as the cursor', async () => {
     listMock.mockResolvedValueOnce({
-      items: [survey({ id: 's1' }), survey({ id: 's2', title: 'نظرسنجی دوم' })],
+      items: [survey({ id: 's1' }), survey({ id: 's2', title: 'نظر‌سنجی دوم' })],
       hasMore: true,
     });
     listMock.mockResolvedValueOnce({
-      items: [survey({ id: 's3', title: 'نظرسنجی سوم' })],
+      items: [survey({ id: 's3', title: 'نظر‌سنجی سوم' })],
       hasMore: false,
     });
 
     render(<CoreSurveysView />);
-    await screen.findByText('نظرسنجی دوم');
+    await screen.findByText('نظر‌سنجی دوم');
 
-    await userEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
+    await userEvent.click(screen.getByRole('button', { name: 'صفحهٔ بعد' }));
 
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith({
         cursor: 's2',
         limit: 20,
         scope: 'available',
-      }),
+      })
     );
-    expect(await screen.findByText('نظرسنجی سوم')).toBeInTheDocument();
+    expect(await screen.findByText('نظر‌سنجی سوم')).toBeInTheDocument();
   });
 
   it('pages back by popping the cursor stack rather than re-deriving a cursor', async () => {
     listMock.mockResolvedValueOnce({ items: [survey({ id: 's1' })], hasMore: true });
     listMock.mockResolvedValueOnce({
-      items: [survey({ id: 's2', title: 'نظرسنجی دوم' })],
+      items: [survey({ id: 's2', title: 'نظر‌سنجی دوم' })],
       hasMore: false,
     });
     listMock.mockResolvedValueOnce({ items: [survey({ id: 's1' })], hasMore: true });
 
     render(<CoreSurveysView />);
-    await screen.findByText('نظرسنجی رضایت');
+    await screen.findByText('نظر‌سنجی رضایت');
 
-    await userEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
-    await screen.findByText('نظرسنجی دوم');
+    await userEvent.click(screen.getByRole('button', { name: 'صفحهٔ بعد' }));
+    await screen.findByText('نظر‌سنجی دوم');
 
-    await userEvent.click(screen.getByRole('button', { name: 'صفحه قبل' }));
+    await userEvent.click(screen.getByRole('button', { name: 'صفحهٔ قبل' }));
 
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith({
         cursor: undefined,
         limit: 20,
         scope: 'available',
-      }),
+      })
+    );
+  });
+
+  it('loads register metrics from the dedicated summary endpoint', async () => {
+    listMock.mockResolvedValue({ items: [survey()], hasMore: false });
+
+    render(<CoreSurveysView />);
+    await screen.findByTestId('survey-list');
+
+    await waitFor(() => expect(summaryMock).toHaveBeenCalled());
+    const strip = await screen.findByTestId('surveys-summary');
+    expect(strip).toHaveTextContent('۲۸');
+    expect(strip).toHaveTextContent('۵');
+  });
+
+  it('shows the participation rate only when the caller may read results', async () => {
+    listMock.mockResolvedValue({
+      items: [survey({ responseCount: 6, canViewResults: true })],
+      hasMore: false,
+    });
+
+    render(<CoreSurveysView />);
+    await screen.findByTestId('survey-list');
+
+    // 6 responses over 10 tenant users → ٪۶۰.
+    expect(await screen.findByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
+  });
+
+  it('renders no participation bar for a participant without results permission', async () => {
+    listMock.mockResolvedValue({
+      items: [survey({ responseCount: null, canViewResults: false })],
+      hasMore: false,
+    });
+
+    render(<CoreSurveysView />);
+    await screen.findByTestId('survey-list');
+
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('submits the search term to the server and resets the cursor stack', async () => {
+    listMock.mockResolvedValue({ items: [survey()], hasMore: false });
+
+    render(<CoreSurveysView />);
+    await screen.findByTestId('survey-list');
+
+    await userEvent.type(screen.getByTestId('survey-search-input'), 'رضایت');
+    await userEvent.click(screen.getByTestId('survey-search-submit'));
+
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'رضایت', cursor: undefined })
+      )
+    );
+  });
+
+  it('sends the answered/unanswered filter verbatim to the server', async () => {
+    listMock.mockResolvedValue({ items: [survey()], hasMore: false });
+
+    render(<CoreSurveysView />);
+    await screen.findByTestId('survey-list');
+
+    await userEvent.click(screen.getByTestId('survey-response-filter'));
+    await userEvent.click(screen.getByTestId('survey-response-filter-option-unanswered'));
+
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ response: 'unanswered' }))
+    );
+  });
+
+  it('clears every filter and re-reads the unfiltered page', async () => {
+    listMock.mockResolvedValue({ items: [survey()], hasMore: false });
+
+    render(<CoreSurveysView />);
+    await screen.findByTestId('survey-list');
+
+    await userEvent.type(screen.getByTestId('survey-search-input'), 'x');
+    await userEvent.click(screen.getByTestId('survey-search-submit'));
+    await waitFor(() => expect(screen.getByTestId('survey-search-clear')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByTestId('survey-search-clear'));
+
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith({
+        cursor: undefined,
+        limit: 20,
+        scope: 'available',
+      })
     );
   });
 

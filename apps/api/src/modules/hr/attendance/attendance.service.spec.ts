@@ -650,7 +650,7 @@ describe('AttendanceService.listMine — self-service is a resolved scope, never
       clockIn: new Date('2026-09-19T05:00:00.000Z'),
       clockOut: new Date('2026-09-19T13:00:00.000Z'),
       source: 'MANUAL',
-      reason: 'فراموشی پانچ',
+      reason: 'فراموشی ثبت ورود یا خروج',
     };
     const openRow = { ...closed, id: 'att-open', clockOut: null };
 

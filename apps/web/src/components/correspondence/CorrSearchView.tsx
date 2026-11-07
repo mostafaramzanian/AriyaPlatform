@@ -33,11 +33,7 @@ import {
   toPersianDigits,
   type CalendarDay,
 } from '@/lib/calendar-api';
-import {
-  fetchDirectory,
-  directoryFullName,
-  type DirectoryMember,
-} from '@/lib/directory-api';
+import { fetchDirectory, directoryFullName, type DirectoryMember } from '@/lib/directory-api';
 import {
   CLASSIFICATION_LABELS,
   LETTER_CATEGORIES,
@@ -127,7 +123,9 @@ function highlight(text: string, term: string): React.ReactNode {
   return (
     <>
       {text.slice(0, index)}
-      <mark className="rounded bg-indigo-500/30 px-0.5 text-inherit">{text.slice(index, index + needle.length)}</mark>
+      <mark className="rounded bg-blue-500/30 px-0.5 text-inherit">
+        {text.slice(index, index + needle.length)}
+      </mark>
       {text.slice(index + needle.length)}
     </>
   );
@@ -247,7 +245,7 @@ export function CorrSearchView() {
   }, [applied, pageSize, cursorStack]);
 
   // The DATE range joins the query separately so opening the picker does not
-  // trigger a fetch — only «اعمال فیلترها» does.
+  // trigger a fetch — only «اعمال فیلتر‌ها» does.
   const fullQuery = React.useMemo<CorrSearchQuery>(() => {
     const q = { ...query };
     const fromIso = (() => {
@@ -344,7 +342,7 @@ export function CorrSearchView() {
         row.status,
         formatCorrDate(row.sentAt ?? row.createdAt),
         String(row.attachmentCount),
-      ].join(','),
+      ].join(',')
     );
     const blob = new Blob([`﻿${header}\n${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -387,14 +385,14 @@ export function CorrSearchView() {
           aria-label={which === 'from' ? 'از تاریخ' : 'تا تاریخ'}
           className={cn(
             'inline-flex h-9 w-full items-center gap-2 rounded-lg border bg-background px-3 text-xs outline-none transition',
-            open ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:border-primary/40',
+            open ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:border-primary/40'
           )}
         >
           <Calendar className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span
             className={cn(
               'flex-1 truncate text-right tabular-nums',
-              value ? 'text-foreground' : 'text-muted-foreground/70',
+              value ? 'text-foreground' : 'text-muted-foreground/70'
             )}
           >
             {value ? toPersianDigits(value) : '—/——/——'}
@@ -404,14 +402,17 @@ export function CorrSearchView() {
           open={open}
           className={cn(
             'absolute z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-popover p-3 shadow-elevated',
-            which === 'from' ? 'right-0' : 'left-0',
+            which === 'from' ? 'right-0' : 'left-0'
           )}
         >
           {today ? (
             <CoreJalaliDatePicker
               value={value}
               onSelect={(date) => {
-                setForm((current) => ({ ...current, [which === 'from' ? 'fromKey' : 'toKey']: date }));
+                setForm((current) => ({
+                  ...current,
+                  [which === 'from' ? 'fromKey' : 'toKey']: date,
+                }));
                 setOpenPicker(null);
               }}
               initialMonth={pickerInitialMonth(value)}
@@ -420,7 +421,7 @@ export function CorrSearchView() {
             />
           ) : (
             <div className="py-6 text-center text-xs text-muted-foreground">
-              {todayError || 'در حال بارگذاری تقویم…'}
+              {todayError || 'در حال بار‌گذاری تقویم…'}
             </div>
           )}
         </DropdownPanel>
@@ -446,13 +447,20 @@ export function CorrSearchView() {
                 </span>
               </div>
               <p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">
-                جستجو در متن اسناد، فیلترهای ترکیبی، شماره نامه رسمی، ضمایم، و گردش نامه‌های بایگانی
+                جستجو در متن اسناد، فیلتر‌های ترکیبی، شماره نامه رسمی، ضمایم، و گردش نامه‌های
+                بایگانی
               </p>
             </div>
           </div>
           <div className="grid grid-cols-3 gap-3 sm:gap-4">
-            <BannerStat label="کل مکاتبات در دسترس" value={stats ? `${toPersianDigits(stats.total)} نامه` : '—'} />
-            <BannerStat label="مکاتبات ماه جاری" value={stats ? `${toPersianDigits(stats.thisMonth)} فقره` : '—'} />
+            <BannerStat
+              label="کل مکاتبات در دسترس"
+              value={stats ? `${toPersianDigits(stats.total)} نامه` : '—'}
+            />
+            <BannerStat
+              label="مکاتبات ماه جاری"
+              value={stats ? `${toPersianDigits(stats.thisMonth)} فقره` : '—'}
+            />
             <BannerStat
               label="میانگین سرعت نمایش"
               value={tookMs !== null ? `${toPersianDigits((tookMs / 1000).toFixed(2))} ثانیه` : '—'}
@@ -467,15 +475,20 @@ export function CorrSearchView() {
           <div className="rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Search
+                  className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <input
                   type="search"
                   value={form.q}
-                  onChange={(event) => setForm((current) => ({ ...current, q: event.target.value }))}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, q: event.target.value }))
+                  }
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') apply();
                   }}
-                  placeholder="سامانه جامع قراردادهای نرم‌افزاری و تسویه‌حساب…"
+                  placeholder="سامانه جامع قرارداد‌های نرم‌افزاری و تسویه‌حساب…"
                   aria-label="عبارت جستجو"
                   className="h-11 w-full rounded-xl border border-border bg-background pr-9 pl-3 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary/50"
                 />
@@ -490,7 +503,7 @@ export function CorrSearchView() {
             </div>
             {recent.length > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="text-[11px] text-muted-foreground">جستجوهای پرتکرار:</span>
+                <span className="text-[11px] text-muted-foreground">جستجو‌های پر‌تکرار:</span>
                 {recent.map((term) => (
                   <button
                     key={term}
@@ -554,7 +567,10 @@ export function CorrSearchView() {
           </div>
 
           {error && (
-            <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
+            <div
+              role="alert"
+              className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive"
+            >
               {error}
               <button type="button" className="mr-2 underline" onClick={apply}>
                 تلاش دوباره
@@ -564,7 +580,10 @@ export function CorrSearchView() {
 
           {isLoading && (
             <div className="grid place-items-center rounded-2xl border border-border bg-card p-14">
-              <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="در حال بارگذاری" />
+              <Loader2
+                className="size-6 animate-spin text-muted-foreground"
+                aria-label="در حال بار‌گذاری"
+              />
             </div>
           )}
 
@@ -575,7 +594,7 @@ export function CorrSearchView() {
               </span>
               <p className="text-sm font-semibold text-foreground">نتیجه‌ای یافت نشد</p>
               <p className="text-xs text-muted-foreground">
-                فیلترها را تغییر دهید یا با «پاک کردن» همه را بازنشانی کنید.
+                فیلتر‌ها را تغییر دهید یا با «پاک کردن» همه را باز‌نشانی کنید.
               </p>
             </div>
           )}
@@ -583,14 +602,15 @@ export function CorrSearchView() {
           {!isLoading &&
             !error &&
             items.map((row) => {
-              const toFirst = (row.recipients ?? []).find((r) => r.kind === 'TO') ?? row.recipients?.[0];
+              const toFirst =
+                (row.recipients ?? []).find((r) => r.kind === 'TO') ?? row.recipients?.[0];
               return (
                 <article
                   key={row.id}
                   className="rounded-2xl border border-border bg-card p-4 transition hover:border-primary/30"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center rounded-md border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 font-sans text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                    <span className="inline-flex items-center rounded-md border border-blue-400/25 bg-blue-500/10 px-2 py-1 font-sans text-[11px] font-semibold text-blue-600 dark:text-blue-300">
                       {row.letterNumber ?? '—'}
                     </span>
                     <UrgencyBadge urgency={row.urgency} />
@@ -624,19 +644,21 @@ export function CorrSearchView() {
                     {toFirst && (
                       <span className="inline-flex items-center gap-1.5">
                         <Users className="size-3.5" aria-hidden="true" />
-                        گیرنده: <span className="text-foreground">{corrUserName(toFirst.user)}</span>
+                        گیرنده:{' '}
+                        <span className="text-foreground">{corrUserName(toFirst.user)}</span>
                       </span>
                     )}
                     <div className="mr-auto flex flex-wrap items-center gap-2">
                       {row.firstAttachment && (
                         <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-2 py-1 text-[10px] tabular-nums">
                           <Paperclip className="size-3 text-rose-400" aria-hidden="true" />
-                          پیوست ({fileKind(row.firstAttachment.mimeType)}, {formatSize(row.firstAttachment.size)})
+                          پیوست ({fileKind(row.firstAttachment.mimeType)},{' '}
+                          {formatSize(row.firstAttachment.size)})
                         </span>
                       )}
                       <button
                         type="button"
-                        onClick={() => router.push(`/admin/correspondence/${row.id}`)}
+                        onClick={() => router.push(`/home/correspondence/${row.id}`)}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-primary/10 px-3 py-1.5 text-[11px] font-semibold text-primary transition hover:bg-primary/20"
                       >
                         مشاهده نامه و گردش
@@ -700,7 +722,7 @@ export function CorrSearchView() {
             <div className="flex items-center justify-between border-b border-border/60 p-4">
               <div className="flex items-center gap-2">
                 <Filter className="size-4 text-primary" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-foreground">فیلترهای تخصصی</h3>
+                <h3 className="text-sm font-bold text-foreground">فیلتر‌های تخصصی</h3>
               </div>
               <div className="flex items-center gap-2">
                 {activeFilterCount > 0 && (
@@ -737,7 +759,9 @@ export function CorrSearchView() {
                       placeholder="AR-1404-"
                       className="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none transition focus:border-primary/50"
                     />
-                    <span className="mt-1 block text-left text-[9.5px] text-muted-foreground/70">الزام پیشوند</span>
+                    <span className="mt-1 block text-left text-[9.5px] text-muted-foreground/70">
+                      الزام پیشوند
+                    </span>
                   </Field>
                   <Field label="موضوع یا خلاصه نامه">
                     <input
@@ -776,7 +800,9 @@ export function CorrSearchView() {
                     <Select
                       aria-label="وضعیت نامه"
                       value={form.status}
-                      onChange={(e) => setForm((c) => ({ ...c, status: e.target.value as SearchForm['status'] }))}
+                      onChange={(e) =>
+                        setForm((c) => ({ ...c, status: e.target.value as SearchForm['status'] }))
+                      }
                       options={[
                         { label: 'اقدام شده (خاتمه)', value: 'SENT' },
                         { label: 'همهٔ وضعیت‌ها', value: '' },
@@ -790,7 +816,9 @@ export function CorrSearchView() {
                     <Select
                       aria-label="فوریت"
                       value={form.urgency}
-                      onChange={(e) => setForm((c) => ({ ...c, urgency: e.target.value as SearchForm['urgency'] }))}
+                      onChange={(e) =>
+                        setForm((c) => ({ ...c, urgency: e.target.value as SearchForm['urgency'] }))
+                      }
                       options={[
                         { label: 'همه', value: '' },
                         ...(Object.keys(URGENCY_LABELS) as LetterUrgency[]).map((key) => ({
@@ -807,14 +835,19 @@ export function CorrSearchView() {
                       aria-label="طبقه‌بندی محرمانگی"
                       value={form.classification}
                       onChange={(e) =>
-                        setForm((c) => ({ ...c, classification: e.target.value as SearchForm['classification'] }))
+                        setForm((c) => ({
+                          ...c,
+                          classification: e.target.value as SearchForm['classification'],
+                        }))
                       }
                       options={[
                         { label: 'همه', value: '' },
-                        ...(Object.keys(CLASSIFICATION_LABELS) as LetterClassification[]).map((key) => ({
-                          label: CLASSIFICATION_LABELS[key],
-                          value: key,
-                        })),
+                        ...(Object.keys(CLASSIFICATION_LABELS) as LetterClassification[]).map(
+                          (key) => ({
+                            label: CLASSIFICATION_LABELS[key],
+                            value: key,
+                          })
+                        ),
                       ]}
                     />
                   </Field>
@@ -886,7 +919,9 @@ export function CorrSearchView() {
                               }}
                               className="flex w-full items-center gap-2 px-3 py-2 text-right text-xs text-foreground transition hover:bg-secondary"
                             >
-                              <span className="truncate">{directoryFullName(member) ?? member.email}</span>
+                              <span className="truncate">
+                                {directoryFullName(member) ?? member.email}
+                              </span>
                               {member.department && (
                                 <span className="mr-auto text-[10px] text-muted-foreground">
                                   {member.department}
@@ -906,7 +941,7 @@ export function CorrSearchView() {
                     onChange={(v) => setForm((c) => ({ ...c, onlyAttachments: v }))}
                   />
                   <CheckRow
-                    label="دارای امضای دیجیتال شده"
+                    label="دارای امضای ترسیمی"
                     checked={form.onlySigned}
                     onChange={(v) => setForm((c) => ({ ...c, onlySigned: v }))}
                   />
@@ -921,8 +956,10 @@ export function CorrSearchView() {
                 className="gradient-primary flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold text-white shadow-glow transition hover:opacity-90"
               >
                 <Search className="size-4" aria-hidden="true" />
-                اعمال فیلترها و جستجوی جامع
-                <kbd className="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-medium">Enter ↵</kbd>
+                اعمال فیلتر‌ها و جستجوی جامع
+                <kbd className="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-medium">
+                  Enter ↵
+                </kbd>
               </button>
               <div className="flex items-center gap-2">
                 <input
@@ -1008,7 +1045,10 @@ function Select({
           </option>
         ))}
       </select>
-      <ChevronDown className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+      <ChevronDown
+        className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+        aria-hidden="true"
+      />
     </div>
   );
 }
@@ -1031,7 +1071,7 @@ function CheckRow({
       className="flex w-full items-center gap-2.5 text-right text-[11.5px] text-foreground/90 transition hover:text-foreground"
     >
       {checked ? (
-        <CheckSquare className="size-4 shrink-0 text-indigo-400" aria-hidden="true" />
+        <CheckSquare className="size-4 shrink-0 text-blue-400" aria-hidden="true" />
       ) : (
         <Square className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       )}

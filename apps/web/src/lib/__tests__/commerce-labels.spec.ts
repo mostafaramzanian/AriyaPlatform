@@ -76,7 +76,7 @@ describe('commerce-labels — kind, lines and approvals', () => {
   it('names the document kind and every line type', () => {
     expect(commerceDocumentKindLabel('PURCHASE_REQUEST')).toBe('درخواست خرید');
     expect(commerceLineTypeLabel('STANDARD')).toBe('استاندارد');
-    expect(commerceLineTypeLabel('NON_STANDARD')).toBe('غیراستاندارد');
+    expect(commerceLineTypeLabel('NON_STANDARD')).toBe('غیر‌استاندارد');
     expect(commerceLineTypeLabel('SERVICE')).toBe('خدمات');
   });
 
@@ -87,8 +87,8 @@ describe('commerce-labels — kind, lines and approvals', () => {
 
   it('names the commercial-approval lifecycle and tones it', () => {
     expect(commerceApprovalStatusLabel('PENDING')).toBe('در انتظار تصمیم');
-    expect(commerceApprovalStatusLabel('APPROVED')).toBe('تأییدشده');
-    expect(commerceApprovalStatusLabel('REJECTED')).toBe('ردشده');
+    expect(commerceApprovalStatusLabel('APPROVED')).toBe('تأیید‌شده');
+    expect(commerceApprovalStatusLabel('REJECTED')).toBe('رد‌شده');
     expect(commerceApprovalStatusTone('PENDING')).toBe('info');
     expect(commerceApprovalStatusTone('APPROVED')).toBe('ok');
     expect(commerceApprovalStatusTone('REJECTED')).toBe('danger');
@@ -189,10 +189,10 @@ describe('commerce-labels — UI-2 vocabulary', () => {
     expect(commerceReceivingStatusLabel('FULLY_RECEIVED')).toBe('دریافت کامل');
 
     expect(commerceReturnStateLabel('REQUESTED')).toBe('درخواست‌شده');
-    expect(commerceReturnStateLabel('APPROVED')).toBe('تأییدشده');
+    expect(commerceReturnStateLabel('APPROVED')).toBe('تأیید‌شده');
     expect(commerceReturnStateLabel('RECEIVED_BACK')).toBe('کالا برگشت خورد');
-    expect(commerceReturnStateLabel('REFUNDED')).toBe('بازپرداخت‌شده');
-    expect(commerceReturnStateLabel('REJECTED')).toBe('ردشده');
+    expect(commerceReturnStateLabel('REFUNDED')).toBe('باز‌پرداخت‌شده');
+    expect(commerceReturnStateLabel('REJECTED')).toBe('رد‌شده');
 
     // The display chain marks where a return stands — it is not the transition matrix.
     expect([...COMMERCE_RETURN_CHAIN]).toEqual([
@@ -204,8 +204,8 @@ describe('commerce-labels — UI-2 vocabulary', () => {
   });
 
   it('names assignment states and their sources, falling back to the raw token', () => {
-    expect(commerceAssignmentStatusLabel('ASSIGNED')).toBe('واگذارشده');
-    expect(commerceAssignmentStatusLabel('UNASSIGNED')).toBe('واگذارنشده');
+    expect(commerceAssignmentStatusLabel('ASSIGNED')).toBe('واگذار‌شده');
+    expect(commerceAssignmentStatusLabel('UNASSIGNED')).toBe('واگذار‌نشده');
     expect(commerceAssignmentSourceLabel('MANUAL')).toBe('دستی');
     expect(commerceAssignmentSourceLabel('FUTURE_SOURCE')).toBe('FUTURE_SOURCE');
   });
@@ -243,7 +243,7 @@ describe('commerce-labels — the central mutation-error mapping', () => {
         new CoreApiError('Refund compensation failed: The payment already has a compensating row: x', 409),
         fallback
       )
-    ).toContain('بازپرداخت انجام نشد');
+    ).toContain('باز‌پرداخت انجام نشد');
     expect(
       commerceActionErrorMessage(
         new CoreApiError('The payment already has a compensating row: abc', 409),
@@ -278,7 +278,7 @@ describe('commerce-labels — UI-3 decision vocabulary', () => {
     expect(commerceApprovalDecisionLabel('APPROVED')).toBe('تأیید بازرگانی');
     expect(commerceApprovalDecisionLabel('REJECTED')).toBe('رد بازرگانی');
     // The STATE labels from UI-1 are untouched and different words.
-    expect(commerceApprovalStatusLabel('APPROVED')).toBe('تأییدشده');
+    expect(commerceApprovalStatusLabel('APPROVED')).toBe('تأیید‌شده');
     expect(commerceApprovalDecisionTone('REJECTED')).toBe('danger');
     expect(commerceApprovalDecisionTone('APPROVED')).toBe('ok');
     expect(commerceApprovalDecisionLabel('UNKNOWN')).toBe('UNKNOWN');
@@ -329,7 +329,7 @@ describe('commerce-labels — UI-4 configuration vocabulary', () => {
     }
 
     expect(commerceWorkflowVersionStatusLabel('DRAFT')).toBe('پیش‌نویس');
-    expect(commerceWorkflowVersionStatusLabel('PUBLISHED')).toBe('منتشرشده');
+    expect(commerceWorkflowVersionStatusLabel('PUBLISHED')).toBe('منتشر‌شده');
     expect(commerceWorkflowVersionStatusTone('PUBLISHED')).toBe('ok');
     expect(commerceWorkflowVersionStatusHint('PUBLISHED')).toContain('قابل ویرایش نیست');
     // Unknown tokens fall back to themselves — never an invented word.

@@ -98,10 +98,10 @@ describe('the writes (§2, §8)', () => {
   it('rejects the request-scoped route with the stated reason', async () => {
     postMock.mockResolvedValue(instance({ status: 'COMPLETED' }));
 
-    await rejectLeaveRequest(REQUEST_ID, { reason: 'روزهای پرکار' });
+    await rejectLeaveRequest(REQUEST_ID, { reason: 'روز‌های پرکار' });
 
     expect(postMock).toHaveBeenCalledWith(`/hr/leave-requests/${REQUEST_ID}/reject`, {
-      reason: 'روزهای پرکار',
+      reason: 'روز‌های پرکار',
     });
   });
 
@@ -169,10 +169,10 @@ describe('the Persian vocabulary', () => {
   it('names every step status', () => {
     expect(leaveApprovalStepStatusLabel('PENDING')).toBe('در انتظار');
     expect(leaveApprovalStepStatusLabel('ACTIVE')).toBe('در نوبت تصمیم');
-    expect(leaveApprovalStepStatusLabel('APPROVED')).toBe('تأییدشده');
-    expect(leaveApprovalStepStatusLabel('REJECTED')).toBe('ردشده');
+    expect(leaveApprovalStepStatusLabel('APPROVED')).toBe('تأیید‌شده');
+    expect(leaveApprovalStepStatusLabel('REJECTED')).toBe('رد‌شده');
     expect(leaveApprovalStepStatusLabel('SKIPPED')).toBe('عبورکرده');
-    expect(leaveApprovalStepStatusLabel('CANCELLED')).toBe('لغوشده');
+    expect(leaveApprovalStepStatusLabel('CANCELLED')).toBe('لغو‌شده');
   });
 
   it('names every resolution reason', () => {
@@ -183,13 +183,16 @@ describe('the Persian vocabulary', () => {
 
   it('explains the two refusal reasons, and gives NO sentence for `null`', () => {
     // The decider word as the module writes it, built from code points so ZWNJ placement cannot
-    // drift between the assertion and the implementation.
+    // drift between the assertion and the implementation. 0x200c is the ZWNJ that separates
+    // «تصمیم» from «گیرنده»: the module writes it, so the assertion carries it as a code point
+    // rather than as a literal a text sweep could silently rewrite.
     const decider = String.fromCharCode(
       0x062a,
       0x0635,
       0x0645,
       0x06cc,
       0x0645,
+      0x200c,
       0x06af,
       0x06cc,
       0x0631,

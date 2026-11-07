@@ -41,14 +41,14 @@ describe('FeaturedImagePicker', () => {
   });
 
   it('shows an error when the upload fails', async () => {
-    uploadMedia.mockRejectedValue(new cmsApi.CmsApiError(500, 'UPLOAD_FAILED', 'آپلود ناموفق بود.'));
+    uploadMedia.mockRejectedValue(new cmsApi.CmsApiError(500, 'UPLOAD_FAILED', 'بارگذاری ناموفق بود.'));
 
     render(<FeaturedImagePicker value={null} onChange={jest.fn()} />);
 
     const file = new File(['bad'], 'bad.png', { type: 'image/png' });
     await userEvent.upload(screen.getByLabelText('تصویر شاخص'), file);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('آپلود ناموفق بود.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('بارگذاری ناموفق بود.');
   });
 
   it('removes the current image selection', async () => {

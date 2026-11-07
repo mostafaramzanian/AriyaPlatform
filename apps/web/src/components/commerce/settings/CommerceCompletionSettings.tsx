@@ -50,7 +50,7 @@ import { useCommerceDirtyFlag } from './CommerceSettingsGuard';
  * where a support call needs them (the policy label, which the tenant writes itself).
  *
  * NO INVENTED DEFAULT. A new policy starts with NO status selected and cannot be saved
- * until one is: pre-ticking «تأییدشده» would be this screen deciding business semantics —
+ * until one is: pre-ticking «تأیید‌شده» would be this screen deciding business semantics —
  * the exact decision C4 refused to make and C4-R hands to the product.
  *
  * THE PREVIEW IS THE POINT: «با این تنظیمات، سند درخواست خرید در کدام وضعیت‌ها قابل تکمیل
@@ -179,7 +179,7 @@ export function CommerceCompletionSettings({ canConfigure }: { canConfigure: boo
           });
         }
       },
-      'پیش‌نویس ذخیره شد. برای اعمال، آن را اعتبارسنجی و منتشر کنید.'
+      'پیش‌نویس ذخیره شد. برای اعمال، آن را اعتبار‌سنجی و منتشر کنید.'
     );
     setCreateOpen(false);
   };
@@ -243,7 +243,7 @@ export function CommerceCompletionSettings({ canConfigure }: { canConfigure: boo
         ) : (
           <p className="mt-1 text-xs text-muted-foreground" data-testid="completion-none-published">
             هنوز قاعده‌ای منتشر نشده است؛ بنابراین تکمیل خرید در حال حاضر برای هیچ سندی امکان‌پذیر
-            نیست. یک قاعدهٔ جدید بسازید، اعتبارسنجی و منتشر کنید.
+            نیست. یک قاعدهٔ جدید بسازید، اعتبار‌سنجی و منتشر کنید.
           </p>
         )}
       </div>
@@ -305,12 +305,12 @@ export function CommerceCompletionSettings({ canConfigure }: { canConfigure: boo
                         onClick={() =>
                           void run(
                             () => validateCommerceCompletionPolicy(policy.id),
-                            'قاعده اعتبارسنجی شد و آمادهٔ انتشار است.'
+                            'قاعده اعتبار‌سنجی شد و آمادهٔ انتشار است.'
                           )
                         }
                         data-testid={`completion-validate-${policy.id}`}
                       >
-                        اعتبارسنجی
+                        اعتبار‌سنجی
                       </Button>
                     </>
                   )}
@@ -409,7 +409,7 @@ export function CommerceCompletionSettings({ canConfigure }: { canConfigure: boo
           >
             {`با این تنظیمات، سند درخواست خرید در وضعیت «${commerceCompletionSummary(
               formStatuses
-            )}» قابل تکمیل است. پس از ذخیره، برای اعمال، قاعده را اعتبارسنجی و منتشر کنید.`}
+            )}» قابل تکمیل است. پس از ذخیره، برای اعمال، قاعده را اعتبار‌سنجی و منتشر کنید.`}
           </p>
         </div>
       </CommerceSettingsDialog>
@@ -420,7 +420,7 @@ export function CommerceCompletionSettings({ canConfigure }: { canConfigure: boo
         title={confirm?.kind === 'publish' ? 'انتشار قاعدهٔ تکمیل خرید' : 'آرشیو قاعدهٔ تکمیل خرید'}
         description={
           confirm?.kind === 'publish'
-            ? `با انتشار «${confirm.policy.versionLabel}»، این قاعده برای درخواست‌های خرید در جریان قرار می‌گیرد و قاعدهٔ منتشرشدهٔ قبلی بایگانی می‌شود.`
+            ? `با انتشار «${confirm.policy.versionLabel}»، این قاعده برای درخواست‌های خرید در جریان قرار می‌گیرد و قاعدهٔ منتشر‌شدهٔ قبلی بایگانی می‌شود.`
             : `با آرشیو «${confirm?.policy.versionLabel}»، این قاعده از جریان خارج می‌شود${
                 confirm?.policy.status === 'PUBLISHED'
                   ? ' و تا انتشار قاعدهٔ جدید، تکمیل خرید ممکن نخواهد بود.'

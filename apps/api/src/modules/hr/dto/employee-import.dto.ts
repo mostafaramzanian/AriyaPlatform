@@ -15,7 +15,7 @@ import { HR_EMPLOYMENT_TYPES, type HrEmploymentType } from './hr-query.dto';
 import { MAX_EMPLOYEE_CODE_LENGTH } from './employee.dto';
 
 /**
- * ui-redesign (employees directory): the «بارگذاری گروهی» payload — `POST
+ * ui-redesign (employees directory): the «بار‌گذاری گروهی» payload — `POST
  * /hr/employees/import`.
  *
  * Rows are named by CODES (`unitCode`, `positionCode`, `managerEmployeeCode`), not

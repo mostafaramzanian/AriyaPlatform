@@ -42,7 +42,7 @@ export const PERSONNEL_TRAFFIC_REPORT_FILE_BASE = 'personnel-traffic-report';
 
 /** The source word per member — the web's `ATTENDANCE_SOURCE_LABELS` wording. */
 export const PERSONNEL_TRAFFIC_REPORT_SOURCE_LABELS: Record<HrPersonnelTrafficSource, string> = {
-  DEVICE: 'پانچ دستگاه',
+  DEVICE: 'دستگاه حضور و غیاب',
   MANUAL: 'اصلاح دستی',
 };
 

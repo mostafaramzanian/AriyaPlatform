@@ -833,7 +833,7 @@ Scope A workflow depended on it. The narrow correction was specified as "two add
 ### 19.1 CHECK 2 — the two families are now named (`F-87-02` closed; `R-1`, `C-2` retired)
 
 **What changed.** One section added to `apps/web/src/app/(marketing)/product/page.tsx`: a
-«خانوادههای ماژول» block that names **منابع انسانی** and **مکاتبات و دبیرخانه** with one line each,
+«خانواده‌های ماژول» block that names **منابع انسانی** and **مکاتبات و دبیرخانه** with one line each,
 and lists the remaining families as labels. It is the correction §19 specified and nothing more — no
 new capability claim, no price, no date, no roadmap.
 

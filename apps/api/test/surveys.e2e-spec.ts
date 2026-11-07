@@ -150,7 +150,7 @@ describe('Surveys E2E (participation, tenant isolation, one-response, anonymity)
   /** Authors a DRAFT survey through the real route and returns the body. */
   const createSurvey = async (callerId: string, overrides: Record<string, unknown> = {}) => {
     const res = await post('/surveys', callerId).send({
-      title: 'نظرسنجی آزمایشی',
+      title: 'نظر‌سنجی آزمایشی',
       questions: [
         {
           type: 'SINGLE_CHOICE',

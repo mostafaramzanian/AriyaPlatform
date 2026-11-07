@@ -416,7 +416,7 @@ export class ArchiveFolderQueryDto {
   @IsIn(LETTER_URGENCIES)
   urgency?: (typeof LETTER_URGENCIES)[number];
 
-  /** پرچسب‌های پرتکرار — clicking a tag filters entries by the letter's category. */
+  /** پرچسب‌های پر‌تکرار — clicking a tag filters entries by the letter's category. */
   @IsOptional()
   @IsString()
   @Transform(trimString)
@@ -464,7 +464,7 @@ export class CorrSearchQueryDto {
   @IsString()
   @Transform(trimString)
   @MaxLength(200)
-  /** جستجوی همه فیلدها: letter number, subject, category. */
+  /** جستجوی همه فیلد‌ها: letter number, subject, category. */
   q?: string;
 
   @IsOptional()

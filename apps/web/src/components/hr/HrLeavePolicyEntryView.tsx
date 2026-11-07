@@ -324,7 +324,7 @@ function ResolutionPanel({
           (canConfigure ? (
             <div className="mt-4">
               <Link
-                href={`/admin/hr/leave-policies/${policy.id}`}
+                href={`/home/hr/leave-policies/${policy.id}`}
                 data-testid="hr-policy-open"
                 className="text-sm font-medium text-primary underline"
               >

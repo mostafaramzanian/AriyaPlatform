@@ -67,7 +67,7 @@ export class HrInboxSources implements OnModuleInit {
               title: range ? `درخواست مرخصی (${range})` : 'درخواست مرخصی',
               status: 'در انتظار تأیید شما',
               timestamp: step.createdAt.toISOString(),
-              href: '/admin/hr/leave/approvals',
+              href: '/home/hr/leave/approvals',
             };
           }),
           nextCursor: null,
@@ -90,7 +90,7 @@ export class HrInboxSources implements OnModuleInit {
             title: request.destination ? `مأموریت — ${request.destination}` : 'درخواست مأموریت',
             status: 'در انتظار تأیید شما',
             timestamp: request.createdAt,
-            href: '/admin/hr/missions/approvals',
+            href: '/home/hr/missions/approvals',
           })),
           nextCursor: null,
           pendingCount: requests.length,

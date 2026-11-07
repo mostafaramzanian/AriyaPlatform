@@ -121,9 +121,7 @@ describe('CheckRequestReportDetailView — read-only detail', () => {
     expect(screen.getByText('حقوق')).toBeInTheDocument();
     expect(screen.getByText('تایید و ادامه')).toBeInTheDocument();
     // Status badge: the source ordinal, its label, and the decision word.
-    expect(screen.getByTestId('reporting-detail-status-badge')).toHaveTextContent(
-      'صدور فرم تخصیص'
-    );
+    expect(screen.getByTestId('reporting-detail-status-badge')).toHaveTextContent('صدور فرم تخصیص');
     expect(screen.getByTestId('reporting-detail-decision')).toHaveTextContent('بله');
     // Dates render as Persian dates, from the payload only.
     expect(screen.getByText('تاریخ درخواست')).toBeInTheDocument();
@@ -136,10 +134,10 @@ describe('CheckRequestReportDetailView — read-only detail', () => {
     await screen.findByTestId('reporting-detail');
 
     const back = screen.getByTestId('reporting-detail-back');
-    expect(back).toHaveAttribute('href', '/admin/reporting');
+    expect(back).toHaveAttribute('href', '/home/reporting');
     const links = screen.getAllByRole('link');
     for (const link of links) {
-      expect(link.getAttribute('href')).not.toContain('/admin/financial/');
+      expect(link.getAttribute('href')).not.toContain('/home/financial/');
     }
   });
 
@@ -148,7 +146,9 @@ describe('CheckRequestReportDetailView — read-only detail', () => {
 
     await waitFor(() => expect(rowMock).toHaveBeenCalledTimes(1));
     expect(rowMock).toHaveBeenCalledWith(REQUEST_ID);
-    await waitFor(() => expect(timelineMock).toHaveBeenCalledWith(REQUEST_ID, { page: 1, pageSize: 20 }));
+    await waitFor(() =>
+      expect(timelineMock).toHaveBeenCalledWith(REQUEST_ID, { page: 1, pageSize: 20 })
+    );
   });
 
   it('renders the authoritative timeline events — and never a raw actor id', async () => {
@@ -204,14 +204,10 @@ describe('CheckRequestReportDetailView — read-only detail', () => {
       .split('\n')
       .filter((line) => {
         const trimmed = line.trim();
-        return (
-          !trimmed.startsWith('//') &&
-          !trimmed.startsWith('*') &&
-          !trimmed.startsWith('/*')
-        );
+        return !trimmed.startsWith('//') && !trimmed.startsWith('*') && !trimmed.startsWith('/*');
       })
       .join('\n');
-    for (const needle of ['/admin/financial/', 'approve', 'reject']) {
+    for (const needle of ['/home/financial/', 'approve', 'reject']) {
       expect({ needle, present: source.includes(needle) }).toEqual({
         needle,
         present: false,
@@ -219,4 +215,3 @@ describe('CheckRequestReportDetailView — read-only detail', () => {
     }
   });
 });
-

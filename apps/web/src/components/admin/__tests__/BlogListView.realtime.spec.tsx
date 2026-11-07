@@ -31,7 +31,7 @@ jest.mock('@/lib/auth-api', () => ({
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/blog',
+  usePathname: () => '/home/blog',
 }));
 
 // The real provider reads the session from AuthProvider; only the hook is
@@ -47,6 +47,8 @@ jest.mock('@/lib/cms-api', () => ({
   ...jest.requireActual('@/lib/cms-api'),
   listAdminPosts: jest.fn(),
   listTrashedPosts: jest.fn(),
+  listBlogCategories: jest.fn(),
+  getAdminBlogStats: jest.fn(),
   archivePost: jest.fn(),
   deletePost: jest.fn(),
   restorePost: jest.fn(),
@@ -56,7 +58,9 @@ import { BlogListView } from '../BlogListView';
 import { RESYNC_STAGGER_MS, RealtimeProvider } from '../../providers/RealtimeProvider';
 import {
   CmsApiError,
+  getAdminBlogStats,
   listAdminPosts,
+  listBlogCategories,
   listTrashedPosts,
   type AdminBlogListItem,
 } from '@/lib/cms-api';
@@ -94,6 +98,8 @@ class FakeWebSocket {
 
 const listMock = listAdminPosts as jest.MockedFunction<typeof listAdminPosts>;
 const trashMock = listTrashedPosts as jest.MockedFunction<typeof listTrashedPosts>;
+const categoriesMock = listBlogCategories as jest.MockedFunction<typeof listBlogCategories>;
+const statsMock = getAdminBlogStats as jest.MockedFunction<typeof getAdminBlogStats>;
 
 function post(overrides: Partial<AdminBlogListItem> = {}): AdminBlogListItem {
   return {
@@ -102,7 +108,7 @@ function post(overrides: Partial<AdminBlogListItem> = {}): AdminBlogListItem {
     slug: 'first-post',
     excerpt: null,
     publishedAt: null,
-    status: 'DRAFT',
+    status: 'PUBLISHED',
     readingTimeMin: 3,
     featuredImageId: null,
     authorId: 'user-1',
@@ -116,7 +122,7 @@ async function mountList(): Promise<FakeWebSocket> {
     render(
       <RealtimeProvider>
         <BlogListView />
-      </RealtimeProvider>,
+      </RealtimeProvider>
     );
   });
   await act(async () => {}); // let connect() resolve the token
@@ -153,6 +159,18 @@ describe('cms.changed -> admin blog list re-reads without a reload', () => {
     globalThis.WebSocket = FakeWebSocket;
     jest.clearAllMocks();
     listMock.mockResolvedValue({ items: [post()], hasMore: false });
+    categoriesMock.mockResolvedValue([]);
+    statsMock.mockResolvedValue({
+      total: 1,
+      published: 1,
+      draft: 0,
+      review: 0,
+      scheduled: 0,
+      archived: 0,
+      inProgress: 0,
+      totalViews: 0,
+      averageReadingTimeMin: 0,
+    });
   });
 
   it('re-reads the same status view and paints the row the frame only hinted at', async () => {
@@ -169,7 +187,7 @@ describe('cms.changed -> admin blog list re-reads without a reload', () => {
     await deliver(ws, 'cms.changed', { resource: 'post', id: 'post-2' });
 
     expect(await screen.findByText('مطلب تازه')).toBeInTheDocument();
-    expect(listMock).toHaveBeenLastCalledWith({ status: 'DRAFT', cursor: undefined });
+    expect(listMock).toHaveBeenLastCalledWith({ status: 'PUBLISHED', cursor: undefined });
     expect(reads()).toBe(readsBefore + 1);
     // The trash endpoint is a DIFFERENT view and was not the one on screen.
     expect(trashMock).not.toHaveBeenCalled();
@@ -180,22 +198,22 @@ describe('cms.changed -> admin blog list re-reads without a reload', () => {
     await screen.findByText('اولین مطلب');
 
     listMock.mockResolvedValue({
-      items: [post({ id: 'post-2', title: 'مطلب منتشرشده', status: 'PUBLISHED' })],
+      items: [post({ id: 'post-2', title: 'مطلب منتشر‌شده', status: 'PUBLISHED' })],
       hasMore: false,
     });
     await userEvent.selectOptions(screen.getByLabelText(/وضعیت/), 'PUBLISHED');
     await waitFor(() =>
-      expect(listMock).toHaveBeenLastCalledWith({ status: 'PUBLISHED', cursor: undefined }),
+      expect(listMock).toHaveBeenLastCalledWith({ status: 'PUBLISHED', cursor: undefined })
     );
     const readsBefore = reads();
 
     listMock.mockResolvedValue({
-      items: [post({ id: 'post-3', title: 'مطلب منتشرشده تازه', status: 'PUBLISHED' })],
+      items: [post({ id: 'post-3', title: 'مطلب منتشر‌شده تازه', status: 'PUBLISHED' })],
       hasMore: false,
     });
     await deliver(ws, 'cms.changed', { resource: 'post', id: 'post-3' });
 
-    expect(await screen.findByText('مطلب منتشرشده تازه')).toBeInTheDocument();
+    expect(await screen.findByText('مطلب منتشر‌شده تازه')).toBeInTheDocument();
     // Same view, same cursor: a remount would have dropped back to DRAFT page 1.
     expect(listMock).toHaveBeenLastCalledWith({ status: 'PUBLISHED', cursor: undefined });
     expect(reads()).toBe(readsBefore + 1);
@@ -206,10 +224,13 @@ describe('cms.changed -> admin blog list re-reads without a reload', () => {
     const ws = await mountList();
     await screen.findByText('اولین مطلب');
 
-    listMock.mockResolvedValue({ items: [post({ id: 'post-9', title: 'صفحه دوم' })], hasMore: false });
+    listMock.mockResolvedValue({
+      items: [post({ id: 'post-9', title: 'صفحه دوم' })],
+      hasMore: false,
+    });
     await userEvent.click(screen.getByRole('button', { name: 'صفحه بعد' }));
     await waitFor(() =>
-      expect(listMock).toHaveBeenLastCalledWith({ status: 'DRAFT', cursor: 'post-1' }),
+      expect(listMock).toHaveBeenLastCalledWith({ status: 'PUBLISHED', cursor: 'post-1' })
     );
     const readsBefore = reads();
 
@@ -220,7 +241,7 @@ describe('cms.changed -> admin blog list re-reads without a reload', () => {
     await deliver(ws, 'cms.changed', { resource: 'post', id: 'post-10' });
 
     expect(await screen.findByText('صفحه دوم تازه')).toBeInTheDocument();
-    expect(listMock).toHaveBeenLastCalledWith({ status: 'DRAFT', cursor: 'post-1' });
+    expect(listMock).toHaveBeenLastCalledWith({ status: 'PUBLISHED', cursor: 'post-1' });
     expect(reads()).toBe(readsBefore + 1);
   });
 
@@ -244,7 +265,7 @@ describe('cms.changed -> admin blog list re-reads without a reload', () => {
 
   it('a 403 keeps the forbidden surface — a frame can never render a row', async () => {
     listMock.mockRejectedValue(
-      new CmsApiError(403, 'FORBIDDEN', 'شما اجازه دسترسی به این بخش را ندارید.'),
+      new CmsApiError(403, 'FORBIDDEN', 'شما اجازه دسترسی به این بخش را ندارید.')
     );
     const ws = await mountList();
 

@@ -8,7 +8,15 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
+import {
+  CONNECTION_REGISTRY,
+  ConnectionRegistryPort,
+} from '../../../messaging/connection-registry';
+import { NotificationService } from '../../../notifications/notification.service';
+import {
+  persistRequestNotifications,
+  type RequestNotificationPayload,
+} from '../../../notifications/request-notification-copy';
 import {
   PERMISSION_AUDIENCE,
   type PermissionAudienceContract,
@@ -36,6 +44,7 @@ import {
   jalaliToGregorian,
 } from '../../../calendar/jalali.util';
 import { attendanceWorkDateKey, resolveAttendanceDayBounds } from './attendance-window';
+import { AttendanceSearchSourceService } from './attendance-search-source.service';
 
 /**
  * Phase 51-HR-3: the attendance register — `Attendance` in `hr_db`.
@@ -114,7 +123,16 @@ export class AttendanceService {
     // Exported by `UserDirectoryModule`, which `HrModule` already imports for the identity
     // port — so this is a binding HR already had, not a new dependency. Optional for the
     // same reason as its siblings: an unbound token means no frame, never a failed punch.
-    @Optional() @Inject(PERMISSION_AUDIENCE) private readonly audience?: PermissionAudienceContract
+    @Optional() @Inject(PERMISSION_AUDIENCE) private readonly audience?: PermissionAudienceContract,
+    /** Unified persistent-notification gateway; optional so specs stay positional-safe. */
+    @Optional() private readonly notifications?: NotificationService,
+    // Phase HR-SEARCH-3: the ATTENDANCE search source, pushed after every write that changes an indexed
+    // field — `clockIn` (a day opens), `clockOut` (the day closes) and `adjust` (the `MANUAL` row is
+    // created or restated). OPTIONAL for the same reason as its siblings: the existing specs construct
+    // this service positionally, and an unbound token means "no projection", never a failed punch.
+    // The projection is a CACHE: `refresh` never throws, so a search failure cannot change the answer of
+    // a business write that already committed.
+    @Optional() private readonly search?: AttendanceSearchSourceService
   ) {}
 
   // -------------------------------------------------------------------------
@@ -193,9 +211,7 @@ export class AttendanceService {
    */
   async listMine(actor: HrActor, query: ListMyAttendanceQueryDto) {
     if (!actor.userId) {
-      throw new ForbiddenException(
-        'Self-service attendance requires an authenticated account.'
-      );
+      throw new ForbiddenException('Self-service attendance requires an authenticated account.');
     }
 
     const linked = await this.employees.listByIdentityUserId(actor.tenantId, actor.userId);
@@ -209,17 +225,14 @@ export class AttendanceService {
     const employeeIds = linked.map((employee) => employee.id);
     const scope = { employeeIds, from, to, source: query.source };
 
-    const [items, total] = await this.attendance.listPage(
-      actor.tenantId,
-      scope,
-      { skip, take }
-    );
+    const [items, total] = await this.attendance.listPage(actor.tenantId, scope, { skip, take });
 
     // TODAY, alongside the page: the personal screen's live status card asks "what did
     // today record so far", a question independent of the register's current filter —
     // so it is answered with its own same-scope read rather than guessed from the page.
-    const { workDate: todayWorkDate, dateKey: todayKey } =
-      AttendanceService.resolveWorkDay(new Date());
+    const { workDate: todayWorkDate, dateKey: todayKey } = AttendanceService.resolveWorkDay(
+      new Date()
+    );
     const [todayRows] = await this.attendance.listPage(
       actor.tenantId,
       { employeeIds, from: todayWorkDate, to: todayWorkDate },
@@ -337,7 +350,15 @@ export class AttendanceService {
       },
     });
 
-    await this.fanout(actor, employee.id, { id: row.id, kind: 'attendance', status: 'recorded' });
+    await this.fanout(actor, employee.id, {
+      id: row.id,
+      kind: 'attendance',
+      status: 'recorded',
+      v: String(row.updatedAt ?? ''),
+    });
+    // The projection is pushed AFTER the audit and the fanout: this row's indexed fields are already
+    // committed, and the search source re-reads the row itself rather than trusting this copy.
+    await this.refreshSearchProjection(actor.tenantId, row.id);
     return AttendanceService.serialize(row);
   }
 
@@ -380,7 +401,15 @@ export class AttendanceService {
       changedFields: ['clockOut'],
     });
 
-    await this.fanout(actor, before.employeeId, { id: row.id, kind: 'attendance', status: 'closed' });
+    await this.fanout(actor, before.employeeId, {
+      id: row.id,
+      kind: 'attendance',
+      status: 'closed',
+      v: String(row.updatedAt ?? ''),
+    });
+    // THE DAY'S STATE IS AN INDEXED FIELD, so closing it is a projection change: the row goes from
+    // 「روز باز خروج ثبت‌نشده」 to 「روز بسته خروج ثبت‌شده」 in the same document identity.
+    await this.refreshSearchProjection(actor.tenantId, row.id);
     return AttendanceService.serialize(row);
   }
 
@@ -449,8 +478,34 @@ export class AttendanceService {
       reason: dto.reason,
     });
 
-    await this.fanout(actor, employee.id, { id: row.id, kind: 'attendance', status: 'adjusted' });
+    await this.fanout(actor, employee.id, {
+      id: row.id,
+      kind: 'attendance',
+      status: 'adjusted',
+      v: String(row.updatedAt ?? ''),
+    });
+    // A CORRECTION IS A ROW, and its SOURCE (`MANUAL`) is an indexed field — so a first correction
+    // creates a document and a restatement refreshes the same one. The private reason it carries is
+    // never part of the projection; the search source re-reads the row through a `select` that cannot
+    // even fetch it.
+    await this.refreshSearchProjection(actor.tenantId, row.id);
     return AttendanceService.serialize(row);
+  }
+
+  /**
+   * Pushes ONE row's search projection, or does nothing when the source is not bound.
+   *
+   * AWAITED, exactly as HR's second source does it (`MissionService` awaits `this.search?.refresh(...)`
+   * at every lifecycle call site): `refresh` re-reads the authoritative row and never throws, so
+   * awaiting it cannot fail this write — it only guarantees the projection is in place by the time the
+   * write's OWN response is returned, which is what makes the index observable in the same breath as the
+   * row. The business write stays the truth; the projection is a cache a reindex can rebuild.
+   */
+  private async refreshSearchProjection(
+    tenantId: string,
+    attendanceId: string
+  ): Promise<void> {
+    await this.search?.refresh(tenantId, attendanceId);
   }
 
   /**
@@ -479,7 +534,7 @@ export class AttendanceService {
    *
    *   3. EVERY HOLDER OF `hr.attendance.read` IN THIS TENANT (added in 7.1). That permission
    *      is precisely the register's own read edge: all three attendance registers
-   *      (`/admin/hr/attendance`, `/admin/hr/traffic-report` and the personnel-traffic report)
+   *      (`/home/hr/attendance`, `/home/hr/traffic-report` and the personnel-traffic report)
    *      demand it, and it is the set the API's own `@Roles` gate admits — reversed here by
    *      `PERMISSION_AUDIENCE` rather than guessed. An HR officer viewing the register is NOT
    *      the punched employee's manager, so before this rule a punch they were entitled to see
@@ -499,7 +554,7 @@ export class AttendanceService {
   private async fanout(
     actor: HrActor,
     employeeId: string,
-    payload: { id: string; kind: 'attendance'; status: string }
+    payload: { id: string; kind: 'attendance'; status: string; v?: string }
   ) {
     if (!this.registry) return;
     const recipients = new Set<string>();
@@ -549,6 +604,11 @@ export class AttendanceService {
     if (recipients.size === 0) return;
     try {
       this.registry.publishToUsers([...recipients], 'request.status_changed', payload);
+      persistRequestNotifications(
+        this.notifications,
+        recipients,
+        payload as RequestNotificationPayload
+      );
     } catch (err) {
       this.logger.warn(
         `attendance realtime fanout failed for ${payload.id} (${payload.status}): ${(err as Error).message}`

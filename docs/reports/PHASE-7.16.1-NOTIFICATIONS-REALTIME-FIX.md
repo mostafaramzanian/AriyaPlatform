@@ -85,7 +85,7 @@ announced. That is the whole defect: one missing consumer subscription.
 Why the count effect is included rather than the list alone: they are the two reads that render
 the same fact. New notification arrives → the list gains an unread row *and* the header count must
 move with it; otherwise the page contradicts itself (new unread row under an unchanged
-"N خواندهنشده"). The header count also re-syncs after reading an item on another device. Cost is
+"N خوانده‌نشده"). The header count also re-syncs after reading an item on another device. Cost is
 one extra `GET /notifications/unread-count` per event, on an endpoint the page already calls — no
 polling was added.
 

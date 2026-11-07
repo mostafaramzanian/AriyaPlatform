@@ -30,7 +30,8 @@ jest.mock('@/lib/auth-api', () => ({
 const mockRouterRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: mockRouterRefresh, push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/financial/check-requests',
+  usePathname: () => '/home/financial/check-requests',
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 jest.mock('@/components/core/useCorePermissions', () => ({
@@ -45,6 +46,13 @@ jest.mock('@/components/providers/AuthProvider', () => ({
 jest.mock('@/lib/financial-api', () => ({
   ...jest.requireActual('@/lib/financial-api'),
   fetchFinancialCheckRequests: jest.fn(),
+  fetchFinancialCheckRegisterSummary: jest.fn().mockResolvedValue({
+    total: 1,
+    drafts: 1,
+    waitingManager: 0,
+    readyToIssue: 0,
+    readyAmount: '0',
+  }),
 }));
 
 import { CheckRequestListView } from '../CheckRequestListView';
@@ -53,6 +61,7 @@ import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
 import {
   fetchFinancialCheckRequests,
+  fetchFinancialCheckRegisterSummary,
   type FinancialCheckRequestPage,
 } from '@/lib/financial-api';
 
@@ -129,7 +138,10 @@ function request(overrides: Partial<FinancialCheckRequestPage['items'][number]> 
   };
 }
 
-function page(items: FinancialCheckRequestPage['items'], total?: number): FinancialCheckRequestPage {
+function page(
+  items: FinancialCheckRequestPage['items'],
+  total?: number
+): FinancialCheckRequestPage {
   return { items, total: total ?? items.length, page: 1, pageSize: 20 };
 }
 
@@ -139,7 +151,7 @@ async function mountRegister(): Promise<FakeWebSocket> {
     render(
       <RealtimeProvider>
         <CheckRequestListView />
-      </RealtimeProvider>,
+      </RealtimeProvider>
     );
   });
   await act(async () => {}); // let connect() resolve the token
@@ -184,15 +196,14 @@ describe('request.status_changed -> check-request register re-reads without a re
     const ws = await mountRegister();
     await screen.findByTestId('financial-check-status-0');
     const readsBefore = reads();
+    const summaryReadsBefore = (fetchFinancialCheckRegisterSummary as jest.Mock).mock.calls.length;
 
     // The decision is committed backend-side; the frame carries the transition,
     // never the row — so the new status can only come from the authorized read.
     fetchMock.mockResolvedValue(page([request({ status: 2 })]));
     await deliver(ws, 'request.status_changed', { id: 'req-1', kind: 'check-request', status: 2 });
 
-    await waitFor(() =>
-      expect(screen.getByTestId('financial-check-status-2')).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByTestId('financial-check-status-2')).toBeInTheDocument());
     expect(screen.queryByTestId('financial-check-status-0')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenLastCalledWith({
       page: 1,
@@ -201,11 +212,12 @@ describe('request.status_changed -> check-request register re-reads without a re
       status: undefined,
     });
     expect(reads()).toBe(readsBefore + 1);
+    expect(fetchFinancialCheckRegisterSummary).toHaveBeenCalledTimes(summaryReadsBefore + 1);
     // The register updated itself; no page-level refresh path was taken.
     expect(mockRouterRefresh).not.toHaveBeenCalled();
     expect(screen.getByTestId('financial-check-link-req-1')).toHaveAttribute(
       'href',
-      '/admin/financial/check-requests/req-1',
+      '/home/financial/check-requests/req-1'
     );
   });
 
@@ -216,12 +228,12 @@ describe('request.status_changed -> check-request register re-reads without a re
     await userEvent.click(screen.getByTestId('financial-check-status-filter'));
     await userEvent.click(screen.getByTestId('financial-check-status-filter-option-2'));
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 2, page: 1 })),
+      expect(fetchMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 2, page: 1 }))
     );
     const readsBefore = reads();
 
     fetchMock.mockResolvedValue(
-      page([request({ id: 'req-9', title: 'چک در انتظار مدیر', status: 2 })]),
+      page([request({ id: 'req-9', title: 'چک در انتظار مدیر', status: 2 })])
     );
     await deliver(ws, 'request.status_changed', { id: 'req-9', kind: 'check-request', status: 2 });
 
@@ -244,7 +256,7 @@ describe('request.status_changed -> check-request register re-reads without a re
     fetchMock.mockResolvedValue(page([request({ id: 'req-2', title: 'صفحه دوم' })], 40));
     await userEvent.click(screen.getByTestId('financial-pagination-next'));
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })),
+      expect(fetchMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
     );
     const readsBefore = reads();
 
@@ -281,7 +293,12 @@ describe('request.status_changed -> check-request register re-reads without a re
     const readsBefore = reads();
 
     // Same transition twice: one replay key, one read.
-    await deliver(ws, 'request.status_changed', { id: 'req-1', kind: 'check-request', status: 1 }, 2);
+    await deliver(
+      ws,
+      'request.status_changed',
+      { id: 'req-1', kind: 'check-request', status: 1 },
+      2
+    );
     expect(reads()).toBe(readsBefore + 1);
 
     // A LATER transition on the same row is a different fact and is delivered.

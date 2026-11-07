@@ -6,8 +6,17 @@ import { useRouter } from 'next/navigation';
 import { Bell, Megaphone, X } from 'lucide-react';
 
 import { useAuth } from '@/components/providers/AuthProvider';
-import { WS_CLOSE_UNAUTHORIZED, messagingSocketUrl } from '@/lib/messaging-socket';
+import {
+  WS_CLOSE_UNAUTHORIZED,
+  messagingSocketUrl,
+  requestSocketTicket,
+  socketProtocols,
+} from '@/lib/messaging-socket';
 import { getAccessToken, isTokenExpired, refreshAccessToken } from '@/lib/auth-api';
+import {
+  enqueueDesktopNotification,
+  type DesktopNotificationItem,
+} from '@/lib/desktop-notifications';
 
 /**
  * Platform realtime layer — ONE WebSocket per session, shared by every surface.
@@ -37,11 +46,7 @@ import { getAccessToken, isTokenExpired, refreshAccessToken } from '@/lib/auth-a
 
 /** Logical invalidation channels consumers subscribe to. */
 export type RealtimeChannel =
-  | 'notifications'
-  | 'announcements'
-  | 'inbox'
-  | 'messaging'
-  | 'shared';
+  'notifications' | 'announcements' | 'inbox' | 'messaging' | 'shared' | 'surveys';
 
 interface RealtimeContextValue {
   /** channel → monotonically increasing version; include in fetch deps. */
@@ -52,12 +57,22 @@ interface RealtimeContextValue {
 
 const RealtimeContext = React.createContext<RealtimeContextValue | null>(null);
 
-const ALL_CHANNELS: RealtimeChannel[] = ['notifications', 'announcements', 'inbox', 'messaging', 'shared'];
+const ALL_CHANNELS: RealtimeChannel[] = [
+  'notifications',
+  'announcements',
+  'inbox',
+  'messaging',
+  'shared',
+  'surveys',
+];
 
 /** server event → the channels it invalidates. Unknown events touch nothing. */
 const EVENT_CHANNELS: Record<string, RealtimeChannel[]> = {
   'notification.created': ['notifications', 'inbox'],
+  'notification.read': ['notifications'],
+  'notification.read-all': ['notifications'],
   'announcement.published': ['announcements', 'inbox'],
+  'announcement.read': ['announcements'],
   'message.created': ['messaging', 'inbox'],
   /*
    * Phase 7.24 / B-724-5 (F-724-05). A READ changes the same unread state a
@@ -71,14 +86,18 @@ const EVENT_CHANNELS: Record<string, RealtimeChannel[]> = {
    * the dedicated `messaging-socket.ts` transport (which handles `message.read` itself),
    * so a `messaging` entry here would add a second piece of dead wiring, not a fix.
    */
-  'message.read': ['inbox'],
+  'message.read': ['inbox', 'messaging'],
   'conversation.updated': ['messaging'],
   'request.created': ['inbox'],
   'request.status_changed': ['inbox'],
-  'approval.pending': ['inbox'],
-  'reminder.created': ['inbox'],
+  /* `approval.pending` / `reminder.created` removed: no backend producer emits
+   * them — every workflow persists a deduped Notification row whose canonical
+   * `notification.created` frame already covers the popup and the inbox
+   * invalidation. Dead mappings only promised behavior nothing delivers. */
   'inventory.changed': ['shared'],
   'cms.changed': ['shared'],
+  'survey.changed': ['surveys'],
+  'survey.read': ['surveys'],
 };
 
 interface ToastItem {
@@ -86,6 +105,64 @@ interface ToastItem {
   event: string;
   title: string;
   href: string | null;
+}
+
+/*
+ * DESKTOP POPUPS. The same event stream also feeds the centralized Windows
+ * notification engine (`lib/desktop-notifications`). Only PERSONALLY-RELEVANT
+ * events qualify — the server already fans each one out to its actual
+ * recipients, so appearing here is proof of audience, not a guess. Shared
+ * invalidations (`inventory.changed`, `cms.changed`, counters) never pop up:
+ * they are data hints with no actionable recipient.
+ *
+ * Titles are the payload's own short fields plus a kind label; never bodies of
+ * letters or chat text — previews stay previews and the center holds the rest.
+ */
+/** Builds the desktop item for one event, or null when it must not pop up. */
+function desktopItemFor(
+  event: string,
+  payload: Record<string, unknown>,
+  replay: string | null,
+  selfUserId: string | null
+): DesktopNotificationItem | null {
+  const ts =
+    typeof payload.createdAt === 'string' && !Number.isNaN(Date.parse(payload.createdAt))
+      ? Date.parse(payload.createdAt)
+      : Date.now();
+  const key = replay ?? `${event}:${ts}:${Math.random()}`;
+
+  switch (event) {
+    case 'notification.created':
+      return {
+        key,
+        title: typeof payload.title === 'string' ? payload.title : 'اعلان جدید',
+        href: '/home/notifications',
+        ts,
+      };
+    case 'announcement.published':
+      return {
+        key,
+        title: typeof payload.title === 'string' ? payload.title : 'اطلاعیه جدید',
+        href: '/home/announcements',
+        ts,
+      };
+    case 'message.created':
+      // The frame reaches every member INCLUDING the sender — a user must never
+      // be notified about their own message.
+      if (selfUserId && payload.senderId === selfUserId) return null;
+      return { key, title: 'پیام جدید در پیام‌رسان', href: '/home/messages', ts };
+    /*
+     * `request.created` / `request.status_changed` deliberately produce NO popup:
+     * every server-side producer of those frames now also persists a deduped
+     * Notification row, which fans out `notification.created` for the same
+     * transition — popups travel on that single canonical event instead of
+     * doubling. The socket frames keep their `inbox` invalidation above.
+     */
+    /* `approval.pending` / `reminder.created` popup cases removed with the
+     * dead channel mappings — see EVENT_CHANNELS above. */
+    default:
+      return null;
+  }
 }
 
 /**
@@ -163,7 +240,7 @@ export const RESYNC_STAGGER_MS = 40;
  */
 const RESYNC_WAVES: RealtimeChannel[][] = [
   ['notifications', 'announcements'],
-  ['inbox', 'messaging', 'shared'],
+  ['inbox', 'messaging', 'shared', 'surveys'],
 ];
 
 /**
@@ -180,7 +257,7 @@ const RESYNC_WAVES: RealtimeChannel[][] = [
 const VISIBILITY_RESYNC_AFTER_MS = 60_000;
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const router = useRouter();
   const [status, setStatus] = React.useState<RealtimeContextValue['status']>('idle');
   const [versions, setVersions] = React.useState<Record<RealtimeChannel, number>>({
@@ -189,6 +266,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     inbox: 0,
     messaging: 0,
     shared: 0,
+    surveys: 0,
   });
   const [toasts, setToasts] = React.useState<ToastItem[]>([]);
   const socketRef = React.useRef<WebSocket | null>(null);
@@ -272,14 +350,16 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         pushToast({
           event,
           title: typeof payload.title === 'string' ? payload.title : 'رویداد جدید',
-          href:
-            event === 'notification.created'
-              ? '/admin/notifications'
-              : '/admin/announcements',
+          href: event === 'notification.created' ? '/home/notifications' : '/home/announcements',
         });
       }
+
+      // The same deduped frame feeds the Windows popup queue — AFTER the replay
+      // check, so a double-fanned frame can never become a second popup item.
+      const item = desktopItemFor(event, payload, replay, user?.userId ?? user?.sub ?? null);
+      if (item) enqueueDesktopNotification(item);
     },
-    [bump, pushToast],
+    [bump, pushToast, user]
   );
 
   /**
@@ -352,9 +432,39 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       if (disposedRef.current) return;
       if (socketRef.current && socketRef.current.readyState <= WebSocket.OPEN) return;
 
+      /*
+       * Phase 8.4: the handshake credential is a ONE-USE TICKET, not the access token.
+       *
+       * The access token is exchanged for the ticket over this same authenticated HTTP
+       * transport, and only the ticket is offered to the socket. A URL is recorded by
+       * default — access logs, proxy traces, error reports — so a reusable credential in one
+       * is a credential that has already leaked; a ticket that is spent by the very next
+       * handshake cannot be replayed from anything that recorded it.
+       *
+       * Minted per ATTEMPT, never reused: a second connect (a backoff timer, a wake from
+       * sleep) is a new handshake and gets a new ticket, because the previous one is dead the
+       * moment it was offered.
+       */
+      let ticket: string;
+      try {
+        ticket = (await requestSocketTicket()).ticket;
+      } catch {
+        // Nothing was opened, so there is no socket to recover — only a credential to
+        // obtain. Treated exactly like an absent session: report closed and come back on the
+        // normal backoff, which is what makes an API restart a pause rather than a dead page.
+        setStatus('closed');
+        if (!disposedRef.current) scheduleReconnect();
+        return;
+      }
+
+      // Re-checked again: the ticket request is a second await, so the same window the token
+      // await opened exists here too.
+      if (disposedRef.current) return;
+      if (socketRef.current && socketRef.current.readyState <= WebSocket.OPEN) return;
+
       let socket: WebSocket;
       try {
-        socket = new WebSocket(messagingSocketUrl(token));
+        socket = new WebSocket(messagingSocketUrl(), socketProtocols(ticket));
       } catch {
         // The constructor can throw synchronously (a malformed URL, a blocked origin). No
         // socket exists to close and no `close` event will ever arrive, so this IS the
@@ -506,7 +616,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       resyncedAtRef.current = Date.now();
       bump(ALL_CHANNELS);
     },
-    [bump],
+    [bump]
   );
 
   /**
@@ -540,6 +650,50 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [resyncAfterHidden]);
+
+  /*
+   * DESKTOP NOTIFICATIONS — service worker + click navigation.
+   *
+   * `navigator.serviceWorker.register` is idempotent: re-registering the same
+   * script is a no-op, so this runs once per session without a "am I already
+   * registered" flag. The worker owns `notificationclick` (focus the open tab +
+   * postMessage, or open a new window) — which is what keeps popup clicks
+   * working while the tab sits in the background.
+   *
+   * CLICK ROUTING, two inbound paths for the same href:
+   *  - SW path: `postMessage({type:'aria:notification-click', href})`.
+   *  - In-page `new Notification` fallback: the `aria:desktop-notification-open`
+   *    CustomEvent.
+   * Both resolve to `router.push` — an internal navigation, so the destination
+   * re-authorizes through the normal route guards. External hrefs are dropped.
+   */
+  React.useEffect(() => {
+    if (!isAuthenticated || typeof navigator === 'undefined') return;
+    if (!('serviceWorker' in navigator)) return;
+
+    navigator.serviceWorker.register('/aria-sw.js').catch(() => {
+      // A blocked or unsupported registration degrades to `new Notification`,
+      // which still pops up while the tab lives — never a hard failure.
+    });
+
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; href?: string } | undefined;
+      if (data?.type === 'aria:notification-click' && data.href?.startsWith('/')) {
+        router.push(data.href);
+      }
+    };
+    const onOpen = (event: Event) => {
+      const href = (event as CustomEvent<{ href?: string }>).detail?.href;
+      if (href?.startsWith('/')) router.push(href);
+    };
+
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    window.addEventListener('aria:desktop-notification-open', onOpen);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      window.removeEventListener('aria:desktop-notification-open', onOpen);
+    };
+  }, [isAuthenticated, router]);
 
   React.useEffect(() => {
     if (!isAuthenticated) {
@@ -575,7 +729,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const effectiveStatus: RealtimeContextValue['status'] = isAuthenticated ? status : 'idle';
   const value = React.useMemo(
     () => ({ versions, status: effectiveStatus }),
-    [versions, effectiveStatus],
+    [versions, effectiveStatus]
   );
 
   return (

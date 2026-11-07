@@ -44,6 +44,7 @@ export default function PricingPage() {
   return (
     <PublicLayout>
       <HeroSection
+        eyebrow="هزینه و دامنه"
         title="هزینه بر اساس دامنهٔ شما تعیین می‌شود"
         description="دامنهٔ پیاده‌سازی — ماژول‌ها، تعداد کاربران، یکپارچه‌سازی‌ها و آموزش — تعیین‌کنندهٔ هزینه است. در این صفحه مدل تجاری و شکل هر گزینه را می‌بینید و سپس برآورد اختصاصی سازمان خود را درخواست می‌کنید."
       />
@@ -122,7 +123,7 @@ export default function PricingPage() {
         <section className="section-shell">
           <div className="container-shell">
             <div className="mx-auto max-w-3xl text-center">
-              <div className="eyebrow mb-5">تعرفهٔ منتشرشده</div>
+              <div className="eyebrow mb-5">تعرفهٔ منتشر‌شده</div>
               <h2 className="section-title">تعرفه‌های جاری</h2>
             </div>
             <div className="mt-12 grid gap-6 md:grid-cols-3">
@@ -153,11 +154,11 @@ export default function PricingPage() {
               <div className="eyebrow mb-5">شفافیت</div>
               <h2 className="text-2xl font-semibold text-foreground">چرا روی این صفحه عددی نوشته نشده است؟</h2>
               <p className="mt-4 text-sm leading-8 text-muted-foreground">
-                تعرفهٔ نهایی به ترکیب ماژول‌ها، تعداد کاربران، تعداد واحدها و شعبه‌ها، دامنهٔ یکپارچه‌سازی، مهاجرت داده و سطح پشتیبانی وابسته است.
+                تعرفهٔ نهایی به ترکیب ماژول‌ها، تعداد کاربران، تعداد واحد‌ها و شعبه‌ها، دامنهٔ یکپارچه‌سازی، مهاجرت داده و سطح پشتیبانی وابسته است.
                 تا زمانی که این دامنه مشخص نشود، هر عددی روی این صفحه فقط یک حدس است — و حدس، مبنای تصمیم خرید نیست.
               </p>
               <p className="mt-4 text-sm leading-8 text-muted-foreground">
-                اگر قرار است تعرفهٔ عمومی منتشر شود، ابتدا باید توسط تیم تجاری تأیید و سپس در همین صفحه منتشر شود؛ در آن حالت، همان فهرست تأییدشده جای این توضیح را می‌گیرد.
+                اگر قرار است تعرفهٔ عمومی منتشر شود، ابتدا باید توسط تیم تجاری تأیید و سپس در همین صفحه منتشر شود؛ در آن حالت، همان فهرست تأیید‌شده جای این توضیح را می‌گیرد.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link href="/request-demo" className="btn-primary">
@@ -187,7 +188,7 @@ export default function PricingPage() {
             <div className="card-panel p-6">
               <h3 className="font-semibold text-foreground">برآورد چطور به پیش‌فاکتور تبدیل می‌شود؟</h3>
               <p className="mt-2 text-sm leading-7 text-muted-foreground">
-                برآورد ابتدا به‌صورت داخلی بررسی و تأیید می‌شود و سپس سند برای شما صادر می‌شود؛ تا آن مرحله، عددها برآورد هستند و نه تعهد قابل پرداخت.
+                برآورد ابتدا به‌صورت داخلی بررسی و تأیید می‌شود و سپس سند برای شما صادر می‌شود؛ تا آن مرحله، عدد‌ها برآورد هستند و نه تعهد قابل پرداخت.
               </p>
             </div>
             <div className="card-panel p-6">

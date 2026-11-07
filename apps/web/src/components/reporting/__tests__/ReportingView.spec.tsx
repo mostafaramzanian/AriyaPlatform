@@ -177,7 +177,7 @@ describe('ReportingView — «گزارش وضعیت و گردش درخواست�
     );
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/check-requests/11111111-1111-4111-8111-111111111111'
+      '/home/reporting/check-requests/11111111-1111-4111-8111-111111111111'
     );
     expect(
       screen.getByTestId('reporting-row-details-11111111-1111-4111-8111-111111111111')
@@ -237,7 +237,7 @@ describe('ReportingView — states', () => {
     render(<ReportingView />);
 
     expect(await screen.findByTestId('reporting-empty')).toBeInTheDocument();
-    expect(screen.getByText('برای این فیلترها درخواستی پیدا نشد.')).toBeInTheDocument();
+    expect(screen.getByText('برای این فیلتر‌ها درخواستی پیدا نشد.')).toBeInTheDocument();
     expect(screen.queryByTestId('reporting-error')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -353,7 +353,7 @@ describe('ReportingView — scope protection (no speculative surface)', () => {
     // Financial's own screens and must not be reachable from here. (`submit`
     // is deliberately NOT a needle: the filter bar's submit button is a form,
     // not a Financial transition.)
-    for (const needle of ['/admin/financial/', 'approve', 'reject']) {
+    for (const needle of ['/home/financial/', 'approve', 'reject']) {
       expect({ needle, present: source.includes(needle) }).toEqual({ needle, present: false });
     }
   });

@@ -194,7 +194,7 @@ describe('PaymentHistoryReportView — «گزارش تاریخچه پرداخت�
     );
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/commerce/payment-history/22222222-2222-4222-8222-222222222222'
+      '/home/reporting/commerce/payment-history/22222222-2222-4222-8222-222222222222'
     );
   });
 

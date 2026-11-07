@@ -245,7 +245,7 @@ export function CorrLetterList(props: CorrLetterListProps) {
               />
             ) : (
               <div className="py-6 text-center text-xs text-muted-foreground">
-                {todayError || 'در حال بارگذاری تقویم…'}
+                {todayError || 'در حال بار‌گذاری تقویم…'}
               </div>
             )}
         </DropdownPanel>
@@ -340,7 +340,7 @@ export function CorrLetterList(props: CorrLetterListProps) {
           aria-live="polite"
           className="py-6 text-center text-xs text-muted-foreground"
         >
-          در حال بارگذاری…
+          در حال بار‌گذاری…
         </div>
       )}
 
@@ -366,7 +366,7 @@ export function CorrLetterList(props: CorrLetterListProps) {
               </span>
             </div>
             {isDrafts && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium rounded-full border px-2.5 py-1 bg-indigo-500/10 text-indigo-300 border-indigo-400/25">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium rounded-full border px-2.5 py-1 bg-blue-500/10 text-blue-300 border-blue-400/25">
                 <Sparkles className="size-3" /> فقط ارسال نشده‌ها
               </span>
             )}
@@ -547,7 +547,7 @@ function CorrLetterRow({
     <tr className="border-t border-border hover:bg-secondary/40 transition group cursor-pointer">
       {showId && (
         <td className="px-5 py-4 text-right">
-          <span className="inline-flex items-center font-sans text-[12px] font-semibold text-indigo-300 bg-indigo-500/10 border border-indigo-400/25 rounded-md px-2.5 py-1">
+          <span className="inline-flex items-center font-sans text-[12px] font-semibold text-blue-300 bg-blue-500/10 border border-blue-400/25 rounded-md px-2.5 py-1">
             {letter.letterNumber ?? '—'}
           </span>
         </td>
@@ -558,7 +558,7 @@ function CorrLetterRow({
           className="flex w-full items-center gap-2.5 text-right"
           onClick={() => onOpen(letter)}
         >
-          <span className="size-8 rounded-lg bg-indigo-500/10 grid place-items-center text-indigo-300 shrink-0">
+          <span className="size-8 rounded-lg bg-blue-500/10 grid place-items-center text-blue-300 shrink-0">
             <FileText className="size-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">

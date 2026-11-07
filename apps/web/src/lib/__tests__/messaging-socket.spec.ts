@@ -1,23 +1,27 @@
 import {
   MessagingSocket,
+  MESSAGING_SUBPROTOCOL,
   WS_CLOSE_UNAUTHORIZED,
   messagingSocketUrl,
+  socketProtocols,
   type MessagingSocketHandlers,
   type SocketStatus,
 } from '../messaging-socket';
 import { getAccessToken, isTokenExpired, refreshAccessToken } from '../auth-api';
+import { corePost } from '../core-http';
 import { listMessages, type Message } from '../messaging-api';
 
 /**
  * Phase 49F-1: Internal Messaging transport client.
  *
  * These tests drive the REAL MessagingSocket against a fake `WebSocket` global.
- * Only the two collaborators that leave the process are replaced — the session
- * token source and the HTTP recovery read — so every lifecycle decision,
- * frame-routing branch and anchor update under test is production code.
+ * Only the three collaborators that leave the process are replaced — the session
+ * token source, the HTTP ticket exchange and the HTTP recovery read — so every
+ * lifecycle decision, frame-routing branch and anchor update under test is
+ * production code.
  *
  * The central guarantees asserted here:
- *  - a socket is never opened with a token the server would refuse;
+ *  - the handshake credential is a ONE-USE TICKET, minted per attempt, never in the URL;
  *  - no frame this client writes can name a user, sender or tenant;
  *  - the socket is disposable: a gap is recovered from Postgres over HTTP,
  *    never reconstructed client-side.
@@ -34,10 +38,18 @@ jest.mock('../messaging-api', () => ({
   listMessages: jest.fn(),
 }));
 
+// The ticket exchange is an HTTP call this suite must not make: what matters here is WHAT the
+// client does with the answer, including with a failed one.
+jest.mock('../core-http', () => ({
+  ...jest.requireActual('../core-http'),
+  corePost: jest.fn(),
+}));
+
 const getAccessTokenMock = getAccessToken as jest.MockedFunction<typeof getAccessToken>;
 const isTokenExpiredMock = isTokenExpired as jest.MockedFunction<typeof isTokenExpired>;
 const refreshAccessTokenMock = refreshAccessToken as jest.MockedFunction<typeof refreshAccessToken>;
 const listMessagesMock = listMessages as jest.MockedFunction<typeof listMessages>;
+const corePostMock = corePost as jest.MockedFunction<typeof corePost>;
 
 /** Frames written by the client, decoded. */
 interface SentFrame {
@@ -68,8 +80,24 @@ class FakeWebSocket {
   /** Set when `send` should throw, to prove a failed write is reported. */
   throwOnSend = false;
 
-  constructor(readonly url: string) {
+  /**
+   * The subprotocols this handshake offered, as `ws` receives them.
+   *
+   * Recorded because the credential travels HERE and nowhere else: a test that cannot see this
+   * list cannot tell a correct handshake from one that quietly went back to a URL.
+   */
+  readonly protocols: string[] = [];
+
+  constructor(readonly url: string, protocols?: string | string[]) {
+    if (typeof protocols === 'string') this.protocols = [protocols];
+    else if (Array.isArray(protocols)) this.protocols = [...protocols];
     FakeWebSocket.instances.push(this);
+  }
+
+  /** The ticket this handshake offered, or `null` when it offered none. */
+  ticket(): string | null {
+    const offered = this.protocols.find((value) => value.startsWith('aria.ticket.'));
+    return offered ? offered.slice('aria.ticket.'.length) : null;
   }
 
   send(frame: string): void {
@@ -145,6 +173,10 @@ beforeEach(() => {
   getAccessTokenMock.mockReturnValue('valid-token');
   isTokenExpiredMock.mockReturnValue(false);
   refreshAccessTokenMock.mockResolvedValue('refreshed-token');
+  // Each issuance returns a NEW ticket, which is what the real authority does: a value that
+  // could be reused would make the replay assertions below meaningless.
+  let issued = 0;
+  corePostMock.mockImplementation(async () => ({ ticket: `ticket-${++issued}`, expiresIn: 30 }));
   listMessagesMock.mockResolvedValue({ items: [], hasMore: false });
   jest.useFakeTimers();
 });
@@ -155,53 +187,70 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-describe('socket URL', () => {
+describe('socket URL and subprotocol offer', () => {
   it('derives a ws:// URL for an http API origin and keeps the gateway path outside /api/v1', () => {
-    const url = messagingSocketUrl('t', 'http://localhost:3001/api');
+    const url = messagingSocketUrl('http://localhost:3001/api');
 
-    expect(url.startsWith('ws://localhost:3001/ws/messaging?token=')).toBe(true);
-    expect(url).not.toContain('/api/v1');
+    expect(url).toBe('ws://localhost:3001/ws/messaging');
   });
 
   it('upgrades to wss:// for an https API origin', () => {
-    expect(messagingSocketUrl('t', 'https://erp.example.com/api')).toBe(
-      'wss://erp.example.com/ws/messaging?token=t',
+    expect(messagingSocketUrl('https://erp.example.com/api')).toBe(
+      'wss://erp.example.com/ws/messaging',
     );
   });
 
-  it('encodes the token so a crafted value cannot inject query parameters', () => {
-    const url = messagingSocketUrl('a&admin=1 b', 'http://localhost:3001/api');
+  /**
+   * The property the whole mechanism exists for: whatever a URL is recorded by — an access log,
+   * a proxy trace, an error report — it holds no credential at all.
+   */
+  it('carries no credential, query string or identity in the handshake URL', () => {
+    const url = messagingSocketUrl('http://localhost:3001/api');
 
-    expect(url).toContain('token=a%26admin%3D1%20b');
-    expect(url).not.toContain('&admin=1');
+    expect(url).not.toContain('?');
+    expect(url).not.toContain('token');
+    expect(url).not.toMatch(/userId|senderId|tenantId/i);
   });
 
-  it('carries no userId, senderId or tenantId in the handshake URL', () => {
-    const url = messagingSocketUrl('t', 'http://localhost:3001/api');
+  it('offers the application protocol first and the ticket second', () => {
+    const protocols = socketProtocols('abc');
 
-    expect(url).not.toMatch(/userId|senderId|tenantId/i);
+    // ORDER IS THE SECURITY PROPERTY. `ws` echoes the first token offered unless the server
+    // selects explicitly, so a ticket offered first would come back in the `101` header of the
+    // handshake it authenticates.
+    expect(protocols).toEqual([MESSAGING_SUBPROTOCOL, 'aria.ticket.abc']);
   });
 });
 
 describe('connect and authentication', () => {
-  it('opens with the stored token when it is still valid', async () => {
+  it('exchanges the stored session for a ticket and opens with it', async () => {
     const client = new MessagingSocket();
 
     await client.connect();
 
+    // The token was still valid, so no refresh was wasted on it.
     expect(refreshAccessTokenMock).not.toHaveBeenCalled();
-    expect(latest().url).toContain('token=valid-token');
+    // ...and the ACCESS token is what the issuance request carried, never the socket.
+    expect(corePostMock).toHaveBeenCalledWith('/messaging/socket-tickets');
+    expect(latest().url).not.toContain('valid-token');
+    expect(latest().url).toMatch(/^ws:\/\/[^/]+\/ws\/messaging$/);
+    expect(latest().url).not.toContain('?');
+    expect(latest().protocols).toEqual([MESSAGING_SUBPROTOCOL, 'aria.ticket.ticket-1']);
     expect(client.getStatus()).toBe('connecting');
   });
 
-  it('refreshes an expired token BEFORE the handshake instead of spending it on a 4401', async () => {
+  it('refreshes an expired token BEFORE asking for a ticket instead of spending it on a 401', async () => {
     getAccessTokenMock.mockReturnValue('stale-token');
     isTokenExpiredMock.mockReturnValue(true);
 
     await new MessagingSocket().connect();
 
     expect(refreshAccessTokenMock).toHaveBeenCalledTimes(1);
-    expect(latest().url).toContain('token=refreshed-token');
+    // The refresh happened FIRST: the ticket request is spent on a session that can actually
+    // buy one, which is the difference between a working handshake and a predictable failure.
+    const refreshOrder = refreshAccessTokenMock.mock.invocationCallOrder[0];
+    const issueOrder = corePostMock.mock.invocationCallOrder[0];
+    expect(refreshOrder).toBeLessThan(issueOrder);
   });
 
   it('refreshes when there is no stored token at all', async () => {
@@ -210,7 +259,7 @@ describe('connect and authentication', () => {
     await new MessagingSocket().connect();
 
     expect(refreshAccessTokenMock).toHaveBeenCalledTimes(1);
-    expect(latest().url).toContain('token=refreshed-token');
+    expect(corePostMock).toHaveBeenCalledTimes(1);
   });
 
   it('constructs no socket and reports closed when no session can be obtained', async () => {
@@ -233,6 +282,45 @@ describe('connect and authentication', () => {
     socket.emit('connection.ready', { userId: 'u1' });
 
     expect(onReady).toHaveBeenCalledWith({ userId: 'u1' });
+  });
+
+  /**
+   * Issuance and the handshake are separate failures with separate remedies, so a token that
+   * cannot buy a ticket must NOT look like a dropped socket: no socket is constructed at all,
+   * the failure is reported as its own event, and the retry goes on the normal backoff — which is
+   * what turns an API restart into a pause rather than a dead page.
+   */
+  it('opens nothing and reports the failure when the ticket cannot be minted', async () => {
+    corePostMock.mockRejectedValueOnce(new Error('401 Unauthorized'));
+    const onTicketIssueFailed = jest.fn();
+    const client = new MessagingSocket({ onTicketIssueFailed });
+
+    await client.connect();
+
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(onTicketIssueFailed).toHaveBeenCalledTimes(1);
+    expect(client.getStatus()).toBe('closed');
+
+    // ...and it comes back on the normal backoff, with a FRESH request rather than a cached
+    // failure: the next issuance succeeds and a socket is finally constructed.
+    corePostMock.mockClear();
+    jest.advanceTimersByTime(1000);
+    await flush();
+    await flush();
+
+    expect(corePostMock).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(latest().ticket()).toBe('ticket-1');
+  });
+
+  it('refuses to open when the authority answers without a ticket', async () => {
+    corePostMock.mockResolvedValue({ expiresIn: 30 } as never);
+    const client = new MessagingSocket();
+
+    await client.connect();
+
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(client.getStatus()).toBe('closed');
   });
 
   it('is idempotent: a second connect while connecting or open reuses the socket', async () => {
@@ -479,6 +567,32 @@ describe('reconnect', () => {
     jest.advanceTimersByTime(1000);
     await flush();
     expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  /**
+   * EVERY attempt mints its own ticket, and no ticket is ever offered twice.
+   *
+   * A ticket is spent by the handshake it is offered to, so reusing one turns the second
+   * connection into a guaranteed 4401 — and reusing one across a reconnect is exactly the
+   * behaviour the mechanism exists to make impossible.
+   */
+  it('mints a fresh ticket for every attempt and never reuses one', async () => {
+    const client = new MessagingSocket();
+    await client.connect();
+    latest().open();
+
+    latest().close(1006);
+    jest.advanceTimersByTime(1000);
+    await flush();
+    latest().open();
+
+    latest().close(1006);
+    jest.advanceTimersByTime(2000);
+    await flush();
+
+    const offers = FakeWebSocket.instances.map((socket) => socket.ticket());
+    expect(offers).toEqual(['ticket-1', 'ticket-2', 'ticket-3']);
+    expect(new Set(offers).size).toBe(offers.length);
   });
 
   it('stops reconnecting when the refresh after a 4401 fails', async () => {

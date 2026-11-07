@@ -37,9 +37,7 @@ jest.mock('@/lib/calendar-api', () => ({
 const summaryMock = fetchHrOrganizationSummary as jest.MockedFunction<
   typeof fetchHrOrganizationSummary
 >;
-const empSummaryMock = fetchHrEmployeeSummary as jest.MockedFunction<
-  typeof fetchHrEmployeeSummary
->;
+const empSummaryMock = fetchHrEmployeeSummary as jest.MockedFunction<typeof fetchHrEmployeeSummary>;
 const employeesMock = fetchHrEmployees as jest.MockedFunction<typeof fetchHrEmployees>;
 const attendanceMock = fetchHrAttendance as jest.MockedFunction<typeof fetchHrAttendance>;
 const leavesMock = fetchHrLeaveRequests as jest.MockedFunction<typeof fetchHrLeaveRequests>;
@@ -110,7 +108,7 @@ describe('HrDashboardView', () => {
 
   it('shows the counts the SERVER computed, not arithmetic over the returned page', async () => {
     summaryMock.mockResolvedValue(
-      summary({ employees: 137, units: 9, activeUnits: 7, positions: 41 }),
+      summary({ employees: 137, units: 9, activeUnits: 7, positions: 41 })
     );
     employeesMock.mockResolvedValue(page([employee()], 137));
 
@@ -145,15 +143,13 @@ describe('HrDashboardView', () => {
         attendance({ employeeId: 'e2' }),
         // A second punch for the same person counts once.
         attendance({ id: 'att-2', employeeId: 'e2' }),
-      ]),
+      ])
     );
 
     render(<HrDashboardView />);
 
     await screen.findByTestId('hr-dashboard');
-    await waitFor(() =>
-      expect(screen.getByTestId('hr-count-attendance')).toHaveTextContent('۲۰٪'),
-    );
+    await waitFor(() => expect(screen.getByTestId('hr-count-attendance')).toHaveTextContent('۲۰٪'));
     expect(attendanceMock).toHaveBeenCalledWith({ dateKey: '1405/07/30', pageSize: 100 });
   });
 
@@ -168,7 +164,7 @@ describe('HrDashboardView', () => {
         from: '2026-09-23',
         to: '2026-10-22',
         pageSize: 100,
-      }),
+      })
     );
   });
 
@@ -183,7 +179,7 @@ describe('HrDashboardView', () => {
         from: '2026-03-21',
         to: '2026-10-22',
         pageSize: 100,
-      }),
+      })
     );
   });
 
@@ -191,14 +187,14 @@ describe('HrDashboardView', () => {
     render(<HrDashboardView />);
     await screen.findByTestId('hr-dashboard');
 
-    expect(screen.getByTestId('hr-area-employees')).toHaveAttribute('href', '/admin/hr/employees');
+    expect(screen.getByTestId('hr-area-employees')).toHaveAttribute('href', '/home/hr/employees');
     expect(screen.getByTestId('hr-area-organization')).toHaveAttribute(
       'href',
-      '/admin/hr/organization',
+      '/home/hr/organization'
     );
-    expect(screen.getByTestId('hr-area-positions')).toHaveAttribute('href', '/admin/hr/positions');
-    expect(screen.getByTestId('hr-area-attendance')).toHaveAttribute('href', '/admin/hr/attendance');
-    expect(screen.getByTestId('hr-area-leave')).toHaveAttribute('href', '/admin/hr/leave');
+    expect(screen.getByTestId('hr-area-positions')).toHaveAttribute('href', '/home/hr/positions');
+    expect(screen.getByTestId('hr-area-attendance')).toHaveAttribute('href', '/home/hr/attendance');
+    expect(screen.getByTestId('hr-area-leave')).toHaveAttribute('href', '/home/hr/leave');
   });
 
   it('renders account state per row and links each file to its detail route', async () => {
@@ -206,7 +202,7 @@ describe('HrDashboardView', () => {
       page([
         employee({ id: 'emp-9', employeeCode: 'E-9', userId: 'user-9' }),
         employee({ id: 'emp-10', employeeCode: 'E-10', userId: null }),
-      ]),
+      ])
     );
 
     render(<HrDashboardView />);
@@ -216,7 +212,7 @@ describe('HrDashboardView', () => {
     expect(screen.getByText('دارای حساب کاربری')).toBeInTheDocument();
     expect(screen.getByText('بدون حساب کاربری')).toBeInTheDocument();
     const nameLinks = screen.getAllByRole('link', { name: /بهار نوری/ });
-    expect(nameLinks[0]).toHaveAttribute('href', '/admin/hr/employees/emp-9');
+    expect(nameLinks[0]).toHaveAttribute('href', '/home/hr/employees/emp-9');
   });
 
   it('points «ثبت پرونده جدید» at the directory with the create form armed', async () => {
@@ -225,7 +221,7 @@ describe('HrDashboardView', () => {
 
     expect(screen.getByTestId('hr-new-employee')).toHaveAttribute(
       'href',
-      '/admin/hr/employees?new=1',
+      '/home/hr/employees?new=1'
     );
   });
 
@@ -255,7 +251,7 @@ describe('HrDashboardView', () => {
     expect(screen.getByText('درخواست‌های در انتظار بررسی')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /مشاهده پرونده‌های فاقد حساب/ })).toHaveAttribute(
       'href',
-      '/admin/hr/employees?linked=unlinked',
+      '/home/hr/employees?linked=unlinked'
     );
   });
 
@@ -263,7 +259,7 @@ describe('HrDashboardView', () => {
     // active=10 → linked 8/10 = 80%; total 12 files, 2 unassigned → 83%; ring = (80+83)/2 = 82%.
     summaryMock.mockResolvedValue(summary({ activeEmployees: 10 }));
     empSummaryMock.mockResolvedValue(
-      empSummary({ active: 10, linkedAccounts: 8, total: 12, withoutAssignment: 2 }),
+      empSummary({ active: 10, linkedAccounts: 8, total: 12, withoutAssignment: 2 })
     );
     employeesMock.mockResolvedValue(page([employee()], 12));
 

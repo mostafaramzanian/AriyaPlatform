@@ -222,6 +222,18 @@ describe('Phase F1 — ListCheckRequestsQueryDto and the timeline query', () => 
     }
   });
 
+  it('accepts only real check issue types and refuses tenant injection', async () => {
+    for (const checkIssueType of ['PURCHASE', 'PETTY_CASH', 'SALARY']) {
+      expect((await check(ListCheckRequestsQueryDto, { checkIssueType })).failed).toEqual([]);
+    }
+    expect(
+      (await check(ListCheckRequestsQueryDto, { checkIssueType: 'CONTRACTOR' })).failed
+    ).toContain('checkIssueType');
+    expect(
+      (await check(ListCheckRequestsQueryDto, { tenantId: 'another-tenant' })).failed
+    ).toContain('tenantId');
+  });
+
   it('bounds pageSize and refuses unknown filters (a resource pivot is not a field)', async () => {
     expect((await check(ListCheckRequestsQueryDto, { pageSize: 100 })).failed).toEqual([]);
     expect((await check(ListCheckRequestsQueryDto, { pageSize: 101 })).failed).toContain(
@@ -348,7 +360,12 @@ describe('Phase CHECK-ISSUATION — the stage DTOs', () => {
     // «نیازمند اصلاح» has no enum member (DEFERRED / SOURCE-CONFLICT): no body can
     // express the guessed branch, under either spelling a client might try.
     for (const decision of ['NEEDS_CORRECTION', 'REQUEST_CORRECTION', 'CORRECTION']) {
-      expect({ decision, rejected: (await check(DecideExecutiveApprovalDto, { decision })).failed.includes('decision') }).toEqual({
+      expect({
+        decision,
+        rejected: (await check(DecideExecutiveApprovalDto, { decision })).failed.includes(
+          'decision'
+        ),
+      }).toEqual({
         decision,
         rejected: true,
       });

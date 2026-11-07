@@ -19,9 +19,9 @@ function setContext(userId: string | null = USER, tenantId: string | null = TENA
 
 function source(overrides: Partial<InboxSource>): InboxSource {
   return {
-    id: 'NOTIFICATION',
-    label: 'اعلان‌ها',
-    category: 'NOTIFICATION',
+    id: 'MESSAGE',
+    label: 'پیام‌رسان',
+    category: 'COMMUNICATION',
     permissions: [],
     read: jest.fn(async () => ({ items: [], nextCursor: null })),
     ...overrides,
@@ -80,12 +80,12 @@ describe('HomeInboxService', () => {
   it('maps a source 403 to FORBIDDEN and keeps healthy sources READY', async () => {
     setContext();
     registry.register(source({ id: 'HR_MISSION', label: 'مأموریت', category: 'ACTION', permissions: ['a.read'], read: jest.fn(async () => { throw new ForbiddenException(); }) }));
-    registry.register(source({ id: 'NOTIFICATION', read: jest.fn(async () => ({ items: [{ id: 'n1', title: 't', status: 's', timestamp: '2026-01-01T00:00:00Z', href: '/x' }], nextCursor: null, unreadCount: 1 })) }));
+    registry.register(source({ read: jest.fn(async () => ({ items: [{ id: 'n1', title: 't', status: 's', timestamp: '2026-01-01T00:00:00Z', href: '/x' }], nextCursor: null, unreadCount: 1 })) }));
 
     const result = await service.list(USER, {});
     const states = Object.fromEntries(result.sources.map((s) => [s.source, s.state]));
     expect(states.HR_MISSION).toBe('FORBIDDEN');
-    expect(states.NOTIFICATION).toBe('READY');
+    expect(states.MESSAGE).toBe('READY');
   });
 
   it('maps 404/503 to UNAVAILABLE and other failures to ERROR', async () => {

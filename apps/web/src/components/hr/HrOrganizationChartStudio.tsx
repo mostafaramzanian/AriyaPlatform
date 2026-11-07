@@ -39,9 +39,9 @@ import { formatJalali } from '@/lib/jalali';
 import { HrRecordStatusBadge } from './hr-ui';
 
 /**
- * The full-canvas organization studio — `/admin/hr/organization/chart`.
+ * The full-canvas organization studio — `/home/hr/organization/chart`.
  *
- * Same read contract as `/admin/hr/organization`: `hr.organization.read` gates the
+ * Same read contract as `/home/hr/organization`: `hr.organization.read` gates the
  * whole surface, `hr.organization.manage` only unlocks the two action links. The
  * canvas is a VIEW on the same tree the list page draws — zooming, filtering and
  * collapsing never write; the only mutations still live on the manage-gated
@@ -206,7 +206,7 @@ function StudioLeafChip({
       </span>
       <span className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
         <span>{faNum(node.headcount ?? 0)} نفر</span>
-        <span>{node.status === 'ACTIVE' ? 'فعال' : 'غیرفعال'}</span>
+        <span>{node.status === 'ACTIVE' ? 'فعال' : 'غیر‌فعال'}</span>
       </span>
     </button>
   );
@@ -492,7 +492,7 @@ export function HrOrganizationChartStudio() {
           {/* Title + breadcrumb */}
           <div className="flex items-start gap-3">
             <Link
-              href="/admin/hr/organization"
+              href="/home/hr/organization"
               data-testid="studio-back"
               aria-label="بازگشت به چارت سازمانی"
               className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -585,7 +585,7 @@ export function HrOrganizationChartStudio() {
               خروجی
             </Button>
             {canManage && (
-              <Link href="/admin/hr/organization">
+              <Link href="/home/hr/organization">
                 <Button type="button" data-testid="studio-create-unit">
                   <Plus className="h-4 w-4" />
                   واحد جدید
@@ -685,7 +685,7 @@ export function HrOrganizationChartStudio() {
           </button>
           <button
             type="button"
-            aria-label="بازنشانی نمای"
+            aria-label="باز‌نشانی نمای"
             data-testid="studio-zoom-reset"
             onClick={() => {
               setZoom(1);
@@ -705,11 +705,11 @@ export function HrOrganizationChartStudio() {
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            واحدهای عملیاتی
+            واحد‌های عملیاتی
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
-            واحدهای ستادی
+            واحد‌های ستادی
           </span>
         </div>
 
@@ -818,7 +818,7 @@ export function HrOrganizationChartStudio() {
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-muted/30 py-2">
-                <p className="text-[11px] text-muted-foreground">زیرواحدها</p>
+                <p className="text-[11px] text-muted-foreground">زیرواحد‌ها</p>
                 <p className="mt-1 text-sm font-bold text-foreground">
                   {faNum(descendants(selected))}
                 </p>
@@ -879,14 +879,14 @@ export function HrOrganizationChartStudio() {
 
             <div className="mt-4 space-y-2 border-t border-border pt-3">
               {canManage && (
-                <Link href="/admin/hr/organization" className="block">
+                <Link href="/home/hr/organization" className="block">
                   <Button type="button" className="w-full" data-testid="studio-edit-structure">
                     ویرایش ساختار و پست‌های این واحد
                   </Button>
                 </Link>
               )}
               <div className="flex gap-2">
-                <Link href="/admin/hr/positions" className="flex-1">
+                <Link href="/home/hr/positions" className="flex-1">
                   <Button
                     type="button"
                     className="w-full bg-muted text-foreground hover:bg-muted/80"

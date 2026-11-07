@@ -24,7 +24,7 @@ import { useCommerceSettingsGuard } from './CommerceSettingsGuard';
 import { CommerceWorkflowVersionList } from './CommerceWorkflowVersionList';
 
 /**
- * PHASE UI-4: «فرآیندهای خرید» — the workflow definitions, in the words an
+ * PHASE UI-4: «فرآیند‌های خرید» — the workflow definitions, in the words an
  * administrator reads.
  *
  * THE MENTAL MODEL, TOP LEVEL: a «فرآیند خرید» is the container an administrator names
@@ -98,7 +98,7 @@ export function CommerceWorkflowSettings({
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'دریافت فهرست فرآیندها با خطا مواجه شد.');
+        setError(err instanceof Error ? err.message : 'دریافت فهرست فرآیند‌ها با خطا مواجه شد.');
         setLoading(false);
       });
 
@@ -201,8 +201,8 @@ export function CommerceWorkflowSettings({
   return (
     <div className="space-y-core-gap" data-testid="commerce-workflow-settings">
       <CommerceSectionHeading
-        title="فرآیندهای خرید"
-        description="هر فرآیند یک درخواست خرید را از ثبت تا پایان هدایت می‌کند. تغییرات روی نسخه‌های پیش‌نویس انجام می‌شود و نسخه‌های منتشرشده تغییرناپذیرند."
+        title="فرآیند‌های خرید"
+        description="هر فرآیند یک درخواست خرید را از ثبت تا پایان هدایت می‌کند. تغییرات روی نسخه‌های پیش‌نویس انجام می‌شود و نسخه‌های منتشر‌شده تغییرناپذیرند."
         actions={
           canConfigure ? (
             <Button

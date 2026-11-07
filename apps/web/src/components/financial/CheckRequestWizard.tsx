@@ -343,7 +343,7 @@ export function CheckRequestWizard({ requestId }: { requestId: string }) {
             <FinancialCheckRequestStatusBadge status={request.status} />
             {editable && (
               <Link
-                href={`/admin/financial/check-requests/${request.id}/edit`}
+                href={`/home/financial/check-requests/${request.id}/edit`}
                 data-testid="financial-check-edit-link"
                 className="inline-flex h-10 items-center rounded-xl border border-border px-4 text-sm font-medium transition hover:bg-secondary"
               >
@@ -778,7 +778,7 @@ export function CheckRequestWizard({ requestId }: { requestId: string }) {
         <FinancialCard testId="financial-check-issuance">
           <FinancialPageHeading
             title={currentStep.title}
-            description="تصویر چک صادرشده را بارگذاری و صدور را تایید کنید."
+            description="تصویر چک صادر‌شده را بار‌گذاری و صدور را تایید کنید."
           />
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -805,7 +805,7 @@ export function CheckRequestWizard({ requestId }: { requestId: string }) {
         <FinancialCard testId="financial-check-delivery">
           <FinancialPageHeading
             title={currentStep.title}
-            description="تصویر رسید تحویل را بارگذاری و خاتمه صدور چک را تایید کنید."
+            description="تصویر رسید تحویل را بار‌گذاری و خاتمه صدور چک را تایید کنید."
           />
           <label className="flex items-center gap-2 text-sm">
             <input

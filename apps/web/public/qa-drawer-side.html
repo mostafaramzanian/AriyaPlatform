@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>ARIA QA — سمت دراور (موقت)</title>
+<link rel="stylesheet" href="/_next/static/chunks/1ocf8c-gyz1ci.css" />
+<link rel="stylesheet" href="/_next/static/chunks/41iwpli5pr7ls.css" />
+<style>
+  body { margin: 0; padding: 14px 14px 48px; font: 13px/1.95 system-ui, -apple-system, sans-serif; background: #0b1220; color: #e8eefc; }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  .note { color: #9fb6e0; font-size: 11.5px; margin: 0 0 12px; }
+  .box { border: 1px solid #20365c; background: #101c33; border-radius: 10px; padding: 10px; margin: 0 0 10px; }
+  .box h2 { font-size: 12.5px; margin: 0 0 6px; color: #8fc2ff; }
+  .kv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+  .case { margin: 0 0 8px; padding: 8px; border-radius: 8px; background: #0d1730; border: 1px dashed #35507f; }
+  .case b { color: #cfe0ff; }
+  .ok { color: #4ede9a; font-weight: 700; }
+  .bad { color: #ffb0a4; font-weight: 700; }
+  .mid { color: #ffd479; font-weight: 700; }
+  .pin { position: fixed; top: 0; left: 0; width: 12px; height: 12px; background: #ff3b30; z-index: 99999; }
+  .demo-btn { display: inline-block; margin: 4px 6px 0 0; padding: 11px 14px; border: 0; border-radius: 10px; color: #fff; font: inherit; font-size: 12.5px; font-weight: 700; }
+  .demo-btn-a { background: #2563eb; }
+  .demo-btn-b { background: #b45309; }
+  .demo-layer { position: fixed; inset-inline: 0; top: 0; height: 100dvh; overflow: hidden; overscroll-behavior: contain; }
+  .demo-panel { position: absolute; top: 0; bottom: 0; width: min(86vw, 280px); transition: transform 300ms ease-out; }
+  footer { color: #7f93b8; font-size: 11px; }
+</style>
+</head>
+<body>
+<span class="pin" aria-hidden="true"></span>
+<h1>ARIA QA — منو از کدام سمت باز میشود؟</h1>
+<p class="note">
+  صفحهٔ موقت اندازهگیری. هیچ دادهای ارسال یا ذخیره نمیشود و به حساب شما دسترسی ندارد.
+  همان ساختار HTML دراور با CSS خودِ برنامه بازسازی میشود تا ببینیم «همین گوشی» آن را چپ
+  میگذارد یا راست. مربع قرمز بالا-چپ باید چسبیده به گوشهٔ صفحه بماند؛ اگر از گوشه جدا افتاده
+  بود یعنی صفحه بزرگنمایی/جابهجایی دارد (pinch-zoom) و همان میتواند عامل جابهجایی
+  لایههای ثابت باشد.
+</p>
+<div class="box"><h2>۱) واقعیت دستگاه</h2><div class="kv" id="facts">…</div></div>
+<div class="box"><h2>۲) دراور با CSS خودِ برنامه — سند rtl</h2><div id="cases-rtl"></div></div>
+<div class="box"><h2>۳) همان ساختار، داخل زیرشاخهٔ dir="ltr"</h2><div class="kv" id="ltr-head"></div><div id="ltr-scope" dir="ltr"></div></div>
+<div class="box"><h2>۴) کش / سرویسورکر / آنچه سرور همین حالا تحویل میدهد</h2><div class="kv" id="probes">…</div></div>
+<div class="box"><h2>۰) آزمون تعاملی روی همین گوشی (مهمترین بخش)</h2>
+  <div class="kv">دو دکمهٔ زیر همان پنل واقعی را باز میکنند؛ یکی با <b>کد جدید</b> (لنگر فیزیکی
+  <code>right-0</code>) و یکی با <b>کد قبلی</b> (لنگر منطقی <code>start-0</code>). پنلی که از
+  «راست» میآید درست است. عدد گزارششده پس از پایان انیمیشن اندازهگیری میشود.</div>
+  <div style="margin-top:8px">
+    <button type="button" id="demo-new" class="demo-btn demo-btn-a">باز کردن با کد جدید (right-0)</button>
+    <button type="button" id="demo-old" class="demo-btn demo-btn-b">باز کردن با کد قبلی (start-0)</button>
+  </div>
+  <div class="kv" id="demo-report" style="margin-top:8px">منتظر انتخاب…</div>
+</div>
+<footer>ARIA QA · فایل موقت؛ پس از تشخیص حذف میشود.</footer>
+
+<script>
+(function () {
+  'use strict';
+  var vw = document.documentElement.clientWidth;
+  var vv = window.visualViewport;
+
+  /* ------------------------------ 1) device facts ----------------------------- */
+  var factRows = [
+    ['UA', navigator.userAgent],
+    ['innerWidth × innerHeight', window.innerWidth + ' × ' + window.innerHeight],
+    ['documentElement.clientWidth', String(vw)],
+    ['screen.width × screen.height', screen.width + ' × ' + screen.height],
+    ['devicePixelRatio', String(window.devicePixelRatio)],
+    ['visualViewport', vv ? ('scale=' + vv.scale + ' offsetLeft=' + vv.offsetLeft + ' offsetTop=' + vv.offsetTop + ' width=' + vv.width) : 'n/a'],
+    ['scrollX / scrollY', window.scrollX + ' / ' + window.scrollY],
+    ['scrollWidth vs clientWidth', document.documentElement.scrollWidth + ' vs ' + vw],
+    ['html dir attribute', String(document.documentElement.getAttribute('dir'))],
+    ['computed direction html / body', getComputedStyle(document.documentElement).direction + ' / ' + getComputedStyle(document.body).direction],
+    ['prefers-reduced-motion: reduce', String(window.matchMedia('(prefers-reduced-motion: reduce)').matches)],
+    ['language', navigator.language],
+    ['CSS dvh support', (window.CSS && CSS.supports && CSS.supports('height', '100dvh')) ? 'yes' : 'no'],
+    ['data-* on html', JSON.stringify({
+      theme: document.documentElement.dataset.theme || null,
+      motion: document.documentElement.dataset.motion || null,
+      density: document.documentElement.dataset.density || null,
+      textScale: document.documentElement.dataset.textScale || null
+    })]
+  ];
+  document.getElementById('facts').textContent = factRows.map(function (r) { return r[0] + ': ' + r[1]; }).join('\n');
+
+  /* --------------------------------- 2+3) cases -------------------------------- */
+  /*
+   * The app's drawer layer, verbatim: `fixed inset-x-0 top-0 z-50 h-viewport
+   * overflow-hidden overscroll-contain` wrapping one `drawer-panel absolute
+   * inset-y-0 <anchor>` panel. Only the ANCHOR CLASS and the PARK TRANSFORM vary
+   * here, so a difference between rows can only come from how this engine resolves
+   * that class in this document.
+   *
+   * Each layer is `visibility: hidden`: layout is still computed (rects and computed
+   * styles are valid) but nothing is painted, so the page stays readable.
+   */
+  var CASES = [
+    { id: 'A', cls: 'start-0', park: false, label: 'کد قبلی · باز' },
+    { id: 'B', cls: 'right-0', park: false, label: 'کد جدید · باز' },
+    { id: 'C', cls: 'start-0', park: true, label: 'کد قبلی · بسته (پارک ۱۰۰٪+)' },
+    { id: 'D', cls: 'right-0', park: true, label: 'کد جدید · بسته (پارک ۱۰۰٪+)' },
+    { id: 'E', cls: 'left-0', park: false, label: 'لبهٔ چپ فیزیکی · باز' },
+    { id: 'F', cls: 'end-0', park: false, label: 'لبهٔ چپ منطقی · باز' }
+  ];
+
+  function place(host, c) {
+    var layer = document.createElement('div');
+    layer.className = 'fixed inset-x-0 top-0 z-50 h-viewport overflow-hidden overscroll-contain';
+    layer.style.visibility = 'hidden';
+    var panel = document.createElement('div');
+    panel.className = 'drawer-panel absolute inset-y-0 ' + c.cls + ' h-full max-w-full shadow-elevated transition-transform duration-300';
+    panel.style.width = 'min(86vw,280px)';
+    panel.style.transform = c.park ? 'translateX(100%)' : 'none';
+    layer.appendChild(panel);
+    host.appendChild(layer);
+    return panel;
+  }
+
+  function describe(panel, c, scope) {
+    var r = panel.getBoundingClientRect();
+    var cs = getComputedStyle(panel);
+    var left = Math.round(r.left), right = Math.round(r.right);
+    var where;
+    if (r.left >= vw - 1.5) where = 'بیرون از سمت راست';
+    else if (r.right <= 1.5) where = 'بیرون از سمت چپ';
+    else if (Math.abs(r.right - vw) <= 1.5) where = 'روی صفحه، چسبیده به لبهٔ راست';
+    else if (Math.abs(r.left) <= 1.5) where = 'روی صفحه، چسبیده به لبهٔ چپ';
+    else where = 'روی صفحه، شناور در میانه';
+
+    var good = c.park ? (r.left >= vw - 1.5) : (Math.abs(r.right - vw) <= 1.5);
+    var el = document.createElement('div');
+    el.className = 'case';
+    el.innerHTML =
+      '<b>' + scope + ' · ' + c.id + ' — ' + c.label + ' — کلاس: inset-y-0 ' + c.cls +
+      (c.park ? ' + translateX(100%)' : '') + '</b><br />' +
+      'left=' + left + '  right=' + right + '  (پهنای پنجره=' + vw + ')  ⇒  ' +
+      '<span class="' + (good ? 'ok' : 'bad') + '">' + where + '</span>' +
+      (c.park ? '<span class="' + (good ? 'ok' : 'bad') + '"> — پارک بسته ' + (good ? 'درست' : 'نادرست') + '</span>' : '') +
+      '<br />computed: left=' + cs.left + ' right=' + cs.right +
+      ' inset-inline-start=' + (cs.insetInlineStart || '-') +
+      ' transform=' + cs.transform + ' direction=' + cs.direction;
+    return el;
+  }
+
+  var rtlHost = document.getElementById('cases-rtl');
+  CASES.forEach(function (c) { rtlHost.appendChild(describe(place(rtlHost, c), c, 'سند rtl')); });
+
+  /*
+   * The same six cases inside a `dir="ltr"` subtree. This is the configuration in
+   * which `start-0` becomes the LEFT edge — i.e. the reproduction of the report.
+   */
+  var ltrHost = document.getElementById('ltr-scope');
+  document.getElementById('ltr-head').textContent =
+    'computed direction inside this subtree: ' + getComputedStyle(ltrHost).direction;
+  CASES.forEach(function (c) { ltrHost.appendChild(describe(place(ltrHost, c), c, 'زیرشاخهٔ ltr')); });
+
+  /* ---------------------------------- 4) probes -------------------------------- */
+  /*
+   * Two questions this section answers on the device itself:
+   *  - Is any cache or service worker in front of the app (a stale delivery path)?
+   *  - Which drawer code does the server hand THIS phone right now, and does the
+   *    served /home still declare dir="rtl"? Both fetches are `no-store`, so they
+   *    bypass the HTTP cache and report the network's answer.
+   */
+  var probeLines = [];
+  function p(s) { probeLines.push(s); document.getElementById('probes').textContent = probeLines.join('\n'); }
+
+  (async function () {
+    try {
+      var keys = (typeof caches !== 'undefined') ? await caches.keys() : [];
+      p('caches.keys(): ' + (keys.length ? keys.join(', ') : '(خالی)'));
+    } catch (e) { p('caches: خطا — ' + e.message); }
+
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        p('serviceWorker registrations: ' + regs.length + (regs.length
+          ? ' → ' + regs.map(function (r) { return (r.active && r.active.scriptURL) || '(no active)'; }).join(', ')
+          : ''));
+        p('serviceWorker controller: ' + (navigator.serviceWorker.controller ? navigator.serviceWorker.controller.scriptURL : '(none)'));
+      } else {
+        p('serviceWorker: پشتیبانی نمیشود');
+      }
+    } catch (e) { p('serviceWorker: خطا — ' + e.message); }
+
+    try {
+      var res = await fetch('/home', { cache: 'no-store' });
+      var html = await res.text();
+      p('');
+      p('/home → HTTP ' + res.status + ' · length=' + html.length + ' · content-type=' + (res.headers.get('content-type') || '-'));
+      p('/home declares dir="rtl"? ' + (html.indexOf('dir="rtl"') !== -1));
+      p('/home contains core-mobile-drawer markup? ' + (html.indexOf('core-mobile-drawer') !== -1));
+      p('/home contains "inset-y-0 right-0"? ' + (html.indexOf('inset-y-0 right-0') !== -1) +
+        ' · contains "inset-y-0 start-0"? ' + (html.indexOf('inset-y-0 start-0') !== -1));
+
+      var srcs = [], m, re = /\/_next\/static\/chunks\/[A-Za-z0-9_-]+\.js/g;
+      while ((m = re.exec(html)) !== null) { if (srcs.indexOf(m[0]) === -1) srcs.push(m[0]); }
+      p('/home references ' + srcs.length + ' JS chunk(s); scanning the first 12 for the drawer bundle…');
+      var found = false;
+      for (var i = 0; i < srcs.length && i < 12; i++) {
+        try {
+          var t = await (await fetch(srcs[i], { cache: 'no-store' })).text();
+          if (t.indexOf('drawer-panel') !== -1) {
+            found = true;
+            p('drawer chunk served to this phone: ' + srcs[i].split('/').pop());
+            p('  · contains "inset-y-0 right-0" (کد جدید): ' + (t.indexOf('inset-y-0 right-0') !== -1));
+            p('  · contains "inset-y-0 start-0" (کد قبلی): ' + (t.indexOf('inset-y-0 start-0') !== -1));
+            break;
+          }
+        } catch (e) { /* keep scanning */ }
+      }
+      if (!found) p('drawer chunk: در ۱۲ چانک اول پیدا نشد (اگر صفحه در حالت ورود نباشد طبیعی است).');
+    } catch (e) { p('/home probe: خطا — ' + e.message); }
+  })();
+
+  /* ------------------------ 5) interactive on-device demo ---------------------- */
+  /*
+   * The numeric cases above measure HIDDEN layers. These two demos are visible and
+   * behave exactly like the app's drawer: a fixed `overflow-hidden` layer holding one
+   * panel that slides on `translate-x-full`. The only difference between them is the
+   * anchor class — so a phone that shows "old → from the left" and "new → from the
+   * right" has reproduced the report AND the fix in its own engine.
+   */
+  function makeDemo(anchorClass, openLabel) {
+    var layer = document.createElement('div');
+    layer.className = 'demo-layer invisible pointer-events-none';
+
+    var scrim = document.createElement('button');
+    scrim.type = 'button';
+    scrim.setAttribute('aria-label', 'بستن پنل');
+    scrim.style.cssText = 'position:absolute;inset:0;border:0;background:rgba(3,7,18,0.55)';
+
+    var panel = document.createElement('div');
+    panel.className = 'demo-panel gradient-sidebar shadow-elevated ' + anchorClass;
+    panel.style.transform = 'translateX(100%)';
+    panel.innerHTML =
+      '<div style="padding:16px 14px;color:#e8eefc;font-weight:700">پنل آزمون · ' + anchorClass + '</div>' +
+      '<div style="padding:0 14px;color:#9fb6e0;font-size:12px;line-height:1.9">اگر این پنل از ' +
+      '<b>راست</b> آمد، همین دستگاه لنگر را درست حل میکند. اگر از <b>چپ</b> آمد، این بستر برای ' +
+      'همین پنل «چپبهراست» است.</div>' +
+      '<button type="button" class="demo-close" style="position:absolute;top:12px;right:12px;width:34px;' +
+      'height:34px;border:0;border-radius:10px;background:rgba(148,163,184,0.18);color:#e8eefc;font-size:15px">✕</button>';
+
+    layer.appendChild(scrim);
+    layer.appendChild(panel);
+    document.body.appendChild(layer);
+
+    var report = document.getElementById('demo-report');
+    function close() {
+      layer.classList.add('invisible', 'pointer-events-none');
+      panel.style.transform = 'translateX(100%)';
+    }
+    function open() {
+      layer.classList.remove('invisible', 'pointer-events-none');
+      panel.style.transform = 'translateX(0)';
+      report.textContent = openLabel + ' — در حال اندازهگیری…';
+      setTimeout(function () {
+        var r = panel.getBoundingClientRect();
+        var side = Math.abs(r.right - vw) <= 1.5
+          ? 'راست ✅ (درست)'
+          : (Math.abs(r.left) <= 1.5 ? 'چپ ❌' : 'میانه/شناور');
+        report.textContent = openLabel + ' → left=' + Math.round(r.left) + ' right=' + Math.round(r.right) +
+          ' (vw=' + vw + ') ⇒ از ' + side;
+      }, 420);
+    }
+
+    scrim.addEventListener('click', close);
+    panel.querySelector('.demo-close').addEventListener('click', close);
+    return { open: open, close: close };
+  }
+
+  var demoNew = makeDemo('right-0', 'کد جدید (right-0)');
+  var demoOld = makeDemo('start-0', 'کد قبلی (start-0)');
+  document.getElementById('demo-new').addEventListener('click', function () {
+    demoOld.close();
+    demoNew.open();
+  });
+  document.getElementById('demo-old').addEventListener('click', function () {
+    demoNew.close();
+    demoOld.open();
+  });
+})();
+</script>
+</body>
+</html>

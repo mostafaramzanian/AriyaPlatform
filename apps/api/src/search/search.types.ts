@@ -1,6 +1,8 @@
 import type { SearchSourceType } from '../generated/core-client';
 import type { SearchMode } from './search.constants';
+import type { IntentSuggestionDto } from './intent/intent.types';
 import type { SnippetHighlight } from './search-snippet';
+import type { SearchResultIdentity } from '../platform/search-source/result-identity';
 
 /**
  * Phase 49J: the shapes crossing the Global Search API boundary.
@@ -24,7 +26,7 @@ import type { SnippetHighlight } from './search-snippet';
 /** Where the client should navigate for a result. */
 export interface SearchNavigation {
   /**
-   * App route, e.g. `/admin/support/<id>`. Built from route constants, never from
+   * App route, e.g. `/home/support/<id>`. Built from route constants, never from
    * user-supplied text, so a result can never inject a URL.
    */
   href: string;
@@ -99,6 +101,20 @@ export interface SearchResponseDto {
   degraded: boolean;
   /** Which sources contributed, for the UI's facet chips. */
   sourceCounts: Partial<Record<SearchSourceType, number>>;
+  /**
+   * PHASE P-INTENT: intent suggestions — A SEPARATE CAPABILITY from retrieval, presented in the
+   * same panel.
+   *
+   * These are NAVIGATION AFFORDANCES ONLY: each names a route that already exists and that the
+   * caller is already allowed to open, and none of them executes anything. They are computed from
+   * the platform's own capability catalogue rather than from indexed rows, which is why a query can
+   * suggest a capability while matching zero results, and why a query can match twenty results
+   * while suggesting nothing.
+   *
+   * ALWAYS PRESENT, `[]` WHEN EMPTY. An absent field would make the client distinguish "this
+   * server is too old to suggest" from "nothing to suggest", and only the second is a fact.
+   */
+  intents: IntentSuggestionDto[];
 }
 
 /**
@@ -116,6 +132,16 @@ export interface SearchScope {
   isSupportAgent: boolean;
   /** `admin.surveys.manage` — a survey manager sees drafts. */
   isSurveyManager: boolean;
+  /**
+   * The actor's EFFECTIVE permissions, resolved ONCE per search (Phase HR-SEARCH-1).
+   *
+   * The two flags above are DERIVED from this list, and the same list is handed to an
+   * external source as part of `SearchSourceActorContext`: a bounded context that may
+   * not import Core's RBAC evaluates its own permission rule against it, so the
+   * platform stays a CARRIER of identity rather than the decider of another module's
+   * authorization.
+   */
+  permissions: readonly string[];
 }
 
 /**
@@ -131,4 +157,19 @@ export interface AuthorizedSource {
   snippetFields: Array<string | null>;
   timestamp: Date;
   navigation: SearchNavigation;
+  /**
+   * PHASE HR-SEARCH-5: the INTERNAL grouping key for cross-source result composition.
+   *
+   * Present ONLY on a source that can present the same subject as another source does — today the
+   * `USER` source, whose value is derived from the account it just re-read and authorized. It is
+   * computed AFTER that source's own authorization succeeded, so it can never describe a row the actor
+   * may not see.
+   *
+   * IT IS NOT PART OF THE PUBLIC CONTRACT. `SearchResultDto` — the object that is serialized — has no
+   * such field, and `SearchService` copies the display fields across FIELD BY FIELD rather than spreading
+   * this object, so the key cannot reach a response by accident. Composition reads it from the internal
+   * entry it is building, never from a result. It is not an authorization grant, not an ownership claim
+   * and not a tenant override: it is a comparison key, used once, server-side, inside one request.
+   */
+  resultIdentity?: SearchResultIdentity;
 }

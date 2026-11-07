@@ -15,6 +15,7 @@ import { CheckRequestInboxSource } from './check-request/check-request-inbox.sou
 import { CheckAttachmentRepository } from './check-request/check-attachment.repository';
 import { CheckAttachmentService } from './check-request/check-attachment.service';
 import { PurchaseOrderReferenceModule } from '../purchase-order-reference/purchase-order-reference.module';
+import { TrashModule } from '../../trash/trash.module';
 
 /**
  * Phase F1 — FINANCIAL FOUNDATION: the Financial bounded context's composition root.
@@ -75,6 +76,7 @@ import { PurchaseOrderReferenceModule } from '../purchase-order-reference/purcha
     // module — this module still imports no Commerce file itself (the boundary
     // spec holds); the bridge owns the one legal edge into Commerce.
     PurchaseOrderReferenceModule,
+    TrashModule,
   ],
   // TWO controllers, ONE feature: the requests surface (`check-requests/:id/...`) and
   // the static process definition the wizard renders from (`check-process`). Both carry

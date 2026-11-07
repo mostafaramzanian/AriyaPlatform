@@ -15,7 +15,7 @@ import {
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/surveys/s1',
+  usePathname: () => '/home/surveys/s1',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the module is mocked
@@ -53,7 +53,7 @@ function singleChoice(overrides: Partial<SurveyQuestion> = {}): SurveyQuestion {
 function detail(overrides: Partial<SurveyDetail> = {}): SurveyDetail {
   return {
     id: 's1',
-    title: 'نظرسنجی رضایت',
+    title: 'نظر‌سنجی رضایت',
     description: null,
     status: 'PUBLISHED',
     isAnonymous: false,
@@ -65,6 +65,7 @@ function detail(overrides: Partial<SurveyDetail> = {}): SurveyDetail {
     updatedAt: '2026-08-29T10:00:00.000Z',
     createdBy: { id: 'u1', firstName: 'بهار', lastName: 'نوری', avatarUrl: null, jobTitle: null },
     questionCount: 1,
+    responseCount: null,
     canManage: false,
     canViewResults: false,
     canRespond: true,
@@ -78,7 +79,7 @@ function detail(overrides: Partial<SurveyDetail> = {}): SurveyDetail {
 function results(overrides: Partial<SurveyResults> = {}): SurveyResults {
   return {
     surveyId: 's1',
-    title: 'نظرسنجی رضایت',
+    title: 'نظر‌سنجی رضایت',
     status: 'PUBLISHED',
     isAnonymous: true,
     responseCount: 4,
@@ -133,14 +134,14 @@ describe('CoreSurveyDetailView', () => {
           canRespond: false,
           status: 'DRAFT',
           availableTransitions: ['PUBLISHED'],
-        }),
+        })
       );
 
       render(<CoreSurveyDetailView surveyId="s1" />);
 
       expect(await screen.findByRole('link', { name: 'ویرایش' })).toHaveAttribute(
         'href',
-        '/admin/surveys/s1/edit',
+        '/home/surveys/s1/edit'
       );
       expect(screen.getByTestId('survey-transition-PUBLISHED')).toBeInTheDocument();
       expect(screen.queryByTestId('survey-results')).not.toBeInTheDocument();
@@ -170,7 +171,7 @@ describe('CoreSurveyDetailView', () => {
       render(<CoreSurveyDetailView surveyId="s1" />);
 
       expect(
-        await screen.findByText('شما به نتایج این نظرسنجی دسترسی ندارید.'),
+        await screen.findByText('شما به نتایج این نظر‌سنجی دسترسی ندارید.')
       ).toBeInTheDocument();
     });
   });
@@ -216,9 +217,7 @@ describe('CoreSurveyDetailView', () => {
      * in is stopped here rather than being sent as an empty body.
      */
     it('refuses to send an empty answer list', async () => {
-      getMock.mockResolvedValue(
-        detail({ questions: [singleChoice({ isRequired: false })] }),
-      );
+      getMock.mockResolvedValue(detail({ questions: [singleChoice({ isRequired: false })] }));
 
       render(<CoreSurveyDetailView surveyId="s1" />);
       await screen.findByTestId('survey-response-form');
@@ -244,7 +243,7 @@ describe('CoreSurveyDetailView', () => {
               options: [],
             },
           ],
-        }),
+        })
       );
       submitMock.mockResolvedValue({
         responseId: 'r1',
@@ -265,7 +264,7 @@ describe('CoreSurveyDetailView', () => {
     /** `maxSelections` is enforced client-side for feedback and again server-side. */
     it('refuses a selection beyond maxSelections', async () => {
       getMock.mockResolvedValue(
-        detail({ questions: [singleChoice({ type: 'MULTIPLE_CHOICE', maxSelections: 1 })] }),
+        detail({ questions: [singleChoice({ type: 'MULTIPLE_CHOICE', maxSelections: 1 })] })
       );
 
       render(<CoreSurveyDetailView surveyId="s1" />);
@@ -275,7 +274,7 @@ describe('CoreSurveyDetailView', () => {
       await userEvent.click(screen.getByRole('checkbox', { name: 'کم' }));
 
       expect(
-        await screen.findByText('برای این پرسش حداکثر ۱ گزینه قابل انتخاب است.'),
+        await screen.findByText('برای این پرسش حداکثر ۱ گزینه قابل انتخاب است.')
       ).toBeInTheDocument();
       expect(screen.getByRole('checkbox', { name: 'کم' })).not.toBeChecked();
     });
@@ -307,20 +306,20 @@ describe('CoreSurveyDetailView', () => {
       render(<CoreSurveyDetailView surveyId="s1" />);
 
       expect(await screen.findByTestId('survey-already-responded')).toHaveTextContent(
-        'هر کاربر تنها یک‌بار می‌تواند پاسخ دهد.',
+        'هر کاربر تنها یک‌بار می‌تواند پاسخ دهد.'
       );
       expect(screen.queryByTestId('survey-response-form')).not.toBeInTheDocument();
     });
 
     it('explains a closed window without offering the form', async () => {
       getMock.mockResolvedValue(
-        detail({ status: 'CLOSED', canRespond: false, hasResponded: false }),
+        detail({ status: 'CLOSED', canRespond: false, hasResponded: false })
       );
 
       render(<CoreSurveyDetailView surveyId="s1" />);
 
       expect(
-        await screen.findByText('در حال حاضر امکان پاسخ‌دهی به این نظرسنجی وجود ندارد.'),
+        await screen.findByText('در حال حاضر امکان پاسخ‌دهی به این نظر‌سنجی وجود ندارد.')
       ).toBeInTheDocument();
       expect(screen.queryByTestId('survey-response-form')).not.toBeInTheDocument();
     });
@@ -334,7 +333,7 @@ describe('CoreSurveyDetailView', () => {
      */
     it('offers only the transitions the server listed', async () => {
       getMock.mockResolvedValue(
-        detail({ canManage: true, canRespond: false, availableTransitions: ['CLOSED'] }),
+        detail({ canManage: true, canRespond: false, availableTransitions: ['CLOSED'] })
       );
 
       render(<CoreSurveyDetailView surveyId="s1" />);
@@ -351,10 +350,15 @@ describe('CoreSurveyDetailView', () => {
           canRespond: false,
           status: 'DRAFT',
           availableTransitions: ['PUBLISHED'],
-        }),
+        })
       );
       statusMock.mockResolvedValue(
-        detail({ canManage: true, canRespond: false, status: 'PUBLISHED', availableTransitions: ['CLOSED'] }),
+        detail({
+          canManage: true,
+          canRespond: false,
+          status: 'PUBLISHED',
+          availableTransitions: ['CLOSED'],
+        })
       );
 
       render(<CoreSurveyDetailView surveyId="s1" />);
@@ -369,11 +373,11 @@ describe('CoreSurveyDetailView', () => {
     /** Deleting is a DRAFT-only affordance: a published survey is closed, never deleted. */
     it('offers deletion only while the survey is a draft', async () => {
       getMock.mockResolvedValue(
-        detail({ canManage: true, canRespond: false, status: 'PUBLISHED' }),
+        detail({ canManage: true, canRespond: false, status: 'PUBLISHED' })
       );
 
       render(<CoreSurveyDetailView surveyId="s1" />);
-      await screen.findByText('نظرسنجی رضایت');
+      await screen.findByText('نظر‌سنجی رضایت');
 
       expect(screen.queryByRole('button', { name: 'حذف پیش‌نویس' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'ویرایش' })).not.toBeInTheDocument();
@@ -392,7 +396,7 @@ describe('CoreSurveyDetailView', () => {
       await screen.findByTestId('survey-results');
 
       expect(
-        screen.getByText('هویت پاسخ‌دهندگان برای مشاهده‌کنندگان نتایج نمایش داده نمی‌شود.'),
+        screen.getByText('هویت پاسخ‌دهندگان برای مشاهده‌کنندگان نتایج نمایش داده نمی‌شود.')
       ).toBeInTheDocument();
       expect(screen.queryByText(/قابل شناسایی نیستند/)).not.toBeInTheDocument();
     });
@@ -414,7 +418,7 @@ describe('CoreSurveyDetailView', () => {
 
       render(<CoreSurveyDetailView surveyId="s1" />);
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('نظرسنجی مورد نظر یافت نشد.');
+      expect(await screen.findByRole('alert')).toHaveTextContent('نظر‌سنجی مورد نظر یافت نشد.');
       expect(screen.queryByRole('button', { name: 'تلاش دوباره' })).not.toBeInTheDocument();
     });
 
@@ -428,7 +432,7 @@ describe('CoreSurveyDetailView', () => {
       render(<CoreSurveyDetailView surveyId="s1" />);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'شما به این نظرسنجی دسترسی ندارید.',
+        'شما به این نظر‌سنجی دسترسی ندارید.'
       );
     });
 

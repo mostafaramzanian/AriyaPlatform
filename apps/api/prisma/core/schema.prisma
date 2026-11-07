@@ -350,6 +350,8 @@ model User {
   // Phase 49G: support/ticketing.
   ticketsRequested        Ticket[]              @relation("TicketRequester")
   ticketsAssigned         Ticket[]              @relation("TicketAssignee")
+  ticketCcReceipts        TicketCcRecipient[]   @relation("TicketCcUser")
+  ticketCcAdded           TicketCcRecipient[]   @relation("TicketCcAddedBy")
   ticketComments          TicketComment[]
   ticketAttachments       TicketAttachment[]    @relation("TicketAttachmentUploadedBy")
   ticketStatusChanges     TicketStatusHistory[] @relation("TicketStatusChangedBy")
@@ -357,6 +359,7 @@ model User {
   // Phase 49H: surveys / participation.
   surveysCreated          Survey[]              @relation("SurveyCreatedBy")
   surveyResponses         SurveyResponse[]      @relation("SurveyResponseUser")
+  surveyReadStates        SurveyReadState[]     @relation("SurveyReadStateUser")
   // Phase 49I: personal reminders.
   reminders               Reminder[]
   // Phase 50: official correspondence / مکاتبات اداری.
@@ -386,7 +389,9 @@ model User {
   @@index([tenantId, department])
   @@index([tenantId, jobTitle])
   @@index([managerId])
+  pushSubscriptions PushSubscription[]
 }
+
 
 // Role model
 model Role {
@@ -402,6 +407,7 @@ model Role {
   users       UserRole[]
 
   @@index([hierarchy])
+
 }
 
 // Permission model
@@ -936,6 +942,7 @@ model Ticket {
   attachments   TicketAttachment[]
   statusHistory TicketStatusHistory[]
   satisfaction  TicketSatisfaction?
+  ccRecipients  TicketCcRecipient[]
 
   // Serves the agent queue: tenant-scoped, newest first.
   @@index([tenantId, createdAt(sort: Desc), id(sort: Desc)])
@@ -945,6 +952,28 @@ model Ticket {
   // Serves the status/type facets on the queue.
   @@index([tenantId, status])
   @@index([tenantId, type])
+}
+
+// A read-only ticket participant copied on the request at creation. A CC
+// recipient gains VISIBILITY only — the list, the detail, the public comments and
+// the public attachments — through the central visibility predicate, never an
+// agent capability. Deleting the user cascades the association (the ticket's
+// history is the comment/status trail, not this roster).
+model TicketCcRecipient {
+  id       String @id @default(uuid())
+  ticketId String
+  userId   String
+  addedById String
+
+  createdAt DateTime @default(now())
+
+  ticket  Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user    User   @relation("TicketCcUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User   @relation("TicketCcAddedBy", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, userId])
+  // Serves "رونوشت برای من": all tickets where this user is a CC recipient.
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 // A comment on a ticket. Immutable: no `editedAt`/`deletedAt`, because v1 has
@@ -1113,16 +1142,19 @@ model Survey {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  /// Phase 4: soft delete — drafts only. Non-null = in Trash, excluded from the
-  /// register/list; restored by clearing the column.
-  deletedAt DateTime?
-
   createdBy User @relation("SurveyCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
 
   questions SurveyQuestion[]
   responses SurveyResponse[]
+  /// Per-user read markers (sidebar unread counter); not a participation fact.
+  readStates SurveyReadState[]
 
-  // Serves the tenant-scoped list, newest first, and the status facet.
+  /// Phase 4: soft delete — drafts only. Non-null = in Trash, excluded from the
+  /// register/list; restored by clearing the column.
+  deletedAt DateTime?
+
+  
+  deletedByUserId String?// Serves the tenant-scoped list, newest first, and the status facet.
   @@index([tenantId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([tenantId, status, createdAt(sort: Desc), id(sort: Desc)])
   @@index([createdById])
@@ -1221,6 +1253,51 @@ model SurveyResponse {
 // partial unique indexes declared in the migration (Prisma cannot express a
 // partial index): one on (responseId, questionId, optionId) for choice answers,
 // and one on (responseId, questionId) WHERE optionId IS NULL for the rest.
+// Centralized Recycle Bin registry (Phase 4). entityType+entityId is a logical
+// reference only — cross-database records (correspondence_db letters) cannot FK
+// here — so service handlers MUST existence-check the live row in the owning
+// module before every list/restore/purge. The unique pair guarantees a single
+// active trash record per entity; snapshot keeps only non-sensitive display
+// fields (title/deletedBy name).
+model TrashItem {
+  id         String   @id @default(uuid())
+  entityType String   /// 'SURVEY_DRAFT' | 'CORRESPONDENCE_DRAFT' | 'REMINDER'
+  entityId   String
+  tenantId   String?
+  title      String
+  deletedById String
+  reason     String?
+  deletedAt  DateTime @default(now())
+  /// Filled when the cleanup job or an admin permanently removes the entity —
+  /// a purged row can NEVER be restored.
+  purgedAt   DateTime?
+
+  @@unique([entityType, entityId])
+  @@index([tenantId, deletedAt(sort: Desc)])
+  /// Serves the retention sweep: WHERE purgedAt IS NULL AND deletedAt <= cutoff.
+  @@index([purgedAt, deletedAt])
+}
+
+// Per-user read state for sidebar unread counters. Deliberately has NO Prisma
+// relation: the row means "this user opened this survey" and is written with the
+// caller's own tenant snapshot — the list/visibility contract lives in
+// SurveysService, which counts surveys in the caller's visible set that have NO
+// read row and NO response row.
+model SurveyReadState {
+  id       String  @id @default(uuid())
+  surveyId String
+  userId   String
+  tenantId String?
+
+  readAt DateTime @default(now())
+
+  survey Survey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  user   User   @relation("SurveyReadStateUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([surveyId, userId])
+  @@index([userId, surveyId])
+}
+
 model SurveyAnswer {
   id         String @id @default(uuid())
   responseId String
@@ -1243,31 +1320,6 @@ model SurveyAnswer {
   @@index([responseId, questionId])
   // Serves the aggregate: WHERE questionId GROUP BY optionId.
   @@index([questionId, optionId])
-}
-
-// Centralized Recycle Bin registry (Phase 4). entityType+entityId is a logical
-// reference only — cross-database records (correspondence_db letters) cannot FK
-// here — so service handlers MUST existence-check the live row in the owning
-// module before every list/restore/purge. The unique pair guarantees a single
-// active trash record per entity; snapshot keeps only non-sensitive display
-// fields (title/deletedBy name).
-model TrashItem {
-  id          String   @id @default(uuid())
-  entityType  String   /// 'SURVEY_DRAFT' | 'CORRESPONDENCE_DRAFT' | 'REMINDER'
-  entityId    String
-  tenantId    String?
-  title       String
-  deletedById String
-  reason      String?
-  deletedAt   DateTime @default(now())
-  /// Filled when the cleanup job or an admin permanently removes the entity —
-  /// a purged row can NEVER be restored.
-  purgedAt    DateTime?
-
-  @@unique([entityType, entityId])
-  @@index([tenantId, deletedAt(sort: Desc)])
-  /// Serves the retention sweep: WHERE purgedAt IS NULL AND deletedAt <= cutoff.
-  @@index([purgedAt, deletedAt])
 }
 
 // ============================================================================
@@ -1344,7 +1396,7 @@ model Reminder {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  /// Phase 4: soft delete. Non-null = in Trash, skipped by the dispatcher.
+  /// Phase 4: soft delete — owner moved it to the centralized Trash.
   deletedAt DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1887,6 +1939,19 @@ model UserPreference {
   /// JSON array whenever it is not NULL, so the read path can iterate it without
   /// first re-checking its shape. Per-entry validation belongs to the DTO.
   dashboardLayout Json?
+
+  // ── Desktop notifications ──────────────────────────────────────────────────
+  /// Maximum notification ITEMS bundled into one Windows desktop popup, 1–5.
+  ///
+  /// THE ONLY notification preference the platform exposes — no per-module
+  /// toggles, no sounds, no quiet hours. Default 1 keeps an untouched account on
+  /// the previous behaviour: one popup per notification. The range is enforced
+  /// three layers deep so an out-of-range value can never be stored: the DTO
+  /// refuses it, the service restates it, and the
+  /// `UserPreference_windowsNotificationBatchSize_range` CHECK rejects a write
+  /// issued outside the API. 1 means "no batching": the engine delivers each
+  /// item without a collection window.
+  windowsNotificationBatchSize Int @default(1)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3216,8 +3281,10 @@ model Letter {
   tracking    LetterTrackingEvent[]
   archives    LetterArchive[]
 
-  /// Optional signature (drawn or uploaded PNG) attached to the letter.
-  signatureId String? @unique
+  /// Optional signature (drawn or uploaded PNG) attached to the letter. NOT unique:
+  /// a reusable personal signature may appear on many letters; deletion of a
+  /// referenced signature is refused in the service instead.
+  signatureId String?
   signature   LetterSignature? @relation(fields: [signatureId], references: [id])
 
   /// Numbering counter reads + per-tenant list queries lead with tenantId.
@@ -3400,7 +3467,9 @@ model LetterSignature {
 
   createdAt DateTime @default(now())
 
-  letter Letter?
+  /// One reusable signature may back MANY letters (one-to-many since the unique
+  /// constraint on `Letter.signatureId` was dropped).
+  letters Letter[]
 }
 
 /// Attachments uploaded before a draft exists. Moved into LetterAttachment when the
@@ -4189,4 +4258,40 @@ model CommercialDocumentEvent {
   createdAt DateTime @default(now())
 
   @@index([documentId, createdAt])
+
+  @@map("CommercialDocumentEvent")
+}
+
+/// WEB PUSH (Phase NOTIF-PUSH): a browser Push API subscription of ONE user.
+/// endpoint is unique so one device can't be claimed twice; p256dh/auth are the
+/// per-subscription public key + auth secret — never logged, never exposed.
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id")
+  endpoint  String   @db.VarChar(2048)
+  p256dh    String   @db.VarChar(512)
+  auth      String   @db.VarChar(256)
+  userAgent String?  @map("user_agent") @db.VarChar(512)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([endpoint], map: "PushSubscription_endpoint_key")
+  @@index([userId])
+  @@map("PushSubscription")
+}
+
+model PushOutbox {
+  id             String    @id @default(uuid()) @db.Uuid
+  notificationId String    @map("notification_id") @db.Uuid
+  userId         String    @map("user_id")
+  attempts       Int       @default(0)
+  nextAt         DateTime  @default(now()) @map("next_at") @db.Timestamptz(6)
+  lastError      String?   @map("last_error") @db.VarChar(500)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([notificationId], map: "PushOutbox_notification_id_key")
+  @@index([nextAt], map: "PushOutbox_next_at_idx")
+  @@map("PushOutbox")
 }

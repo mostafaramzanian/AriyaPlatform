@@ -22,7 +22,7 @@ import { ProductionCard, ProductionEmptyState, ProductionPagination } from './pr
 
 /**
  * Phase PRODUCTION-BOM-AUDIT-TIMELINE: the BOM's event history — a READ-ONLY section of
- * `/admin/production/[id]`.
+ * `/home/production/[id]`.
  *
  * WHY IT IS ITS OWN COMPONENT
  * ---------------------------
@@ -107,7 +107,7 @@ export function ProductionBomTimeline({ bomId }: { bomId: string }) {
   return (
     <ProductionCard testId="production-bom-timeline" className="mt-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-foreground">تاریخچه رویدادها</h2>
+        <h2 className="text-base font-semibold text-foreground">تاریخچه رویداد‌ها</h2>
         {page && (
           <span data-testid="production-timeline-count" className="text-xs text-muted-foreground">
             {toPersianDigits(String(page.total))} رویداد
@@ -157,7 +157,7 @@ export function ProductionBomTimeline({ bomId }: { bomId: string }) {
  * `changedFields` renders NAMES only, because names are all the contract exposes — the
  * before/after values are deliberately absent from the platform projection, so there is
  * nothing to reveal and nothing to redact. A row that changed nothing (a transition)
- * simply omits the list rather than showing an empty «فیلدهای تغییریافته».
+ * simply omits the list rather than showing an empty «فیلد‌های تغییریافته».
  *
  * `reason` is the refusal's own text when an act failed, shown verbatim: it is the
  * operator's own vocabulary from the trail, not a sentence this screen composes.
@@ -203,7 +203,7 @@ function ProductionTimelineRow({ entry }: { entry: ProductionBomTimelineEntry })
           data-testid="production-timeline-changed-fields"
           className="mt-1 text-xs text-muted-foreground"
         >
-          فیلدهای تغییریافته: {entry.changedFields.join('، ')}
+          فیلد‌های تغییریافته: {entry.changedFields.join('، ')}
         </p>
       )}
     </li>

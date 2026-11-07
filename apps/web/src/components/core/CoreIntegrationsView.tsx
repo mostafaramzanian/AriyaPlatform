@@ -37,7 +37,7 @@ import { CoreEmpty, CoreError, CoreForbidden, CoreLoading } from './CoreStates';
 /**
  * Phase 49L: the automation & integration settings screen.
  *
- * Backed by `/admin/integrations`, gated on `admin.integrations.read` for the three reads
+ * Backed by `/home/integrations`, gated on `admin.integrations.read` for the three reads
  * and `admin.integrations.manage` for every write, the secret rotation and the connection
  * test. Both permissions are seeded in core_db, so gating the UI on them is real — but it
  * is still presentation only: the controller enforces the same strings.
@@ -348,7 +348,7 @@ export function CoreIntegrationsView() {
         <div>
           <h1 className="text-2xl font-semibold text-foreground">اتوماسیون و یکپارچه‌سازی</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            اتصال آریا به سرویس اتوماسیون و پیگیری وضعیت رویدادها
+            اتصال آریا به سرویس اتوماسیون و پیگیری وضعیت رویداد‌ها
           </p>
         </div>
 
@@ -525,7 +525,7 @@ export function CoreIntegrationsView() {
 
       {/* ── Configured integrations ─────────────────────────────────────────── */}
       {isLoading ? (
-        <CoreLoading label="در حال بارگذاری یکپارچه‌سازی‌ها..." lines={3} />
+        <CoreLoading label="در حال بار‌گذاری یکپارچه‌سازی‌ها..." lines={3} />
       ) : error ? (
         <CoreError message={error.message} onRetry={reload} />
       ) : configs.length === 0 ? (
@@ -643,11 +643,11 @@ export function CoreIntegrationsView() {
       {/* ── Delivery history ────────────────────────────────────────────────── */}
       <section className="space-y-3" aria-labelledby="automation-executions-heading">
         <h2 id="automation-executions-heading" className="text-lg font-medium text-foreground">
-          آخرین رویدادها
+          آخرین رویداد‌ها
         </h2>
 
         {isLoading ? (
-          <CoreLoading label="در حال بارگذاری رویدادها..." lines={2} />
+          <CoreLoading label="در حال بار‌گذاری رویداد‌ها..." lines={2} />
         ) : executions.length === 0 ? (
           <CoreEmpty message="هنوز رویدادی ارسال نشده است." />
         ) : (

@@ -40,7 +40,7 @@ import {
 import { CommercePurchaseReview } from './purchase/CommercePurchaseReview';
 
 /**
- * PHASE UI-2: Purchase Create / Edit — `/admin/commerce/purchases/new` (and the same
+ * PHASE UI-2: Purchase Create / Edit — `/home/commerce/purchases/new` (and the same
  * flow in edit mode for an existing DRAFT).
  *
  * THE PROGRESSIVE FORM (UI-0 §9, UI-2 §4). Three steps in ONE page — اطلاعات اصلی، اقلام،
@@ -82,7 +82,7 @@ const DESCRIPTION_MAX = 2000;
 /** `CreatePurchaseDocumentDto.requesterId` is `@MaxLength(64)` — the platform's bound. */
 const REQUESTER_MAX = 64;
 
-const DETAIL_BASE = '/admin/commerce/purchases';
+const DETAIL_BASE = '/home/commerce/purchases';
 
 type Step = 'details' | 'lines' | 'review';
 
@@ -297,7 +297,7 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setLoadError(commerceActionErrorMessage(err, 'بارگذاری سند با خطا مواجه شد.'));
+        setLoadError(commerceActionErrorMessage(err, 'بار‌گذاری سند با خطا مواجه شد.'));
         setLoading(false);
       });
 
@@ -409,7 +409,7 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
       setError(
         commerceActionErrorMessage(
           err,
-          'ذخیرهٔ پیش‌نویس انجام نشد. اطلاعات واردشده حفظ شده است؛ دوباره تلاش کنید.'
+          'ذخیرهٔ پیش‌نویس انجام نشد. اطلاعات وارد‌شده حفظ شده است؛ دوباره تلاش کنید.'
         )
       );
     } finally {
@@ -434,7 +434,7 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
       setError(
         commerceActionErrorMessage(
           err,
-          'ارسال درخواست انجام نشد. اطلاعات واردشده حفظ شده است؛ وضعیت را بررسی و دوباره تلاش کنید.'
+          'ارسال درخواست انجام نشد. اطلاعات وارد‌شده حفظ شده است؛ وضعیت را بررسی و دوباره تلاش کنید.'
         )
       );
     } finally {
@@ -814,8 +814,8 @@ export function CommercePurchaseCreateView({ editDocumentId = null }: { editDocu
         open={confirmLeave}
         testId="commerce-create-confirm-leave"
         title="تغییرات ذخیره‌نشده"
-        description="اطلاعات واردشده در این فرم ذخیره نشده است."
-        consequences="اگر اکنون خارج شوید، تمام مقادیر واردشده از بین می‌رود."
+        description="اطلاعات وارد‌شده در این فرم ذخیره نشده است."
+        consequences="اگر اکنون خارج شوید، تمام مقادیر وارد‌شده از بین می‌رود."
         confirmLabel="خروج بدون ذخیره"
         confirmTone="danger"
         onConfirm={() => {

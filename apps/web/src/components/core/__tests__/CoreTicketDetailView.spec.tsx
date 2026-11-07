@@ -17,7 +17,7 @@ import {
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/support/t1',
+  usePathname: () => '/home/support/t1',
 }));
 
 jest.mock('@/lib/support-api', () => ({
@@ -121,7 +121,7 @@ describe('CoreTicketDetailView', () => {
     render(<CoreTicketDetailView ticketId="t1" />);
 
     expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
-    expect(screen.getByText('در حال بارگذاری تیکت...')).toBeInTheDocument();
+    expect(screen.getByText('در حال بار‌گذاری تیکت...')).toBeInTheDocument();
   });
 
   it('renders the ticket, its tracking number and its lifecycle trail', async () => {
@@ -393,7 +393,7 @@ describe('CoreTicketDetailView', () => {
       await screen.findByTestId('ticket-reply');
 
       await userEvent.upload(screen.getByTestId('ticket-attachment-input'), validFile());
-      await userEvent.click(screen.getByRole('button', { name: 'بارگذاری فایل' }));
+      await userEvent.click(screen.getByRole('button', { name: 'بار‌گذاری فایل' }));
 
       await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(1));
       // Only the ticket id and the file itself — no tenant, uploader or storage key.
@@ -414,7 +414,7 @@ describe('CoreTicketDetailView', () => {
       await screen.findByTestId('ticket-reply');
 
       await userEvent.upload(screen.getByTestId('ticket-attachment-input'), validFile());
-      await userEvent.click(screen.getByRole('button', { name: 'بارگذاری فایل' }));
+      await userEvent.click(screen.getByRole('button', { name: 'بار‌گذاری فایل' }));
 
       expect(await screen.findByTestId('ticket-attachment-error')).toHaveTextContent(
         'نوع فایل مجاز نیست',
@@ -451,7 +451,7 @@ describe('CoreTicketDetailView', () => {
       await screen.findByTestId('ticket-reply');
 
       await userEvent.upload(screen.getByTestId('ticket-attachment-input'), validFile());
-      await userEvent.click(screen.getByRole('button', { name: 'بارگذاری فایل' }));
+      await userEvent.click(screen.getByRole('button', { name: 'بار‌گذاری فایل' }));
       await screen.findByTestId('ticket-attachment-pending');
 
       await userEvent.type(screen.getByLabelText('ثبت پاسخ'), 'با فایل');

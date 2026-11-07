@@ -12,7 +12,7 @@ import { attendance, employee, page } from './hr-fixtures';
 
 /**
  * Phase 51-HR-2F-UI: the PERSONNEL TRAFFIC REPORT screen
- * (`/admin/hr/traffic-report`).
+ * (`/home/hr/traffic-report`).
  *
  * WHAT THESE SPECS ARE FOR: this screen re-reads the SAME endpoint as the register, so the
  * interesting claims are the ones ONLY this screen can get wrong —
@@ -184,7 +184,7 @@ describe('HrTrafficReportView', () => {
 
     const options = within(byId<HTMLSelectElement>('hr-traffic-date-mode')).getAllByRole('option');
     expect(options.map((option) => option.getAttribute('value'))).toEqual(['day', 'range']);
-    // The register's third shape («همه روزها») is the unbounded request this screen exists
+    // The register's third shape («همه روز‌ها») is the unbounded request this screen exists
     // without, so it must not reappear here as an option.
     expect(options.map((option) => option.textContent)).not.toContain('همه روزها');
   });
@@ -255,7 +255,7 @@ describe('HrTrafficReportView', () => {
 
     expect(await screen.findByTestId('hr-traffic-row-att-9')).toBeInTheDocument();
     expect(screen.getByTestId('hr-traffic-employee-E-9')).toHaveTextContent('E-9');
-    expect(screen.getByTestId('hr-traffic-source-att-9')).toHaveTextContent('پانچ دستگاه');
+    expect(screen.getByTestId('hr-traffic-source-att-9')).toHaveTextContent('دستگاه حضور و غیاب');
   });
 
   it('renders workDate as a DATE, never as an ISO midnight timestamp', async () => {
@@ -385,7 +385,7 @@ describe('HrTrafficReportView', () => {
     // Two rows, one person: the tile counts DISTINCT employees in the payload…
     expect(screen.getByTestId('hr-traffic-employees-value')).toHaveTextContent('۱');
     // …and says so, so it cannot be read as a roster size.
-    expect(screen.getByTestId('hr-traffic-employees')).toHaveTextContent('فقط رکوردهای همین صفحه');
+    expect(screen.getByTestId('hr-traffic-employees')).toHaveTextContent('فقط رکورد‌های همین صفحه');
   });
 
   it('names the window it actually sent to the server', async () => {
@@ -432,7 +432,7 @@ describe('HrTrafficReportView', () => {
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-traffic-source'), 'MANUAL');
 
     expect(
-      await screen.findByText('در این بازه با این فیلترها رکوردی یافت نشد.')
+      await screen.findByText('در این بازه با این فیلتر‌ها رکوردی یافت نشد.')
     ).toBeInTheDocument();
   });
 
@@ -518,7 +518,7 @@ describe('HrTrafficReportView', () => {
     const { unmount } = render(<HrTrafficReportView />);
 
     const link = await screen.findByTestId('hr-traffic-employee-E-1042');
-    expect(link).toHaveAttribute('href', '/admin/hr/employees/emp-1');
+    expect(link).toHaveAttribute('href', '/home/hr/employees/emp-1');
     unmount();
 
     grant([READ]);
@@ -564,14 +564,14 @@ describe('HrTrafficReportView', () => {
  *      decides for itself who holds them.
  *
  * A fifth claim belongs to THIS screen alone: NO CLIENT-SIDE JALALI ARITHMETIC. The register
- * may ask for «همه روزها»; the report may not — so its own source must not contain the
+ * may ask for «همه روز‌ها»; the report may not — so its own source must not contain the
  * unbounded shape, and no request builder may put `dateKey` beside `from`/`to`.
  */
 describe('HrTrafficReportView production surface', () => {
   /** The route, its screen, and the client contract the screen reads through. */
   const PRODUCTION_FILES = [
     join(__dirname, '..', 'HrTrafficReportView.tsx'),
-    join(__dirname, '..', '..', '..', 'app', 'admin', 'hr', 'traffic-report', 'page.tsx'),
+    join(__dirname, '..', '..', '..', 'app', 'home', 'hr', 'traffic-report', 'page.tsx'),
     join(__dirname, '..', '..', '..', 'lib', 'hr-api.ts'),
   ];
 
@@ -637,7 +637,7 @@ describe('HrTrafficReportView production surface', () => {
 
   it('declares the route as a real page that is not indexable', () => {
     const page = readFileSync(
-      join(__dirname, '..', '..', '..', 'app', 'admin', 'hr', 'traffic-report', 'page.tsx'),
+      join(__dirname, '..', '..', '..', 'app', 'home', 'hr', 'traffic-report', 'page.tsx'),
       'utf8'
     );
 

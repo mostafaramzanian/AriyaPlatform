@@ -111,7 +111,7 @@ describe('CommerceCompletionSettings', () => {
     renderPanel();
 
     const summary = await screen.findByTestId('completion-current-summary');
-    expect(summary).toHaveTextContent(/وضعیت «تأییدشده»/);
+    expect(summary).toHaveTextContent(/وضعیت «تأیید‌شده»/);
     expect(summary).toHaveTextContent(/قابل تکمیل است/);
     // No backend vocabulary anywhere on the panel.
     expect(screen.queryByText(/PurchaseDocumentStatus/)).not.toBeInTheDocument();
@@ -137,7 +137,7 @@ describe('CommerceCompletionSettings', () => {
     await user.click(within(dialog).getByTestId('completion-status-REJECTED'));
 
     expect(within(dialog).getByTestId('completion-preview')).toHaveTextContent(
-      /وضعیت «تأییدشده، ردشده»/
+      /وضعیت «تأیید‌شده، رد‌شده»/
     );
     expect(within(dialog).getByTestId('completion-save-draft')).toBeEnabled();
 
@@ -195,7 +195,7 @@ describe('CommerceCompletionSettings', () => {
 
     // The confirmation states the consequence BEFORE anything is sent.
     const confirm = await screen.findByTestId('completion-confirm');
-    expect(confirm).toHaveTextContent(/قاعدهٔ منتشرشدهٔ قبلی بایگانی می‌شود/);
+    expect(confirm).toHaveTextContent(/قاعدهٔ منتشر‌شدهٔ قبلی بایگانی می‌شود/);
     expect(publishMock).not.toHaveBeenCalled();
 
     await user.click(within(confirm).getByRole('button', { name: 'انتشار' }));

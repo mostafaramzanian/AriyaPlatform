@@ -3,7 +3,7 @@
 // responsive overflow, and preference isolation between two real accounts.
 //
 // Exercises the real stack rather than mocks: it signs in, drives the actual selects on
-// /admin/profile, reloads to prove the values came back from `GET /me/preferences` and not
+// /home/profile, reloads to prove the values came back from `GET /me/preferences` and not
 // from the pre-paint cache, measures the RENDERED effect of each setting (row height, root
 // font-size, transition duration) instead of trusting the attribute alone, then signs out
 // and signs in as a second account to prove nothing carried over.
@@ -32,9 +32,9 @@ const SECOND_EMAIL = 'k49k-isolation@example.com';
 const SECOND_PASSWORD = 'ChangeMe123!';
 
 /** The favourite this harness pins and then removes. A real nav row, never a raw URL. */
-const FIXTURE_FAVORITE = '/admin/calendar';
+const FIXTURE_FAVORITE = '/home/calendar';
 /** A real nav target gated behind `admin:users:read`, which a VISITOR does not hold. */
-const FORBIDDEN_FAVORITE = '/admin/directory';
+const FORBIDDEN_FAVORITE = '/home/directory';
 
 const results = [];
 const consoleMessages = [];
@@ -149,7 +149,7 @@ async function signIn(page, email = EMAIL, password = PASSWORD) {
   return false;
 }
 
-/** Navigates inside /admin and waits for the shell, tolerating a hydration miss. */
+/** Navigates inside /home and waits for the shell, tolerating a hydration miss. */
 async function gotoAdmin(page, path, email = EMAIL, password = PASSWORD) {
   await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
@@ -267,7 +267,7 @@ async function main() {
     const signedIn = await signIn(page);
     check('signed in as the primary account', signedIn, page.url());
 
-    await gotoAdmin(page, '/admin/profile');
+    await gotoAdmin(page, '/home/profile');
     await page.waitForSelector('[data-testid="appearance-theme"]', { timeout: 20000 });
 
     const comfortableRow = await rowHeight(page);
@@ -358,7 +358,7 @@ async function main() {
       `overflow=${profileOverflow}px`,
     );
 
-    await gotoAdmin(page, '/admin');
+    await gotoAdmin(page, '/home');
     const dashboardOverflow = await overflowOf(page);
     const widgetCount = await page.evaluate(
       () => document.querySelectorAll('[data-testid="core-widget"]').length,
@@ -410,7 +410,7 @@ async function main() {
       JSON.stringify(pinned),
     );
 
-    await gotoAdmin(page, '/admin/profile');
+    await gotoAdmin(page, '/home/profile');
     const inSettings = await page.evaluate(() =>
       Array.from(document.querySelectorAll('[data-testid="favorite-entry"]')).map((n) =>
         n.textContent.trim(),
@@ -491,7 +491,7 @@ async function main() {
     // SYSTEM must follow the OS setting, and FULL must be able to override it. Emulating
     // the media feature is the only honest way to test the first half.
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
-    await gotoAdmin(page, '/admin/profile');
+    await gotoAdmin(page, '/home/profile');
     await setInput(page, '[data-testid="appearance-motion"]', 'SYSTEM');
     await sleep(1200);
     const systemUnderOsReduce = await railTransition(page);
@@ -515,7 +515,7 @@ async function main() {
     /* --------------------------- mobile: drawer and touch --------------------------- */
 
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-    await gotoAdmin(page, '/admin');
+    await gotoAdmin(page, '/home');
     await sleep(1500);
 
     const mobileOverflow = await overflowOf(page);
@@ -583,7 +583,7 @@ async function main() {
       JSON.stringify(afterEscape),
     );
 
-    await gotoAdmin(page, '/admin/profile');
+    await gotoAdmin(page, '/home/profile');
     const mobileSettingsOverflow = await overflowOf(page);
     check(
       'no horizontal overflow on settings at 390px',
@@ -594,7 +594,7 @@ async function main() {
 
     // Tablet, the third breakpoint the layout switches at.
     await page.setViewport({ width: 768, height: 1024 });
-    await gotoAdmin(page, '/admin');
+    await gotoAdmin(page, '/home');
     const tabletOverflow = await overflowOf(page);
     check(
       'no horizontal overflow on the dashboard at 768px',
@@ -610,7 +610,7 @@ async function main() {
     // Re-apply a distinctive appearance, then sign out and in as a DIFFERENT account.
     // The second account must never see the first one's appearance, not even for one
     // frame from the pre-paint cache.
-    await gotoAdmin(page, '/admin/profile');
+    await gotoAdmin(page, '/home/profile');
     await setInput(page, '[data-testid="appearance-theme"]', 'DARK');
     await setInput(page, '[data-testid="appearance-density"]', 'COMPACT');
     await setInput(page, '[data-testid="appearance-text-scale"]', '140');
@@ -628,7 +628,7 @@ async function main() {
     const secondSignedIn = await signIn(page, SECOND_EMAIL, SECOND_PASSWORD);
     check('signed in as the second account', secondSignedIn, page.url());
 
-    await gotoAdmin(page, '/admin', SECOND_EMAIL, SECOND_PASSWORD);
+    await gotoAdmin(page, '/home', SECOND_EMAIL, SECOND_PASSWORD);
     const secondAppearance = await readAppearance(page);
     check(
       'the second account gets defaults, not the first account appearance',

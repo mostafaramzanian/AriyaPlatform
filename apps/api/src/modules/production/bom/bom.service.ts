@@ -10,12 +10,22 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
+import {
+  CONNECTION_REGISTRY,
+  ConnectionRegistryPort,
+} from '../../../messaging/connection-registry';
+import { NotificationService } from '../../../notifications/notification.service';
+import {
+  persistRequestNotifications,
+  type RequestNotificationPayload,
+} from '../../../notifications/request-notification-copy';
 import {
   USER_DIRECTORY,
   type UserDirectoryContract,
 } from '../../../platform/user-directory/user-directory.contract';
 import { ProductionAuditGateway } from '../production-audit.gateway';
+import { TRASH_HANDLERS } from '../../../trash/trash-handler.contract';
+import { TrashService } from '../../../trash/trash.service';
 import { PRODUCTION_AUDIT_RESOURCE } from '../production.constants';
 import { BomHeaderRepository } from './bom.repository';
 import type { BomHeaderPatchInput, BomHeaderRecord } from './bom.repository';
@@ -196,8 +206,86 @@ export class BomHeaderService {
     private readonly repository: BomHeaderRepository,
     private readonly audit: ProductionAuditGateway,
     @Inject(USER_DIRECTORY) private readonly directory: UserDirectoryContract,
-    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    /** Unified persistent-notification gateway; optional so specs stay positional-safe. */
+    @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly trash?: TrashService,
+    @Optional()
+    @Inject(TRASH_HANDLERS)
+    private readonly trashHandlers?: {
+      register(t: string, h: import('../../../trash/trash-handler.contract').TrashHandler): void;
+    }
   ) {}
+
+  onModuleInit() {
+    this.trashHandlers?.register('BOM_DRAFT', {
+      restore: async (actor, id) => {
+        const r = await this.repository.restoreTrashedHeader(actor.tenantId ?? '', id);
+        if (r.count === 0) throw new NotFoundException('BOM no longer restorable.');
+      },
+      preview: async (actor, id) => {
+        const row = await this.repository.findTrashedHeader(actor.tenantId ?? '', id);
+        if (!row) throw new NotFoundException('BOM no longer viewable.');
+        return {
+          title: row.title,
+          projectRef: row.projectRef,
+          productTreeRef: row.productTreeRef,
+          status: row.status,
+          itemCount: row._count?.items ?? 0,
+          createdAt: row.createdAt,
+        };
+      },
+      listTrashed: async (limit) => {
+        const rows = await this.repository.listTrashedHeaders(limit);
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: r.tenantId,
+          deletedById: r.deletedByUserId ?? null,
+          title: r.title,
+        }));
+      },
+    });
+  }
+
+  /**
+   * CENTRAL-TRASH SOFT DELETE — DRAFT BOMs only. A draft was never routed or
+   * approved, so hiding it is reversible bookkeeping; anything past DRAFT
+   * carries routing/decision evidence and is refused. The guarded updateMany
+   * keeps a concurrent submit-or-delete race honest. Cross-database: the
+   * TrashItem registration is best-effort + inline retry, with the reconcile
+   * sweep healing any orphan via the durable deletedByUserId.
+   */
+  async deleteBom(actor: BomActor, id: string) {
+    const row = await this.requireRow(actor.tenantId, id);
+    if (row.status !== 'DRAFT') {
+      throw new ConflictException(
+        `BOM is ${row.status}; only a DRAFT can be moved to trash.`
+      );
+    }
+    const res = await this.repository.softDeleteHeader(actor.tenantId, id, actor.userId ?? null);
+    if (res.count === 0) {
+      throw new ConflictException('BOM state changed concurrently; deletion not repeated.');
+    }
+    await this.audit.record(actor, {
+      action: 'production.bom.trash',
+      resource: PRODUCTION_AUDIT_RESOURCE.BOM,
+      resourceId: id,
+      newValue: { deletedAt: new Date() },
+    });
+    try {
+      await this.trash?.registerDeleted(
+        { userId: actor.userId ?? '', tenantId: actor.tenantId },
+        { entityType: 'BOM_DRAFT', entityId: id, title: row.title }
+      );
+    } catch {
+      try {
+        await this.trash?.registerDeleted(
+          { userId: actor.userId ?? '', tenantId: actor.tenantId },
+          { entityType: 'BOM_DRAFT', entityId: id, title: row.title }
+        );
+      } catch { /* reconcile sweep heals the card */ }
+    }
+  }
 
   /**
    * Creates a BOM header for the acting tenant.
@@ -263,7 +351,7 @@ export class BomHeaderService {
 
   /**
    * Phase PRODUCTION-REGISTER-REDESIGN: the register summary consumed by the KPI strip
-   * and the project dropdown of `/admin/production`.
+   * and the project dropdown of `/home/production`.
    *
    * The repository returns the raw aggregations; the service names the closed lifecycle
    * so a status the domain does not declare reads as `0` rather than leaking an unknown
@@ -502,7 +590,7 @@ export class BomHeaderService {
 
     return toBomHeaderView(updated);
   }
-/**
+  /**
    * Submits a DRAFT for decision: DRAFT → SUBMITTED, once.
    *
    * THE FREEZE POINT, AND WHY IT IS THIS METHOD. `submit` is the transition after which
@@ -574,11 +662,16 @@ export class BomHeaderService {
       );
     }
 
-    this.fanout(actor, [current.approverUserId], { id, kind: 'bom', status: 'SUBMITTED' });
+    this.fanout(actor, [current.approverUserId], {
+      id,
+      kind: 'bom',
+      status: 'SUBMITTED',
+      v: String(updated?.updatedAt ?? ''),
+    });
 
     return toBomHeaderView(updated);
   }
-/**
+  /**
    * The decision acts: approve, reject and request-correction.
    *
    * ONE METHOD, THREE ROUTES, AND THE OUTCOME IS FIXED BY THE ROUTE. `expected` is the
@@ -650,12 +743,18 @@ export class BomHeaderService {
       changedFields: ['status', 'managerOpinion', 'decidedAt', 'decidedByUserId'],
     });
 
-    const updated = await this.repository.decide(actor.tenantId, id, 'SUBMITTED', {
-      status: next,
-      managerOpinion: expected,
-      comments: dto.comments ?? current.comments,
-      decidedByUserId: actor.userId,
-    }, outbox);
+    const updated = await this.repository.decide(
+      actor.tenantId,
+      id,
+      'SUBMITTED',
+      {
+        status: next,
+        managerOpinion: expected,
+        comments: dto.comments ?? current.comments,
+        decidedByUserId: actor.userId,
+      },
+      outbox
+    );
 
     if (!updated) {
       const now = await this.requireRow(actor.tenantId, id);
@@ -664,16 +763,30 @@ export class BomHeaderService {
       );
     }
 
-    this.fanout(actor, [current.requesterUserId], { id, kind: 'bom', status: next });
+    this.fanout(actor, [current.requesterUserId], {
+      id,
+      kind: 'bom',
+      status: next,
+      v: String(updated?.updatedAt ?? ''),
+    });
 
     return toBomHeaderView(updated);
   }
 
   private fanout(actor: BomActor, userIds: (string | null | undefined)[], payload: unknown): void {
     if (!this.registry) return;
-    const audience = new Set(userIds.filter((id): id is string => typeof id === 'string' && id.length > 0));
+    const audience = new Set(
+      userIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    );
     if (actor.userId) audience.delete(actor.userId);
-    if (audience.size > 0) this.registry.publishToUsers([...audience], 'request.status_changed', payload);
+    if (audience.size > 0)
+      this.registry.publishToUsers([...audience], 'request.status_changed', payload);
+
+    persistRequestNotifications(
+      this.notifications,
+      audience,
+      payload as RequestNotificationPayload
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -706,11 +819,7 @@ export class BomHeaderService {
    * "belongs to somebody else" — the distinction the platform contract records for exactly
    * this reason.
    */
-  private async assertTenantMember(
-    tenantId: string,
-    userId: string,
-    field: string
-  ): Promise<void> {
+  private async assertTenantMember(tenantId: string, userId: string, field: string): Promise<void> {
     const member = await this.directory.findTenantMember(tenantId, userId);
     if (!member) {
       throw new BadRequestException(`${field} is not a member of this tenant, or does not exist.`);

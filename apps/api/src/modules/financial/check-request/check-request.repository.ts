@@ -47,7 +47,7 @@ import type {
  * `tenantId` is the FIRST parameter of every method and appears in EVERY `where`.
  * `prisma.findUnique` is NEVER used: it cannot carry a tenant predicate, so a "find by
  * id" written with it would read another tenant's row — and an `id` alone is not an
- * isolation key. `findFirst({ where: { id, tenantId } })` is the only shape used for a
+ * isolation key. `findFirst({ where: { id, tenantId, deletedAt: null } })` is the only shape used for a
  * single row, so a foreign id returns `null` and the SERVICE maps that to 404.
  */
 
@@ -146,6 +146,7 @@ export interface CheckRequestListQuery {
   skip: number;
   take: number;
   status?: number;
+  checkIssueType?: CheckIssueType;
   search?: string;
   /**
    * Phase KPI-RUNTIME: half-open instant window on `decidedAt` — ISO 8601 strings, the SAME
@@ -173,10 +174,9 @@ export type CheckRequestFilter = Pick<
  * cohort can never disagree about which instants a month contains. Returns `{}` when no
  * bound is stated, so the `where` object is byte-identical for every existing caller.
  */
-export function decidedAtWindow(filter: {
-  decidedFrom?: string;
-  decidedTo?: string;
-}): { decidedAt?: { gte?: Date; lt?: Date } } {
+export function decidedAtWindow(filter: { decidedFrom?: string; decidedTo?: string }): {
+  decidedAt?: { gte?: Date; lt?: Date };
+} {
   if (filter.decidedFrom === undefined && filter.decidedTo === undefined) return {};
 
   return {
@@ -230,7 +230,7 @@ export class CheckRequestRepository {
 
   /** One row of the acting tenant, or `null`. NEVER a read by id alone. */
   async findById(tenantId: string, id: string): Promise<CheckRequestRecord | null> {
-    return this.prisma.checkRequest.findFirst({ where: { id, tenantId } });
+    return this.prisma.checkRequest.findFirst({ where: { id, tenantId, deletedAt: null } });
   }
 
   /**
@@ -240,7 +240,7 @@ export class CheckRequestRepository {
    */
   async findByIdWithStages(tenantId: string, id: string): Promise<CheckRequestWithStages | null> {
     return this.prisma.checkRequest.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, deletedAt: null },
       include: {
         allocation: true,
         documentReview: true,
@@ -265,10 +265,19 @@ export class CheckRequestRepository {
   async list(
     tenantId: string,
     query: CheckRequestListQuery
-  ): Promise<{ items: CheckRequestRecord[]; total: number }> {
+  ): Promise<{
+    items: Array<
+      CheckRequestRecord & {
+        allocation?: Pick<CheckAllocation, 'checkAmount' | 'payableTo' | 'checkDescription'> | null;
+      }
+    >;
+    total: number;
+  }> {
     const where: Prisma.CheckRequestWhereInput = {
+      deletedAt: null,
       tenantId,
       ...(query.status !== undefined ? { status: query.status } : {}),
+      ...(query.checkIssueType !== undefined ? { checkIssueType: query.checkIssueType } : {}),
       ...(query.search ? { title: { contains: query.search, mode: 'insensitive' as const } } : {}),
       ...decidedAtWindow(query),
     };
@@ -279,6 +288,9 @@ export class CheckRequestRepository {
         orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
         skip: query.skip,
         take: query.take,
+        include: {
+          allocation: { select: { checkAmount: true, payableTo: true, checkDescription: true } },
+        },
       }),
       this.prisma.checkRequest.count({ where }),
     ]);
@@ -324,6 +336,7 @@ export class CheckRequestRepository {
       requesterUserId: scope.userId,
     };
     const where: Prisma.CheckRequestWhereInput = {
+      deletedAt: null,
       tenantId,
       OR: [
         ...(scope.statuses.length > 0 ? [capability] : []),
@@ -343,17 +356,40 @@ export class CheckRequestRepository {
     return { items, total };
   }
 
+  async registerSummary(tenantId: string) {
+    const countsQuery = this.prisma.checkRequest.groupBy({
+      by: ['status'],
+      where: { tenantId, deletedAt: null },
+      _count: { status: true },
+    });
+    const amountsQuery = this.prisma.checkAllocation.aggregate({
+      where: { tenantId, checkRequest: { tenantId, status: CHECK_REQUEST_STATUS.ISSUANCE } },
+      _sum: { checkAmount: true },
+    });
+    const [counts, amounts] = await this.prisma.$transaction([countsQuery, amountsQuery], {
+      isolationLevel: 'RepeatableRead',
+    });
+    const byStatus = new Map(counts.map((row) => [row.status, row._count.status]));
+    return {
+      total: counts.reduce((sum, row) => sum + row._count.status, 0),
+      drafts:
+        (byStatus.get(CHECK_REQUEST_STATUS.DRAFT) ?? 0) +
+        (byStatus.get(CHECK_REQUEST_STATUS.SUBMITTED) ?? 0),
+      waitingManager: byStatus.get(CHECK_REQUEST_STATUS.MANAGER_REVIEW) ?? 0,
+      readyToIssue: byStatus.get(CHECK_REQUEST_STATUS.ISSUANCE) ?? 0,
+      readyAmount: amounts._sum.checkAmount?.toFixed(0) ?? '0',
+    };
+  }
+
   /**
    * Phase REPORTING-CHECK-REQUEST-REPORT: bounded per-status counts over the
    * SAME filter the list answers — the report summary's database aggregation.
    * One `groupBy`, no row loading, so the summary never materialises the
    * register in application memory.
    */
-  async countByStatus(
-    tenantId: string,
-    filter: CheckRequestFilter
-  ): Promise<Map<number, number>> {
+  async countByStatus(tenantId: string, filter: CheckRequestFilter): Promise<Map<number, number>> {
     const where: Prisma.CheckRequestWhereInput = {
+      deletedAt: null,
       tenantId,
       ...(filter.status !== undefined ? { status: filter.status } : {}),
       ...(filter.search
@@ -415,19 +451,19 @@ export class CheckRequestRepository {
     tenantId: string,
     id: string,
     from: number,
-    outbox?: AuditOutboxPayload,
+    outbox?: AuditOutboxPayload
   ): Promise<CheckRequestRecord | null> {
     const routed = await this.prisma.$transaction(async (tx) => {
       if (from === CHECK_REQUEST_STATUS.DRAFT) {
         const staged = await tx.checkRequest.updateMany({
-          where: { id, tenantId, status: CHECK_REQUEST_STATUS.DRAFT },
+          where: { id, tenantId, deletedAt: null, status: CHECK_REQUEST_STATUS.DRAFT },
           data: { status: CHECK_REQUEST_STATUS.SUBMITTED },
         });
         if (staged.count === 0) return false;
       }
 
       const advanced = await tx.checkRequest.updateMany({
-        where: { id, tenantId, status: CHECK_REQUEST_STATUS.SUBMITTED },
+        where: { id, tenantId, deletedAt: null, status: CHECK_REQUEST_STATUS.SUBMITTED },
         data: {
           status: CHECK_REQUEST_STATUS.MANAGER_REVIEW,
           submittedAt: new Date(),
@@ -462,13 +498,13 @@ export class CheckRequestRepository {
     id: string,
     from: number,
     data: CheckRequestDecisionInput,
-    outbox?: AuditOutboxPayload,
+    outbox?: AuditOutboxPayload
   ): Promise<CheckRequestRecord | null> {
     // Phase B2.1: wrap in a transaction so the outbox write (when present) is atomic
     // with the business mutation. Without an outbox payload the behavior is unchanged.
     const succeeded = await this.prisma.$transaction(async (tx) => {
       const result = await tx.checkRequest.updateMany({
-        where: { id, tenantId, status: from },
+        where: { id, tenantId, deletedAt: null, status: from },
         data: {
           status: data.status,
           managerDecision: data.managerDecision,
@@ -512,15 +548,20 @@ export class CheckRequestRepository {
     from: number,
     to: number,
     data: CheckAllocationStageInput,
-    outbox?: AuditOutboxPayload,
+    outbox?: AuditOutboxPayload
   ): Promise<CheckRequestRecord | null> {
-    return this.runStageTransition(tenantId, id, from, to, (tx, base) =>
-      tx.checkAllocation.upsert({
-        where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
-        create: { ...base, ...data },
-        update: { ...data },
-      }),
-      outbox,
+    return this.runStageTransition(
+      tenantId,
+      id,
+      from,
+      to,
+      (tx, base) =>
+        tx.checkAllocation.upsert({
+          where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
+          create: { ...base, ...data },
+          update: { ...data },
+        }),
+      outbox
     );
   }
 
@@ -531,15 +572,20 @@ export class CheckRequestRepository {
     from: number,
     to: number,
     data: CheckDocumentReviewStageInput,
-    outbox?: AuditOutboxPayload,
+    outbox?: AuditOutboxPayload
   ): Promise<CheckRequestRecord | null> {
-    return this.runStageTransition(tenantId, id, from, to, (tx, base) =>
-      tx.checkDocumentReview.upsert({
-        where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
-        create: { ...base, ...data },
-        update: { ...data },
-      }),
-      outbox,
+    return this.runStageTransition(
+      tenantId,
+      id,
+      from,
+      to,
+      (tx, base) =>
+        tx.checkDocumentReview.upsert({
+          where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
+          create: { ...base, ...data },
+          update: { ...data },
+        }),
+      outbox
     );
   }
 
@@ -550,15 +596,20 @@ export class CheckRequestRepository {
     from: number,
     to: number,
     data: CheckExecutiveApprovalStageInput,
-    outbox?: AuditOutboxPayload,
+    outbox?: AuditOutboxPayload
   ): Promise<CheckRequestRecord | null> {
-    return this.runStageTransition(tenantId, id, from, to, (tx, base) =>
-      tx.checkExecutiveApproval.upsert({
-        where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
-        create: { ...base, ...data },
-        update: { ...data },
-      }),
-      outbox,
+    return this.runStageTransition(
+      tenantId,
+      id,
+      from,
+      to,
+      (tx, base) =>
+        tx.checkExecutiveApproval.upsert({
+          where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
+          create: { ...base, ...data },
+          update: { ...data },
+        }),
+      outbox
     );
   }
 
@@ -569,15 +620,24 @@ export class CheckRequestRepository {
     from: number,
     to: number,
     data: CheckConfirmationStageInput,
-    outbox?: AuditOutboxPayload,
+    outbox?: AuditOutboxPayload
   ): Promise<CheckRequestRecord | null> {
-    return this.runStageTransition(tenantId, id, from, to, (tx, base) =>
-      tx.checkIssue.upsert({
-        where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
-        create: { ...base, issuedCheckConfirmed: data.confirmed, recordedByUserId: data.recordedByUserId },
-        update: { issuedCheckConfirmed: data.confirmed, recordedByUserId: data.recordedByUserId },
-      }),
-      outbox,
+    return this.runStageTransition(
+      tenantId,
+      id,
+      from,
+      to,
+      (tx, base) =>
+        tx.checkIssue.upsert({
+          where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
+          create: {
+            ...base,
+            issuedCheckConfirmed: data.confirmed,
+            recordedByUserId: data.recordedByUserId,
+          },
+          update: { issuedCheckConfirmed: data.confirmed, recordedByUserId: data.recordedByUserId },
+        }),
+      outbox
     );
   }
 
@@ -588,15 +648,24 @@ export class CheckRequestRepository {
     from: number,
     to: number,
     data: CheckConfirmationStageInput,
-    outbox?: AuditOutboxPayload,
+    outbox?: AuditOutboxPayload
   ): Promise<CheckRequestRecord | null> {
-    return this.runStageTransition(tenantId, id, from, to, (tx, base) =>
-      tx.checkDelivery.upsert({
-        where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
-        create: { ...base, deliveryCompleted: data.confirmed, recordedByUserId: data.recordedByUserId },
-        update: { deliveryCompleted: data.confirmed, recordedByUserId: data.recordedByUserId },
-      }),
-      outbox,
+    return this.runStageTransition(
+      tenantId,
+      id,
+      from,
+      to,
+      (tx, base) =>
+        tx.checkDelivery.upsert({
+          where: { tenantId_checkRequestId: { tenantId, checkRequestId: id } },
+          create: {
+            ...base,
+            deliveryCompleted: data.confirmed,
+            recordedByUserId: data.recordedByUserId,
+          },
+          update: { deliveryCompleted: data.confirmed, recordedByUserId: data.recordedByUserId },
+        }),
+      outbox
     );
   }
 
@@ -614,11 +683,11 @@ export class CheckRequestRepository {
       tx: Prisma.TransactionClient,
       base: { tenantId: string; checkRequestId: string }
     ) => Promise<unknown>,
-    outbox?: AuditOutboxPayload,
+    outbox?: AuditOutboxPayload
   ): Promise<CheckRequestRecord | null> {
     const routed = await this.prisma.$transaction(async (tx) => {
       const moved = await tx.checkRequest.updateMany({
-        where: { id, tenantId, status: from },
+        where: { id, tenantId, deletedAt: null, status: from },
         data: { status: to },
       });
       if (moved.count === 0) return false;
@@ -634,5 +703,41 @@ export class CheckRequestRepository {
 
     if (!routed) return null;
     return this.findById(tenantId, id);
+  }
+
+  softDeleteRequest(tenantId: string, id: string, deletedByUserId: string | null) {
+    return this.prisma.checkRequest.updateMany({
+      where: { id, tenantId, status: 0, deletedAt: null },
+      data: { deletedAt: new Date(), deletedByUserId },
+    });
+  }
+
+  restoreTrashedRequest(tenantId: string, id: string) {
+    return this.prisma.checkRequest.updateMany({
+      where: { id, tenantId, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    });
+  }
+
+  findTrashedRequest(tenantId: string, id: string) {
+    return this.prisma.checkRequest.findFirst({
+      where: { id, tenantId, deletedAt: { not: null } },
+      include: {
+        _count: { select: { attachments: true } },
+        allocation: {
+          select: { checkAmount: true, payableTo: true, checkDescription: true, checkDate: true },
+        },
+      },
+    });
+  }
+
+  /** Orphan scan for the central-Trash reconcile sweep (still-trashed rows only). */
+  listTrashedRequests(limit: number) {
+    return this.prisma.checkRequest.findMany({
+      where: { deletedAt: { not: null } },
+      orderBy: { deletedAt: 'asc' },
+      take: limit,
+      select: { id: true, tenantId: true, deletedByUserId: true, title: true },
+    });
   }
 }

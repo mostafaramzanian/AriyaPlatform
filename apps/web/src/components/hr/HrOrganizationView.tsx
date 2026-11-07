@@ -56,7 +56,7 @@ import { HrCard, HrNotice, HrRecordStatusBadge } from './hr-ui';
 
 
 /**
- * Phase 51-HR-2: the organization chart — `/admin/hr/organization`.
+ * Phase 51-HR-2: the organization chart — `/home/hr/organization`.
  *
  * ONE READ PERMISSION, ONE WRITE PERMISSION, EXACTLY AS THE CONTROLLER DECLARES THEM:
  * `hr.organization.read` gates the tree (`GET /hr/organization`), the summary and the paged
@@ -71,7 +71,7 @@ import { HrCard, HrNotice, HrRecordStatusBadge } from './hr-ui';
  * and the status filter drive the LIST, and the tree stays the unfiltered chart.
  *
  * A UNIT IS RETIRED, NEVER DELETED. There is no delete route in the API and none here: an
- * employment interval still points at the unit it was held in, so «غیرفعال» is the end of the
+ * employment interval still points at the unit it was held in, so «غیر‌فعال» is the end of the
  * lifecycle and the row stays addressable.
  */
 
@@ -137,8 +137,8 @@ function orUndefined(value: string): string | undefined {
 }
 
 /**
- * Accent palette per legend: دفتر مرکزی → primary, واحدهای فنی (kind OPERATIONAL)
- * → secondary blue, واحدهای ستادی و عملیاتی (kind STAFF) → emerald.
+ * Accent palette per legend: دفتر مرکزی → primary, واحد‌های فنی (kind OPERATIONAL)
+ * → secondary blue, واحد‌های ستادی و عملیاتی (kind STAFF) → emerald.
  */
 type NodeAccent = 'primary' | 'secondary' | 'tertiary';
 
@@ -785,7 +785,7 @@ export function HrOrganizationView() {
     };
   }, [isPermissionsLoading, canRead, reloadToken]);
 
-  // The strip counters («مجموع واحدها»/«کل شاغلین») come from the same live
+  // The strip counters («مجموع واحد‌ها»/«کل شاغلین») come from the same live
   // summary the HR home screen renders — a failed summary must never block the
   // page, so it degrades to hidden rather than an error.
   React.useEffect(() => {
@@ -828,7 +828,7 @@ export function HrOrganizationView() {
         if (!active) return;
         setItems([]);
         setTotal(0);
-        setError(err instanceof Error ? err.message : 'دریافت فهرست واحدها با خطا مواجه شد.');
+        setError(err instanceof Error ? err.message : 'دریافت فهرست واحد‌ها با خطا مواجه شد.');
         setStatus(err instanceof CoreApiError ? err.status : null);
         setLoading(false);
       });
@@ -1053,7 +1053,7 @@ export function HrOrganizationView() {
           <div>
             <h1 className="text-xl font-bold text-foreground sm:text-2xl">چارت سازمانی</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              واحدهای سازمانی، ساختار سلسله‌مراتبی و پایش وضعیت عملیاتی هر واحد
+              واحد‌های سازمانی، ساختار سلسله‌مراتبی و پایش وضعیت عملیاتی هر واحد
             </p>
           </div>
         </div>
@@ -1094,7 +1094,7 @@ export function HrOrganizationView() {
           </div>
 
           <Link
-            href="/admin/hr/organization/chart"
+            href="/home/hr/organization/chart"
             data-testid="hr-org-open-studio-hero"
             title="انتقال به صفحه نمای پیشرفته چارت سازمانی"
             className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-muted/60 px-4 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-muted"
@@ -1235,8 +1235,8 @@ export function HrOrganizationView() {
               <Link
                 href={
                   selected
-                    ? `/admin/hr/organization/chart?unit=${encodeURIComponent(selected.code)}`
-                    : '/admin/hr/organization/chart'
+                    ? `/home/hr/organization/chart?unit=${encodeURIComponent(selected.code)}`
+                    : '/home/hr/organization/chart'
                 }
                 data-testid="hr-org-open-studio"
                 title="ورود به نمای گسترده و تمام‌صفحه اختصاصی چارت"
@@ -1385,11 +1385,11 @@ export function HrOrganizationView() {
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-blue-500" />
-                    واحدهای فنی
+                    واحد‌های فنی
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    واحدهای ستادی و عملیاتی
+                    واحد‌های ستادی و عملیاتی
                   </span>
                 </span>
               </div>
@@ -1450,7 +1450,7 @@ export function HrOrganizationView() {
                 <div className="rounded-xl border border-border bg-muted/30 p-3">
                   <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Users className="h-3.5 w-3.5" />
-                    تعداد نیروها
+                    تعداد نیرو‌ها
                   </dt>
                   <dd className="mt-1.5 text-sm font-semibold text-foreground">
                     {selected.headcount !== undefined
@@ -1479,7 +1479,7 @@ export function HrOrganizationView() {
                 <div className="rounded-xl border border-border bg-muted/30 p-3">
                   <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <GitBranch className="h-3.5 w-3.5" />
-                    واحدهای زیرمجموعه
+                    واحد‌های زیرمجموعه
                   </dt>
                   <dd className="mt-1.5 text-sm font-semibold text-foreground">
                     {faNum(selectedChildren)} زیرشاخه رسمی
@@ -1532,7 +1532,7 @@ export function HrOrganizationView() {
                     {busyId === selected.id
                       ? 'در حال اعمال...'
                       : selected.status === 'ACTIVE'
-                        ? 'غیرفعال کردن'
+                        ? 'غیر‌فعال کردن'
                         : 'فعال کردن'}
                   </Button>
                 </div>
@@ -1568,7 +1568,7 @@ export function HrOrganizationView() {
         <div className="flex items-center gap-5 px-1 text-xs text-muted-foreground lg:ms-auto">
           <span className="flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            مجموع واحدها: {faNum(summary?.units ?? total)}
+            مجموع واحد‌ها: {faNum(summary?.units ?? total)}
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-primary" />
@@ -1586,7 +1586,7 @@ export function HrOrganizationView() {
         ) : items.length === 0 ? (
           <CoreEmpty
             message={
-              hasFilters ? 'هیچ واحدی با این فیلترها یافت نشد.' : 'هنوز واحد سازمانی ثبت نشده است.'
+              hasFilters ? 'هیچ واحدی با این فیلتر‌ها یافت نشد.' : 'هنوز واحد سازمانی ثبت نشده است.'
             }
           />
         ) : (

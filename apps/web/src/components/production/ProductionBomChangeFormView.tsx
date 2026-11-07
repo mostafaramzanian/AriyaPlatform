@@ -18,7 +18,7 @@ import { ProductionCard, ProductionPageHeading } from './production-ui';
 
 /**
  * Phase PRODUCTION-BOM-CHANGE: the «ثبت درخواست تغییر BOM» author form —
- * `/admin/production/changes/new`.
+ * `/home/production/changes/new`.
  *
  * EXACTLY THE FOUR INPUTS THE SOURCE'S SECTION 01 VALIDATES, AND NOTHING ELSE.
  * `BomEdit.txt`'s «ثبت و ادامه» refuses a save while «عنوان پروژه», «درخواست کننده»,
@@ -74,7 +74,7 @@ export function ProductionBomChangeFormView() {
         approverUserId: approverUserId.trim(),
         ...(notes.trim().length > 0 ? { notes: notes.trim() } : {}),
       });
-      router.push(`/admin/production/changes/${created.id}`);
+      router.push(`/home/production/changes/${created.id}`);
     } catch (err: unknown) {
       const details = err instanceof CoreApiError ? err.details : undefined;
       setError(
@@ -176,7 +176,7 @@ export function ProductionBomChangeFormView() {
               {isSaving ? 'در حال ثبت…' : 'ثبت درخواست'}
             </button>
             <Link
-              href="/admin/production/changes"
+              href="/home/production/changes"
               data-testid="production-change-form-cancel"
               className="inline-flex h-10 items-center rounded-xl border border-border px-4 text-sm font-medium text-foreground transition hover:bg-secondary"
             >

@@ -22,6 +22,7 @@ import {
   type LetterClassification,
   type LetterUrgency,
 } from '@/lib/correspondence-api';
+import { fileFromDataUrl } from '@/lib/data-url';
 import { ComposerBody, type ComposerAttachments, type ComposerState } from './ComposerBody';
 
 /**
@@ -80,7 +81,7 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
       .then((content) => {
         if (!active) return;
         if (content.status === 'SENT' || content.status === 'CANCELLED') {
-          router.replace(`/admin/correspondence/${draftId}`);
+          router.replace(`/home/correspondence/${draftId}`);
           return;
         }
         setLetter(content);
@@ -97,7 +98,7 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
         setBccIds(
           (content.recipients ?? [])
             .filter((r) => r.kind === 'BCC' && content.canSeeBcc)
-            .map((r) => r.user.id),
+            .map((r) => r.user.id)
         );
         if (content.signatureId) {
           setSignatureId(content.signatureId);
@@ -110,30 +111,76 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
         }
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'بازیابی پیش‌نویس ناموفق بود.');
+        if (active) setError(err instanceof Error ? err.message : 'باز‌یابی پیش‌نویس ناموفق بود.');
       });
     return () => {
       active = false;
     };
   }, [draftId, router]);
 
-  // New letter: prefill the sender's stored profile signature (registered in
-  // HR or previously uploaded) so the preview shows it and send() attaches it.
-  // Failure leaves the signature slot empty — composing still works.
+  /**
+   * THE SENDER'S STORED SIGNATURE — THE ONE COMPOSER DEPENDENCY WHOSE FAILURE USED TO BE INVISIBLE.
+   *
+   * WHAT IT USED TO DO: `.catch(() => undefined)`. A lookup that failed for any reason — a timeout on
+   * the tunnel, a 5xx, a refused connection — left the signature slot exactly as empty as an account
+   * that genuinely has no signature, and the composer said nothing. The letter then went out with
+   * `signatureId: null`, which is a BUSINESS outcome (an unsigned letter) produced by a TECHNICAL
+   * failure, reported to the operator as if it were their own state.
+   *
+   * WHAT IT DOES NOW:
+   *   * the lookup has its own state — `loading | ready | missing | failed` — and `missing` (the
+   *     account has no signature) is kept distinct from `failed` (the answer never arrived);
+   *   * `failed` is SHOWN, in the signature card, with a retry that re-runs just this lookup; nothing
+   *     else on the composer is blocked, because nothing else depends on it;
+   *   * a sequence number makes a late answer from an earlier lookup unable to overwrite a newer one,
+   *     and the effect's cleanup invalidates the lookup on unmount, so an unmounted composer takes no
+   *     state update from it;
+   *   * it is never re-run by unrelated renders, so the request cannot loop.
+   */
+  const [storedSignatureState, setStoredSignatureState] = React.useState<
+    'idle' | 'loading' | 'ready' | 'missing' | 'failed'
+  >('idle');
+  const signatureLookupSeq = React.useRef(0);
+
+  const loadStoredSignature = React.useCallback(async () => {
+    if (draftId) return;
+    const seq = (signatureLookupSeq.current += 1);
+    setStoredSignatureState('loading');
+    try {
+      const sig = await fetchMySignature();
+      if (signatureLookupSeq.current !== seq) return;
+      if (!sig) {
+        setStoredSignatureState('missing');
+        return;
+      }
+      setSignatureId(sig.id);
+      setSignatureUrl(sig.url ?? null);
+      setStoredSignatureState('ready');
+    } catch {
+      if (signatureLookupSeq.current !== seq) return;
+      setStoredSignatureState('failed');
+    }
+  }, [draftId]);
+
   React.useEffect(() => {
     if (draftId) return;
-    let active = true;
-    fetchMySignature()
-      .then((sig) => {
-        if (!active || !sig) return;
-        setSignatureId(sig.id);
-        setSignatureUrl(sig.url ?? null);
-      })
-      .catch(() => undefined);
+    /*
+     * DEFERRED ONE MICROTASK, for the same reason `AuthProvider` defers its hydration: the lookup's
+     * first act is `setStoredSignatureState('loading')`, and calling that synchronously inside an effect
+     * body is a cascading render (`react-hooks/set-state-in-effect`). The flag keeps a lookup from
+     * starting after the composer has already gone.
+     */
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) return loadStoredSignature();
+      return undefined;
+    });
+    // Invalidates any in-flight lookup when the composer unmounts or the draft changes.
     return () => {
-      active = false;
+      cancelled = true;
+      signatureLookupSeq.current += 1;
     };
-  }, [draftId]);
+  }, [draftId, loadStoredSignature]);
 
   const validate = (): string | null => {
     const subjectTrimmed = subject.trim();
@@ -180,7 +227,7 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
       tempAttachmentIds,
       scheduledAtDate,
       scheduledAtTime,
-    ],
+    ]
   );
 
   const handleSaveDraft = async () => {
@@ -196,7 +243,7 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
       const saved = letter ? await updateDraft(letter.id, payload()) : await createDraft(payload());
       setLetter(saved);
       void refreshAttachments(saved.id);
-      if (!draftId) router.replace(`/admin/correspondence/new/${saved.id}`);
+      if (!draftId) router.replace(`/home/correspondence/new/${saved.id}`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'ذخیره پیش‌نویس ناموفق بود.');
     } finally {
@@ -218,7 +265,9 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
     setValidationError(null);
     setIsBusy(true);
     try {
-      const target = letter ? await updateDraft(letter.id, payload()) : await createDraft(payload());
+      const target = letter
+        ? await updateDraft(letter.id, payload())
+        : await createDraft(payload());
       const sendKey = newCorrKey();
       if (scheduledAtDate && !scheduledAtTime) {
         setError('برای ارسال زمان‌دار باید ساعت را هم وارد کنید.');
@@ -226,7 +275,7 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
         return;
       }
       await sendLetter(target.id, sendKey, scheduledAtDate, scheduledAtTime || null);
-      router.push('/admin/correspondence/sent');
+      router.push('/home/correspondence/sent');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'ارسال نامه ناموفق بود.');
     } finally {
@@ -242,7 +291,7 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
       setAttachments((prev) => [...prev, temp]);
       setTempAttachmentIds((prev) => [...prev, temp.id]);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'بارگذاری پیوست ناموفق بود.');
+      setError(err instanceof Error ? err.message : 'بار‌گذاری پیوست ناموفق بود.');
     } finally {
       setIsAttachmentBusy(false);
     }
@@ -267,19 +316,30 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
     setError(null);
     setIsBusy(true);
     try {
-      let file: File;
-      if (typeof fileOrDataUrl === 'string') {
-        const res = await fetch(fileOrDataUrl);
-        const blob = await res.blob();
-        file = new File([blob], 'signature.png', { type: 'image/png' });
-      } else {
-        file = fileOrDataUrl;
-      }
+      /*
+       * A DRAWN SIGNATURE ARRIVES AS A `data:` URL AND IS DECODED HERE, NEVER FETCHED.
+       *
+       * This line used to be `await fetch(fileOrDataUrl)` + `res.blob()`. That is not a network call
+       * in intent, but it IS a fetch, and the edge's `connect-src 'self' ws: wss:` policy does not
+       * list `data:` — so the browser blocked it before it left the page and Firefox reported
+       * `NetworkError when attempting to fetch resource.` inside this modal, with nothing at all
+       * reaching the API. `lib/data-url.ts` carries the full account; the short version is that the
+       * bytes are already in memory, so there is no transport to authorize.
+       */
+      const file =
+        typeof fileOrDataUrl === 'string' ? fileFromDataUrl(fileOrDataUrl) : fileOrDataUrl;
       const sig = await uploadSignature(file);
       setSignatureId(sig.id);
       setSignatureUrl(sig.url ?? null);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'بارگذاری امضا ناموفق بود.');
+      const message = err instanceof Error ? err.message : 'بار‌گذاری امضا ناموفق بود.';
+      setError(message);
+      /*
+       * RETHROW: the drawing modal awaits this call to decide whether "ذخیره امضا" succeeded.
+       * Swallowing it here would close the modal on a failed upload — the false-success bug
+       * this rework exists to remove.
+       */
+      throw err instanceof Error ? err : new Error(message);
     } finally {
       setIsBusy(false);
     }
@@ -351,7 +411,9 @@ export function CorrNewLetterView({ draftId }: CorrNewLetterViewProps) {
       onSend={handleSend}
       onSignatureUpload={handleUploadSignature}
       onSignatureClear={handleClearSignature}
-      onCancel={() => router.push('/admin/correspondence/drafts')}
+      signatureLookupState={storedSignatureState}
+      onRetrySignatureLookup={loadStoredSignature}
+      onCancel={() => router.push('/home/correspondence/drafts')}
     />
   );
 }

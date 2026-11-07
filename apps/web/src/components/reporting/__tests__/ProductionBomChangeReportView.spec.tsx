@@ -218,7 +218,7 @@ describe('ProductionBomChangeReportView — «گزارش وضعیت درخواس
     );
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/production/bom-change-requests/11111111-1111-4111-8111-111111111111'
+      '/home/reporting/production/bom-change-requests/11111111-1111-4111-8111-111111111111'
     );
     expect(
       screen.getByTestId(
@@ -372,7 +372,7 @@ describe('ProductionBomChangeReportView — states', () => {
     render(<ProductionBomChangeReportView />);
 
     expect(await screen.findByTestId('production-bom-change-report-empty')).toBeInTheDocument();
-    expect(screen.getByText('برای این فیلترها درخواستی پیدا نشد.')).toBeInTheDocument();
+    expect(screen.getByText('برای این فیلتر‌ها درخواستی پیدا نشد.')).toBeInTheDocument();
     expect(screen.queryByTestId('production-bom-change-report-error')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -497,7 +497,7 @@ describe('ProductionBomChangeReportView — chart, export and scope protection',
     // Production's own screens and must not be reachable from here. (`submit`
     // is deliberately NOT a needle: the filter bar's submit button is a form,
     // not a Production transition.)
-    for (const needle of ['/admin/production/', 'approve', 'reject']) {
+    for (const needle of ['/home/production/', 'approve', 'reject']) {
       expect({ needle, present: source.includes(needle) }).toEqual({ needle, present: false });
     }
   });

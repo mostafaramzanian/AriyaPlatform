@@ -57,7 +57,7 @@ const PROVIDERS: AIProviderDescriptor[] = [
     displayName: 'Anthropic Claude',
     capabilities: [],
     unsupportedReason: {
-      EMBEDDING: 'Anthropic مدل بردارسازی ارائه نمی‌کند.',
+      EMBEDDING: 'Anthropic مدل بردار‌سازی ارائه نمی‌کند.',
       TEXT_GENERATION: 'تولید متن در این فاز پیاده‌سازی نشده است.',
     },
   },
@@ -235,7 +235,7 @@ describe('ai-api — the capability matrix comes from the server', () => {
 
   it('explains an unsupported pair and stays silent about a supported one', () => {
     expect(unsupportedCapabilityReason('ANTHROPIC', 'EMBEDDING', PROVIDERS)).toBe(
-      'Anthropic مدل بردارسازی ارائه نمی‌کند.'
+      'Anthropic مدل بردار‌سازی ارائه نمی‌کند.'
     );
     expect(unsupportedCapabilityReason('OPENAI', 'EMBEDDING', PROVIDERS)).toBeNull();
   });
@@ -256,7 +256,7 @@ describe('ai-api — the capability matrix comes from the server', () => {
   });
 
   it('labels both capabilities in Persian', () => {
-    expect(aiCapabilityLabel('EMBEDDING')).toBe('بردارسازی متن (Embedding)');
+    expect(aiCapabilityLabel('EMBEDDING')).toBe('بردار‌سازی متن (Embedding)');
     expect(aiCapabilityLabel('TEXT_GENERATION')).toBe('تولید متن');
   });
 });

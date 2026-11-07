@@ -5,12 +5,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { LeaveApprovalRepository } from './leave-approval.repository';
+import { LeaveSearchSourceService } from './leave-search-source.service';
 import { LeaveRepository } from './leave.repository';
 import { EmployeeRepository } from '../employees/employees.repository';
 import { EmploymentRepository } from '../employment/employment.repository';
 import { HrActor } from '../hr-actor';
 import { HrAuditGateway } from '../hr-audit.gateway';
-import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../../../messaging/connection-registry';
+import {
+  CONNECTION_REGISTRY,
+  ConnectionRegistryPort,
+} from '../../../messaging/connection-registry';
+import { NotificationService } from '../../../notifications/notification.service';
+import { persistRequestNotifications } from '../../../notifications/request-notification-copy';
 import { Inject, Optional } from '@nestjs/common';
 import { HR_AUDIT_ACTION, HR_AUDIT_RESOURCE } from '../hr.constants';
 import {
@@ -83,7 +89,17 @@ export class LeaveApprovalService {
     private readonly employment: EmploymentRepository,
     private readonly audit: HrAuditGateway,
     /** Live fan-out; optional so the service still resolves where no registry is bound. */
-    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort,
+    /** Unified persistent-notification gateway; optional so spec constructors stay positional-safe. */
+    @Optional() private readonly notifications?: NotificationService,
+    /**
+     * THE PLATFORM SEARCH PROJECTION (Phase HR-SEARCH-1), refreshed after a committed decision.
+     *
+     * A DECISION IS A WRITE TO AN INDEXED FIELD: `requestOutcome` is the request's new `status`
+     * (PENDING -> APPROVED / REJECTED), and `status` is part of what search matches. Optional,
+     * like the two above, so a process with no search source composed still decides requests.
+     */
+    @Optional() private readonly search?: LeaveSearchSourceService
   ) {}
 
   // -------------------------------------------------------------------------
@@ -438,7 +454,10 @@ export class LeaveApprovalService {
       if (owner?.userId) audience.add(owner.userId);
       const nextStep = instance.steps.find((s) => s.order === outcome.nextStepOrder);
       if (nextStep?.resolvedApproverEmployeeId) {
-        const approver = await this.employees.findById(actor.tenantId, nextStep.resolvedApproverEmployeeId);
+        const approver = await this.employees.findById(
+          actor.tenantId,
+          nextStep.resolvedApproverEmployeeId
+        );
         if (approver?.userId) audience.add(approver.userId);
       }
       audience.delete(actor.userId ?? '');
@@ -447,9 +466,22 @@ export class LeaveApprovalService {
           id: leaveRequestId,
           kind: 'leave',
           status: outcome.requestOutcome,
+          v: String(decidedAt),
         });
       }
+      persistRequestNotifications(this.notifications, audience, {
+        id: leaveRequestId,
+        kind: 'leave',
+        status: outcome.requestOutcome,
+        v: String(decidedAt),
+      });
     }
+
+    // THE DECISION CHANGED AN INDEXED FIELD (`status`), so the projection is refreshed FROM THE
+    // ROW THE DECISION WROTE — after the write committed, after the audit event committed with
+    // it, and after the flow's own fan-out. `refresh` never throws: a search failure cannot turn
+    // a recorded decision into a failed request.
+    await this.search?.refresh(actor.tenantId, leaveRequestId);
 
     return {
       request: {

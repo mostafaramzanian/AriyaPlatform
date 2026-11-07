@@ -8,7 +8,7 @@ const replace = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace }),
-  usePathname: () => '/admin/blog',
+  usePathname: () => '/home/blog',
 }));
 
 // SWC-compiled ES module exports are non-configurable, so the modules are
@@ -71,7 +71,7 @@ function renderShell() {
   return render(
     <CoreShell>
       <p>محتوا</p>
-    </CoreShell>,
+    </CoreShell>
   );
 }
 
@@ -126,7 +126,7 @@ describe('CoreShell', () => {
     renderShell();
 
     const blogLink = await screen.findByRole('link', { name: 'وبلاگ' });
-    expect(blogLink).toHaveAttribute('href', '/admin/blog');
+    expect(blogLink).toHaveAttribute('href', '/home/blog');
     expect(blogLink).toHaveAttribute('aria-current', 'page');
   });
 
@@ -138,7 +138,7 @@ describe('CoreShell', () => {
     // Always-visible Core entries remain.
     expect(await screen.findByRole('link', { name: 'خانه' })).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.queryByRole('link', { name: 'وبلاگ' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('link', { name: 'وبلاگ' })).not.toBeInTheDocument()
     );
   });
 
@@ -176,6 +176,13 @@ describe('CoreShell', () => {
     expect(drawer).toHaveClass('invisible', 'pointer-events-none');
     expect(overlay).toHaveClass('opacity-0', 'pointer-events-none');
     expect(panel).toHaveClass('translate-x-full');
+    // The park transform is physical (`+100%` is always to the right), so the inset
+    // has to be physical too. `start-0` resolves to the LEFT edge on any device where
+    // the panel's direction is not rtl, and the same park then pushes the panel INTO
+    // the screen — the drawer opened from the left on a phone while the identical
+    // build opened from the right in a desktop browser's responsive mode.
+    expect(panel).toHaveClass('right-0');
+    expect(panel).not.toHaveClass('start-0');
     // Content behind the closed drawer stays reachable.
     expect(screen.getByText('محتوا')).toBeInTheDocument();
 
@@ -267,7 +274,7 @@ describe('CoreShell', () => {
 
     const panel = screen.getByTestId('core-mobile-drawer-panel');
     const focusables = Array.from(
-      panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'),
+      panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')
     );
     expect(focusables.length).toBeGreaterThan(1);
 
@@ -283,8 +290,6 @@ describe('CoreShell', () => {
     await user.tab({ shift: true });
     expect(last).toHaveFocus();
   });
-
-
 
   it('renders the mobile drawer sidebar always expanded', async () => {
     useAuthMock.mockReturnValue(authenticated());
@@ -332,7 +337,7 @@ describe('CoreShell', () => {
     expect(rail()).toHaveAttribute('data-collapsed', 'false');
     expect(within(rail()).getByTestId('core-collapse-toggle')).toHaveAttribute(
       'data-action',
-      'collapse',
+      'collapse'
     );
   });
 
@@ -415,9 +420,51 @@ describe('CoreShell', () => {
 
     // Exactly the expandable groups own toggle buttons — no leaf ever does.
     const expandableCount = items.filter(
-      (item) => item.getAttribute('data-expandable') === 'true',
+      (item) => item.getAttribute('data-expandable') === 'true'
     ).length;
     expect(screen.queryAllByTestId('core-nav-toggle')).toHaveLength(expandableCount);
   });
-});
 
+  /*
+   * RESPONSIVE (Android viewport). `100vh` is the LARGE viewport — the size the
+   * screen would have if the mobile address bar were hidden — so an overlay sized
+   * with it extends BELOW the visible screen while that bar is up, taking the
+   * panel's own footer and close control with it. The layer is now sized by the
+   * `.h-viewport` utility (100dvh with a 100vh fallback) and stops scroll chaining
+   * with `overscroll-contain`. jsdom cannot resolve `dvh`, so the class that
+   * guarantees it is asserted instead — the live sweep measures the geometry.
+   */
+  it('sizes the drawer layer from the dynamic viewport instead of the large one', async () => {
+    useAuthMock.mockReturnValue(authenticated());
+    renderShell();
+
+    const drawer = await screen.findByTestId('core-mobile-drawer');
+
+    expect(drawer).toHaveClass('h-viewport');
+    expect(drawer).toHaveClass('overscroll-contain');
+    expect(drawer).not.toHaveClass('inset-0');
+    expect(drawer.className).not.toContain('h-screen');
+    expect(drawer.className).not.toContain('100vh');
+  });
+
+  /*
+   * RESPONSIVE: the page behind an open drawer must not scroll. The wrapper is
+   * `position: fixed`, but a touch drag that begins on a fixed layer still scrolls
+   * the document underneath on mobile engines unless the scrolling element is
+   * locked — the page slid under the user's finger while the navigation was open.
+   * The lock is a `data-` attribute so it cannot be clobbered by an inline style.
+   */
+  it('locks the document while the drawer is open and releases it on close', async () => {
+    useAuthMock.mockReturnValue(authenticated());
+    const user = userEvent.setup();
+    renderShell();
+
+    expect(document.body).not.toHaveAttribute('data-scroll-locked');
+
+    await user.click(await screen.findByRole('button', { name: 'نمایش منو' }));
+    await waitFor(() => expect(document.body).toHaveAttribute('data-scroll-locked'));
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.body).not.toHaveAttribute('data-scroll-locked'));
+  });
+});

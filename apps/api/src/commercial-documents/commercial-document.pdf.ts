@@ -92,24 +92,24 @@ export function orUnconfigured(value: string | null | undefined, label: string):
  */
 const ASSUMPTION_NOTES_FA: Partial<Record<CommercialAssumption, string>> = {
   [COMMERCIAL_ASSUMPTIONS.taxNotConfigured]:
-    'مالیات این سند تنظیم نشده است: هیچ قاعدهٔ مالیاتی تأییدشدهای وجود ندارد و رقم مالیات در این سند درج نمیشود.',
+    'مالیات این سند تنظیم نشده است: هیچ قاعدهٔ مالیاتی تأیید‌شده‌ای وجود ندارد و رقم مالیات در این سند درج نمی‌شود.',
   [COMMERCIAL_ASSUMPTIONS.sellerUnconfigured]:
     'بخشی از اطلاعات هویتی فروشنده در تنظیمات این استقرار ثبت نشده است.',
   [COMMERCIAL_ASSUMPTIONS.paymentTermsNotConfigured]:
-    'شرایط پرداخت (پیشپرداخت، اقساط و مهلت) در این سند تعیین نشده است.',
+    'شرایط پرداخت (پیش‌پرداخت، اقساط و مهلت) در این سند تعیین نشده است.',
   [COMMERCIAL_ASSUMPTIONS.noCurrencyConversion]:
-    'مبالغ به ارز اعلامشده و بدون تبدیل ارزی درج شدهاند.',
+    'مبالغ به ارز اعلام‌شده و بدون تبدیل ارزی درج شده‌اند.',
   [COMMERCIAL_ASSUMPTIONS.bucketsNotAdded]:
-    'مبالغ یکباره و دورهای جداگانه گزارش شدهاند و با هم جمع نشدهاند.',
+    'مبالغ یکباره و دور‌های جداگانه گزارش شده‌اند و با هم جمع نشده‌اند.',
   [COMMERCIAL_ASSUMPTIONS.recurringPeriodExplicit]:
-    'هر مبلغ دورهای با ذکر دورهٔ خود (ماهانه یا سالانه) درج شده است.',
+    'هر مبلغ دور‌های با ذکر دورهٔ خود (ماهانه یا سالانه) درج شده است.',
   [COMMERCIAL_ASSUMPTIONS.numberingIsInternal]:
-    'شمارهگذاری این سند داخلی و قابل تنظیم است و ادعای انطباق با الزامات قانونی فاکتور را ندارد.',
+    'شماره‌گذاری این سند داخلی و قابل تنظیم است و ادعای انطباق با الزامات قانونی فاکتور را ندارد.',
 };
 
 /** The banner a document that is not yet an offer carries (§5: a draft is not an offer). */
 const DRAFT_BANNER_FA =
-  'این سند «پیشنویس» است و تا زمان صدور هیچ تعهدی برای هیچیک از طرفین ایجاد نمیکند.';
+  'این سند «پیشنویس» است و تا زمان صدور هیچ تعهدی برای هیچ‌یک از طرفین ایجاد نمی‌کند.';
 
 /**
  * The banner an expired document carries.
@@ -535,7 +535,7 @@ export function buildCommercialDocumentTemplate(view: DocumentView): CommercialP
   <p class="footer-note">
     مبالغ این سند از سابقهٔ قیمت‌گذاری <span dir="ltr">${escapeHtml(view.pricing.estimateId)}</span>
     (فهرست <span dir="ltr">${escapeHtml(view.pricing.catalogCode)}</span> نسخهٔ
-    <span dir="ltr">${escapeHtml(String(view.pricing.catalogVersion))}</span>) بازنویسی شده‌اند و در این
+    <span dir="ltr">${escapeHtml(String(view.pricing.catalogVersion))}</span>) باز‌نویسی شده‌اند و در این
     سند بازمحاسبه نمی‌شوند.${view.artifact.sha256 ? ` اثر انگشت فایل: <span dir="ltr">${escapeHtml(view.artifact.sha256)}</span>` : ''}
   </p>
 </body>

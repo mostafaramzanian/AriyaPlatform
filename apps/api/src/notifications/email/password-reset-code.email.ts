@@ -37,7 +37,7 @@ export interface EmailContent {
 
 /** The subject: the code first, so a notification preview is already useful. */
 export function passwordResetCodeSubject(code: string): string {
-  return `کد بازیابی رمز عبور: ${code}`;
+  return `کد باز‌یابی رمز عبور: ${code}`;
 }
 
 export function passwordResetCodeEmail(input: PasswordResetCodeEmailInput): EmailContent {
@@ -47,7 +47,7 @@ export function passwordResetCodeEmail(input: PasswordResetCodeEmailInput): Emai
   const spaced = input.code.split('').join(' ');
 
   const text = [
-    `کد بازیابی رمز عبور شما: ${input.code}`,
+    `کد باز‌یابی رمز عبور شما: ${input.code}`,
     '',
     `این کد تا ${input.expiresInMinutes} دقیقه اعتبار دارد و فقط یک بار قابل استفاده است.`,
     `اگر شما این درخواست را نداده‌اید، این پیام را نادیده بگیرید؛ رمز عبور فعلی شما تغییری نمی‌کند.`,
@@ -58,9 +58,9 @@ export function passwordResetCodeEmail(input: PasswordResetCodeEmailInput): Emai
   const html = [
     '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;background:#f5f6fa;padding:24px">',
     '  <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e3e6ef;border-radius:16px;padding:24px">',
-    '    <h1 style="margin:0 0 8px;font-size:18px;color:#111827">بازیابی رمز عبور</h1>',
+    '    <h1 style="margin:0 0 8px;font-size:18px;color:#111827">باز‌یابی رمز عبور</h1>',
     '    <p style="margin:0 0 16px;font-size:13px;line-height:22px;color:#4b5563">',
-    '      کد زیر را در صفحهٔ بازیابی رمز عبور وارد کنید.',
+    '      کد زیر را در صفحهٔ باز‌یابی رمز عبور وارد کنید.',
     '    </p>',
     '    <div style="margin:0 0 16px;padding:16px;text-align:center;background:#eef2ff;border:1px dashed #c7d2fe;border-radius:12px">',
     `      <div style="font-family:Consolas,Menlo,monospace;font-size:30px;letter-spacing:6px;color:#1f2937" dir="ltr">${spaced}</div>`,

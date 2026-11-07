@@ -23,6 +23,67 @@
  * the bound.
  */
 import { WebSocket } from 'ws';
+import {
+  MESSAGING_SUBPROTOCOL,
+  MESSAGING_TICKET_PROTOCOL_PREFIX,
+} from '../../src/messaging/socket-ticket.protocol';
+
+/**
+ * The subprotocol list a handshake offers: the application protocol first, then the ticket.
+ *
+ * The order is the contract, and the reason this helper exists rather than every suite
+ * composing the array by hand: `ws` echoes the FIRST offered protocol unless a selection hook
+ * is installed, and the ticket being last is what keeps it out of the `101` response header
+ * even if that hook is ever lost.
+ */
+export function socketProtocols(ticket?: string): string[] {
+  if (ticket === undefined) return [MESSAGING_SUBPROTOCOL];
+  return [MESSAGING_SUBPROTOCOL, `${MESSAGING_TICKET_PROTOCOL_PREFIX}${ticket}`];
+}
+
+/**
+ * Mints ONE ticket over authenticated HTTP, exactly as a browser client does.
+ *
+ * Node's global `fetch` rather than a suite's HTTP client: a suite that is about to open a
+ * socket already knows its port, and routing the exchange through here means no suite has a
+ * reason to hold a WebSocket credential again — the access token stops at this call, and
+ * what the socket receives is a value that dies with the handshake it is used for.
+ */
+export async function issueSocketTicket(options: {
+  port: number;
+  accessToken: string;
+  host?: string;
+  path?: string;
+  /**
+   * Headers a suite's own HTTP auth needs on top of the bearer token. A trimmed test graph that
+   * replaces the guard chain (reading `x-user-id`, say) still has to reach the route the same
+   * way its other calls do; the socket handshake that follows is unaffected.
+   */
+  extraHeaders?: Record<string, string>;
+}): Promise<string> {
+  const host = options.host ?? '127.0.0.1';
+  const path = options.path ?? '/api/v1/messaging/socket-tickets';
+
+  const response = await fetch(`http://${host}:${options.port}${path}`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${options.accessToken}`,
+      'content-type': 'application/json',
+      ...options.extraHeaders,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Socket ticket issuance failed with HTTP ${response.status}`);
+  }
+
+  const body = (await response.json()) as { ticket?: unknown };
+  if (typeof body.ticket !== 'string' || body.ticket.length === 0) {
+    throw new Error('Socket ticket issuance returned no ticket');
+  }
+
+  return body.ticket;
+}
 
 /** One server→client frame, as it arrived. */
 export interface SocketFrame {
@@ -215,8 +276,16 @@ export interface SocketHarness<M extends PayloadMap> {
 }
 
 export interface OpenSocketOptions {
-  /** Absolute ws:// URL, including the `?token=` query the gateway reads. */
+  /**
+   * Absolute ws:// URL. It carries NO credential: the ticket travels in the subprotocol
+   * offer, so a URL that still names a token is a suite that has not been migrated.
+   */
   url: string;
+  /**
+   * The ONE-USE ticket to offer, minted over authenticated HTTP (`issueSocketTicket`) just
+   * before this call. Omitted only by a suite asserting what a handshake with no ticket does.
+   */
+  ticket?: string;
   /** The run's registry. The socket is registered BEFORE the handshake finishes. */
   registry: SocketRunRegistry;
   /** Distinguishes sockets in reports. */
@@ -245,13 +314,21 @@ export function openSocket<M extends PayloadMap>(
 ): Promise<SocketHarness<M>> {
   const {
     url,
+    ticket,
     registry,
     label = `socket#${++socketSequence}`,
     defaultWaitMs = 5000,
     openTimeoutMs = 10000,
   } = options;
 
-  const socket = new WebSocket(url);
+  // `ws` accepts the subprotocol list as an argument, and the APPLICATION protocol always
+  // comes first: `handleProtocols` selects it, so the negotiated protocol is never the
+  // ticket. Order is not cosmetic — `ws`'s own default hook echoes the FIRST token offered,
+  // which is how a ticket would end up in the `101` response header.
+  const socket = new WebSocket(
+    url,
+    socketProtocols(ticket),
+  );
   const events: SocketFrame[] = [];
   const waiters: Waiter[] = [];
   let destroyed = false;

@@ -17,7 +17,7 @@ import {
 /**
  * PHASE UI-4: the Commerce configuration DOMAIN as the Settings Center mounts it.
  *
- * THE CLAIMS ONLY THIS SPEC CAN PIN: the domain speaks «نمای کلی / فرآیندهای خرید /
+ * THE CLAIMS ONLY THIS SPEC CAN PIN: the domain speaks «نمای کلی / فرآیند‌های خرید /
  * تنظیمات بازرگانی» (never WorkflowDefinition and friends), its sub-navigation extends
  * the center's `?tab=` convention with `?view=` through `replace`, a caller without
  * `commerce.read` gets the honest refusal with NO request, actions appear only with
@@ -29,7 +29,7 @@ let mockViewParam: string | null = null;
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace }),
-  usePathname: () => '/admin/settings',
+  usePathname: () => '/home/settings',
   useSearchParams: () =>
     new URLSearchParams(mockViewParam === null ? {} : { view: mockViewParam }),
 }));
@@ -132,7 +132,7 @@ describe('CommerceSettingsView', () => {
     expect(within(view).getByTestId('commerce-settings-card-workflows')).toBeInTheDocument();
     expect(within(view).getByTestId('commerce-settings-card-commercial')).toBeInTheDocument();
     // The branch has no HTTP configuration surface (UI-0 GAP-2) — it is absent, not disabled.
-    expect(screen.queryByText(/مسیردهی اقلام/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/مسیر‌دهی اقلام/)).not.toBeInTheDocument();
     // The landing panel is NOT a KPI dashboard: no fabricated counts.
     expect(within(view).queryByText(/\d+ نسخه/)).not.toBeInTheDocument();
     // No workflow-engine vocabulary on the landing screen.
@@ -147,13 +147,13 @@ describe('CommerceSettingsView', () => {
 
     await user.click(screen.getByTestId('commerce-settings-nav-workflows'));
 
-    expect(replace).toHaveBeenCalledWith('/admin/settings?tab=commerce&view=workflows', {
+    expect(replace).toHaveBeenCalledWith('/home/settings?tab=commerce&view=workflows', {
       scroll: false,
     });
 
     await waitFor(() => expect(definitionsMock).toHaveBeenCalledTimes(1));
     expect(
-      await screen.findByRole('heading', { name: 'فرآیندهای خرید' })
+      await screen.findByRole('heading', { name: 'فرآیند‌های خرید' })
     ).toBeInTheDocument();
     expect(screen.getByTestId('commerce-settings-nav-workflows')).toHaveAttribute(
       'aria-current',

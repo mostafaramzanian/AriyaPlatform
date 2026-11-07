@@ -109,7 +109,7 @@ class ModuleStringListConstraint implements ValidatorConstraintInterface {
 
   defaultMessage(args?: ValidationArguments): string {
     return this.kindFor(args) === 'capability'
-      ? 'هر توانمندی باید شناسه‌ای معتبر باشد.'
+      ? 'هر توان‌مندی باید شناسه‌ای معتبر باشد.'
       : 'هر قرارداد باید در قالب name@v<major> باشد.';
   }
 

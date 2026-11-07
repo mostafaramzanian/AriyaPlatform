@@ -4,10 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { HrMissionReportView } from '../HrMissionReportView';
 import { useCorePermissions } from '@/components/core/useCorePermissions';
 import { useAuth } from '@/components/providers/AuthProvider';
-import {
-  fetchHrMissionReport,
-  type ReportingMissionPage,
-} from '@/lib/hr-mission-report-api';
+import { fetchHrMissionReport, type ReportingMissionPage } from '@/lib/hr-mission-report-api';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
   useCorePermissions: jest.fn(),
@@ -148,7 +145,7 @@ describe('HrMissionReportView - report identity and server filters', () => {
     expect(link).toHaveTextContent('E-1042');
     expect(link).toHaveAttribute(
       'href',
-      '/admin/reporting/hr/mission-requests/11111111-1111-4111-8111-111111111111'
+      '/home/reporting/hr/mission-requests/11111111-1111-4111-8111-111111111111'
     );
     expect(screen.getByTestId('hr-mission-report-status-DRAFT')).toHaveTextContent('پیش‌نویس');
     expect(screen.getByTestId('hr-mission-report-summary-total')).toHaveTextContent('۱');
@@ -170,27 +167,23 @@ beforeEach(() => {
 describe('HrMissionReportView - states', () => {
   it('renders the EMPTY state for a filter with no rows - never a fake row', async () => {
     fetchMock.mockResolvedValueOnce(
-      page(
-        [],
-        0,
-        {
-          total: 0,
-          byStatus: {
-            DRAFT: 0,
-            SUBMITTED: 0,
-            IN_APPROVAL: 0,
-            CORRECTION_REQUIRED: 0,
-            APPROVED: 0,
-            REJECTED: 0,
-            CANCELLED: 0,
-          },
-        }
-      )
+      page([], 0, {
+        total: 0,
+        byStatus: {
+          DRAFT: 0,
+          SUBMITTED: 0,
+          IN_APPROVAL: 0,
+          CORRECTION_REQUIRED: 0,
+          APPROVED: 0,
+          REJECTED: 0,
+          CANCELLED: 0,
+        },
+      })
     );
     render(<HrMissionReportView />);
 
     const empty = await screen.findByTestId('hr-mission-report-empty');
-    expect(empty).toHaveTextContent('برای این فیلترها درخواست مأموریتی یافت نشد.');
+    expect(empty).toHaveTextContent('برای این فیلتر‌ها درخواست مأموریتی یافت نشد.');
     expect(screen.queryByTestId('hr-mission-report-error')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -282,14 +275,7 @@ describe('HrMissionReportView - scope protection (no speculative surface)', () =
 
   it('owns no write, scheduling or AI affordance - the backend has none', () => {
     const source = codeOf('HrMissionReportView.tsx');
-    for (const needle of [
-      'زمان‌بندی',
-      'اشتراک',
-      'ارسال خودکار',
-      'هوش مصنوعی',
-      'csv',
-      'pdf',
-    ]) {
+    for (const needle of ['زمان‌بندی', 'اشتراک', 'ارسال خودکار', 'هوش مصنوعی', 'csv', 'pdf']) {
       expect({ needle, present: source.includes(needle) }).toEqual({ needle, present: false });
     }
   });
@@ -306,7 +292,7 @@ describe('HrMissionReportView - scope protection (no speculative surface)', () =
   it('offers no HR mutation - never submits, resubmits, cancels or decides', () => {
     const source = codeOf('HrMissionReportView.tsx');
     const tokens = source.toLowerCase().split(/[^a-z\u0600-\u06ff/]+/);
-    for (const needle of ['/admin/hr/', 'cancelmissionrequest', 'createmissionrequest']) {
+    for (const needle of ['/home/hr/', 'cancelmissionrequest', 'createmissionrequest']) {
       expect({ needle, present: tokens.includes(needle) }).toEqual({ needle, present: false });
     }
   });

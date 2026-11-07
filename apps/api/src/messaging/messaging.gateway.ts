@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto';
 import { IncomingMessage } from 'http';
 import { WebSocket } from 'ws';
 import { PrismaService } from '../database/prisma.service';
-import { TokenVerifier } from '../platform/auth/token-verifier';
+import { resolveCorsOrigins } from '../config/env.validation';
 import {
   PRINCIPAL_STATUS_AUTHORITY,
   PrincipalStatusAuthority,
@@ -24,6 +24,13 @@ import {
 } from '../platform/auth/token-revocation';
 import { MessagingService } from './messaging.service';
 import { CONNECTION_REGISTRY, ConnectionRegistryPort } from './connection-registry';
+import {
+  MESSAGING_SUBPROTOCOL,
+  originAllowed,
+  selectMessagingSubprotocol,
+  ticketFromRequest,
+} from './socket-ticket.protocol';
+import { SocketTicketService } from './socket-ticket.service';
 import { WsConversationRefDto, WsSendMessageDto } from './dto/conversation.dto';
 import { WsTypingDto } from './dto/ws-typing.dto';
 
@@ -38,15 +45,38 @@ import { WsTypingDto } from './dto/ws-typing.dto';
  * Uses `ws` via @nestjs/platform-ws. Deliberately NOT Socket.IO: no fallback
  * transports, no room abstraction, no extra protocol layered on WebSocket.
  *
- * Authentication happens at handshake time from `?token=`, because the browser
- * WebSocket API cannot set an Authorization header. The token is verified by the
- * platform `TokenVerifier` — the same class the HTTP guard chain uses — so this
- * process has ONE definition of an acceptable token rather than a second, weaker
- * copy. For a legacy (shared-secret) token `tokenVersion` is still re-checked
- * against the database, so a revoked token cannot hold a socket open even though no
- * HTTP request is involved; for an asymmetric token the verified `tid`/`ver` claims
- * are the authority and no database is consulted.
+ * Authentication happens at handshake time from a ONE-USE TICKET, carried in the
+ * `Sec-WebSocket-Protocol` offer, because the browser WebSocket API can set neither an
+ * Authorization header nor anything else the URL does not show. The access JWT is NOT on
+ * the wire here at all: the client first exchanges it for a ticket over authenticated
+ * HTTPS (`POST /api/v1/messaging/socket-tickets`), and that ticket — opaque, single-use,
+ * bound to one identity, and dead after 30 seconds — is what opens the socket. Nothing a
+ * proxy, an access log or a crash report can capture is reusable.
+ *
+ * The identity is still the platform's: the ticket is only issued to a principal the
+ * JWT guard chain resolved through the shared `TokenVerifier`, and the handshake asks the
+ * DURABLE principal-status authority again before registering the connection, so a
+ * revoked, deleted or tenant-changed account cannot keep a socket merely because a ticket
+ * was minted a moment earlier.
  */
+export interface MessagingGatewayOptions {
+  readonly path: string;
+  /**
+   * The `ws` subprotocol selection hook.
+   *
+   * Set explicitly, and this is load-bearing: with no hook `ws` echoes the FIRST
+   * subprotocol the client offered, so a ticket offered in that list would be written back
+   * in the `101` response header. Selecting here guarantees the negotiated protocol is
+   * always the stable application one and never credential material.
+   */
+  readonly handleProtocols: typeof selectMessagingSubprotocol;
+}
+
+/** The gateway's `ws` options. Intersected with Nest's metadata type so the hook is typed. */
+const MESSAGING_GATEWAY_OPTIONS: MessagingGatewayOptions = {
+  path: '/ws/messaging',
+  handleProtocols: selectMessagingSubprotocol,
+};
 
 /** Close code for an unauthenticated or unauthorizable handshake. */
 export const WS_CLOSE_UNAUTHORIZED = 4401;
@@ -122,6 +152,21 @@ export function principalRecheckIntervalMs(env: NodeJS.ProcessEnv = process.env)
   return Math.max(1_000, Math.min(raw, 300_000));
 }
 
+/**
+ * The origin allowlist a handshake is judged against.
+ *
+ * An EMPTY configured list is rendered as `['*']` — "this runtime declared no Origin
+ * policy" — rather than as an empty allowlist that would deny every browser. The two
+ * readings are opposite and the configuration cannot distinguish them, so the one that
+ * cannot lock a development runtime out is chosen deliberately; every production-shaped
+ * runtime has already been made to fail its boot without an explicit list (`validateEnv`),
+ * so this branch is not reachable in a deployment.
+ */
+export function resolveTrustedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
+  const configured = resolveCorsOrigins(env.CORS_ORIGINS || env.CORS_ORIGIN);
+  return configured.length > 0 ? configured : ['*'];
+}
+
 interface SocketState {
   connectionId: string;
   userId: string;
@@ -157,7 +202,7 @@ interface SocketState {
   onPong: () => void;
 }
 
-@WebSocketGateway({ path: '/ws/messaging' })
+@WebSocketGateway(MESSAGING_GATEWAY_OPTIONS)
 export class MessagingGateway
   implements
     OnGatewayConnection,
@@ -202,13 +247,16 @@ export class MessagingGateway
   constructor(
     private readonly messaging: MessagingService,
     /**
-     * Phase 51-HR-ARCH-3A: the SAME verifier the HTTP path uses. This gateway used to
-     * verify tokens itself with `JwtService` and its own copy of the secret, audience and
-     * issuer — a second verification path that the migration to asymmetric keys would have
-     * left behind as an unpinned HMAC verifier. It now delegates, so there is exactly one
-     * answer in this process to "what is an acceptable token?".
+     * The ticket authority — the ONLY thing this boundary accepts as a credential.
+     *
+     * Phase 51-HR-ARCH-3A removed this gateway's private copy of the JWT secret; this
+     * change removes its copy of the JWT itself. The access token is verified exactly once,
+     * by the HTTP guard chain (shared `TokenVerifier`) on the issuance request, and what
+     * arrives here is a single-use ticket. There is therefore still exactly one answer in
+     * this process to "what is an acceptable credential?" — it is just asked of a
+     * short-lived, purpose-built one at the socket boundary.
      */
-    private readonly tokenVerifier: TokenVerifier,
+    private readonly socketTickets: SocketTicketService,
     private readonly prisma: PrismaService,
     @Inject(CONNECTION_REGISTRY) private readonly registry: ConnectionRegistryPort,
     /**
@@ -239,6 +287,15 @@ export class MessagingGateway
    * and so the clamp is applied to one value rather than re-parsed per frame.
    */
   private readonly principalRecheckMs = principalRecheckIntervalMs();
+
+  /**
+   * The origins a browser handshake may come from.
+   *
+   * The SAME list the HTTP CORS policy is built from, resolved once at boot. Never derived
+   * from `Host` or `X-Forwarded-Host`: those are request values an attacker can set, so
+   * deriving trust from them would let anyone nominate their own origin as trusted.
+   */
+  private readonly trustedOrigins = resolveTrustedOrigins();
 
   /**
    * userId → the last instant this process answered the durable question for them.
@@ -401,15 +458,18 @@ export class MessagingGateway
   }
 
   /**
-   * Token comes from the query string because the browser WebSocket API cannot set
-   * headers. It is read from the URL only — never from a frame — so an already-open
-   * socket cannot re-authenticate as someone else.
+   * The ticket comes from the `Sec-WebSocket-Protocol` offer — the one request field a
+   * browser's WebSocket API can write and a URL cannot show. It is read from the handshake
+   * only, never from a frame, so an already-open socket cannot re-authenticate as someone
+   * else.
+   *
+   * A request with no ticket yields `null`, which the handshake refuses. Nothing else in
+   * the request is consulted: no query parameter, no header fallback, no cookie. A second
+   * accepted transport would be a second thing to keep secure.
    */
-  private extractToken(request: IncomingMessage): string | null {
+  private extractTicket(request: IncomingMessage): string | null {
     try {
-      const url = new URL(request.url ?? '', 'http://localhost');
-      const token = url.searchParams.get('token');
-      return token && token.trim().length > 0 ? token.trim() : null;
+      return ticketFromRequest(request);
     } catch {
       return null;
     }
@@ -427,50 +487,97 @@ export class MessagingGateway
   /**
    * Authenticates the handshake and registers the connection.
    *
-   * Anything unverifiable closes the socket with 4401 rather than leaving it open
-   * in an anonymous state — an unauthenticated socket is never usable, so there is
-   * no reason to keep it around.
+   * ORDER IS THE SECURITY ARGUMENT, so it is fixed and documented:
+   *   1. the negotiated subprotocol must be the application one — a socket that did not
+   *      speak the agreed protocol never had a way to present a ticket, so there is nothing
+   *      to verify;
+   *   2. the Origin must be one this deployment trusts;
+   *   3. a well-formed ticket must be present, and it must be SPENT — atomically, once;
+   *   4. the identity it was bound to must still be allowed, by durable state;
+   *   5. only then is the connection registered.
+   *
+   * Every failure closes the socket rather than leaving it open in an anonymous state: an
+   * unauthenticated socket is never usable, so keeping it around would only be a place for
+   * a bug to hide. A refusal caused by an OUTAGE (Redis unreachable, durable source
+   * unreachable) closes with `WS_CLOSE_UNAVAILABLE` instead of 4401, so a client can tell
+   * "your credential is bad" apart from "this server cannot verify right now" and does not
+   * spend a refresh on the wrong one.
    */
   async handleConnection(client: WebSocket, request: IncomingMessage): Promise<void> {
     try {
-      const token = this.extractToken(request);
-
-      if (!token) {
-        this.reject(client, 'Authentication token is required');
+      if (client.protocol !== MESSAGING_SUBPROTOCOL) {
+        // No ticket can arrive any other way, so this is refused before any work is done.
+        this.reject(client, 'Socket subprotocol negotiation is required');
         return;
       }
 
-      const claims = await this.tokenVerifier.verify(token);
+      const origin = request.headers.origin;
+      if (!originAllowed(Array.isArray(origin) ? origin[0] : origin, this.trustedOrigins)) {
+        this.logger.warn(
+          { stage: 'ws.handshake.origin' },
+          'Refused a messaging socket handshake from an untrusted origin',
+        );
+        this.reject(client, 'Origin is not trusted');
+        return;
+      }
 
-      // Asymmetric trust: the verified claims are the authority for WHICH identity this is, and the
-      // durable row is the authority for WHETHER that identity is still allowed. Phase 7.29 added
-      // the second half: before it, a socket was accepted on a valid signature alone, so an account
-      // deleted — or revoked — in another process kept a live socket for up to the access TTL.
-      if (claims.trust === 'asymmetric') {
-        const refusal = await this.durableRefusal(claims.sub, claims.ver, claims.tid);
+      const ticket = this.extractTicket(request);
+
+      if (!ticket) {
+        this.reject(client, 'A WebSocket ticket is required');
+        return;
+      }
+
+      const spent = await this.socketTickets.consume(ticket);
+
+      if (spent.outcome === 'unavailable') {
+        // FAIL CLOSED, and say so with a code the client can tell apart from a bad
+        // credential: retrying immediately is reasonable here, whereas a refusal is not.
+        this.reject(client, 'Authentication could not be verified', WS_CLOSE_UNAVAILABLE);
+        return;
+      }
+
+      if (spent.outcome !== 'granted') {
+        this.reject(client, 'WebSocket ticket is invalid, expired or already used');
+        return;
+      }
+
+      const grant = spent.grant;
+
+      // A `tid` on the ticket is an asymmetric token's verified tenant claim, and the claims
+      // are the authority for WHICH identity this is — the durable row is the authority for
+      // WHETHER that identity is still allowed. Before Phase 7.29 a socket was accepted on a
+      // valid signature alone, so an account deleted — or revoked — in another process kept a
+      // live socket for up to the access TTL.
+      if (grant.tid !== null) {
+        const refusal = await this.durableRefusal(grant.sub, grant.ver, grant.tid);
         if (refusal) {
           this.reject(client, refusal.reason, refusal.code);
           return;
         }
 
-        await this.accept(client, claims.sub, claims.tid, claims.ver);
+        await this.accept(client, grant.sub, grant.tid, grant.ver);
         return;
       }
 
-      // Legacy bridge: re-read the user so a deleted, suspended or re-versioned account
-      // cannot keep a socket. Mirrors JwtStrategy.validate exactly.
+      // Legacy bridge: the ticket carries the version but no tenant (a shared-secret token
+      // has no `tid` claim), so the row is re-read — exactly as the HTTP strategy's legacy
+      // branch does — both to resolve the tenant and to refuse a deleted, suspended or
+      // re-versioned account. The ticket was minted from a verified token, but that proves
+      // nothing about NOW, which is why this read is not skipped.
       const user = await this.prisma.user.findUnique({
-        where: { id: claims.sub },
-        select: { id: true, tenantId: true, tokenVersion: true, status: true },
+        where: { id: grant.sub },
+        select: { id: true, tenantId: true, tokenVersion: true },
       });
 
-      if (!user || user.tokenVersion !== claims.ver) {
+      if (!user || user.tokenVersion !== grant.ver) {
         this.reject(client, 'Token is no longer valid');
         return;
       }
 
-      // The row read above IS this transport's durable answer, so the handshake does not ask twice;
-      // `accept` records the verification time, which is what the re-validation interval counts from.
+      // The row read above IS this transport's durable answer, so the handshake does not ask
+      // twice; `accept` records the verification time, which is what the re-validation
+      // interval counts from.
       await this.accept(client, user.id, user.tenantId, user.tokenVersion);
     } catch (err) {
       this.logger.debug({ err }, 'Rejected messaging socket handshake');

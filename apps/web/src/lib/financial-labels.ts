@@ -201,12 +201,12 @@ export const FINANCIAL_ERROR_MESSAGES: Record<string, string> = {
     'این درخواست در وضعیت فعلی قابل این عمل نیست؛ صفحه را تازه‌سازی کنید.',
   CHECK_REQUEST_SELF_APPROVAL:
     'درخواست‌کننده نمی‌تواند درخواست خودش را تأیید کند؛ تأیید هم‌زمانی پذیرفته نیست.',
-  CHECK_REQUEST_DECIDER_REQUIRED: 'ثبت تصمیم نیازمند کاربر واردشده است.',
+  CHECK_REQUEST_DECIDER_REQUIRED: 'ثبت تصمیم نیازمند کاربر وارد‌شده است.',
   CHECK_REQUEST_NOT_EDITABLE: 'فقط در مرحله پیش‌نویس یا برای اصلاح می‌توان اسناد را تغییر داد.',
   /** The source's upload gate — «نوع سند انتخاب گردد.» */
   CHECK_REQUEST_DOCUMENT_TYPE_REQUIRED: 'نوع سند انتخاب گردد.',
   CHECK_REQUEST_DOCUMENT_TYPE_INVALID: 'نوع سند معتبر نیست.',
-  CHECK_REQUEST_FILE_REQUIRED: 'فایلی برای بارگذاری انتخاب نشده است.',
+  CHECK_REQUEST_FILE_REQUIRED: 'فایلی برای بار‌گذاری انتخاب نشده است.',
   CHECK_REQUEST_FILE_TYPE_NOT_ALLOWED: 'نوع فایل انتخابی مجاز نیست.',
   CHECK_REQUEST_FILE_TOO_LARGE: 'حجم فایل بیش از حد مجاز است.',
   CHECK_REQUEST_STORAGE_UPLOAD_FAILED: 'ذخیره‌سازی فایل با خطا مواجه شد؛ دوباره تلاش کنید.',
@@ -219,12 +219,12 @@ export const FINANCIAL_ERROR_MESSAGES: Record<string, string> = {
   /** V11 — «مبلغ چک از مانده موجودی نمی تواند بیشتر باشد.» */
   CHECK_REQUEST_ALLOCATION_AMOUNT_EXCEEDS_BALANCE:
     'مبلغ چک از مانده موجودی نمی تواند بیشتر باشد.',
-  /** Stage 6 — «تصویر چک صادر شده بارگذاری نشده است!» */
-  CHECK_REQUEST_ISSUE_IMAGE_REQUIRED: 'تصویر چک صادر شده بارگذاری نشده است!',
+  /** Stage 6 — «تصویر چک صادر شده بار‌گذاری نشده است!» */
+  CHECK_REQUEST_ISSUE_IMAGE_REQUIRED: 'تصویر چک صادر شده بار‌گذاری نشده است!',
   /** Stage 6 — «گزینه تایید چک صادر شده انتخاب نشده است!» */
   CHECK_REQUEST_ISSUE_CONFIRMATION_REQUIRED: 'گزینه تایید چک صادر شده انتخاب نشده است!',
-  /** Stage 7 — «تصویر رسید تحویل بارگذاری نشده است!» */
-  CHECK_REQUEST_DELIVERY_RECEIPT_REQUIRED: 'تصویر رسید تحویل بارگذاری نشده است!',
+  /** Stage 7 — «تصویر رسید تحویل بار‌گذاری نشده است!» */
+  CHECK_REQUEST_DELIVERY_RECEIPT_REQUIRED: 'تصویر رسید تحویل بار‌گذاری نشده است!',
   /** Stage 7 — «گزینه خاتمه صدور چک انتخاب نشده است!» */
   CHECK_REQUEST_DELIVERY_CONFIRMATION_REQUIRED: 'گزینه خاتمه صدور چک انتخاب نشده است!',
   CHECK_REQUEST_SECTION_UNKNOWN: 'بخش سند درخواستی در گردش کار تعریف نشده است.',
@@ -262,7 +262,7 @@ export const FINANCIAL_AUDIT_ACTION_LABELS: Record<string, string> = {
   executive_reject: 'رد ریاست',
   issue: 'صدور چک',
   deliver: 'تحویل چک',
-  attachment_upload: 'بارگذاری سند پیوست',
+  attachment_upload: 'بار‌گذاری سند پیوست',
   attachment_update: 'ویرایش مشخصات سند پیوست',
   attachment_delete: 'حذف سند پیوست',
 };

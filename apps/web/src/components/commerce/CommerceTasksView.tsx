@@ -34,7 +34,7 @@ import {
 } from './commerce-ui';
 
 /**
- * PHASE UI-1 (Stitch corporate redesign): the decision inbox — `/admin/commerce/tasks`.
+ * PHASE UI-1 (Stitch corporate redesign): the decision inbox — `/home/commerce/tasks`.
  *
  * SERVER-AUTHORITATIVE, END TO END. The approvals list reads
  * `GET /commerce/pending-decisions` — the same eligibility predicates the DECIDE
@@ -350,13 +350,13 @@ export function CommerceTasksView() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-foreground">راهنمای گردش کار اسناد بازرگانی</p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            این فهرست بر مبنای درخواست‌های اخیر سیستم شناسایی شده است که هماکنون نیازمند تصمیم‌گیری
+            این فهرست بر مبنای درخواست‌های اخیر سیستم شناسایی شده است که هما‌کنون نیازمند تصمیم‌گیری
             شما هستند. برای ثبت یا بررسی با جزئیات کامل، دکمهٔ «مشاهده و تصمیم‌گیری» را در هر کارت
             کلیک کنید.
           </p>
         </div>
         <Link
-          href="/admin/commerce/purchases"
+          href="/home/commerce/purchases"
           className="hidden shrink-0 items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline sm:inline-flex"
         >
           مشاهدهٔ دفترچهٔ اسناد
@@ -387,7 +387,7 @@ export function CommerceTasksView() {
               </p>
             </div>
             <Link
-              href="/admin/commerce/purchases"
+              href="/home/commerce/purchases"
               className="mt-2 inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
             >
               <Receipt className="h-4 w-4" aria-hidden="true" />
@@ -474,7 +474,7 @@ export function CommerceTasksView() {
                         <div className="flex items-center gap-2">
                           {item.purchaseDocumentId && (
                             <Link
-                              href={`/admin/commerce/purchases/${item.purchaseDocumentId}`}
+                              href={`/home/commerce/purchases/${item.purchaseDocumentId}`}
                               aria-label={`مشاهدهٔ سند ${item.documentNumber ?? ''}`}
                               className="inline-flex h-10 items-center rounded-xl border border-border px-4 text-xs font-medium text-foreground transition hover:bg-secondary"
                             >
@@ -482,7 +482,7 @@ export function CommerceTasksView() {
                             </Link>
                           )}
                           <Link
-                            href={`/admin/commerce/purchases/${item.purchaseDocumentId}?decision=${encodeURIComponent(item.id)}`}
+                            href={`/home/commerce/purchases/${item.purchaseDocumentId}?decision=${encodeURIComponent(item.id)}`}
                             data-testid={`commerce-task-action-${item.id}`}
                             className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground transition hover:bg-primary/90"
                           >
@@ -522,7 +522,7 @@ export function CommerceTasksView() {
                       >
                         <div className="flex min-w-0 flex-col gap-1">
                           <Link
-                            href={`/admin/commerce/purchases/${draft.documentId}`}
+                            href={`/home/commerce/purchases/${draft.documentId}`}
                             aria-label={`مشاهدهٔ سند ${draft.documentNumber}`}
                             dir="ltr"
                             className="w-fit rounded-md bg-muted px-2 py-0.5 text-xs text-foreground underline-offset-4 hover:text-primary hover:underline"

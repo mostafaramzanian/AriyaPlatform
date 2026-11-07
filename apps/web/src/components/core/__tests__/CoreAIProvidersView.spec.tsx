@@ -32,7 +32,7 @@ import {
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin/ai',
+  usePathname: () => '/home/ai',
 }));
 
 jest.mock('@/lib/rbac-api', () => ({ fetchMyRbac: jest.fn() }));
@@ -75,7 +75,7 @@ const PROVIDERS: AIProviderDescriptor[] = [
     displayName: 'Anthropic Claude',
     capabilities: [],
     unsupportedReason: {
-      EMBEDDING: 'Anthropic مدل بردارسازی ارائه نمی‌کند.',
+      EMBEDDING: 'Anthropic مدل بردار‌سازی ارائه نمی‌کند.',
       TEXT_GENERATION: 'تولید متن در این فاز پیاده‌سازی نشده است.',
     },
   },

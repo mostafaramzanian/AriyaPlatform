@@ -109,7 +109,7 @@ export function CommercePurchaseLinesTable({
                   </td>
                   <td className="py-2 pe-3">
                     {receivingState === 'loading' ? (
-                      <span className="text-xs text-muted-foreground">در حال بارگذاری…</span>
+                      <span className="text-xs text-muted-foreground">در حال بار‌گذاری…</span>
                     ) : receivingRow ? (
                       <span className="inline-flex flex-col gap-1">
                         <CommerceReceivingStatusBadge status={receivingRow.receivingStatus} />

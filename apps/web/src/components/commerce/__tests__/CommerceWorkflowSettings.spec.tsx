@@ -20,7 +20,7 @@ import {
 } from './commerce-fixtures';
 
 /**
- * PHASE UI-4: «فرآیندهای خرید» — definitions and their version history.
+ * PHASE UI-4: «فرآیند‌های خرید» — definitions and their version history.
  *
  * THE CLAIMS WORTH PINNING: the list speaks human language (name + technical code +
  * version count), the create dialog validates against the SAME bounds the DTO states
@@ -215,7 +215,7 @@ describe('CommerceWorkflowSettings — version history', () => {
 
     expect(
       await screen.findByTestId('commerce-workflow-version-status-PUBLISHED')
-    ).toHaveTextContent('منتشرشده');
+    ).toHaveTextContent('منتشر‌شده');
     expect(screen.getByText('این نسخه منتشر شده و قابل ویرایش نیست.')).toBeInTheDocument();
     expect(screen.getByTestId('commerce-workflow-version-open-1403-12')).toHaveTextContent(
       'مشاهده و مدیریت'

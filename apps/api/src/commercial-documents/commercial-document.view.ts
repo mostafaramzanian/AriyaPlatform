@@ -178,12 +178,12 @@ export interface DocumentView {
 export const STATUS_LABELS_FA: Record<CommercialDocumentStatus, string> = {
   DRAFT: 'پیش‌نویس',
   PENDING_REVIEW: 'در انتظار بررسی',
-  APPROVED: 'تأییدشده',
-  ISSUED: 'صادرشده',
+  APPROVED: 'تأیید‌شده',
+  ISSUED: 'صادر‌شده',
   ACCEPTED: 'پذیرفته‌شده',
-  REJECTED: 'ردشده',
+  REJECTED: 'رد‌شده',
   EXPIRED: 'منقضی‌شده',
-  CANCELLED: 'لغوشده',
+  CANCELLED: 'لغو‌شده',
 };
 
 /**

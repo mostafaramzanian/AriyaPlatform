@@ -1,4 +1,15 @@
-import { Controller, Post, Body, Request, UseGuards, Get, Query, HttpCode, UseInterceptors, Param } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  Request,
+  UseGuards,
+  Get,
+  Query,
+  HttpCode,
+  UseInterceptors,
+  Param,
+} from '@nestjs/common';
 import { Request as ExRequest } from 'express';
 import { AuthService } from './auth.service';
 import type { JwtSessionUser, LoginRequest } from './auth.types';
@@ -8,18 +19,24 @@ import { RegisterDto } from './dto/register.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { resolvePasswordResetIdentifier } from './dto/password-reset-identifier';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ResendVerificationDto } from './dto/resend-verification.dto';
 import { Public } from './decorators/public.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { BlogResponseInterceptor } from '../modules/cms/blog/blog-response.interceptor';
+import { SsoAuthorizationService } from './sso-authorization.service';
+import { resolveRememberMeFlag } from './session-lifetime';
 
 @ApiTags('Auth')
 @UseInterceptors(BlogResponseInterceptor)
 @Controller('auth')
 export class AuthController {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private readonly ssoAuthorization: SsoAuthorizationService
+  ) {}
 
   @Public()
   @Post('register')
@@ -40,7 +57,35 @@ export class AuthController {
   @HttpCode(200)
   async login(@Request() req: LoginRequest) {
     const ipAddress = this.getClientIp(req);
-    return this.authService.login(req.user, ipAddress);
+    /*
+     * "Keep me signed in on this device" arrives in the BODY, and the body is the only place it
+     * can arrive: passport's local strategy reads `email`/`password` and nothing else. Before this
+     * argument existed, a client could send `rememberMe: true` and be silently ignored — the
+     * checkbox on the sign-in page created no tracked session, while the page said it would.
+     */
+    return this.authService.login(
+      req.user,
+      ipAddress,
+      resolveRememberMeFlag((req.body as Record<string, unknown> | undefined)?.rememberMe)
+    );
+  }
+
+  /**
+   * Where pressing an enterprise provider's button sends the browser.
+   *
+   * `@Public()` because the visitor has no session yet — that is the whole point of the route.
+   * The answer is the provider's authorize URL when an operator configured one, and a truthful
+   * "not configured" otherwise; no handshake, no `state`, no redirect is invented here (see
+   * `SsoAuthorizationService`).
+   */
+  @Public()
+  @Post('sso/:provider/authorize')
+  @ApiOperation({ summary: 'Resolve an SSO provider authorization entry point' })
+  @ApiResponse({ status: 200, description: 'Provider configured, or reported as not configured' })
+  @ApiResponse({ status: 404, description: 'Unknown provider id' })
+  @HttpCode(200)
+  ssoAuthorize(@Param('provider') providerId: string) {
+    return this.ssoAuthorization.resolve(providerId);
   }
 
   @Public()
@@ -95,27 +140,41 @@ export class AuthController {
 
   @Public()
   @Post('forgot-password')
-  @ApiOperation({ summary: 'Email a six-digit password-reset code' })
+  @ApiOperation({
+    summary: 'Send a six-digit password-reset code to an email address or a mobile number',
+  })
   @ApiResponse({
     status: 200,
     description:
-      'Always 200: a code was emailed if the address exists, and the answer never says which',
+      'Always 200: a code was sent if the mailbox exists, and the answer never says which',
   })
+  @ApiResponse({ status: 400, description: 'Neither an email address nor a dialable number' })
   @ApiResponse({ status: 429, description: 'Too many requests (per-IP rate limit)' })
   @HttpCode(200)
   async forgotPassword(@Body() body: ForgotPasswordDto) {
-    return this.authService.requestPasswordReset(body.email);
+    /*
+     * The BODY decides the channel, and `resolvePasswordResetIdentifier` is the only place that
+     * decision (and its 400s) is written down — so `{ email }`, the contract every existing caller
+     * sends, still means exactly what it always meant.
+     */
+    const identifier = resolvePasswordResetIdentifier(body);
+    return identifier.channel === 'sms'
+      ? this.authService.requestPasswordResetByPhone(identifier.value)
+      : this.authService.requestPasswordReset(identifier.value);
   }
 
   @Public()
   @Post('reset-password')
-  @ApiOperation({ summary: 'Set a new password with the emailed code' })
+  @ApiOperation({ summary: 'Set a new password with the code that was sent to the account' })
   @ApiResponse({ status: 200, description: 'Password reset successful' })
   @ApiResponse({ status: 400, description: 'Invalid or expired reset code' })
   @ApiResponse({ status: 429, description: 'Too many requests (per-IP rate limit)' })
   @HttpCode(200)
   async resetPassword(@Body() body: ResetPasswordDto) {
-    return this.authService.resetPassword(body.email, body.code, body.newPassword);
+    const identifier = resolvePasswordResetIdentifier(body);
+    return identifier.channel === 'sms'
+      ? this.authService.resetPasswordByPhone(identifier.value, body.code, body.newPassword)
+      : this.authService.resetPassword(identifier.value, body.code, body.newPassword);
   }
 
   @Public()

@@ -70,7 +70,10 @@ export class NotificationPublisher {
   async publish(eventType: string, payload: unknown): Promise<void> {
     const ts = Date.now();
     const timeoutMs = Number(process.env.PUBLISH_TIMEOUT_MS) || 2000;
-    this.logger.debug({ eventType, ts, stage: 'publish.start', timeoutMs }, 'NotificationPublisher.publish start');
+    this.logger.debug(
+      { eventType, ts, stage: 'publish.start', timeoutMs },
+      'NotificationPublisher.publish start'
+    );
 
     if (!this.channel) {
       // Reported as a publish FAILURE, never as a success: whether the broker is missing
@@ -116,12 +119,18 @@ export class NotificationPublisher {
       ]);
 
       const doneTs = Date.now();
-      this.logger.debug({ eventType, doneTs, stage: 'publish.done', durationMs: doneTs - ts }, 'NotificationPublisher.publish completed');
+      this.logger.debug(
+        { eventType, doneTs, stage: 'publish.done', durationMs: doneTs - ts },
+        'NotificationPublisher.publish completed'
+      );
       this.logger.log(`Published event ${eventType}`);
     } catch (e) {
       const errTs = Date.now();
       const msg = (e as Error)?.message ?? String(e);
-      this.logger.warn({ eventType, errAt: errTs, err: msg }, 'Publish failed or timed out - failing fast');
+      this.logger.warn(
+        { eventType, errAt: errTs, err: msg },
+        'Publish failed or timed out - failing fast'
+      );
 
       await this.recordAuditDispatchRetry(eventType, payload);
 

@@ -20,8 +20,9 @@
      (counters, units, refs) silently falls back to Tahoma/system-ui and looks
      like a different typeface. Per-glyph fallback keeps Latin codes and
      Western digits mono while Persian renders in the platform face. */
-  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas,
-    'Liberation Mono', 'Courier New', 'Vazirmatn Variable', 'Vazirmatn', monospace;
+  --font-mono:
+    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
+    'Courier New', 'Vazirmatn Variable', 'Vazirmatn', monospace;
 }
 
 @config '../../tailwind.config.ts';
@@ -42,53 +43,80 @@
  *   dark-mode tone comes from `--border-alpha` (0.08 = lovable `1 0 0 / 8%`)
  *   via a `var(--border-alpha, <alpha-value>)` fallback in the config.
  *
- * Values here match lovable EXACTLY — light and dark.
+ * The scale is lovable's; the hues were re-pointed to the Aria brand (navy, blue, cyan).
  * ------------------------------------------------------------------------- */
 :root {
-  /* Brand / neutral scale — lovable oklch, hue ≈ 265–280 (indigo/violet). */
-  --primary: 0.36 0.16 270;
+  /* Brand / neutral scale — lovable oklch, hues ≈ 250–263 (navy/blue); cyan 215 for accent. */
+  --primary: 0.498 0.213 261;
   --primary-foreground: 0.99 0 0;
-  --primary-glow: 0.58 0.20 275;
-  --secondary: 0.96 0.01 260;
-  --secondary-foreground: 0.25 0.05 265;
-  --background: 0.985 0.005 250;
-  --foreground: 0.18 0.04 265;
+  --primary-glow: 0.561 0.213 260;
+  --secondary: 0.96 0.012 255;
+  --secondary-foreground: 0.28 0.06 262;
+  --background: 0.985 0.004 255;
+  --foreground: 0.24 0.05 263;
   --surface: 1 0 0;
-  --surface-muted: 0.96 0.01 260;
-  --accent: 0.94 0.04 270;
-  --accent-foreground: 0.30 0.10 270;
-  --destructive: 0.60 0.22 25;
+  --surface-muted: 0.97 0.008 255;
+  --accent: 0.95 0.03 215;
+  --accent-foreground: 0.3 0.06 250;
+  --destructive: 0.6 0.22 25;
   --destructive-foreground: 0.99 0 0;
-  --muted: 0.96 0.01 260;
-  --muted-foreground: 0.50 0.03 260;
-  --border: 0.92 0.01 260;
-  --input: 0.92 0.01 260;
-  --ring: 0.58 0.18 275;
+  --muted: 0.96 0.012 255;
+  --muted-foreground: 0.5 0.03 255;
+  --border: 0.92 0.012 255;
+  --input: 0.92 0.012 255;
+  --ring: 0.561 0.19 260;
   --card: 1 0 0;
-  --card-foreground: 0.18 0.04 265;
+  --card-foreground: 0.24 0.05 263;
   --popover: 1 0 0;
-  --popover-foreground: 0.18 0.04 265;
+  --popover-foreground: 0.24 0.05 263;
   --success: 0.65 0.16 155;
   --warning: 0.78 0.16 75;
   --info: 0.65 0.15 230;
   --radius: 0.75rem;
 
   /* Sidebar is an always-dark surface in both themes (lovable token). */
-  --sidebar: 0.22 0.06 265;
-  --sidebar-foreground: 0.95 0.02 260;
-  --sidebar-accent: 0.32 0.10 270;
-  --sidebar-border: 0.30 0.06 265 / 50%;
+  --sidebar: 0.24 0.075 263;
+  --sidebar-foreground: 0.95 0.015 250;
+  --sidebar-accent: 0.34 0.09 262;
+  --sidebar-border: 0.4 0.07 262 / 50%;
 
   /* Depth tokens — lovable shadows. */
   --shadow-soft: 0 18px 45px -28px rgba(15, 23, 42, 0.32);
   --shadow-card: 0 1px 3px oklch(0 0 0 / 0.04), 0 8px 24px -6px oklch(0 0 0 / 0.06);
-  --shadow-elevated: 0 10px 40px -10px oklch(0.30 0.10 270 / 0.20);
-  --shadow-glow: 0 8px 32px -8px oklch(0.58 0.20 275 / 0.35);
+  --shadow-elevated: 0 10px 40px -10px oklch(0.3 0.09 262 / 0.2);
+  --shadow-glow: 0 8px 32px -8px oklch(0.561 0.213 260 / 0.35);
 
   /* Shape / motion — lovable gradients. */
-  --gradient-primary: linear-gradient(135deg, oklch(var(--primary)) 0%, oklch(var(--primary-glow)) 100%);
-  --gradient-sidebar: linear-gradient(180deg, oklch(0.18 0.05 265) 0%, oklch(0.13 0.04 270) 100%);
-  --gradient-hero: radial-gradient(ellipse at top, oklch(0.62 0.20 275 / 0.15), transparent 60%);
+  --gradient-primary: linear-gradient(
+    135deg,
+    oklch(var(--primary)) 0%,
+    oklch(var(--primary-glow)) 100%
+  );
+  --gradient-sidebar: linear-gradient(
+    180deg,
+    oklch(0.185 0.055 263) 0%,
+    oklch(0.13 0.045 261) 100%
+  );
+  --gradient-hero: radial-gradient(ellipse at top, oklch(0.561 0.213 260 / 0.18), transparent 60%);
+
+  /*
+   * ---------- Aria mark (`components/brand`) ----------
+   * The mark's ink steps, taken from the logo's own colours (see
+   * `components/brand/aria-mark.ts`). An inline SVG reads these, which is what lets
+   * ONE mark render on a light header, in dark mode and on the always-navy sidebar
+   * rail without three copies of the artwork. `.aria-mark--dark` below forces the
+   * light-ink steps for that last case.
+   */
+  --aria-mark-a-from: #071a45;
+  --aria-mark-a-to: #0e3f96;
+  --aria-mark-fold-color: #000000;
+  --aria-mark-fold: 0.12;
+  --aria-mark-orbit-from: #22b8f0;
+  --aria-mark-orbit-mid: #126bee;
+  --aria-mark-orbit-to: #05cff0;
+  --aria-mark-module: #05cff0;
+  --aria-mark-sparkle: #05cff0;
+  --aria-mark-glow: #05cff0;
 }
 
 /*
@@ -100,44 +128,61 @@
  */
 .dark,
 :root[data-theme='dark'] {
-  --background: 0.14 0.025 265;
-  --foreground: 0.96 0.01 260;
-  --surface: 0.19 0.035 265;
-  --surface-muted: 0.24 0.04 265;
-  --card: 0.19 0.035 265;
-  --card-foreground: 0.96 0.01 260;
-  --popover: 0.19 0.035 265;
-  --popover-foreground: 0.96 0.01 260;
-  --primary: 0.62 0.20 275;
+  --background: 0.15 0.03 261;
+  --foreground: 0.96 0.012 252;
+  --surface: 0.19 0.035 261;
+  --surface-muted: 0.24 0.04 261;
+  --card: 0.19 0.035 261;
+  --card-foreground: 0.96 0.012 252;
+  --popover: 0.19 0.035 261;
+  --popover-foreground: 0.96 0.012 252;
+  --primary: 0.62 0.19 258;
   --primary-foreground: 0.99 0 0;
-  --primary-glow: 0.72 0.22 280;
-  --secondary: 0.24 0.04 265;
-  --secondary-foreground: 0.96 0.01 260;
-  --muted: 0.24 0.04 265;
-  --muted-foreground: 0.68 0.03 260;
-  --accent: 0.30 0.08 270;
-  --accent-foreground: 0.96 0.01 260;
+  --primary-glow: 0.72 0.17 250;
+  --secondary: 0.24 0.04 261;
+  --secondary-foreground: 0.96 0.012 252;
+  --muted: 0.24 0.04 261;
+  --muted-foreground: 0.7 0.03 252;
+  --accent: 0.3 0.05 218;
+  --accent-foreground: 0.96 0.012 252;
   --destructive: 0.62 0.22 25;
   --destructive-foreground: 0.99 0 0;
-  --success: 0.70 0.17 155;
-  --warning: 0.80 0.17 75;
-  --info: 0.70 0.15 230;
+  --success: 0.7 0.17 155;
+  --warning: 0.8 0.17 75;
+  --info: 0.7 0.15 230;
   --border: 1 0 0;
   --border-alpha: 0.08; /* lovable `oklch(1 0 0 / 8%)` — applied via config fallback */
   --input: 1 0 0 / 10%;
-  --ring: 0.62 0.20 275;
-  --sidebar: 0.16 0.03 265;
-  --sidebar-foreground: 0.95 0.02 260;
-  --sidebar-accent: 0.28 0.08 270;
+  --ring: 0.62 0.19 258;
+  --sidebar: 0.185 0.05 262;
+  --sidebar-foreground: 0.95 0.015 250;
+  --sidebar-accent: 0.3 0.08 262;
   --sidebar-border: 1 0 0 / 6%;
 
   --shadow-soft: 0 18px 45px -28px rgba(0, 0, 0, 0.7);
   --shadow-card: 0 1px 3px oklch(0 0 0 / 0.04), 0 8px 24px -6px oklch(0 0 0 / 0.06);
-  --shadow-elevated: 0 10px 40px -10px oklch(0.30 0.10 270 / 0.20);
+  --shadow-elevated: 0 10px 40px -10px oklch(0.3 0.09 262 / 0.2);
+
+  /* Mark on dark surfaces: white ribbon, brighter orbit, cyan modules. */
+  --aria-mark-a-from: #ffffff;
+  --aria-mark-a-to: #c9dcff;
+  --aria-mark-fold-color: #000000;
+  --aria-mark-fold: 0.1;
+  --aria-mark-orbit-from: #38c6ff;
+  --aria-mark-orbit-mid: #1e7bff;
+  --aria-mark-orbit-to: #4be3ff;
+  --aria-mark-module: #22d3f5;
+  --aria-mark-sparkle: #7fe9ff;
+  --aria-mark-glow: #4be3ff;
+
   /* Lovable keeps the gradients and shadow-glow identical in dark mode;
      only the text/background tokens shift. */
-  --gradient-sidebar: linear-gradient(180deg, oklch(0.18 0.05 265) 0%, oklch(0.13 0.04 270) 100%);
-  --gradient-hero: radial-gradient(ellipse at top, oklch(0.62 0.20 275 / 0.15), transparent 60%);
+  --gradient-sidebar: linear-gradient(
+    180deg,
+    oklch(0.185 0.055 263) 0%,
+    oklch(0.13 0.045 261) 100%
+  );
+  --gradient-hero: radial-gradient(ellipse at top, oklch(0.561 0.213 260 / 0.18), transparent 60%);
 }
 
 /*
@@ -266,7 +311,33 @@ body {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
-html[dir='rtl'] { direction: rtl; }
+html[dir='rtl'] {
+  direction: rtl;
+}
+
+/*
+ * ============================================================================
+ * BODY SCROLL LOCK WHILE A FULL-SCREEN OVERLAY IS OPEN (the mobile drawer).
+ * ============================================================================
+ *
+ * The drawer's wrapper is `position: fixed`, but on mobile engines a touch drag
+ * that starts on a fixed layer still scrolls the document underneath it unless
+ * the scrolling element is locked — the page moved under the user's finger while
+ * the navigation was open (reported symptom: "the space behind the drawer").
+ * Locking the body also removes the need to re-composite the page under the
+ * backdrop's `backdrop-filter` on every scroll frame.
+ *
+ * A `data-`attribute, not an inline style: it sits with the shell's other state
+ * attributes (`data-density`, `data-theme`, `data-motion`, `data-text-scale`) so
+ * one component cannot clobber another's `body.style` write. It is set only while
+ * the drawer is actually open, and only ever applies below `lg` because the
+ * drawer itself is `lg:hidden` — the desktop rail is never covered, so no desktop
+ * scrollbar is ever added or removed by this rule.
+ */
+body[data-scroll-locked] {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 
 ::selection {
   background: oklch(var(--primary) / 0.2);
@@ -297,7 +368,9 @@ select:not([multiple]):not([size]):not(.appearance-none) {
   background-repeat: no-repeat;
   background-position: left 1rem center;
   background-size: 1rem;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E");
@@ -313,11 +386,16 @@ select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
   }
 
   .section-title {
-    @apply text-3xl font-semibold tracking-tight text-foreground sm:text-4xl;
+    @apply text-3xl font-semibold leading-[1.35] text-foreground sm:text-4xl;
   }
 
   .eyebrow {
-    @apply inline-flex items-center rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium uppercase tracking-[0.24em] text-muted-foreground;
+    /*
+     * Persian micro-labels, not latin eyebrows: no uppercase and no letter-tracking (both are
+     * meaningless for Persian glyphs and made the pill unreadable), ~13.5px at weight 600 with
+     * real padding so the characters sit in the badge instead of squeezing it.
+     */
+    @apply inline-flex items-center rounded-full border border-border bg-surface px-4 py-1.5 text-[13px] font-semibold leading-6 text-muted-foreground sm:text-sm;
   }
 
   .card-panel {
@@ -397,6 +475,52 @@ select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
   .hero-glow {
     background-image: var(--gradient-hero);
   }
+
+  /*
+   * ==========================================================================
+   * VIEWPORT HEIGHT — DYNAMIC WHERE SUPPORTED, STATIC FALLBACK OTHERWISE.
+   * ==========================================================================
+   *
+   * `100vh` is the LARGE viewport: the size the screen would have if the mobile
+   * address bar were hidden. While that bar is visible (the default state on
+   * Android Chrome / Samsung Internet / iOS Safari) a `100vh` box is TALLER than
+   * what the user can actually see, so its bottom — a drawer's navigation footer,
+   * a fixed panel's close control, a bottom-anchored bar — lands under the
+   * browser chrome, and a full-screen `backdrop-filter` layer blurs a region that
+   * does not match the screen. `100dvh` tracks the visible viewport instead and
+   * updates as the bar hides and shows.
+   *
+   * BOTH DECLARATIONS LIVE IN ONE RULE on purpose. Writing `h-[100vh]` and
+   * `h-[100dvh]` as two Tailwind utilities would make the winner depend on
+   * Tailwind's internal utility ordering, not on the class list — the fallback
+   * would be a coin flip. Inside one rule the second declaration simply
+   * overrides the first when the engine understands it, and is dropped when it
+   * does not.
+   */
+  .h-viewport {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .min-h-viewport {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  /*
+   * DRAWER SAFE AREAS — applied ONLY to the full-height mobile drawer panel.
+   *
+   * `env()` resolves to `0px` wherever the device has no cutout (every Android
+   * phone, including the Galaxy A55), so this is a no-op there and only insets on
+   * notched iPhone/iPad hardware, where a right-anchored edge-to-edge panel would
+   * otherwise put its close control under the status bar or its footer under the
+   * home indicator. The padding sits on the panel's own painted surface, so the
+   * sidebar gradient still fills the inset area — it is not a strip of backdrop.
+   */
+  .drawer-safe-y {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 
 /* Focus-visible for accessibility */
@@ -437,236 +561,235 @@ select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
  * WMS palette under .dark.
  * ------------------------------------------------------------------------- */
 :root {
-  --im-s1: #FFFFFF;
-  --im-inda1: rgba(99,102,241,0.1);
-  --im-cyn2a1: rgba(2,132,199,0.1);
+  --im-s1: #ffffff;
+  --im-inda1: rgba(99, 102, 241, 0.1);
+  --im-cyn2a1: rgba(2, 132, 199, 0.1);
   --im-grn: #059669;
-  --im-grnta6: rgba(5,150,105,0.6);
-  --im-pri2: #4F46E5;
-  --im-fg: #0F172A;
-  --im-mut: #64748B;
-  --im-wha04: rgba(15,23,42,0.04);
-  --im-faint: #94A3B8;
-  --im-cyn: #0284C7;
-  --im-s2h: #F1F5F9;
-  --im-wha07: rgba(15,23,42,0.07);
-  --im-amb: #D97706;
-  --im-err: #E11D48;
-  --im-s3c: #F1F5F9;
-  --im-sha45: rgba(15,23,42,0.135);
-  --im-elev2: #DEE5F0;
-  --im-erra35: rgba(244,63,94,0.35);
-  --im-wha2: rgba(15,23,42,0.14);
-  --im-err2: #BE123C;
-  --im-wha1: rgba(15,23,42,0.1);
-  --im-s1b: #FFFFFF;
-  --im-s3: #F1F5F9;
+  --im-grnta6: rgba(5, 150, 105, 0.6);
+  --im-pri2: #4f46e5;
+  --im-fg: #0f172a;
+  --im-mut: #64748b;
+  --im-wha04: rgba(15, 23, 42, 0.04);
+  --im-faint: #94a3b8;
+  --im-cyn: #0284c7;
+  --im-s2h: #f1f5f9;
+  --im-wha07: rgba(15, 23, 42, 0.07);
+  --im-amb: #d97706;
+  --im-err: #e11d48;
+  --im-s3c: #f1f5f9;
+  --im-sha45: rgba(15, 23, 42, 0.135);
+  --im-elev2: #dee5f0;
+  --im-erra35: rgba(244, 63, 94, 0.35);
+  --im-wha2: rgba(15, 23, 42, 0.14);
+  --im-err2: #be123c;
+  --im-wha1: rgba(15, 23, 42, 0.1);
+  --im-s1b: #ffffff;
+  --im-s3: #f1f5f9;
   --im-grnt: #047857;
-  --im-s1c: #F8FAFC;
-  --im-s3d: #F1F5F9;
-  --im-prit: #4338CA;
-  --im-bg: #F2F5FB;
-  --im-s2: #FFFFFF;
-  --im-pri3: #4F46E5;
-  --im-s0: #EDF1F7;
-  --im-elev: #E9EEF6;
-  --im-fgd: #0F172A;
+  --im-s1c: #f8fafc;
+  --im-s3d: #f1f5f9;
+  --im-prit: #4338ca;
+  --im-bg: #f2f5fb;
+  --im-s2: #ffffff;
+  --im-pri3: #4f46e5;
+  --im-s0: #edf1f7;
+  --im-elev: #e9eef6;
+  --im-fgd: #0f172a;
   --im-fg3: #334155;
-  --im-mut2: #64748B;
-  --im-outl: #C9D2E0;
-  --im-pri: #6366F1;
-  --im-onpri: #FFFFFF;
-  --im-pri4: #4338CA;
-  --im-cynt: #0369A1;
-  --im-errt: #BE123C;
-  --im-prita6: rgba(99,102,241,0.6);
-  --im-pria35: rgba(99,102,241,0.35);
-  --im-pria55: rgba(99,102,241,0.55);
-  --im-prita4: rgba(99,102,241,0.4);
-  --im-grnta15: rgba(5,150,105,0.15);
-  --im-grnta25: rgba(5,150,105,0.25);
-  --im-errta12: rgba(225,29,72,0.12);
-  --im-s3b: #F1F5F9;
-  --im-inda2: rgba(99,102,241,0.2);
-  --im-s2c: #FFFFFF;
-  --im-wha12: rgba(15,23,42,0.12);
-  --im-scrim75: rgba(15,23,42,0.55);
-  --im-s3e: #F1F5F9;
-  --im-s4: #E2E8F0;
-  --im-pri5: #4338CA;
-  --im-wha05: rgba(15,23,42,0.05);
-  --im-inda28: rgba(99,102,241,0.28);
-  --im-sha6: rgba(15,23,42,0.18);
-  --im-sha7: rgba(15,23,42,0.2);
-  --im-cyn2a18: rgba(2,132,199,0.18);
-  --im-cynbg: #E0F2FE;
-  --im-grna18: rgba(16,185,129,0.18);
-  --im-grnbg: #D1FAE5;
-  --im-wha08: rgba(15,23,42,0.08);
-  --im-outl2: #94A3B8;
-  --im-grna25: rgba(16,185,129,0.25);
-  --im-grna12: rgba(16,185,129,0.12);
-  --im-amba25: rgba(245,158,11,0.25);
-  --im-amba12: rgba(245,158,11,0.12);
-  --im-erra25: rgba(244,63,94,0.25);
-  --im-erra12: rgba(244,63,94,0.12);
-  --im-cyn2a25: rgba(2,132,199,0.25);
-  --im-cyn2a12: rgba(2,132,199,0.12);
-  --im-wha06: rgba(15,23,42,0.06);
-  --im-amba18: rgba(245,158,11,0.18);
-  --im-erra18: rgba(244,63,94,0.18);
-  --im-inda35: rgba(99,102,241,0.35);
-  --im-erra15: rgba(244,63,94,0.15);
-  --im-fg2: #1E293B;
-  --im-pria1: rgba(99,102,241,0.1);
-  --im-pria2: rgba(99,102,241,0.2);
-  --im-wha02: rgba(15,23,42,0.02);
-  --im-cyna25: rgba(2,132,199,0.25);
-  --im-cyna3: rgba(2,132,199,0.3);
-  --im-cyna4: rgba(2,132,199,0.4);
-  --im-hov: #D8E0EC;
-  --im-s2b: #FFFFFF;
-  --im-ambt: #B45309;
-  --im-inda08: rgba(99,102,241,0.08);
-  --im-grnda3: rgba(5,150,105,0.3);
-  --im-cyna2: rgba(2,132,199,0.2);
-  --im-amba15: rgba(245,158,11,0.15);
-  --im-prita18: rgba(99,102,241,0.18);
-  --im-pria6: rgba(99,102,241,0.6);
-  --im-grnda2: rgba(5,150,105,0.2);
-  --im-dima5: rgba(148,163,184,0.5);
+  --im-mut2: #64748b;
+  --im-outl: #c9d2e0;
+  --im-pri: #6366f1;
+  --im-onpri: #ffffff;
+  --im-pri4: #4338ca;
+  --im-cynt: #0369a1;
+  --im-errt: #be123c;
+  --im-prita6: rgba(99, 102, 241, 0.6);
+  --im-pria35: rgba(99, 102, 241, 0.35);
+  --im-pria55: rgba(99, 102, 241, 0.55);
+  --im-prita4: rgba(99, 102, 241, 0.4);
+  --im-grnta15: rgba(5, 150, 105, 0.15);
+  --im-grnta25: rgba(5, 150, 105, 0.25);
+  --im-errta12: rgba(225, 29, 72, 0.12);
+  --im-s3b: #f1f5f9;
+  --im-inda2: rgba(99, 102, 241, 0.2);
+  --im-s2c: #ffffff;
+  --im-wha12: rgba(15, 23, 42, 0.12);
+  --im-scrim75: rgba(15, 23, 42, 0.55);
+  --im-s3e: #f1f5f9;
+  --im-s4: #e2e8f0;
+  --im-pri5: #4338ca;
+  --im-wha05: rgba(15, 23, 42, 0.05);
+  --im-inda28: rgba(99, 102, 241, 0.28);
+  --im-sha6: rgba(15, 23, 42, 0.18);
+  --im-sha7: rgba(15, 23, 42, 0.2);
+  --im-cyn2a18: rgba(2, 132, 199, 0.18);
+  --im-cynbg: #e0f2fe;
+  --im-grna18: rgba(16, 185, 129, 0.18);
+  --im-grnbg: #d1fae5;
+  --im-wha08: rgba(15, 23, 42, 0.08);
+  --im-outl2: #94a3b8;
+  --im-grna25: rgba(16, 185, 129, 0.25);
+  --im-grna12: rgba(16, 185, 129, 0.12);
+  --im-amba25: rgba(245, 158, 11, 0.25);
+  --im-amba12: rgba(245, 158, 11, 0.12);
+  --im-erra25: rgba(244, 63, 94, 0.25);
+  --im-erra12: rgba(244, 63, 94, 0.12);
+  --im-cyn2a25: rgba(2, 132, 199, 0.25);
+  --im-cyn2a12: rgba(2, 132, 199, 0.12);
+  --im-wha06: rgba(15, 23, 42, 0.06);
+  --im-amba18: rgba(245, 158, 11, 0.18);
+  --im-erra18: rgba(244, 63, 94, 0.18);
+  --im-inda35: rgba(99, 102, 241, 0.35);
+  --im-erra15: rgba(244, 63, 94, 0.15);
+  --im-fg2: #1e293b;
+  --im-pria1: rgba(99, 102, 241, 0.1);
+  --im-pria2: rgba(99, 102, 241, 0.2);
+  --im-wha02: rgba(15, 23, 42, 0.02);
+  --im-cyna25: rgba(2, 132, 199, 0.25);
+  --im-cyna3: rgba(2, 132, 199, 0.3);
+  --im-cyna4: rgba(2, 132, 199, 0.4);
+  --im-hov: #d8e0ec;
+  --im-s2b: #ffffff;
+  --im-ambt: #b45309;
+  --im-inda08: rgba(99, 102, 241, 0.08);
+  --im-grnda3: rgba(5, 150, 105, 0.3);
+  --im-cyna2: rgba(2, 132, 199, 0.2);
+  --im-amba15: rgba(245, 158, 11, 0.15);
+  --im-prita18: rgba(99, 102, 241, 0.18);
+  --im-pria6: rgba(99, 102, 241, 0.6);
+  --im-grnda2: rgba(5, 150, 105, 0.2);
+  --im-dima5: rgba(148, 163, 184, 0.5);
   --im-grnd: #047857;
-  --im-ongrn: #064E3B;
-  --im-grnta1: rgba(5,150,105,0.1);
-  --im-eleva6: rgba(100,116,139,0.25);
-  --im-grnta12: rgba(5,150,105,0.12);
-  --im-cynta12: rgba(2,132,199,0.12);
-  --im-prita10: rgba(99,102,241,0.10);
-  --im-errda3: rgba(190,18,60,0.3);
-  --im-dima3: rgba(148,163,184,0.3);
-  --im-errda2: rgba(190,18,60,0.2);
-  --im-errbg: #FFE4E6;
+  --im-ongrn: #064e3b;
+  --im-grnta1: rgba(5, 150, 105, 0.1);
+  --im-eleva6: rgba(100, 116, 139, 0.25);
+  --im-grnta12: rgba(5, 150, 105, 0.12);
+  --im-cynta12: rgba(2, 132, 199, 0.12);
+  --im-prita10: rgba(99, 102, 241, 0.1);
+  --im-errda3: rgba(190, 18, 60, 0.3);
+  --im-dima3: rgba(148, 163, 184, 0.3);
+  --im-errda2: rgba(190, 18, 60, 0.2);
+  --im-errbg: #ffe4e6;
   --im-onerr: #881337;
-  --im-inda12: rgba(99,102,241,0.12);
-  --im-inda15: rgba(99,102,241,0.15);
+  --im-inda12: rgba(99, 102, 241, 0.12);
+  --im-inda15: rgba(99, 102, 241, 0.15);
 }
 /* Inventory module palette — dark (the original fixed palette) */
 .dark,
 :root[data-theme='dark'] {
-  --im-s1: #0C1220;
-  --im-inda1: rgba(99,102,241,0.1);
-  --im-cyn2a1: rgba(56,189,248,0.1);
-  --im-grn: #10B981;
-  --im-grnta6: rgba(78,222,163,0.6);
-  --im-pri2: #818CF8;
-  --im-fg: #E2E8F5;
-  --im-mut: #94A3B8;
-  --im-wha04: rgba(255,255,255,0.04);
-  --im-faint: #64748B;
-  --im-cyn: #38BDF8;
-  --im-s2h: #18223B;
-  --im-wha07: rgba(255,255,255,0.07);
-  --im-amb: #F59E0B;
-  --im-err: #F43F5E;
-  --im-s3c: #1A2440;
-  --im-sha45: rgba(0,0,0,0.45);
-  --im-elev2: #31353F;
-  --im-erra35: rgba(244,63,94,0.35);
-  --im-wha2: rgba(255,255,255,0.2);
-  --im-err2: #E11D48;
-  --im-wha1: rgba(255,255,255,0.1);
-  --im-s1b: #0D1424;
-  --im-s3: #181B25;
-  --im-grnt: #4EDEA3;
-  --im-s1c: #0F131C;
-  --im-s3d: #1C1F29;
-  --im-prit: #C0C1FF;
-  --im-bg: #090D16;
-  --im-s2: #121A2E;
-  --im-pri3: #6366F1;
-  --im-s0: #0A0E17;
-  --im-elev: #262A34;
-  --im-fgd: #DFE2EF;
-  --im-fg3: #C7C4D7;
-  --im-mut2: #908FA0;
+  --im-s1: #0c1220;
+  --im-inda1: rgba(99, 102, 241, 0.1);
+  --im-cyn2a1: rgba(56, 189, 248, 0.1);
+  --im-grn: #10b981;
+  --im-grnta6: rgba(78, 222, 163, 0.6);
+  --im-pri2: #818cf8;
+  --im-fg: #e2e8f5;
+  --im-mut: #94a3b8;
+  --im-wha04: rgba(255, 255, 255, 0.04);
+  --im-faint: #64748b;
+  --im-cyn: #38bdf8;
+  --im-s2h: #18223b;
+  --im-wha07: rgba(255, 255, 255, 0.07);
+  --im-amb: #f59e0b;
+  --im-err: #f43f5e;
+  --im-s3c: #1a2440;
+  --im-sha45: rgba(0, 0, 0, 0.45);
+  --im-elev2: #31353f;
+  --im-erra35: rgba(244, 63, 94, 0.35);
+  --im-wha2: rgba(255, 255, 255, 0.2);
+  --im-err2: #e11d48;
+  --im-wha1: rgba(255, 255, 255, 0.1);
+  --im-s1b: #0d1424;
+  --im-s3: #181b25;
+  --im-grnt: #4edea3;
+  --im-s1c: #0f131c;
+  --im-s3d: #1c1f29;
+  --im-prit: #c0c1ff;
+  --im-bg: #090d16;
+  --im-s2: #121a2e;
+  --im-pri3: #6366f1;
+  --im-s0: #0a0e17;
+  --im-elev: #262a34;
+  --im-fgd: #dfe2ef;
+  --im-fg3: #c7c4d7;
+  --im-mut2: #908fa0;
   --im-outl: #464554;
-  --im-pri: #8083FF;
-  --im-onpri: #0D0096;
-  --im-pri4: #494BD6;
-  --im-cynt: #7BD0FF;
-  --im-errt: #FFB4AB;
-  --im-prita6: rgba(192,193,255,0.6);
-  --im-pria35: rgba(128,131,255,0.35);
-  --im-pria55: rgba(128,131,255,0.55);
-  --im-prita4: rgba(192,193,255,0.4);
-  --im-grnta15: rgba(78,222,163,0.15);
-  --im-grnta25: rgba(78,222,163,0.25);
-  --im-errta12: rgba(255,180,171,0.12);
-  --im-s3b: #18223C;
-  --im-inda2: rgba(99,102,241,0.2);
-  --im-s2c: #161F36;
-  --im-wha12: rgba(255,255,255,0.12);
-  --im-scrim75: rgba(5,8,15,0.75);
-  --im-s3e: #1E2942;
+  --im-pri: #8083ff;
+  --im-onpri: #0d0096;
+  --im-pri4: #494bd6;
+  --im-cynt: #7bd0ff;
+  --im-errt: #ffb4ab;
+  --im-prita6: rgba(192, 193, 255, 0.6);
+  --im-pria35: rgba(128, 131, 255, 0.35);
+  --im-pria55: rgba(128, 131, 255, 0.55);
+  --im-prita4: rgba(192, 193, 255, 0.4);
+  --im-grnta15: rgba(78, 222, 163, 0.15);
+  --im-grnta25: rgba(78, 222, 163, 0.25);
+  --im-errta12: rgba(255, 180, 171, 0.12);
+  --im-s3b: #18223c;
+  --im-inda2: rgba(99, 102, 241, 0.2);
+  --im-s2c: #161f36;
+  --im-wha12: rgba(255, 255, 255, 0.12);
+  --im-scrim75: rgba(5, 8, 15, 0.75);
+  --im-s3e: #1e2942;
   --im-s4: #253352;
-  --im-pri5: #4F46E5;
-  --im-wha05: rgba(255,255,255,0.05);
-  --im-inda28: rgba(99,102,241,0.28);
-  --im-sha6: rgba(0,0,0,0.6);
-  --im-sha7: rgba(0,0,0,0.7);
-  --im-cyn2a18: rgba(56,189,248,0.18);
+  --im-pri5: #4f46e5;
+  --im-wha05: rgba(255, 255, 255, 0.05);
+  --im-inda28: rgba(99, 102, 241, 0.28);
+  --im-sha6: rgba(0, 0, 0, 0.6);
+  --im-sha7: rgba(0, 0, 0, 0.7);
+  --im-cyn2a18: rgba(56, 189, 248, 0.18);
   --im-cynbg: #052238;
-  --im-grna18: rgba(16,185,129,0.18);
-  --im-grnbg: #05271B;
-  --im-wha08: rgba(255,255,255,0.08);
+  --im-grna18: rgba(16, 185, 129, 0.18);
+  --im-grnbg: #05271b;
+  --im-wha08: rgba(255, 255, 255, 0.08);
   --im-outl2: #475569;
-  --im-grna25: rgba(16,185,129,0.25);
-  --im-grna12: rgba(16,185,129,0.12);
-  --im-amba25: rgba(245,158,11,0.25);
-  --im-amba12: rgba(245,158,11,0.12);
-  --im-erra25: rgba(244,63,94,0.25);
-  --im-erra12: rgba(244,63,94,0.12);
-  --im-cyn2a25: rgba(56,189,248,0.25);
-  --im-cyn2a12: rgba(56,189,248,0.12);
-  --im-wha06: rgba(255,255,255,0.06);
-  --im-amba18: rgba(245,158,11,0.18);
-  --im-erra18: rgba(244,63,94,0.18);
-  --im-inda35: rgba(99,102,241,0.35);
-  --im-erra15: rgba(244,63,94,0.15);
-  --im-fg2: #CBD5E1;
-  --im-pria1: rgba(128,131,255,0.1);
-  --im-pria2: rgba(128,131,255,0.2);
-  --im-wha02: rgba(255,255,255,0.02);
-  --im-cyna25: rgba(0,166,224,0.25);
-  --im-cyna3: rgba(0,166,224,0.3);
-  --im-cyna4: rgba(0,166,224,0.4);
+  --im-grna25: rgba(16, 185, 129, 0.25);
+  --im-grna12: rgba(16, 185, 129, 0.12);
+  --im-amba25: rgba(245, 158, 11, 0.25);
+  --im-amba12: rgba(245, 158, 11, 0.12);
+  --im-erra25: rgba(244, 63, 94, 0.25);
+  --im-erra12: rgba(244, 63, 94, 0.12);
+  --im-cyn2a25: rgba(56, 189, 248, 0.25);
+  --im-cyn2a12: rgba(56, 189, 248, 0.12);
+  --im-wha06: rgba(255, 255, 255, 0.06);
+  --im-amba18: rgba(245, 158, 11, 0.18);
+  --im-erra18: rgba(244, 63, 94, 0.18);
+  --im-inda35: rgba(99, 102, 241, 0.35);
+  --im-erra15: rgba(244, 63, 94, 0.15);
+  --im-fg2: #cbd5e1;
+  --im-pria1: rgba(128, 131, 255, 0.1);
+  --im-pria2: rgba(128, 131, 255, 0.2);
+  --im-wha02: rgba(255, 255, 255, 0.02);
+  --im-cyna25: rgba(0, 166, 224, 0.25);
+  --im-cyna3: rgba(0, 166, 224, 0.3);
+  --im-cyna4: rgba(0, 166, 224, 0.4);
   --im-hov: #353943;
-  --im-s2b: #131C33;
-  --im-ambt: #FBBF24;
-  --im-inda08: rgba(99,102,241,0.08);
-  --im-grnda3: rgba(0,136,93,0.3);
-  --im-cyna2: rgba(0,166,224,0.2);
-  --im-amba15: rgba(245,158,11,0.15);
-  --im-prita18: rgba(192,193,255,0.18);
-  --im-pria6: rgba(128,131,255,0.6);
-  --im-grnda2: rgba(0,136,93,0.2);
-  --im-dima5: rgba(10,14,23,0.5);
-  --im-grnd: #00885D;
+  --im-s2b: #131c33;
+  --im-ambt: #fbbf24;
+  --im-inda08: rgba(99, 102, 241, 0.08);
+  --im-grnda3: rgba(0, 136, 93, 0.3);
+  --im-cyna2: rgba(0, 166, 224, 0.2);
+  --im-amba15: rgba(245, 158, 11, 0.15);
+  --im-prita18: rgba(192, 193, 255, 0.18);
+  --im-pria6: rgba(128, 131, 255, 0.6);
+  --im-grnda2: rgba(0, 136, 93, 0.2);
+  --im-dima5: rgba(10, 14, 23, 0.5);
+  --im-grnd: #00885d;
   --im-ongrn: #002113;
-  --im-grnta1: rgba(78,222,163,0.1);
-  --im-eleva6: rgba(38,42,52,0.6);
-  --im-grnta12: rgba(78,222,163,0.12);
-  --im-cynta12: rgba(123,208,255,0.12);
-  --im-prita10: rgba(192,193,255,0.10);
-  --im-errda3: rgba(147,0,10,0.3);
-  --im-dima3: rgba(10,14,23,0.3);
-  --im-errda2: rgba(147,0,10,0.2);
-  --im-errbg: #93000A;
-  --im-onerr: #FFDAD6;
-  --im-inda12: rgba(99,102,241,0.12);
-  --im-inda15: rgba(99,102,241,0.15);
+  --im-grnta1: rgba(78, 222, 163, 0.1);
+  --im-eleva6: rgba(38, 42, 52, 0.6);
+  --im-grnta12: rgba(78, 222, 163, 0.12);
+  --im-cynta12: rgba(123, 208, 255, 0.12);
+  --im-prita10: rgba(192, 193, 255, 0.1);
+  --im-errda3: rgba(147, 0, 10, 0.3);
+  --im-dima3: rgba(10, 14, 23, 0.3);
+  --im-errda2: rgba(147, 0, 10, 0.2);
+  --im-errbg: #93000a;
+  --im-onerr: #ffdad6;
+  --im-inda12: rgba(99, 102, 241, 0.12);
+  --im-inda15: rgba(99, 102, 241, 0.15);
 }
-
 
 /* ---------------------------------------------------------------------------
  * INVENTORY TABLES — sticky trailing column
@@ -694,6 +817,42 @@ select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
   --im-sticky-hover: var(--im-s3d);
 }
 
+/* ---------------------------------------------------------------------------
+ * ARIA MARK — forced ink for surfaces that do not follow the theme.
+ * Two of them: the sidebar rail is navy in light mode too (a navy mark on a navy
+ * rail is invisible), and the letterhead is white paper in dark mode too (a white
+ * mark on white paper is invisible). Those call sites pass `surface="dark"` or
+ * `surface="light"` and get these values instead of the theme's.
+ * The class sits on the SVG itself, i.e. closer to the gradient stops in the
+ * inheritance chain than `:root` is, so it wins without out-specifying the theme
+ * selectors.
+ * ------------------------------------------------------------------------- */
+/* Navy ink, for a surface that is light regardless of the theme (letterhead). */
+.aria-mark--light {
+  --aria-mark-a-from: #071a45;
+  --aria-mark-a-to: #0e3f96;
+  --aria-mark-fold-color: #000000;
+  --aria-mark-fold: 0.12;
+  --aria-mark-orbit-from: #22b8f0;
+  --aria-mark-orbit-mid: #126bee;
+  --aria-mark-orbit-to: #05cff0;
+  --aria-mark-module: #05cff0;
+  --aria-mark-sparkle: #05cff0;
+  --aria-mark-glow: #05cff0;
+}
+
+.aria-mark--dark {
+  --aria-mark-a-from: #ffffff;
+  --aria-mark-a-to: #c9dcff;
+  --aria-mark-fold-color: #000000;
+  --aria-mark-fold: 0.1;
+  --aria-mark-orbit-from: #38c6ff;
+  --aria-mark-orbit-mid: #1e7bff;
+  --aria-mark-orbit-to: #4be3ff;
+  --aria-mark-module: #22d3f5;
+  --aria-mark-sparkle: #7fe9ff;
+  --aria-mark-glow: #4be3ff;
+}
 
 /* ---------------------------------------------------------------------------
  * GLOBAL ICON TOOLTIP (GlobalTooltip provider)
@@ -704,14 +863,15 @@ select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
 .app-tooltip {
   position: fixed;
   z-index: 9999;
-  max-width: 280px;
+  /* Never wider than the screen it is on: a long label ellipsizes (see `text-overflow`
+     below) instead of growing a bubble wider than the device (mobile report, 360-392px). */
+  max-width: min(280px, calc(100vw - 16px));
   padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid oklch(1 0 0 / 14%);
-  background:
-    linear-gradient(135deg, oklch(0.24 0.04 280 / 0.96), oklch(0.18 0.03 285 / 0.96))
+  background: linear-gradient(135deg, oklch(0.24 0.05 264 / 0.96), oklch(0.18 0.04 262 / 0.96))
     oklch(var(--popover));
-  color: oklch(0.93 0.02 270);
+  color: oklch(0.93 0.02 254);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0;
@@ -722,7 +882,7 @@ select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
   text-overflow: ellipsis;
   pointer-events: none;
   box-shadow:
-    0 10px 28px oklch(0.1 0.03 280 / 0.55),
+    0 10px 28px oklch(0.1 0.035 264 / 0.55),
     0 0 0 1px oklch(0 0 0 / 0.4),
     inset 0 1px 0 oklch(1 0 0 / 0.08);
   backdrop-filter: blur(8px);
@@ -738,7 +898,7 @@ select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
   width: 8px;
   height: 8px;
   rotate: 45deg;
-  background: oklch(0.24 0.04 280 / 0.96);
+  background: oklch(0.24 0.05 264 / 0.96);
   border: 1px solid oklch(1 0 0 / 14%);
   border-inline-end: none;
   border-block-end: none;
@@ -752,17 +912,30 @@ select:not([multiple]):not([size]):not(.appearance-none)[data-open] {
   animation-name: app-tooltip-in-below;
 }
 @keyframes app-tooltip-in {
-  from { opacity: 0; transform: translateY(5px) scale(0.92); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 @keyframes app-tooltip-in-below {
-  from { opacity: 0; transform: translateY(-5px) scale(0.92); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-tooltip { animation: none; }
+  .app-tooltip {
+    animation: none;
+  }
 }
-
 
 /* ---------------------------------------------------------------------------
  * GLOBAL POINTER CURSORS
@@ -804,7 +977,6 @@ textarea:not(:disabled) {
   cursor: text;
 }
 
-
 /* ---------------------------------------------------------------------------
  * GLOBAL CHEVRON ROTATION for custom dropdowns
  * The native-select flip is driven by `data-open` (SelectChevronTracker). The
@@ -834,7 +1006,6 @@ svg.lucide-chevrons-up-down {
   }
 }
 
-
 /* ---------------------------------------------------------------------------
  * NOTIFICATION BELL SHAKE
  * Periodic attention ring while unread notifications exceed the count the
@@ -843,14 +1014,31 @@ svg.lucide-chevrons-up-down {
  * reminder, not a constant vibration. Reduced-motion users get a static icon.
  * ------------------------------------------------------------------------- */
 @keyframes bell-shake {
-  0%, 18% { transform: rotate(0deg); }
-  2%  { transform: rotate(14deg); }
-  4%  { transform: rotate(-12deg); }
-  6%  { transform: rotate(9deg); }
-  8%  { transform: rotate(-7deg); }
-  10% { transform: rotate(4deg); }
-  12% { transform: rotate(-2deg); }
-  14% { transform: rotate(0deg); }
+  0%,
+  18% {
+    transform: rotate(0deg);
+  }
+  2% {
+    transform: rotate(14deg);
+  }
+  4% {
+    transform: rotate(-12deg);
+  }
+  6% {
+    transform: rotate(9deg);
+  }
+  8% {
+    transform: rotate(-7deg);
+  }
+  10% {
+    transform: rotate(4deg);
+  }
+  12% {
+    transform: rotate(-2deg);
+  }
+  14% {
+    transform: rotate(0deg);
+  }
 }
 .animate-bell-shake {
   transform-origin: top center;
@@ -860,4 +1048,520 @@ svg.lucide-chevrons-up-down {
   .animate-bell-shake {
     animation: none;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * PHASE LOGIN-SURFACE — the obsidian sign-in page's atmosphere and entrance motion.
+ *
+ * Ported from the approved redesign's inline <style> block, with one decision: everything is
+ * NAMESPACED (`login-…`). The design's own class names (`anim-card`, `bg-grid-pattern`, …) are
+ * generic enough that adopting them verbatim in this platform's single stylesheet would silently
+ * restyle anything else that ever used those words.
+ *
+ * MOTION IS ALREADY ACCOUNTED FOR: the global reduced-motion rule above collapses every
+ * animation to a near-zero duration and its delay to zero, and each entrance class keeps
+ * `both` fill — so a reduced-motion visitor sees the page arrive in its FINAL state rather than
+ * mid-cascade, with no separate rule per class.
+ * ------------------------------------------------------------------------- */
+@keyframes login-orb-1 {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(45px, 35px) scale(1.12);
+  }
+}
+@keyframes login-orb-2 {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-40px, -30px) scale(1.15);
+  }
+}
+@keyframes login-border-flow {
+  0%,
+  100% {
+    opacity: 0.55;
+    background-position: 0% 50%;
+  }
+  50% {
+    opacity: 1;
+    background-position: 100% 50%;
+  }
+}
+@keyframes login-shimmer-sweep {
+  0% {
+    transform: translateX(-150%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(250%) skewX(-20deg);
+  }
+}
+@keyframes login-entrance-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes login-entrance-down {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes login-entrance-badge {
+  from {
+    opacity: 0;
+    transform: scale(0.75) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.login-grid-pattern {
+  background-image: radial-gradient(rgba(59, 130, 246, 0.09) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.login-ambient-glow {
+  background: radial-gradient(circle at 50% 25%, rgba(37, 99, 235, 0.18), rgba(15, 23, 42, 0) 70%);
+}
+.login-orb-1 {
+  animation: login-orb-1 18s ease-in-out infinite;
+}
+.login-orb-2 {
+  animation: login-orb-2 22s ease-in-out infinite;
+}
+.login-border-flow {
+  background-size: 200% 200%;
+  animation: login-border-flow 6s ease-in-out infinite;
+}
+.login-shimmer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.25), transparent);
+  animation: login-shimmer-sweep 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+.login-anim-nav {
+  animation: login-entrance-down 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.login-anim-card {
+  animation: login-entrance-up 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+}
+.login-anim-badge {
+  animation: login-entrance-badge 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.25s both;
+}
+.login-anim-header {
+  animation: login-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+}
+.login-anim-field-1 {
+  animation: login-entrance-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.45s both;
+}
+.login-anim-field-2 {
+  animation: login-entrance-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.55s both;
+}
+.login-anim-options {
+  animation: login-entrance-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.62s both;
+}
+.login-anim-submit {
+  animation: login-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.7s both;
+}
+.login-anim-demo {
+  animation: login-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.78s both;
+}
+
+/* ---------------------------------------------------------------------------
+ * PHASE PASSWORD-RECOVERY-CHANNELS — the approved recovery screen's own motion.
+ *
+ * Ported from the same inline <style> block as the sign-in page's, and NAMESPACED (`recovery-...`)
+ * for the same reason: the design's generic class names (`tab-active`, `card-border-glow`) would
+ * silently restyle anything else in this single stylesheet that ever used those words.
+ *
+ * WHAT IS SHARED AND WHAT IS NOT. The atmosphere — the dot grid, the ambient glow, the two drifting
+ * orbs and the entrance curves — is the SIGN-IN page's, so this page imports those `login-*` rules
+ * rather than re-declaring a second copy of the same animation. What is new here is only what the
+ * recovery card adds: an animated hairline around the card, a floating key badge, a light sweep
+ * across the submit button, the selected-tab surface, the field's focus ring, the pulsing compliance
+ * pill, and the underline that grows on a link.
+ *
+ * MOTION IS ALREADY ACCOUNTED FOR: the global reduced-motion rule above collapses every animation to
+ * a near-zero duration with its delay at zero, and each entrance keeps `both` fill — so a visitor who
+ * asked for reduced motion sees the card in its FINAL state rather than mid-cascade.
+ * ------------------------------------------------------------------------- */
+@keyframes recovery-border-shimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+@keyframes recovery-key-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    box-shadow: 0 10px 25px -5px rgba(37, 99, 235, 0.3);
+  }
+  50% {
+    transform: translateY(-6px);
+    box-shadow: 0 20px 35px -5px rgba(59, 130, 246, 0.45);
+  }
+}
+@keyframes recovery-cta-sweep {
+  0% {
+    transform: translateX(120%) skewX(-20deg);
+  }
+  50%,
+  100% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+}
+@keyframes recovery-entrance-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes recovery-compliance-pulse {
+  0%,
+  100% {
+    border-color: rgba(51, 65, 85, 0.7);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+  50% {
+    border-color: rgba(16, 185, 129, 0.4);
+    box-shadow: 0 0 15px -3px rgba(16, 185, 129, 0.15);
+  }
+}
+
+/* The animated hairline. A masked pseudo-element ring, so the gradient lives on the BORDER and the
+   card's own surface stays exactly as the glass treatment draws it. */
+.recovery-card-border {
+  position: relative;
+}
+.recovery-card-border::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 1.55rem;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(59, 130, 246, 0.4),
+    rgba(30, 41, 59, 0.3),
+    rgba(99, 102, 241, 0.4),
+    rgba(30, 41, 59, 0.3)
+  );
+  background-size: 300% 300%;
+  animation: recovery-border-shimmer 10s ease infinite;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.recovery-key-float {
+  animation: recovery-key-float 4s ease-in-out infinite;
+}
+
+/* The light sweep across the primary action. `overflow: hidden` is on the class itself so the sweep
+   can never paint outside the button's own rounded box. */
+.recovery-cta {
+  position: relative;
+  overflow: hidden;
+}
+.recovery-cta::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  animation: recovery-cta-sweep 4.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.recovery-tab-active {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.3), rgba(79, 70, 229, 0.25));
+  border-color: #3b82f6;
+  color: #ffffff;
+  box-shadow: 0 4px 15px -3px rgba(37, 99, 235, 0.35);
+}
+
+.recovery-field:focus {
+  border-color: #3b82f6;
+  box-shadow:
+    0 0 0 3px rgba(59, 130, 246, 0.22),
+    0 0 20px -3px rgba(59, 130, 246, 0.2);
+  outline: none;
+}
+
+.recovery-compliance {
+  animation: recovery-compliance-pulse 5s ease-in-out infinite;
+}
+
+.recovery-link {
+  position: relative;
+  display: inline-block;
+  text-decoration: none;
+}
+.recovery-link::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  right: 0;
+  width: 0;
+  height: 1.5px;
+  background-color: currentColor;
+  transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.recovery-link:hover::after {
+  width: 100%;
+}
+
+.recovery-stagger-1 {
+  animation: recovery-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both;
+}
+.recovery-stagger-2 {
+  animation: recovery-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+}
+.recovery-stagger-3 {
+  animation: recovery-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.45s both;
+}
+.recovery-stagger-4 {
+  animation: recovery-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.55s both;
+}
+.recovery-stagger-5 {
+  animation: recovery-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.65s both;
+}
+.recovery-stagger-6 {
+  animation: recovery-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.75s both;
+}
+.recovery-stagger-7 {
+  animation: recovery-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.85s both;
+}
+.recovery-stagger-8 {
+  animation: recovery-entrance-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.95s both;
+}
+
+/* ---------------------------------------------------------------------------
+ * PHASE PUBLIC-SITE-OBSIDIAN — the public site's skin.
+ *
+ * THE REQUEST. «کل سایت را با تم دارک مثل صفحه لاگین بازطراحی کن … هدر کل سایت را مشابه صفحه لاگین
+ * کن» — the shop window (every page a visitor sees BEFORE signing in) and the sign-in page must read
+ * as one product. The sign-in page is obsidian in BOTH themes (its page fixes `#0b0f19`), so the
+ * public site cannot follow a theme preference either: a visitor with dark mode off would otherwise
+ * get a light site and a dark sign-in page, which is the one outcome the request rules out. Hence a
+ * SCOPE (`data-theme` is the user's choice; this is the site's), not a `dark:` variant.
+ *
+ * WHY ONE BLOCK AND NOT THIRTEEN EDITED PAGES. Every marketing page is already written in SEMANTIC
+ * tokens — `text-foreground`, `bg-surface`, `bg-surface-muted/60`, `border-border/70`, `card-panel`,
+ * `eyebrow`, `section-title`, `btn-primary`. A scan of `app/(marketing)/**`, `components/sections`,
+ * `components/marketing` and `app/page.tsx` finds ZERO `bg-white`, `text-slate-900`, `bg-slate-50` or
+ * `dark:` escapes (only two hero gradients carried literal colour, and those are fixed in place).
+ * So the skin is ONE declaration block on the wrapper every one of those pages already shares
+ * (`components/common/PublicLayout`), and a page still describes structure rather than colour.
+ * The regression gate is `components/common/__tests__/public-site-skin.spec.ts`, which fails the
+ * build if a light literal ever creeps back into that surface.
+ *
+ * THE PALETTE IS CONVERTED, NOT GUESSED. `.tmp-public-obsidian/palette.cjs` converts the design's
+ * hex values (sRGB → Oklab → Oklch) into the channel triplets this theme stores, because
+ * `tailwind.config.ts` composes each token as `oklch(var(--x) / <alpha-value>)` — the triplet is what
+ * keeps every existing opacity modifier (`bg-surface-muted/60`, `border-border/70`) working inside
+ * the scope. The same script prints the WCAG contrast of every ink/surface pair the pages use; the
+ * two measurements that changed a decision are recorded next to `--primary` and `--border-alpha`.
+ * ------------------------------------------------------------------------- */
+.site-obsidian {
+  /* Surfaces — the design's four obsidian steps, in the same order. */
+  --background: 0.17 0.022 267.278; /* #0b0f19  obsidian.base    */
+  --surface: 0.207 0.031 266.995; /* #111726  obsidian.surface */
+  --surface-muted: 0.237 0.039 266.115; /* #161e31  obsidian.card    */
+  --card: 0.237 0.039 266.115;
+  --popover: 0.237 0.039 266.115;
+
+  /* Ink. slate.100 on the page measures 17.48:1; slate.400 measures 7.47:1 — body copy, not grey
+     text pretending to be disabled. */
+  --foreground: 0.968 0.007 247.896; /* #f1f5f9 */
+  --card-foreground: 0.968 0.007 247.896;
+  --popover-foreground: 0.968 0.007 247.896;
+  --muted-foreground: 0.711 0.035 256.788; /* #94a3b8 */
+
+  /* Primary is brand.500, NOT brand.600, and that is a measurement rather than a preference:
+     `text-primary` sits ON the page here (`#0b0f19`), where #2563eb measures 3.71:1 — large text
+     only — while #3b82f6 measures 5.21:1, which is AA for body copy. Buttons are unaffected, because
+     `.btn-primary` below owns its own gradient (brand.700 → brand.600 → indigo.600: 6.70:1, 5.17:1). */
+  --primary: 0.623 0.188 259.815; /* #3b82f6 */
+  --primary-foreground: 1 0 0;
+  --primary-glow: 0.714 0.143 254.624;
+  --ring: 0.714 0.143 254.624;
+
+  --secondary: 0.237 0.039 266.115;
+  --secondary-foreground: 0.929 0.013 255.508;
+  --muted: 0.237 0.039 266.115;
+  --accent: 0.279 0.037 260.031;
+  --accent-foreground: 0.929 0.013 255.508;
+  --destructive: 0.645 0.215 16.439;
+  --destructive-foreground: 1 0 0;
+  --success: 0.696 0.149 162.48;
+  --warning: 0.769 0.165 70.08;
+  --info: 0.714 0.143 254.624;
+
+  /*
+   * HAIRLINES ARE WHITE-AT-10%, the way the sign-in chrome draws them
+   * (`border-slate-800/80` lands within a few points of `oklch(1 0 0 / 10%)` over obsidian).
+   * `--border-alpha` is what the config's `var(--border-alpha, <alpha-value>)` fallback resolves to,
+   * so `border-border`, `border-border/70` and `border-border/80` all land on ONE hairline instead of
+   * three different greys — the design has exactly one border, and the pages happen to name it three
+   * ways.
+   */
+  --border: 1 0 0;
+  --border-alpha: 0.1;
+  --input: 1 0 0 / 12%;
+
+  /* The sign-in card's glow, scaled for a page that is not one card in the middle of a void. */
+  --shadow-soft: 0 18px 45px -22px rgba(0, 0, 0, 0.75), 0 0 30px 0 rgba(59, 130, 246, 0.1);
+  --shadow-card: 0 20px 50px -22px rgba(0, 0, 0, 0.7), 0 0 30px 0 rgba(59, 130, 246, 0.06);
+  --shadow-elevated: 0 14px 44px -12px rgba(0, 0, 0, 0.8), 0 0 34px 0 rgba(59, 130, 246, 0.14);
+
+  /* The hero gradient the utility `.hero-glow` would draw, retuned for a dark page instead of a
+     white one. */
+  --gradient-hero: radial-gradient(
+    ellipse at top,
+    rgba(37, 99, 235, 0.28),
+    rgba(11, 15, 25, 0) 62%
+  );
+
+  /* THE MARK IS LIGHT INK HERE. `AriaLogo` without an explicit `surface` reads these tokens, and the
+     palette above is what makes a themed mark legible on obsidian instead of a navy mark on near-
+     black. Values are the dark-theme block's, restated here so the scope is self-contained: a
+     visitor whose preference is LIGHT must still get a light mark on this dark page. */
+  --aria-mark-a-from: #ffffff;
+  --aria-mark-a-to: #c9dcff;
+  --aria-mark-fold-color: #000000;
+  --aria-mark-fold: 0.1;
+  --aria-mark-orbit-from: #38c6ff;
+  --aria-mark-orbit-mid: #1e7bff;
+  --aria-mark-orbit-to: #4be3ff;
+  --aria-mark-module: #22d3f5;
+  --aria-mark-sparkle: #7fe9ff;
+  --aria-mark-glow: #4be3ff;
+
+  /* Native controls (date pickers, autofill, scrollbars) follow the surface. */
+  color-scheme: dark;
+}
+
+/* Selection is the brand's blue, as on the sign-in page. */
+.site-obsidian ::selection {
+  background-color: #2563eb;
+  color: #ffffff;
+}
+
+/* ---------------------------------------------------------------------------
+ * THE SIGN-IN PAGE'S COMPONENT TREATMENTS, SCOPED.
+ *
+ * `.card-panel`, `.eyebrow`, `.btn-primary` and `.btn-secondary` are declared in `@layer components`,
+ * which is what a marketing page in a light theme wants: a white card, a grey pill, a solid navy
+ * button. On obsidian those four are the loudest things on the page — so the design's own versions
+ * replace them here.
+ *
+ * WHY THESE RULES ARE OUTSIDE ANY LAYER. An unlayered declaration beats every layered one regardless
+ * of source order, so these win over `@layer components` without `!important` and without touching
+ * the shared class definition that the light surfaces still use. (`.login-*` and `.recovery-*` above
+ * rely on the same property of the cascade.)
+ * ------------------------------------------------------------------------- */
+
+/* The sign-in card's treatment: a glass panel, one hairline, a soft brand glow — not a flat fill. */
+.site-obsidian .card-panel {
+  background-image: linear-gradient(160deg, rgba(22, 30, 49, 0.92), rgba(17, 23, 38, 0.92));
+  border-color: rgba(30, 41, 59, 0.9);
+}
+
+/* The eyebrow, in the badge's voice: a brand-tinted pill rather than a grey one. */
+.site-obsidian .eyebrow {
+  border-color: rgba(59, 130, 246, 0.35);
+  background-color: rgba(59, 130, 246, 0.12);
+  color: #bfdbfe;
+}
+
+/*
+ * The primary action — the sign-in button, exactly: `rounded-xl`, the same three-stop brand gradient
+ * (`brand-700 → brand-600 → indigo-600`) and the same glow on hover. The geometry differs from the
+ * light `btn-primary` (a full pill) because the sign-in page's CTA is a rounded rectangle, and the
+ * whole point of this phase is that a visitor cannot tell which page they are on from the buttons.
+ */
+.site-obsidian .btn-primary {
+  border-radius: 0.75rem;
+  background-image: linear-gradient(to right, #1d4ed8, #2563eb 55%, #4f46e5);
+  box-shadow: 0 10px 25px -10px rgba(37, 99, 235, 0.45);
+}
+
+.site-obsidian .btn-primary:hover {
+  background-image: linear-gradient(to right, #2563eb, #3b82f6 55%, #6366f1);
+  box-shadow:
+    0 10px 25px -5px rgba(37, 99, 235, 0.45),
+    0 0 15px rgba(59, 130, 246, 0.25);
+}
+
+/* The secondary action: a hairline pill on the obsidian surface, the shape the sign-in chrome uses
+   for anything that is not the submit. */
+.site-obsidian .btn-secondary {
+  border-radius: 0.75rem;
+  border-color: rgba(51, 65, 85, 0.9);
+  background-color: rgba(17, 23, 38, 0.7);
+  color: #e2e8f0;
+}
+
+.site-obsidian .btn-secondary:hover {
+  border-color: rgba(59, 130, 246, 0.55);
+  background-color: rgba(30, 41, 59, 0.75);
+  color: #ffffff;
+}
+
+/*
+ * THE CLOSING BAND. Every marketing page ends in `CTASection`, which paints `bg-primary` — a solid
+ * #3b82f6 slab once the scope re-points `--primary`. A saturated block that size is what makes a
+ * dark page look like a light page with the brightness turned down, so the band gets the sign-in
+ * button's gradient family instead, one step darker, with the glow the design uses on the card.
+ */
+.site-obsidian .cta-band {
+  background-image: linear-gradient(
+    120deg,
+    rgba(29, 78, 216, 0.95),
+    rgba(37, 99, 235, 0.92) 45%,
+    rgba(79, 70, 229, 0.92)
+  );
+  border-color: rgba(59, 130, 246, 0.35);
+  box-shadow:
+    0 30px 70px -30px rgba(37, 99, 235, 0.55),
+    0 0 40px 0 rgba(59, 130, 246, 0.12);
 }

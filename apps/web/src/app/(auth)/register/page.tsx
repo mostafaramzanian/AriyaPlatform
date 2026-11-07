@@ -92,9 +92,9 @@ export default function RegisterPage() {
                 exists because the form used to ask a visitor to accept two documents
                 that are not published, through links to two pages that do not exist. */}
             <p className="rounded-md border border-border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
-              ثبتنام عمومی در حال حاضر باز نیست و حسابها توسط مدیر پلتفرم ساخته
-              میشوند. شرایط استفاده و حریم خصوصی نیز هنوز تأیید نشدهاند، بنابراین پیوندی
-              به آنها نمایش داده نمیشود. برای دریافت دسترسی با تیم آریا تماس بگیرید.
+              ثبتنام عمومی در حال حاضر باز نیست و حساب‌ها توسط مدیر پلتفرم ساخته
+              می‌شوند. شرایط استفاده و حریم خصوصی نیز هنوز تأیید نشده‌اند، بنابراین پیوندی
+              به آن‌ها نمایش داده نمی‌شود. برای دریافت دسترسی با تیم آریا تماس بگیرید.
               <br />
               Public self-registration is not open: accounts are provisioned by the
               platform administrator. The Terms of Use and Privacy Policy are awaiting

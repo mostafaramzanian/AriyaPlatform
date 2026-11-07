@@ -30,7 +30,7 @@ import { financialStatusLabel } from '@/lib/financial-labels';
 import { PRODUCTION_BOM_STATUS_LABELS } from '@/lib/production-labels';
 
 /**
- * Phase MANAGEMENT-DASHBOARD-V1 (corrective): the management dashboard at `/admin/management`.
+ * Phase MANAGEMENT-DASHBOARD-V1 (corrective): the management dashboard at `/home/management`.
  *
  * A FRONTEND COMPOSITION of six existing governed sources. No new API, no cache, no polling,
  * no per-row fan-out. Each card owns its own request and state.
@@ -48,8 +48,8 @@ import { PRODUCTION_BOM_STATUS_LABELS } from '@/lib/production-labels';
  *
  * PII RULE: the two queues show a COUNT only. No inbox row is rendered here.
  *
- * DRILL-DOWN: every card links to an EXISTING page. Financial drills to `/admin/reporting`, which IS
- * the Financial check-request register/index (its detail route is `/admin/reporting/check-requests/[id]`).
+ * DRILL-DOWN: every card links to an EXISTING page. Financial drills to `/home/reporting`, which IS
+ * the Financial check-request register/index (its detail route is `/home/reporting/check-requests/[id]`).
  * No dedicated rail row exists for that register; this dashboard is its primary direct entry.
  */
 
@@ -252,7 +252,7 @@ function KpiTile({ kpi, comparison }: { kpi: KpiResult; comparison: KpiCompariso
       className="flex flex-col gap-2 rounded-lg border border-border p-3"
     >
       <Link
-        href={`/admin/kpis/${encodeURIComponent(kpi.technicalKey)}`}
+        href={`/home/kpis/${encodeURIComponent(kpi.technicalKey)}`}
         className="text-sm font-medium text-foreground hover:underline"
       >
         {kpi.nameFa}
@@ -322,7 +322,7 @@ function KpiStripCard({
   if (state.status === 'forbidden') return null;
 
   return (
-    <CardFrame testId="mgt-kpi-01" title="شاخصهای کلیدی — ماه جاری" subtitle={subtitle} drillHref="/admin/kpis">
+    <CardFrame testId="mgt-kpi-01" title="شاخص‌های کلیدی — ماه جاری" subtitle={subtitle} drillHref="/home/kpis">
       <CardFailure testId="mgt-kpi-01" state={state} retry={retry} />
       {state.status === 'ready' &&
         (state.data.items.length === 0 ? (
@@ -390,7 +390,7 @@ function CommerceQueueCard({
     <QueueCard
       testId="mgt-que-01"
       title="در انتظار تصمیم بازرگانی"
-      drillHref="/admin/commerce/tasks"
+      drillHref="/home/commerce/tasks"
       load={fetchCommercePendingDecisionsCount}
       emptyMessage="موردی در انتظار نیست."
       refreshToken={refreshToken}
@@ -410,7 +410,7 @@ function MissionQueueCard({
     <QueueCard
       testId="mgt-que-02"
       title="در انتظار تأیید مأموریت"
-      drillHref="/admin/hr/missions/approvals"
+      drillHref="/home/hr/missions/approvals"
       load={fetchMissionApprovalsPendingCount}
       emptyMessage="موردی در انتظار نیست."
       refreshToken={refreshToken}
@@ -419,7 +419,7 @@ function MissionQueueCard({
   );
 }
 
-/** MGT-FIN-01 drills to `/admin/reporting`, the Financial check-request register/index. */
+/** MGT-FIN-01 drills to `/home/reporting`, the Financial check-request register/index. */
 function FinancialDistributionCard({
   refreshToken,
   onStatus,
@@ -430,8 +430,8 @@ function FinancialDistributionCard({
   return (
     <DistributionCard
       testId="mgt-fin-01"
-      title="وضعیت درخواستهای چک"
-      drillHref="/admin/reporting"
+      title="وضعیت درخواست‌های چک"
+      drillHref="/home/reporting"
       load={() => fetchCheckRequestReport({ page: 1, pageSize: 1 })}
       order={REPORTING_CHECK_REQUEST_STATUSES}
       label={(key) => financialStatusLabel(Number(key))}
@@ -452,7 +452,7 @@ function CommerceDistributionCard({
     <DistributionCard
       testId="mgt-com-01"
       title="وضعیت اسناد خرید"
-      drillHref="/admin/reporting/purchase-requests"
+      drillHref="/home/reporting/purchase-requests"
       load={() => fetchPurchaseReport({ page: 1, pageSize: 1 })}
       order={PURCHASE_REPORT_STATUSES}
       label={commerceDocumentStatusLabel}
@@ -472,8 +472,8 @@ function ProductionDistributionCard({
   return (
     <DistributionCard
       testId="mgt-prd-01"
-      title="وضعیت ساختارهای BOM"
-      drillHref="/admin/reporting/production"
+      title="وضعیت ساختار‌های BOM"
+      drillHref="/home/reporting/production"
       load={() => fetchProductionReport({ page: 1, pageSize: 1 })}
       order={PRODUCTION_REPORT_STATUSES}
       label={(key) => PRODUCTION_BOM_STATUS_LABELS[key as keyof typeof PRODUCTION_BOM_STATUS_LABELS] ?? key}
@@ -544,7 +544,7 @@ export function ManagementDashboardView() {
         <div>
           <h2 className="text-lg font-bold text-foreground">نمای مدیریت</h2>
           <p className="mt-1 text-xs text-muted-foreground" data-testid="mgt-dashboard-scope">
-            ماه جاری: شاخصها (سمت سرور) · سایر کارتها: وضعیت فعلی
+            ماه جاری: شاخص‌ها (سمت سرور) · سایر کارت‌ها: وضعیت فعلی
           </p>
         </div>
         <button
@@ -553,7 +553,7 @@ export function ManagementDashboardView() {
           data-testid="mgt-dashboard-refresh"
           className="rounded-xl border border-border px-4 py-2 text-sm text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          بروزرسانی
+          بهروز‌رسانی
         </button>
       </div>
 
@@ -584,11 +584,11 @@ export function ManagementDashboardView() {
         </div>
       )}
 
-      <nav aria-label="پیوندهای سریع" className="flex flex-wrap gap-4 border-t border-border pt-4 text-xs">
-        <Link href="/admin/kpis" className="text-primary underline-offset-4 hover:underline">شاخصها</Link>
-        <Link href="/admin/reporting" className="text-primary underline-offset-4 hover:underline">گزارش چکها</Link>
-        <Link href="/admin/reporting/purchase-requests" className="text-primary underline-offset-4 hover:underline">گزارش خرید</Link>
-        <Link href="/admin/reporting/production" className="text-primary underline-offset-4 hover:underline">گزارش BOM</Link>
+      <nav aria-label="پیوند‌های سریع" className="flex flex-wrap gap-4 border-t border-border pt-4 text-xs">
+        <Link href="/home/kpis" className="text-primary underline-offset-4 hover:underline">شاخص‌ها</Link>
+        <Link href="/home/reporting" className="text-primary underline-offset-4 hover:underline">گزارش چکها</Link>
+        <Link href="/home/reporting/purchase-requests" className="text-primary underline-offset-4 hover:underline">گزارش خرید</Link>
+        <Link href="/home/reporting/production" className="text-primary underline-offset-4 hover:underline">گزارش BOM</Link>
       </nav>
     </div>
   );

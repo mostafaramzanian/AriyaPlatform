@@ -50,7 +50,10 @@ import {
  * In every gated case the service re-checks the same permission, because RolesGuard
  * can express "holds the permission" but not "and the survey is in your tenant".
  *
- * Route ORDER matters in Nest: no literal path here could be shadowed by `:id`, but
+ * Route ORDER matters in Nest: `GET summary` is declared BEFORE `GET :id` — the
+ * literal must win (`:id` also runs under ParseUUIDPipe, which would 400 'summary'
+ * anyway, but declaration order is the real guard). Aside from that, no literal
+ * path here could be shadowed by `:id`, but
  * the collection routes are still declared before the parameterised ones to keep the
  * same reading order as SupportController (49G) and MessagingController (49F).
  *
@@ -78,6 +81,18 @@ export class SurveysController {
     return this.surveys.listSurveys(this.subject(req), query);
   }
 
+  /** Register-header metrics over exactly the caller's visible set. */
+  @Get('summary')
+  async summary(@Request() req: ExRequest) {
+    return this.surveys.summarySurveys(this.subject(req));
+  }
+
+  /** Sidebar badge: visible published/closed surveys the caller has neither read nor answered. */
+  @Get('unread-count')
+  async unreadCount(@Request() req: ExRequest) {
+    return this.surveys.unreadCount(this.subject(req));
+  }
+
   /** Manager-only: authors a DRAFT with its whole questionnaire. */
   @Post()
   @HttpCode(201)
@@ -94,9 +109,16 @@ export class SurveysController {
   @Get(':id')
   async getOne(
     @Request() req: ExRequest,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string
   ) {
     return this.surveys.getSurvey(this.subject(req), id);
+  }
+
+  /** Explicit per-user read marker — fired when the caller OPENS the survey, never by a background refetch. */
+  @Post(':id/read')
+  @HttpCode(200)
+  async markRead(@Request() req: ExRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.surveys.markSurveyRead(this.subject(req), id);
   }
 
   /** Manager-only, DRAFT-only. `questions` replaces the whole questionnaire. */
@@ -105,7 +127,7 @@ export class SurveysController {
   async update(
     @Request() req: ExRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: UpdateSurveyDto,
+    @Body() dto: UpdateSurveyDto
   ) {
     return this.surveys.updateSurvey(this.subject(req), id, dto);
   }
@@ -121,7 +143,7 @@ export class SurveysController {
   async changeStatus(
     @Request() req: ExRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: ChangeSurveyStatusDto,
+    @Body() dto: ChangeSurveyStatusDto
   ) {
     return this.surveys.changeStatus(this.subject(req), id, dto);
   }
@@ -131,7 +153,7 @@ export class SurveysController {
   @Roles(Permissions.ADMIN_SURVEYS_MANAGE)
   async remove(
     @Request() req: ExRequest,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string
   ) {
     return this.surveys.deleteSurvey(this.subject(req), id);
   }
@@ -147,7 +169,7 @@ export class SurveysController {
   async submit(
     @Request() req: ExRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: SubmitSurveyResponseDto,
+    @Body() dto: SubmitSurveyResponseDto
   ) {
     return this.surveys.submitResponse(this.subject(req), id, dto);
   }
@@ -162,7 +184,7 @@ export class SurveysController {
   @Roles(Permissions.ADMIN_SURVEYS_RESULTS)
   async results(
     @Request() req: ExRequest,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string
   ) {
     return this.surveys.getResults(this.subject(req), id);
   }

@@ -34,7 +34,7 @@ import { buildReportChartBuckets } from '@/lib/report-chart';
 
 /**
  * Phase REPORTING-PRODUCTION-REPORT: the third Reporting workspace —
- * «گزارش خلاصه و وضعیت عملیات تولید» at `/admin/reporting/production`.
+ * «گزارش خلاصه و وضعیت عملیات تولید» at `/home/reporting/production`.
  *
  * WHAT THIS SCREEN IS: a READ-ONLY analytical surface over Production truth.
  * Structure, top to bottom (the same seven steps the first two reports established):
@@ -69,7 +69,7 @@ import { buildReportChartBuckets } from '@/lib/report-chart';
  * Reporting-specific state.
  *
  * STATES: forbidden (no `production.bom.read`) → error (Persian + retry) → initial
- * loading (skeleton, table height preserved) → empty («برای این فیلترها…») → data.
+ * loading (skeleton, table height preserved) → empty («برای این فیلتر‌ها…») → data.
  * Rows stay visible during a background refetch so the table never blinks.
  */
 const TONE_CLASSES: Record<ProductionTone, string> = {
@@ -211,7 +211,7 @@ export function ProductionReportView() {
       <section className="core-card mb-4 p-4 sm:p-5" data-testid="production-report-filters">
         <form
           role="search"
-          aria-label="فیلترهای گزارش"
+          aria-label="فیلتر‌های گزارش"
           className="flex flex-wrap items-end gap-3"
           onSubmit={(event) => {
             event.preventDefault();
@@ -267,7 +267,7 @@ export function ProductionReportView() {
             disabled={busy}
             className="h-10 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
-            اعمال فیلترها
+            اعمال فیلتر‌ها
           </button>
 
           {(statusFilter !== '' || appliedSearch !== '') && (
@@ -283,7 +283,7 @@ export function ProductionReportView() {
               }}
               className="h-10 rounded-xl border border-border px-4 text-sm text-foreground transition hover:bg-secondary disabled:opacity-50"
             >
-              پاک‌کردن فیلترها
+              پاک‌کردن فیلتر‌ها
             </button>
           )}
         </form>
@@ -387,12 +387,12 @@ export function ProductionReportView() {
           data-testid="production-report-loading"
           aria-busy="true"
         >
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={5} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={5} />
         </section>
       ) : items.length === 0 && !error ? (
         <section className="core-card p-4 sm:p-6" data-testid="production-report-table-card">
           <ReportingEmptyState
-            message="برای این فیلترها فهرستی پیدا نشد."
+            message="برای این فیلتر‌ها فهرستی پیدا نشد."
             testId="production-report-empty"
           />
         </section>
@@ -435,7 +435,7 @@ export function ProductionReportView() {
                   >
                     <td className="px-3 py-3">
                       <Link
-                        href={`/admin/reporting/production/${row.id}`}
+                        href={`/home/reporting/production/${row.id}`}
                         data-testid={`production-report-row-link-${row.id}`}
                         className="font-medium text-foreground underline-offset-4 hover:underline"
                       >
@@ -460,7 +460,7 @@ export function ProductionReportView() {
 
                     <td className="hidden px-3 py-3 sm:table-cell">
                       <Link
-                        href={`/admin/reporting/production/${row.id}`}
+                        href={`/home/reporting/production/${row.id}`}
                         data-testid={`production-report-row-details-${row.id}`}
                         className="text-sm text-primary underline-offset-4 hover:underline"
                       >

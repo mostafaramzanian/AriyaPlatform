@@ -91,6 +91,16 @@ export class SupportController {
   }
 
   /**
+   * Literal path — must precede `:id`. The list page's KPI strip: status counts under the
+   * caller's own visibility, computed server-side so no page of items has to be fetched to
+   * count them.
+   */
+  @Get('summary')
+  async summary(@Request() req: ExRequest) {
+    return this.support.summarizeTickets(this.subject(req));
+  }
+
+  /**
    * Literal path — must precede `:id`. Lookup by the quotable tracking number, still
    * subject to the same tenant + ownership visibility rule, so knowing a number is
    * never sufficient on its own.

@@ -11,14 +11,10 @@ import {
   WS_SEND_WINDOW_MS,
 } from './messaging.gateway';
 import { type ConnectionRegistryPort } from './connection-registry';
-import { TokenVerifier } from '../platform/auth/token-verifier';
 import { InMemoryRevocationRegistry, type TokenRevocationRegistry } from '../platform/auth/token-revocation';
 import type { PrincipalStatusAuthority } from '../platform/auth/principal-status.contract';
-import {
-  TokenRejectedError,
-  type TokenRejectionReason,
-  type TrustedTokenClaims,
-} from '../platform/auth/token-contract';
+import { MESSAGING_SUBPROTOCOL, MESSAGING_TICKET_PROTOCOL_PREFIX } from './socket-ticket.protocol';
+import type { SocketTicketGrant, SocketTicketService } from './socket-ticket.service';
 
 /**
  * Phase 49F unit coverage for the messaging WebSocket gateway.
@@ -30,20 +26,30 @@ import {
  * test/messaging.e2e-spec.ts — they are deliberately NOT re-asserted here, so this
  * spec cannot pass while the two layers disagree.
  *
- * MessagingService, TokenVerifier and PrismaService are doubles because they leave the
- * process (database, crypto); the gateway itself — state map, throttle, DTO
+ * MessagingService, the ticket authority and PrismaService are doubles because they leave
+ * the process (database, Redis); the gateway itself — state map, throttle, DTO
  * validation, error translation and registry wiring — is the real class.
  *
- * Phase 51-HR-ARCH-3A: the handshake no longer verifies tokens itself. `TokenVerifier`
- * is the same port the HTTP strategy uses, so this suite asserts the DELEGATION (the
- * raw token goes to one verifier and nothing else is trusted) and the two trust
- * branches: asymmetric trust resolves identity and tenant from the verified claims with
- * no Core read, legacy trust re-reads the user exactly as before the phase.
+ * Phase 8.4: the handshake no longer verifies an access token at all. What arrives is a
+ * ONE-USE TICKET in the `Sec-WebSocket-Protocol` offer, and this suite asserts the
+ * delegation (the ticket goes to one authority and nothing else is trusted), the ordering
+ * that makes the refusals meaningful (protocol, then Origin, then the ticket, then durable
+ * identity), and the two trust branches: a ticket carrying a tenant resolves identity and
+ * tenant from it with no Core read, a ticket without one re-reads the user exactly as the
+ * HTTP strategy's legacy bridge does.
  */
 
 /** A stand-in `ws` socket recording every frame, close call and control frame. */
 interface FakeSocket {
   readyState: number;
+  /**
+   * The protocol `ws` negotiated for this connection.
+   *
+   * Real: the handshake reads it, because a ticket can only arrive in the subprotocol offer
+   * and `ws` reports the SELECTED protocol here. A socket that negotiated anything else
+   * never carried a ticket, which is why the handshake refuses it before doing any work.
+   */
+  protocol: string;
   frames: string[];
   closes: { code: number; reason: string }[];
   send: jest.Mock<void, [string]>;
@@ -59,9 +65,13 @@ interface FakeSocket {
   removeListener: jest.Mock;
 }
 
-const makeSocket = (readyState: number = WebSocket.OPEN): FakeSocket => {
+const makeSocket = (
+  readyState: number = WebSocket.OPEN,
+  protocol: string = MESSAGING_SUBPROTOCOL,
+): FakeSocket => {
   const socket = {
     readyState,
+    protocol,
     frames: [] as string[],
     closes: [] as { code: number; reason: string }[],
   } as FakeSocket;
@@ -86,8 +96,46 @@ const makeSocket = (readyState: number = WebSocket.OPEN): FakeSocket => {
 /** The `ws` socket the gateway is typed against; the double supplies all it uses. */
 const asClient = (socket: FakeSocket) => socket as unknown as WebSocket;
 
-const makeRequest = (url: string | undefined): IncomingMessage =>
-  ({ url, headers: {} }) as IncomingMessage;
+/**
+ * A handshake offer carrying `ticket` the way a browser does: in the subprotocol list.
+ *
+ * The URL stays a parameter so a test can vary the path, and it is ALWAYS credential-free —
+ * that is the property under test, so nothing here may smuggle a credential through it. An
+ * offer with no ticket omits the header entirely, which is what a client with nothing to
+ * present actually sends.
+ *
+ * `origin` is left absent by default, which is the non-browser case (the harness, an
+ * operator's CLI): no cross-site context exists there, and the gateway's own rule is
+ * `originAllowed(undefined, …) === true`. Tests that exercise the Origin policy pass one.
+ */
+const makeOffer = (
+  ticket: string | null,
+  options: { url?: string; origin?: string } = {},
+): IncomingMessage =>
+  ({
+    url: options.url ?? '/ws/messaging',
+    headers: {
+      ...(options.origin === undefined ? {} : { origin: options.origin }),
+      ...(ticket === null
+        ? {}
+        : {
+            'sec-websocket-protocol': `${MESSAGING_SUBPROTOCOL}, ${MESSAGING_TICKET_PROTOCOL_PREFIX}${ticket}`,
+          }),
+    },
+  }) as unknown as IncomingMessage;
+
+/** An offer listing TWO tickets, which the protocol layer refuses rather than resolving. */
+const makeAmbiguousOffer = (first: string, second: string): IncomingMessage =>
+  ({
+    url: '/ws/messaging',
+    headers: {
+      'sec-websocket-protocol': [
+        MESSAGING_SUBPROTOCOL,
+        `${MESSAGING_TICKET_PROTOCOL_PREFIX}${first}`,
+        `${MESSAGING_TICKET_PROTOCOL_PREFIX}${second}`,
+      ].join(', '),
+    },
+  }) as unknown as IncomingMessage;
 
 const frames = (socket: FakeSocket) => socket.frames.map((frame) => JSON.parse(frame));
 
@@ -105,7 +153,15 @@ describe('MessagingGateway', () => {
     MessagingService,
     'listMessages' | 'sendMessage' | 'markRead' | 'relayTyping' | 'announcePresence' | 'recordLastSeen'
   >>;
-  let verifier: { verify: jest.Mock };
+  /**
+   * The ticket authority double.
+   *
+   * `consume` is the ONLY method the handshake calls, and its THREE-outcome answer is what
+   * the handshake branches on — so the double mirrors the real service's contract
+   * (`SocketTicketConsumption`) rather than faking a boolean. A double that could only say
+   * yes/no would let the fail-closed-on-outage branch go untested.
+   */
+  let tickets: { consume: jest.Mock };
   let prisma: { user: { findUnique: jest.Mock } };
   let registry: jest.Mocked<ConnectionRegistryPort>;
   /** Phase 7.24 / B-724-4: the revocation seam the gateway registers itself with at init. */
@@ -126,46 +182,30 @@ describe('MessagingGateway', () => {
   /** The row prisma returns for a valid, current token. */
   const userRow = { id: userId, tenantId, tokenVersion: 1, status: 'ACTIVE' };
 
-  /** A verifier double that returns the given claims for ANY token presented. */
-  const stubVerifier = (claims: TrustedTokenClaims) => {
-    verifier.verify.mockResolvedValue(claims);
-  };
-
-  /** A verifier double that refuses, the way the real one does. */
-  const stubVerifierRejection = (reason: TokenRejectionReason) => {
-    verifier.verify.mockRejectedValue(
-      new TokenRejectedError(reason, `Refused: ${reason}.`),
-    );
-  };
-
   /**
-   * Verified claims as the platform verifier hands them to a transport.
+   * A ticket of the exact shape the protocol module issues: 43 base64url characters.
    *
-   * `legacy-hmac` by default, because that is the trust level the combined runtime serves
-   * TODAY: the tests below that assert a Core re-read are asserting the bridge's behaviour,
-   * and they must keep passing while the bridge is open.
+   * The `seed` makes tickets distinguishable in assertions; the padding keeps every one of
+   * them WELL FORMED, because a malformed offer is refused by the protocol layer before the
+   * authority ever sees it and would therefore prove nothing about the handshake.
    */
-  const verifiedClaims = (overrides: Partial<TrustedTokenClaims> = {}): TrustedTokenClaims => {
-    const iat = Math.floor(Date.now() / 1000);
-    return {
-      trust: 'legacy-hmac',
-      sub: userId,
-      tid: null,
-      ver: 1,
-      perm: [],
-      email: null,
-      iat,
-      nbf: iat,
-      exp: iat + 900,
-      ttlSeconds: 900,
-      kid: null,
-      ...overrides,
-    };
+  const ticketId = (seed = ''): string => `${seed}${'a'.repeat(43 - seed.length)}`;
+
+  /** A granted ticket bound to the default user. Tenant-less by default: the legacy bridge. */
+  const stubTicketGrant = (grant: Partial<SocketTicketGrant> = {}) => {
+    tickets.consume.mockResolvedValue({
+      outcome: 'granted',
+      grant: { sub: userId, ver: 1, tid: null, ...grant },
+    });
   };
 
-  /** An asymmetric-trust token: identity and tenant are the claims, and Core is not read. */
-  const asymmetricClaims = (claimsTenantId: string | null = tenantId) =>
-    verifiedClaims({ trust: 'asymmetric', tid: claimsTenantId, kid: 'test-key' });
+  /** The two ways a ticket fails to be spent, exactly as the real service answers. */
+  const stubTicketRefusal = (outcome: 'refused' | 'unavailable' = 'refused') => {
+    tickets.consume.mockResolvedValue({ outcome });
+  };
+
+  /** An asymmetric-trust ticket: it carries the tenant, so the handshake reads no Core row. */
+  const asymmetricTicket = () => stubTicketGrant({ tid: tenantId });
 
   const emptyPage = { items: [], hasMore: false, nextCursor: null };
 
@@ -182,7 +222,15 @@ describe('MessagingGateway', () => {
       recordLastSeen: jest.fn().mockResolvedValue(undefined),
     } as unknown as typeof messaging;
 
-    verifier = { verify: jest.fn().mockResolvedValue(verifiedClaims()) };
+    // The ticket authority grants, for the default user, until a test says otherwise. It is
+    // a double because the real one needs Redis: the atomicity of the spend is proven in
+    // socket-ticket.service.spec.ts against a real client.
+    tickets = {
+      consume: jest.fn().mockResolvedValue({
+        outcome: 'granted',
+        grant: { sub: userId, ver: 1, tid: null },
+      }),
+    };
     prisma = { user: { findUnique: jest.fn().mockResolvedValue(userRow) } };
 
     registry = {
@@ -204,7 +252,7 @@ describe('MessagingGateway', () => {
 
     gateway = new MessagingGateway(
       messaging as unknown as MessagingService,
-      verifier as unknown as TokenVerifier,
+      tickets as unknown as SocketTicketService,
       prisma as unknown as PrismaService,
       registry as ConnectionRegistryPort,
       revocation as unknown as TokenRevocationRegistry,
@@ -220,10 +268,16 @@ describe('MessagingGateway', () => {
     jest.useRealTimers();
   });
 
-  /** Opens an authenticated socket the way a real handshake would. */
-  const connect = async (url = `/ws/messaging?token=${'a'.repeat(20)}`) => {
-    const socket = makeSocket();
-    await gateway.handleConnection(asClient(socket), makeRequest(url));
+  /**
+   * Opens an authenticated socket the way a real handshake would: with ONE fresh ticket,
+   * offered in the subprotocol list.
+   */
+  const connect = async (options: { ticket?: string | null; protocol?: string } = {}) => {
+    const socket = makeSocket(WebSocket.OPEN, options.protocol);
+    await gateway.handleConnection(
+      asClient(socket),
+      makeOffer(options.ticket === undefined ? ticketId() : options.ticket),
+    );
     // Drop the handshake frames so each test asserts only on what it provoked.
     socket.frames.length = 0;
     socket.send.mockClear();
@@ -231,15 +285,15 @@ describe('MessagingGateway', () => {
   };
 
   describe('handshake authentication', () => {
-    it('accepts a valid token, registers the connection and announces readiness', async () => {
+    it('spends a ticket, registers the connection and announces readiness', async () => {
       const socket = makeSocket();
 
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=good'));
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId('good')));
 
-      // The raw token goes to THE verifier — the same port the HTTP strategy uses — and the
-      // gateway trusts nothing else. Before this phase the gateway verified tokens itself
-      // with its own copy of the secret, audience and issuer.
-      expect(verifier.verify).toHaveBeenCalledWith('good');
+      // The ticket goes to THE ticket authority and the gateway trusts nothing else. What
+      // arrives is not the access JWT: that was verified exactly once, by the HTTP guard
+      // chain, on the request that issued the ticket.
+      expect(tickets.consume).toHaveBeenCalledWith(ticketId('good'));
       expect(socket.close).not.toHaveBeenCalled();
       expect(lastFrame(socket)).toEqual({ event: 'connection.ready', data: { userId } });
       expect(registry.register).toHaveBeenCalledTimes(1);
@@ -247,31 +301,49 @@ describe('MessagingGateway', () => {
     });
 
     /**
-     * The property ADR-0006 §B1 is about, on the socket transport: at asymmetric trust the
-     * verified claims are the authority, so the handshake performs NO Core read — which is
+     * The property ADR-0006 §B1 is about, on the socket transport: when the ticket carries a
+     * tenant, that tenant IS the authority, so the handshake performs NO Core read — which is
      * what makes this gateway usable by a runtime whose tenant is not in a database it can
      * reach.
      */
-    it('resolves identity and tenant from verified claims without reading Core', async () => {
-      stubVerifier(asymmetricClaims());
+    it('resolves identity and tenant from the ticket without reading Core', async () => {
+      asymmetricTicket();
       const socket = makeSocket();
 
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId()));
 
       expect(lastFrame(socket)).toEqual({ event: 'connection.ready', data: { userId } });
       expect(registry.register).toHaveBeenCalledTimes(1);
       expect(prisma.user.findUnique).not.toHaveBeenCalled();
 
-      // The claim's tenant is what every subsequent service call is scoped by, so "no Core
-      // read" must not mean "no tenant": the socket carries the verified `tid`.
+      // The ticket's tenant is what every subsequent service call is scoped by, so "no Core
+      // read" must not mean "no tenant": the socket carries the bound `tid`.
       messaging.listMessages.mockResolvedValue(emptyPage as never);
       await gateway.onSubscribe(asClient(socket), { conversationId });
       expect(messaging.listMessages).toHaveBeenCalledWith(userId, conversationId, {}, tenantId);
     });
 
+    /**
+     * The OPPOSITE branch, and the reason an access log can no longer be mined for a tenant:
+     * a ticket with no tenant — the legacy bridge's shape — makes the handshake re-read the
+     * user, exactly as the HTTP strategy's legacy path does.
+     */
+    it('reads the user when the ticket carries no tenant', async () => {
+      stubTicketGrant({ tid: null });
+      const socket = makeSocket();
+
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId()));
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: userId },
+        select: { id: true, tenantId: true, tokenVersion: true },
+      });
+      expect(lastFrame(socket)).toEqual({ event: 'connection.ready', data: { userId } });
+    });
+
     it('registers under a distinct connectionId per socket', async () => {
-      await gateway.handleConnection(asClient(makeSocket()), makeRequest('/ws/messaging?token=a'));
-      await gateway.handleConnection(asClient(makeSocket()), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(makeSocket()), makeOffer(ticketId('a')));
+      await gateway.handleConnection(asClient(makeSocket()), makeOffer(ticketId('a')));
 
       const [firstUser, firstConnectionId] = registry.register.mock.calls[0];
       const [secondUser, secondConnectionId] = registry.register.mock.calls[1];
@@ -291,7 +363,7 @@ describe('MessagingGateway', () => {
         order.push('announce');
       });
 
-      await gateway.handleConnection(asClient(makeSocket()), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(makeSocket()), makeOffer(ticketId('a')));
 
       // Otherwise a listener reacting to `online` could publish to a user the
       // registry does not yet know about.
@@ -300,7 +372,7 @@ describe('MessagingGateway', () => {
 
     it('hands the registry an adapter bound to this socket', async () => {
       const socket = makeSocket();
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId('a')));
 
       const connection = registry.register.mock.calls[0][2];
 
@@ -313,115 +385,132 @@ describe('MessagingGateway', () => {
     });
 
     it.each([
-      ['no query string at all', '/ws/messaging'],
-      ['an empty token', '/ws/messaging?token='],
-      ['a whitespace-only token', '/ws/messaging?token=%20%20'],
-    ])('closes a handshake with %s using 4401', async (_label, url) => {
+      ['no negotiated protocol', '', ticketId()],
+      ['a negotiated protocol but no ticket', MESSAGING_SUBPROTOCOL, null],
+    ] as const)(
+      'refuses a handshake with %s before spending anything',
+      async (_label, protocol, ticket) => {
+        const socket = makeSocket(WebSocket.OPEN, protocol);
+
+        await gateway.handleConnection(asClient(socket), makeOffer(ticket));
+
+        // Neither refusal reaches the ticket authority: the ticket can only travel in the
+        // subprotocol offer, so a handshake that offered none never had a credential to check
+        // — and a malformed token is not a near miss, it is nothing.
+        expect(tickets.consume).not.toHaveBeenCalled();
+        expect(socket.closes[0].code).toBe(WS_CLOSE_UNAUTHORIZED);
+        expect(registry.register).not.toHaveBeenCalled();
+        expect(messaging.announcePresence).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses an offer carrying two tickets instead of choosing one', async () => {
       const socket = makeSocket();
 
-      await gateway.handleConnection(asClient(socket), makeRequest(url));
-
-      expect(lastFrame(socket)).toEqual({
-        event: 'error',
-        data: { message: 'Authentication token is required' },
-      });
-      expect(socket.closes).toEqual([
-        { code: WS_CLOSE_UNAUTHORIZED, reason: 'Authentication token is required' },
-      ]);
-      expect(verifier.verify).not.toHaveBeenCalled();
-      expect(registry.register).not.toHaveBeenCalled();
-      expect(messaging.announcePresence).not.toHaveBeenCalled();
-    });
-
-    it('trims the token before verifying it', async () => {
       await gateway.handleConnection(
-        asClient(makeSocket()),
-        makeRequest('/ws/messaging?token=%20abc%20'),
+        asClient(socket),
+        makeAmbiguousOffer(ticketId('one'), ticketId('two')),
       );
 
-      expect(verifier.verify).toHaveBeenCalledWith('abc');
-    });
-
-    it('reads the URL-decoded token, so a dotted JWT survives encoding', async () => {
-      const token = 'header.payload.signature';
-
-      await gateway.handleConnection(
-        asClient(makeSocket()),
-        makeRequest(`/ws/messaging?token=${encodeURIComponent(token)}`),
-      );
-
-      expect(verifier.verify).toHaveBeenCalledWith(token);
-    });
-
-    it('closes with 4401 when the token fails verification', async () => {
-      stubVerifierRejection('signature-invalid');
-      const socket = makeSocket();
-
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=bad'));
-
-      expect(lastFrame(socket)).toEqual({
-        event: 'error',
-        data: { message: 'Authentication failed' },
-      });
+      // Ambiguity is refused, not resolved: "pick the first" is exactly the leniency that
+      // would let a replayed ticket ride along beside a fresh one.
+      expect(tickets.consume).not.toHaveBeenCalled();
       expect(socket.closes[0].code).toBe(WS_CLOSE_UNAUTHORIZED);
-      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('never offers a malformed ticket to the authority', async () => {
+      const socket = makeSocket();
+
+      // One character short of the shape this deployment issues. The check happens in the
+      // protocol layer, which is also what protects `ws` itself: a token outside the RFC 6455
+      // grammar would be a 400 from the upgrade parser — an unauthenticated failure reported
+      // as a malformed request, with no close code a client can act on.
+      await gateway.handleConnection(asClient(socket), makeOffer('a'.repeat(42)));
+
+      expect(tickets.consume).not.toHaveBeenCalled();
+      expect(socket.closes[0].code).toBe(WS_CLOSE_UNAUTHORIZED);
+    });
+
+    it.each([
+      ['refused', WS_CLOSE_UNAUTHORIZED, 'WebSocket ticket is invalid, expired or already used'],
+      ['unavailable', WS_CLOSE_UNAVAILABLE, 'Authentication could not be verified'],
+    ] as const)('answers %s with its own close code and message', async (outcome, code, message) => {
+      stubTicketRefusal(outcome);
+      const socket = makeSocket();
+
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId()));
+
+      expect(lastFrame(socket)).toEqual({ event: 'error', data: { message } });
+      expect(socket.closes[0].code).toBe(code);
       expect(registry.register).not.toHaveBeenCalled();
     });
 
     /**
-     * The verifier's REASON must not cross the socket.
+     * The only thing a client may learn is WHICH of the two generic answers it got.
      *
-     * A client that learns "your token's lifetime exceeds the accepted maximum" versus
-     * "unknown kid" has been handed an oracle for probing this deployment's configuration.
-     * The operator gets the reason (in the log line the gateway already writes); the caller
-     * gets one message for every rejection.
+     * "expired", "already used" and "no such ticket" are ONE refusal here — the authority does
+     * not report which one it was, precisely so no oracle for probing this deployment's Redis
+     * state exists — and an outage is reported as an outage rather than as a bad credential.
      */
-    it('reports one generic message to the client whatever the rejection reason', async () => {
-      const reasons = [
-        'token-expired',
-        'algorithm-not-accepted',
-        'lifetime-exceeds-maximum',
-        'token-revoked',
-      ] as const;
-
-      for (const reason of reasons) {
-        stubVerifierRejection(reason);
+    it('never lets a cause reach the wire, only the outcome', async () => {
+      for (const cause of ['expired at', 'never issued', 'unknown ticket', 'revoked', 'redis']) {
+        stubTicketRefusal('refused');
         const socket = makeSocket();
 
-        await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+        await gateway.handleConnection(asClient(socket), makeOffer(ticketId()));
 
-        expect(socket.frames.join('\n')).not.toContain(reason);
-        expect(lastFrame(socket).data.message).toBe('Authentication failed');
-        expect(socket.closes[0].code).toBe(WS_CLOSE_UNAUTHORIZED);
+        expect(socket.frames.join('\n')).not.toContain(cause);
+        expect(lastFrame(socket).data.message).toBe(
+          'WebSocket ticket is invalid, expired or already used',
+        );
       }
+    });
+
+    it('refuses a replay of a spent ticket, and only the first handshake registers', async () => {
+      // The authority answers `refused` for a ticket it has already spent — that is what makes
+      // a replay a dead handshake rather than a second socket. Both attempts below offer the
+      // SAME string, exactly as a replayed capture would.
+      const ticket = ticketId('spent');
+      const first = makeSocket();
+      await gateway.handleConnection(asClient(first), makeOffer(ticket));
+      expect(first.closes).toEqual([]);
+
+      stubTicketRefusal('refused');
+      const replay = makeSocket();
+      await gateway.handleConnection(asClient(replay), makeOffer(ticket));
+
+      expect(framesNamed(replay, 'connection.ready')).toEqual([]);
+      expect(replay.closes[0].code).toBe(WS_CLOSE_UNAUTHORIZED);
+      expect(registry.register).toHaveBeenCalledTimes(1);
+      expect(messaging.announcePresence).toHaveBeenCalledTimes(1);
     });
 
     it('re-reads the user and closes with 4401 when the account is gone', async () => {
       prisma.user.findUnique.mockResolvedValue(null);
       const socket = makeSocket();
 
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId()));
 
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: userId },
-        select: { id: true, tenantId: true, tokenVersion: true, status: true },
+        select: { id: true, tenantId: true, tokenVersion: true },
       });
       expect(lastFrame(socket).data.message).toBe('Token is no longer valid');
       expect(socket.closes[0].code).toBe(WS_CLOSE_UNAUTHORIZED);
       expect(registry.register).not.toHaveBeenCalled();
     });
 
-    it('closes with 4401 when the token version is stale', async () => {
-      stubVerifier(verifiedClaims({ ver: 1 }));
+    it('closes with 4401 when the account version moved on', async () => {
+      stubTicketGrant({ ver: 1 });
       prisma.user.findUnique.mockResolvedValue({ ...userRow, tokenVersion: 2 });
       const socket = makeSocket();
 
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId()));
 
-      // A revoked token cannot hold a socket open even though no HTTP request is
-      // involved after the handshake. The re-read is the BRIDGE path: a legacy token's
-      // version is only meaningful against Core's row, which is why the claim alone cannot
-      // end this check.
+      // A revoked session cannot hold a socket open even though no HTTP request is involved
+      // after the handshake. The re-read is the BRIDGE path: a ticket issued WITHOUT a tenant
+      // carries only the version it saw at issuance, which is meaningful against Core's row
+      // and nowhere else.
       expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
       expect(lastFrame(socket).data.message).toBe('Token is no longer valid');
       expect(socket.closes[0].code).toBe(WS_CLOSE_UNAUTHORIZED);
@@ -432,7 +521,7 @@ describe('MessagingGateway', () => {
       prisma.user.findUnique.mockRejectedValue(new Error('connection refused'));
       const socket = makeSocket();
 
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId()));
 
       // Fail closed: an unverifiable socket is never left open in an anonymous state.
       expect(lastFrame(socket).data.message).toBe('Authentication failed');
@@ -442,13 +531,82 @@ describe('MessagingGateway', () => {
     it('never puts the tenant or any credential field in the ready frame', async () => {
       const socket = makeSocket();
 
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId()));
 
       const raw = socket.frames.join('\n');
       for (const field of FORBIDDEN_FRAME_FIELDS) {
         expect(raw).not.toContain(field);
       }
       expect(lastFrame(socket).data).toEqual({ userId });
+    });
+
+    /**
+     * The Origin policy, from the gateway's own boot-time allowlist.
+     *
+     * The list is resolved ONCE from configuration and never from `Host` or
+     * `X-Forwarded-Host`: those are attacker-controlled request values, so deriving the policy
+     * from them would let anyone who can set a header nominate their own origin as trusted.
+     */
+    describe('origin policy', () => {
+      /** A gateway built with a specific allowlist, since the policy is resolved at construction. */
+      const gatewayWithOrigins = (origins: string): MessagingGateway => {
+        const previous = process.env.CORS_ORIGINS;
+        process.env.CORS_ORIGINS = origins;
+
+        try {
+          return new MessagingGateway(
+            messaging as unknown as MessagingService,
+            tickets as unknown as SocketTicketService,
+            prisma as unknown as PrismaService,
+            registry as ConnectionRegistryPort,
+            revocation as unknown as TokenRevocationRegistry,
+            principalStatus as unknown as PrincipalStatusAuthority,
+          );
+        } finally {
+          if (previous === undefined) delete process.env.CORS_ORIGINS;
+          else process.env.CORS_ORIGINS = previous;
+        }
+      };
+
+      it('accepts a browser origin that is on the allowlist', async () => {
+        const guarded = gatewayWithOrigins('https://app.example.com');
+        const socket = makeSocket();
+
+        await guarded.handleConnection(
+          asClient(socket),
+          makeOffer(ticketId(), { origin: 'https://app.example.com' }),
+        );
+
+        expect(lastFrame(socket)).toEqual({ event: 'connection.ready', data: { userId } });
+      });
+
+      it('refuses an origin that is not on the allowlist without spending the ticket', async () => {
+        const guarded = gatewayWithOrigins('https://app.example.com');
+        const socket = makeSocket();
+
+        await guarded.handleConnection(
+          asClient(socket),
+          makeOffer(ticketId(), { origin: 'https://evil.example.com' }),
+        );
+
+        // The ticket is NOT spent: a cross-site page that captured one gets a refusal that
+        // leaves the legitimate client's own handshake intact.
+        expect(tickets.consume).not.toHaveBeenCalled();
+        expect(socket.closes[0].code).toBe(WS_CLOSE_UNAUTHORIZED);
+        expect(registry.register).not.toHaveBeenCalled();
+      });
+
+      it('still allows a client that sends no Origin at all', async () => {
+        const guarded = gatewayWithOrigins('https://app.example.com');
+        const socket = makeSocket();
+
+        // No Origin means no browser, so there is no cross-site context to abuse: the harness
+        // and an operator's CLI are not being handed a general exemption, they are simply not
+        // the case the policy is about.
+        await guarded.handleConnection(asClient(socket), makeOffer(ticketId()));
+
+        expect(lastFrame(socket)).toEqual({ event: 'connection.ready', data: { userId } });
+      });
     });
   });
 
@@ -991,7 +1149,7 @@ describe('MessagingGateway', () => {
       const firstTab = await connect();
       const secondTab = await connect();
       // A different account, holding a token of its own that was never revoked.
-      verifier.verify.mockResolvedValue(verifiedClaims({ sub: otherUser }));
+      stubTicketGrant({ sub: otherUser });
       prisma.user.findUnique.mockResolvedValue({ ...userRow, id: otherUser });
       const bystander = await connect();
 
@@ -1013,7 +1171,7 @@ describe('MessagingGateway', () => {
       const revocationRegistry = new InMemoryRevocationRegistry(300);
       gateway = new MessagingGateway(
         messaging as unknown as MessagingService,
-        verifier as unknown as TokenVerifier,
+        tickets as unknown as SocketTicketService,
         prisma as unknown as PrismaService,
         registry as ConnectionRegistryPort,
         revocationRegistry,
@@ -1093,11 +1251,11 @@ describe('MessagingGateway', () => {
    * `principal-status.core.spec.ts`, and end to end across two real processes by the isolated runner.
    */
   describe('durable principal status', () => {
-    /** Handshakes with an asymmetric token, so the claim tenant is the one that gets compared. */
+    /** Handshakes with a tenant-bearing ticket, so the ticket's tenant is the one compared. */
     const connectAsymmetric = async () => {
-      stubVerifier(asymmetricClaims());
+      asymmetricTicket();
       const socket = makeSocket();
-      await gateway.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+      await gateway.handleConnection(asClient(socket), makeOffer(ticketId('a')));
       socket.frames.length = 0;
       return socket;
     };
@@ -1203,7 +1361,7 @@ describe('MessagingGateway', () => {
       process.env.AUTH_PRINCIPAL_RECHECK_MS = ms;
       return new MessagingGateway(
         messaging as unknown as MessagingService,
-        verifier as unknown as TokenVerifier,
+        tickets as unknown as SocketTicketService,
         prisma as unknown as PrismaService,
         registry as ConnectionRegistryPort,
         revocation as unknown as TokenRevocationRegistry,
@@ -1216,7 +1374,7 @@ describe('MessagingGateway', () => {
 
       try {
         const socket = makeSocket();
-        await slow.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+        await slow.handleConnection(asClient(socket), makeOffer(ticketId('a')));
         socket.frames.length = 0;
         const afterHandshake = principalStatus.check.mock.calls.length;
 
@@ -1239,7 +1397,7 @@ describe('MessagingGateway', () => {
 
       try {
         const socket = makeSocket();
-        await quick.handleConnection(asClient(socket), makeRequest('/ws/messaging?token=a'));
+        await quick.handleConnection(asClient(socket), makeOffer(ticketId('a')));
         socket.frames.length = 0;
 
         // Revoked by ANOTHER process whose event this one never received (no broker configured): the

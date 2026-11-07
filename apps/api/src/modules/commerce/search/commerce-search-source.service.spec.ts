@@ -138,18 +138,18 @@ describe('PHASE C9 — the descriptor Commerce declares (P-SEARCH-SOURCE §D)', 
     const { adapter } = build();
     const descriptor = adapter().descriptor;
 
-    expect(descriptor.routeTemplate).toBe('/admin/commerce/purchases/:id');
-    expect(COMMERCE_SEARCH_SOURCE_ROUTE_TEMPLATE).toBe('/admin/commerce/purchases/:id');
+    expect(descriptor.routeTemplate).toBe('/home/commerce/purchases/:id');
+    expect(COMMERCE_SEARCH_SOURCE_ROUTE_TEMPLATE).toBe('/home/commerce/purchases/:id');
     expect(validateSearchSourceRouteTemplate(descriptor.routeTemplate)).toEqual({ ok: true });
 
     // The source supplies a template; the PLATFORM composes and encodes the href. An id
     // that contains path-significant characters becomes opaque text, not structure — the
     // property that makes "no arbitrary URL" structural rather than a promise.
     expect(composeRouteHref(descriptor.routeTemplate, DOCUMENT.id)).toBe(
-      `/admin/commerce/purchases/${DOCUMENT.id}`
+      `/home/commerce/purchases/${DOCUMENT.id}`
     );
     expect(composeRouteHref(descriptor.routeTemplate, 'a/b?c#d')).toBe(
-      '/admin/commerce/purchases/a%2Fb%3Fc%23d'
+      '/home/commerce/purchases/a%2Fb%3Fc%23d'
     );
   });
 
@@ -259,7 +259,7 @@ describe('PHASE C9 — the projection Commerce pushes (§E, §S)', () => {
 
 
 describe('PHASE C9 — the answer it gives back (§H, §I)', () => {
-  const actor = { userId: 'user-1', tenantId: 'tenant-a' };
+  const actor = { userId: 'user-1', tenantId: 'tenant-a', permissions: [] };
 
   const rowsFor = (ids: readonly string[]) =>
     new Map(
@@ -318,7 +318,7 @@ describe('PHASE C9 — the answer it gives back (§H, §I)', () => {
     const tenantless = build();
     await expect(
       tenantless.service.authorize({
-        actor: { userId: 'user-1', tenantId: null },
+        actor: { userId: 'user-1', tenantId: null, permissions: [] },
         entityIds: ['d1'],
       })
     ).resolves.toEqual({ entries: [] });

@@ -86,10 +86,10 @@ export type EntitlementRefusalCode = EntitlementFailureCode | EntitlementDeclara
  */
 export const ENTITLEMENT_FAILURE_LABELS: Record<EntitlementRefusalCode, string> = {
   MODULE_NOT_FOUND: 'ماژول درخواستی در این سامانه ثبت نشده است.',
-  MODULE_DISABLED: 'ماژول درخواستی غیرفعال است.',
+  MODULE_DISABLED: 'ماژول درخواستی غیر‌فعال است.',
   MODULE_FORBIDDEN: 'ماژول درخواستی برای این سازمان فعال نشده است.',
   FEATURE_NOT_FOUND: 'قابلیت درخواستی در این ماژول تعریف نشده است.',
-  FEATURE_DISABLED: 'این قابلیت در سطح سامانه غیرفعال است.',
+  FEATURE_DISABLED: 'این قابلیت در سطح سامانه غیر‌فعال است.',
   FEATURE_NOT_GRANTED: 'این قابلیت برای سازمان شما فعال نشده است.',
   ENTITLEMENT_NOT_DECLARED: 'این مسیر دسترسی تعریف نشده است و درخواست بسته رد شد.',
 };

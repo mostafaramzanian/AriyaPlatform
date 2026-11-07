@@ -50,7 +50,7 @@ import {
 
 /**
  * Phase PRODUCTION-CHANGES-REDESIGN: the change-request register —
- * `/admin/production/changes`, rebuilt to the Stitch reference anatomy.
+ * `/home/production/changes`, rebuilt to the Stitch reference anatomy.
  *
  * THE FILTERS ARE EXACTLY THE ROUTE'S. `GET /production/bom-change-requests` takes
  * `page`, `pageSize`, `search` (title), `status`, `projectRef` and `bomId`; the filter
@@ -61,7 +61,7 @@ import {
  * rather than a fabricated figure, and the pill counts name the UNFILTERED register.
  *
  * ROWS OPEN THE DETAIL. «مشاهده تغییرات» and «جزئیات و گردش کار» both land on
- * `/admin/production/changes/[id]`, where the diff rows, the approval actions and the
+ * `/home/production/changes/[id]`, where the diff rows, the approval actions and the
  * timeline live — no invented panel.
  *
  * «خروجی اکسل» exports a REAL CSV walked page by page from the server with the applied
@@ -218,7 +218,7 @@ export function ProductionBomChangeListView() {
     appliedBom.length > 0 ||
     statusFilter !== '';
   const emptyMessage = hasActiveFilters
-    ? 'درخواست تغییری با این فیلترها یافت نشد.'
+    ? 'درخواست تغییری با این فیلتر‌ها یافت نشد.'
     : 'هنوز درخواست تغییری ثبت نشده است.';
 
   const applyFilters = (event: React.FormEvent) => {
@@ -318,7 +318,7 @@ export function ProductionBomChangeListView() {
     },
     {
       key: 'rework',
-      label: 'رد شده یا نیازمند بازنگری',
+      label: 'رد شده یا نیازمند باز‌نگری',
       value: summary ? toPersianDigits(String(summary.rework)) : '—',
       unit: 'مورد اصلاحی',
       icon: CircleOff,
@@ -376,7 +376,7 @@ export function ProductionBomChangeListView() {
           </button>
           {canManage && (
             <Link
-              href="/admin/production/changes/new"
+              href="/home/production/changes/new"
               data-testid="production-change-create-cta"
               className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-md transition hover:bg-primary/90 active:scale-95"
             >
@@ -424,7 +424,7 @@ export function ProductionBomChangeListView() {
             className="flex items-center gap-1 text-xs text-muted-foreground transition hover:text-foreground"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            بازنشانی فیلترها
+            باز‌نشانی فیلتر‌ها
           </button>
         </div>
 
@@ -601,7 +601,7 @@ export function ProductionBomChangeListView() {
                     <td className="px-4 py-3.5">
                       <div className="flex flex-col">
                         <Link
-                          href={`/admin/production/changes/${change.id}`}
+                          href={`/home/production/changes/${change.id}`}
                           data-testid={`production-change-link-${change.id}`}
                           className="leading-snug tracking-tight text-primary underline-offset-4 hover:underline"
                         >
@@ -658,7 +658,7 @@ export function ProductionBomChangeListView() {
                     <td className="whitespace-nowrap px-4 py-3.5 text-center">
                       <div className="flex items-center justify-center gap-1">
                         <Link
-                          href={`/admin/production/changes/${change.id}`}
+                          href={`/home/production/changes/${change.id}`}
                           title="مشاهده تغییرات (Diff Tree)"
                           aria-label={`مشاهده تغییرات ${change.title}`}
                           className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-primary"
@@ -666,7 +666,7 @@ export function ProductionBomChangeListView() {
                           <GitCompare className="h-4 w-4" aria-hidden="true" />
                         </Link>
                         <Link
-                          href={`/admin/production/changes/${change.id}`}
+                          href={`/home/production/changes/${change.id}`}
                           title="جزئیات و گردش کار"
                           aria-label={`جزئیات ${change.title}`}
                           className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground"
@@ -691,7 +691,7 @@ export function ProductionBomChangeListView() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <Link
-                    href={`/admin/production/changes/${change.id}`}
+                    href={`/home/production/changes/${change.id}`}
                     className="font-semibold text-foreground underline-offset-4 hover:underline"
                   >
                     {change.title}
@@ -718,7 +718,7 @@ export function ProductionBomChangeListView() {
                     {change.requesterUserId} • {productionDateLabel(change.requestDate)}
                   </span>
                   <Link
-                    href={`/admin/production/changes/${change.id}`}
+                    href={`/home/production/changes/${change.id}`}
                     aria-label={`جزئیات ${change.title}`}
                     className="flex items-center gap-1 text-primary"
                   >
@@ -733,7 +733,7 @@ export function ProductionBomChangeListView() {
           {/* Footer matrix */}
           <div className="flex flex-col items-center justify-between gap-3 border-t border-border bg-muted/40 p-4 sm:flex-row">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span>نمایش سطرها:</span>
+              <span>نمایش سطر‌ها:</span>
               <CoreSelect
                 ariaLabel="تعداد در صفحه"
                 value={String(pageSize)}

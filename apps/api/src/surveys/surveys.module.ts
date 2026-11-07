@@ -3,6 +3,9 @@ import { PrismaModule } from '../database/prisma.module';
 import { RbacModule } from '../auth/rbac/rbac.module';
 import { SurveysService } from './surveys.service';
 import { SurveysController } from './surveys.controller';
+import { ConnectionRegistryModule } from '../messaging/connection-registry.module';
+import { TrashModule } from '../trash/trash.module';
+import { SurveysRealtimeService } from './surveys-realtime.service';
 
 /**
  * Phase 49H: Core Surveys / Participation.
@@ -25,9 +28,9 @@ import { SurveysController } from './surveys.controller';
  * only. Participation itself is deliberately not permission-gated.
  */
 @Module({
-  imports: [PrismaModule, RbacModule],
+  imports: [PrismaModule, RbacModule, ConnectionRegistryModule, TrashModule],
   controllers: [SurveysController],
-  providers: [SurveysService],
+  providers: [SurveysService, SurveysRealtimeService],
   exports: [SurveysService],
 })
 export class SurveysModule {}

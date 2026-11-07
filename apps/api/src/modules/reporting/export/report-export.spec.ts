@@ -143,13 +143,13 @@ describe('renderReportXlsx — a spreadsheet that re-opens', () => {
     expect(above).toContain('زمان تولید');
     expect(above).toContain('وضعیت');
     const statusLine = values.slice(0, headerIndex).find((row) => row[0] === 'وضعیت');
-    expect(statusLine?.[1]).toBe('تأییدشده');
+    expect(statusLine?.[1]).toBe('تأیید‌شده');
 
     // Exactly one data row below the header, with typed cells.
     const data = values.slice(headerIndex + 1);
     expect(data).toHaveLength(1);
     expect(data[0][0]).toBe('PR-1404-000123');
-    expect(data[0][2]).toBe('تأییدشده');
+    expect(data[0][2]).toBe('تأیید‌شده');
     expect(data[0][3]).toBe(1260); // NUMBER in the sheet — not its string
     expect(typeof data[0][3]).toBe('number');
     expect(data[0][5]).toBe(1);
@@ -183,7 +183,7 @@ describe('renderReportDocx — a document that unzips to the right words', () =>
     expect(xml).toContain('گزارش وضعیت و چرخه عمر درخواست‌های خرید');
     expect(xml).toContain('شماره سند');
     expect(xml).toContain('PR-1404-000123');
-    expect(xml).toContain('تأییدشده');
+    expect(xml).toContain('تأیید‌شده');
     expect(xml).toContain('زمان تولید');
     expect(xml).toContain('خلاصه');
     expect(xml).toContain('جدول داده‌ها');
@@ -202,7 +202,7 @@ describe('renderReportDocx — a document that unzips to the right words', () =>
     expect(xml).toContain('گزارش وضعیت و چرخه عمر درخواست‌های خرید');
     expect(countTag(xml, 'tbl')).toBe(1); // the header, so the shape is still a table
     expect(countTag(xml, 'tr')).toBe(1); // …with no data rows pretending otherwise
-    expect(xml).toContain('برای این فیلترها ردیفی وجود ندارد.');
+    expect(xml).toContain('برای این فیلتر‌ها ردیفی وجود ندارد.');
   });
 
   it('leaks no scope: no tenant field, no row id, no raw search text', async () => {

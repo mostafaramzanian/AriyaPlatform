@@ -50,4 +50,14 @@ export class SurveyQueryDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsIn(['DRAFT', 'PUBLISHED', 'CLOSED'])
   status?: 'DRAFT' | 'PUBLISHED' | 'CLOSED';
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(200)
+  search?: string;
+
+  @IsOptional()
+  @IsIn(['answered', 'unanswered'])
+  response?: 'answered' | 'unanswered';
 }

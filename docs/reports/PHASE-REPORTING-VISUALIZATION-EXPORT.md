@@ -150,14 +150,14 @@ the header row BY VALUE, never by row number):
 <title>                        bold, right-aligned, bidirectional
 زمان تولید: …
 <scope lines>
-<filter lines>                 (or «فیلترها: —»)
+<filter lines>                 (or «فیلتر‌ها: —»)
 خلاصه
 <summary lines>
 جدول داده‌ها
 ┌ localized headers ┐          ← the ONE table in the document
 │ typed rows        │
 └───────────────────┘
-(when empty) برای این فیلترها ردیفی وجود ندارد.
+(when empty) برای این فیلتر‌ها ردیفی وجود ندارد.
 ```
 
 Every paragraph is `bidirectional: true` + right-aligned; numbers are Persian digits;

@@ -92,7 +92,7 @@ export function HrAttendanceVisibilitySettingsView() {
       {loading ? <CoreLoading /> : (
         <div className="core-card overflow-x-auto p-core-card">
           <table className="w-full text-start text-sm">
-            <thead><tr>{['شناسه کاربر', 'محدوده', 'واحد سازمانی', 'شامل زیرواحدها', 'خروجی'].map((label) => <th key={label} className="p-2 text-start">{label}</th>)}</tr></thead>
+            <thead><tr>{['شناسه کاربر', 'محدوده', 'واحد سازمانی', 'شامل زیرواحد‌ها', 'خروجی'].map((label) => <th key={label} className="p-2 text-start">{label}</th>)}</tr></thead>
             <tbody>{policies.map((policy) => (
               <tr key={policy.userId} className="border-t border-border">
                 <td className="p-2" dir="ltr">{policy.userId}</td>
@@ -111,7 +111,7 @@ export function HrAttendanceVisibilitySettingsView() {
         <label className="block space-y-2"><span>شناسه کاربر</span><Input required value={userId} onChange={(event) => setUserId(event.target.value)} dir="ltr" /></label>
         <div className="space-y-2"><span id="attendance-scope-label">محدوده</span><CoreSelect ariaLabelledBy="attendance-scope-label" value={scope} onChange={(value) => setScope(value as HrAttendanceVisibilityScope)} options={Object.entries(SCOPE_LABELS).map(([value, label]) => ({ value, label }))} /></div>
         <div className="space-y-2"><span id="attendance-unit-label">واحد سازمانی</span><CoreSelect ariaLabelledBy="attendance-unit-label" disabled={scope !== 'ORGANIZATION_UNIT'} value={organizationUnitId} onChange={setOrganizationUnitId} options={[{ value: '', label: 'انتخاب واحد' }, ...units.map((unit) => ({ value: unit.id, label: unit.name }))]} /></div>
-        <label className="flex items-center gap-2"><input type="checkbox" disabled={scope !== 'ORGANIZATION_UNIT'} checked={includeDescendants} onChange={(event) => setIncludeDescendants(event.target.checked)} />شامل زیرواحدها</label>
+        <label className="flex items-center gap-2"><input type="checkbox" disabled={scope !== 'ORGANIZATION_UNIT'} checked={includeDescendants} onChange={(event) => setIncludeDescendants(event.target.checked)} />شامل زیرواحد‌ها</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={canExport} onChange={(event) => setCanExport(event.target.checked)} />اجازه خروجی</label>
         <Button type="submit" disabled={saving || loading || !userId.trim() || (scope === 'ORGANIZATION_UNIT' && !organizationUnitId)}>{saving ? 'در حال ذخیره...' : 'ذخیره سیاست'}</Button>
       </form>

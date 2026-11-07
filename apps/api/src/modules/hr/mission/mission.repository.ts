@@ -30,6 +30,45 @@ import type { HrAuditOutboxPayload } from '../hr-audit.gateway';
  * `findUnique` is never used: it cannot carry a tenant predicate.
  */
 
+/**
+ * Phase HR-SEARCH-2: the row a SEARCH read returns — declared STRUCTURALLY, like the register
+ * filters above, because this file imports nothing from the generated client (see the class
+ * header). ONE tenant-scoped read answers the platform's batched authorization question about a
+ * BOUNDED set of candidate ids, exactly as `LeaveRepository.findRequestSearchRows` does for leave.
+ *
+ * WHAT IT CARRIES, AND WHAT IT CANNOT. The subset the Mission search source may turn into a TITLE,
+ * a SNIPPET and a TIMESTAMP *after* it has authorized the row: the requester's stable
+ * `employeeCode`, the request's OWN fact codes (`durationMode`, `locationType`, `engagementType`),
+ * the lifecycle `status`, the period (`startDate`/`endDate`, plus the hour window an HOURLY request
+ * carries), the tenant's option CATALOGUE labels (the mission's "type" — HR configuration, not text
+ * a person wrote) and the row's own `updatedAt`.
+ *
+ * FOUR COLUMNS ARE ABSENT ON PURPOSE, AND THE ABSENCE IS A TYPE. `destination`, `description`,
+ * `correctionReason` and `rejectionReason` are each free text a person wrote — about where they
+ * went, why, or why a manager refused — and NONE of them is an indexed field. A type that cannot
+ * carry them is one more place the privacy decision holds rather than being remembered
+ * (`hr-application-boundaries.spec.ts` rule 8 asserts it positively).
+ */
+export interface MissionRequestSearchRow {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly employeeId: string;
+  readonly status: string;
+  readonly durationMode: string;
+  readonly locationType: string;
+  readonly engagementType: string;
+  readonly startDate: Date;
+  readonly endDate: Date;
+  readonly startTime: string | null;
+  readonly endTime: string | null;
+  readonly updatedAt: Date;
+  readonly employee: { readonly employeeCode: string };
+  readonly optionSelections: readonly {
+    readonly optionGroup: { readonly code: string; readonly label: string };
+    readonly option: { readonly code: string; readonly label: string };
+  }[];
+}
+
 @Injectable()
 export class MissionRepository {
   constructor(private readonly prisma: HrPrismaService) {}
@@ -46,6 +85,41 @@ export class MissionRepository {
     approvalInstances: {
       orderBy: { sequenceNumber: 'desc' as const },
       take: 1,
+    },
+  } as const;
+
+  /**
+   * Phase HR-SEARCH-2: the column allowlist the SEARCH read selects.
+   *
+   * WHY `select` AND NOT THE REGISTER'S `include`: the four excluded free-text columns
+   * (`destination`, `description`, `correctionReason`, `rejectionReason`) are then not merely
+   * unused — they are never FETCHED, so no later edit can widen the projection by reading a field
+   * that was already in memory.
+   *
+   * `optionSelections` brings the tenant's OWN catalogue labels: that text is HR configuration
+   * (the vocabulary an administrator authored for "which kinds of mission exist here"), never a
+   * statement the requester made. `orderBy` keeps the projected text stable across reads.
+   */
+  private static readonly REQUEST_SEARCH_SELECT = {
+    id: true,
+    tenantId: true,
+    employeeId: true,
+    status: true,
+    durationMode: true,
+    locationType: true,
+    engagementType: true,
+    startDate: true,
+    endDate: true,
+    startTime: true,
+    endTime: true,
+    updatedAt: true,
+    employee: { select: { employeeCode: true } },
+    optionSelections: {
+      orderBy: { createdAt: 'asc' as const },
+      select: {
+        optionGroup: { select: { code: true, label: true } },
+        option: { select: { code: true, label: true } },
+      },
     },
   } as const;
 
@@ -141,6 +215,39 @@ export class MissionRepository {
       where: { id, tenantId },
       include: MissionRepository.REQUEST_LABEL,
     });
+  }
+
+  /**
+   * Phase HR-SEARCH-2: the BATCHED, tenant-scoped read the platform's search dispatcher asks for.
+   *
+   * WHY A MAP AND NOT A LOOP OVER `findRequestById`: the platform asks a source about a BOUNDED set
+   * of candidate ids in ONE call, and answering it one id at a time is exactly the N+1 the
+   * search-source contract refuses by construction (the same reasoning `LeaveRepository` states).
+   * The map is keyed by id so the caller can re-order, drop absent ids and dedupe without a second
+   * read.
+   *
+   * THE TENANT IS THE FIRST PARAMETER AND IS IN THE `where`, so a candidate id belonging to another
+   * tenant is simply ABSENT from the answer — the authorization result then omits it, which is the
+   * fail-closed direction the platform expects.
+   *
+   * IT SELECTS THE ALLOWLIST, NOT THE ROW: see `REQUEST_SEARCH_SELECT`. `destination`,
+   * `description`, `correctionReason` and `rejectionReason` never leave `hr_db` on this path.
+   */
+  async findRequestSearchRows(
+    tenantId: string,
+    ids: readonly string[]
+  ): Promise<Map<string, MissionRequestSearchRow>> {
+    const found = new Map<string, MissionRequestSearchRow>();
+    if (ids.length === 0) return found;
+
+    const rows = await this.prisma.missionRequest.findMany({
+      where: { tenantId, id: { in: [...ids] } },
+      select: MissionRepository.REQUEST_SEARCH_SELECT,
+    });
+
+    for (const row of rows) found.set(row.id, row);
+
+    return found;
   }
 
   /** The CREATE for a Mission request. `status` is the schema default `DRAFT`. */

@@ -1308,7 +1308,7 @@ function renderMissionView(props: MissionViewProps): React.ReactElement {
       {canManage && isCatalogueFailed && (
         <HrNotice
           tone="error"
-          message="پیکربندی گزینه‌های ماموریت خوانده نشد؛ ثبت ماموریت تازه ممکن نیست."
+          message="پیکر‌بندی گزینه‌های ماموریت خوانده نشد؛ ثبت ماموریت تازه ممکن نیست."
         />
       )}
 

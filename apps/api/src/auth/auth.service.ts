@@ -1,4 +1,11 @@
-import { Injectable, UnauthorizedException, BadRequestException, Logger, ForbiddenException, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+  Logger,
+  ForbiddenException,
+  Optional,
+} from '@nestjs/common';
 import { TokenIssuer } from '../platform/auth/token-issuer';
 import { PermissionSource } from '../platform/auth/permission-source.contract';
 import { UsersService } from '../users/users.service';
@@ -7,9 +14,18 @@ import { RefreshTokenService } from './refresh-token.service';
 import { NotificationPublisher } from '../notifications/notification.publisher';
 import { EmailService } from '../notifications/email/email.service';
 import { passwordResetCodeEmail } from '../notifications/email/password-reset-code.email';
+import { SmsService } from '../notifications/sms/sms.service';
+import { passwordResetCodeSms } from '../notifications/sms/password-reset-code.sms';
+import { canonicalPhone } from '../common/phone-identity';
 import { PrismaService } from '../database/prisma.service';
 import { TokenHashService } from './services/token-hash.service';
+import {
+  MAX_PASSWORD_RESET_ATTEMPTS,
+  PASSWORD_RESET_CODE_TTL_MINUTES,
+  PASSWORD_RESET_REQUEST_COOLDOWN_SECONDS,
+} from './password-reset.policy';
 import { SessionService } from './services/session.service';
+import { SESSION_LIFETIME_MINUTES } from './session-lifetime';
 import { AuditService } from '../common/audit.service';
 import { PrincipalRevocationService } from './principal-revocation.service';
 import { RequestContextService } from '../common/request-context.service';
@@ -19,32 +35,14 @@ import type { RegisterDto } from './dto/register.dto';
 /**
  * How long a password-reset CODE stays valid.
  *
- * TEN MINUTES, not the two hours the previous link-token flow allowed: a six-digit secret is
- * transcribed from a mailbox, so the window only has to be long enough for a person to open
- * their mail and type it. A shorter window is the cheapest defence there is against a code
- * that leaked (a shared screenshot, a forwarding rule), and the cost of an expired code is one
- * more request — which stays rate-limited.
+ * Re-exported from `./password-reset.policy`, where the number now lives because the sign-in surface
+ * publishes it too. The doc comment travels with it.
  */
-export const PASSWORD_RESET_CODE_TTL_MINUTES = 10;
-
-/**
- * How many WRONG codes one row tolerates before it is burned.
- *
- * FIVE against a million possible values means an online guesser's odds are ~1 in 200,000 per
- * issued code, and the row dies at the cap so the attack must start over — against a request
- * path that is limited per IP and cooled down per account. This is the number that makes a
- * six-digit code defensible without making a typo lock a legitimate user out for long.
- */
-export const MAX_PASSWORD_RESET_ATTEMPTS = 5;
-
-/**
- * How long an account must wait before a SECOND code is issued.
- *
- * There is at most one live code per account, so without a cooldown a caller could invalidate
- * their own code by pressing the button twice — and an attacker could keep the mailbox busy.
- * Sixty seconds is measured from the last ISSUE, so the very first request is never delayed.
- */
-export const PASSWORD_RESET_REQUEST_COOLDOWN_SECONDS = 60;
+export {
+  MAX_PASSWORD_RESET_ATTEMPTS,
+  PASSWORD_RESET_CODE_TTL_MINUTES,
+  PASSWORD_RESET_REQUEST_COOLDOWN_SECONDS,
+} from './password-reset.policy';
 
 /**
  * The one sentence every refusal on the reset path uses.
@@ -56,13 +54,36 @@ export const PASSWORD_RESET_REQUEST_COOLDOWN_SECONDS = 60;
  */
 const PASSWORD_RESET_REFUSAL = 'Invalid or expired reset code';
 
+/**
+ * The account row this path works with, inferred from the resolver rather than imported from the
+ * generated Prisma client: both channels resolve the same row type, and naming it here keeps the
+ * import list of this file from depending on a build artifact's module path.
+ */
+type ResetAccount = NonNullable<Awaited<ReturnType<UsersService['findByEmail']>>>;
+
+/**
+ * Where a reset code is going, and the value the caller used to name that mailbox.
+ *
+ * `value` is the identifier the request carried (an address or a number). It is used for the audit
+ * trail and the log line, never as the destination: the SMS branch sends to the ACCOUNT's own number
+ * (`sendPasswordResetSms`), because a caller's spelling is not an address the platform validated.
+ */
+interface PasswordResetTarget {
+  channel: 'email' | 'sms';
+  value: string;
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger('AuthService');
   // Product decision: the session lifetime (the refresh token's validity) is NINE
   // HOURS. When it expires the user is fully signed out — the frontend drops the
   // session on the next 401 and returns to the login page.
-  private readonly refreshTokenExpiration = 9 * 60; // 9 hours in minutes
+  //
+  // The number itself is `SESSION_LIFETIME_MINUTES`, declared in `./session-lifetime` and
+  // derived from `SESSION_LIFETIME_HOURS`: the Redis session record is built from the same
+  // constant, and the public sign-in surface STATES it. Three readers, one number.
+  private readonly refreshTokenExpiration = SESSION_LIFETIME_MINUTES;
 
   constructor(
     private usersService: UsersService,
@@ -96,6 +117,13 @@ export class AuthService {
      */
     private readonly emailService: EmailService,
     /**
+     * PHASE PASSWORD-RECOVERY-CHANNELS: the second transport, injected for the same reason as the
+     * first. The recovery screen offers an SMS channel, and a channel without a seam is a promise the
+     * UI cannot keep — `SmsService` logs the message when no gateway is configured and posts it when
+     * one is, so this service never has to know which of the two states the deployment is in.
+     */
+    private readonly smsService: SmsService,
+    /**
      * Phase 7.29: the revocation act, injected rather than re-implemented.
      *
      * Before this phase `incrementTokenVersion` was the act, and it did two of its three jobs in
@@ -106,7 +134,7 @@ export class AuthService {
      * once, and this service keeps its historical entry point as a thin delegate.
      */
     private readonly revocation: PrincipalRevocationService,
-    @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly auditService?: AuditService
   ) {}
 
   private async emitAuthAudit(opts: {
@@ -147,7 +175,7 @@ export class AuthService {
     return null;
   }
 
-  async login(user: PassportLoginUser, ipAddress?: string) {
+  async login(user: PassportLoginUser, ipAddress?: string, rememberMe?: boolean) {
     // Fetch user with tokenVersion
     const dbUser = await this.prisma.user.findUnique({
       where: { id: user.id },
@@ -182,9 +210,18 @@ export class AuthService {
 
     const refresh = await this.refreshService.createToken(user.id);
 
+    /*
+     * "Keep me signed in on this device" — the EXPLICIT argument wins, because the request body
+     * is the only place a client's answer can arrive; `user.rememberMe` is the field the passport
+     * principal may carry, and honouring both means a caller that sets either gets a tracked
+     * session. Before the argument existed, a client could send `rememberMe: true` and be
+     * silently ignored: the sign-in page's checkbox created nothing.
+     */
+    const trackSession = rememberMe ?? user.rememberMe === true;
+
     // Create session if Remember Me
     let sessionId: string | undefined;
-    if (user.rememberMe) {
+    if (trackSession) {
       sessionId = await this.sessionService.createSession(user.id, {
         ipAddress,
         userAgent: user.userAgent || 'unknown',
@@ -230,7 +267,7 @@ export class AuthService {
     // assigned, and a caller-supplied `tenantId` is never trusted.
     void _createUserDto; // body already validated by the global ValidationPipe; the refusal reads nothing from it.
     throw new ForbiddenException(
-      'Self-registration is disabled: an account needs a tenant membership, and no invitation flow is configured.',
+      'Self-registration is disabled: an account needs a tenant membership, and no invitation flow is configured.'
     );
   }
 
@@ -417,6 +454,43 @@ export class AuthService {
    */
   async requestPasswordReset(email: string) {
     const user = await this.usersService.findByEmail(email);
+    return this.issuePasswordResetCode(user, { channel: 'email', value: email });
+  }
+
+  /**
+   * THE SAME REQUEST, ON THE ACCOUNT'S MOBILE NUMBER — the recovery screen's second channel.
+   *
+   * WHY THE NUMBER IS RESOLVED HERE AND NOT TRUSTED FROM THE BODY. The caller names a number; this
+   * method asks `UsersService.findByPhone` WHOSE number it is, and a code is only ever issued for the
+   * account that owns it. Without that step anyone could ask the platform to post a code for a
+   * mailbox they do not control — the mailbox a reset code goes to must be one the account already
+   * declares, which is exactly what `User.phone` is.
+   *
+   * THE REFUSALS ARE THE EMAIL PATH'S REFUSALS: an unknown number, a number two accounts share
+   * (`canonicalPhoneMatches` refuses ambiguity rather than choosing) and a deployment with no SMS
+   * gateway all end in the same neutral `true`, because the alternative is an endpoint that reports
+   * which numbers exist. The operator-facing detail lives in the audit trail.
+   *
+   * THE COOLDOWN IS SHARED WITH THE EMAIL CHANNEL, deliberately. There is at most one live code per
+   * ACCOUNT — the stored row is keyed on the user, and an issued code's plaintext is not recoverable
+   * — so a person who asks by email and then, seconds later, by SMS keeps the first code instead of
+   * voiding it. The screen prevents that dead end rather than hiding it: the recovery surface
+   * publishes the server's own `resendCooldownSeconds` and the form holds its send button for that
+   * long, so the switch cannot be attempted inside a window the server would ignore.
+   */
+  async requestPasswordResetByPhone(phone: string) {
+    const user = await this.usersService.findByPhone(phone);
+    return this.issuePasswordResetCode(user, { channel: 'sms', value: phone });
+  }
+
+  /**
+   * Issue (or keep) the account's ONE live code, then hand it to the channel that was asked for.
+   *
+   * Both public entry points resolve their own account and then meet here, so the three invariants
+   * this flow is built on — one live row per account, a cooldown measured from the last issue, and a
+   * neutral answer for every refusal — exist once rather than twice.
+   */
+  private async issuePasswordResetCode(user: ResetAccount | null, target: PasswordResetTarget) {
     if (!user) return true; // don't reveal existence
 
     const now = new Date();
@@ -431,7 +505,9 @@ export class AuthService {
     ) {
       // A code was issued moments ago and is still valid: return the same neutral answer and
       // leave it alone. Replacing it here is what would make a double submit fail.
-      this.logger.log(`Password reset code re-requested within the cooldown for: ${email}`);
+      this.logger.log(
+        `Password reset code re-requested within the cooldown for: ${target.value} (${target.channel})`
+      );
       return true;
     }
 
@@ -454,11 +530,16 @@ export class AuthService {
       },
     });
 
-    await this.sendPasswordResetCode(user.id, user.email, code, expiresAt);
+    await this.dispatchPasswordResetCode(user, target, code, expiresAt);
 
     await this.notificationPublisher.publish('auth.password.reset.requested', {
       userId: user.id,
-      email: user.email,
+      // The address is the account's own, exactly as before. The SMS channel adds the channel NAME
+      // and nothing else: a phone number is not a credential, but it is personal data no consumer on
+      // this exchange has asked for.
+      ...(target.channel === 'email'
+        ? { email: user.email }
+        : { channel: target.channel as string }),
       expiresAt: expiresAt.toISOString(),
       appUrl: process.env.APP_URL || 'http://localhost:3000',
     });
@@ -468,11 +549,85 @@ export class AuthService {
       userId: user.id,
       resourceId: user.id,
       success: true,
-      reason: 'code_issued',
+      reason: target.channel === 'sms' ? 'code_issued_via_sms' : 'code_issued',
     });
 
-    this.logger.log(`Password reset code issued for: ${email}`);
+    this.logger.log(`Password reset code issued for: ${target.value} (${target.channel})`);
     return true;
+  }
+
+  /**
+   * Hand the code to the channel that was asked for.
+   *
+   * A SWITCH, NOT A POLICY. Everything the two channels share — one live row, the cooldown, the
+   * neutral answer — already happened in `issuePasswordResetCode`; this method only decides where the
+   * message goes, and each branch keeps the same promise: a delivery failure is RECORDED, never
+   * thrown, because the code is already stored and a 500 here would be an oracle for which accounts
+   * exist.
+   */
+  private async dispatchPasswordResetCode(
+    user: ResetAccount,
+    target: PasswordResetTarget,
+    code: string,
+    expiresAt: Date
+  ) {
+    if (target.channel === 'sms') {
+      await this.sendPasswordResetSms(user, code, expiresAt);
+      return;
+    }
+
+    await this.sendPasswordResetCode(user.id, user.email, code, expiresAt);
+  }
+
+  /**
+   * The SMS branch: the account's OWN number, canonicalised, through the one SMS seam.
+   *
+   * WHY THE NUMBER COMES FROM THE ACCOUNT AND NOT FROM THE REQUEST. `requestPasswordResetByPhone`
+   * matched the submitted number to the row; sending to the submitted string instead would post the
+   * code to whatever spelling the caller used, which is the same number only by luck of formatting.
+   * `user.phone` is what the account declared, and `canonicalPhone` is what the gateway is given.
+   *
+   * AN ACCOUNT WITH NO DIALABLE NUMBER IS A RECORDED DEAD END, not an exception: the request was
+   * answered neutrally before this point, and telling an anonymous caller "there is an account but
+   * its number is unusable" is exactly the leak the neutral answer exists to prevent.
+   */
+  private async sendPasswordResetSms(user: ResetAccount, code: string, expiresAt: Date) {
+    const destination = canonicalPhone(user.phone);
+    if (!destination) {
+      await this.emitAuthAudit({
+        action: 'password_reset_failed',
+        userId: user.id,
+        resourceId: user.id,
+        success: false,
+        reason: 'reset_sms_no_dialable_number',
+      });
+      this.logger.warn(
+        `Password reset SMS not sent for user ${user.id}: the account declares no dialable number`
+      );
+      return;
+    }
+
+    const content = passwordResetCodeSms({
+      code,
+      expiresInMinutes: PASSWORD_RESET_CODE_TTL_MINUTES,
+    });
+
+    try {
+      await this.smsService.sendText(destination, content.text);
+    } catch (err: unknown) {
+      await this.emitAuthAudit({
+        action: 'password_reset_failed',
+        userId: user.id,
+        resourceId: user.id,
+        success: false,
+        reason: 'reset_sms_dispatch_failed',
+      });
+      this.logger.error(
+        `Password reset SMS dispatch failed for user ${user.id} (expires ${expiresAt.toISOString()}): ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    }
   }
 
   /**
@@ -533,8 +688,38 @@ export class AuthService {
    *     the one an attacker may be holding.
    */
   async resetPassword(email: string, code: string, newPassword: string) {
-    const user = await this.usersService.findByEmail(email);
+    return this.consumePasswordResetCode(
+      await this.usersService.findByEmail(email),
+      code,
+      newPassword
+    );
+  }
 
+  /**
+   * THE SAME RESET, KEYED ON THE MOBILE NUMBER — the second channel's other half.
+   *
+   * The code is looked up under the ACCOUNT (`consumePasswordResetCode`), so the identifier's only job
+   * is to name that account. It must be the SAME identifier the code was issued for: a person who
+   * received the code by SMS has no email address in hand, and a reset that demanded one would make
+   * the channel unusable at the last step.
+   *
+   * THE REFUSALS ARE IDENTICAL TO THE EMAIL PATH'S, down to the sentence: the account is resolved
+   * quietly, an unknown number is refused exactly as an unknown address is, and the audit trail
+   * records which identifier was tried.
+   */
+  async resetPasswordByPhone(phone: string, code: string, newPassword: string) {
+    return this.consumePasswordResetCode(
+      await this.usersService.findByPhone(phone),
+      code,
+      newPassword
+    );
+  }
+
+  private async consumePasswordResetCode(
+    user: ResetAccount | null,
+    code: string,
+    newPassword: string
+  ) {
     if (!user) {
       await this.emitAuthAudit({
         action: 'password_reset_failed',
@@ -672,54 +857,54 @@ export class AuthService {
     return true;
   }
 
-   async verifyEmail(token: string) {
-     // Find email verification token by deterministic hash. The column is
-     // already unique because tokens are single-use random values.
-     const tokenHash = this.tokenHashService.hashToken(token);
-     const matching = await this.prisma.emailVerification.findUnique({
-       where: { token: tokenHash },
-       include: { user: true },
-     });
+  async verifyEmail(token: string) {
+    // Find email verification token by deterministic hash. The column is
+    // already unique because tokens are single-use random values.
+    const tokenHash = this.tokenHashService.hashToken(token);
+    const matching = await this.prisma.emailVerification.findUnique({
+      where: { token: tokenHash },
+      include: { user: true },
+    });
 
-     if (!matching || matching.used) throw new BadRequestException('Invalid or used token');
-     if (matching.expiresAt < new Date()) throw new BadRequestException('Token expired');
- 
-     await this.prisma.user.update({
-       where: { id: matching.userId },
-       data: { emailVerified: true },
-     });
- 
-     await this.prisma.emailVerification.update({
-       where: { id: matching.id },
-       data: { used: true },
-     });
- 
-     this.logger.log(`Email verified for: ${matching.user.email}`);
-     return { verified: true, email: matching.user.email };
-   }
+    if (!matching || matching.used) throw new BadRequestException('Invalid or used token');
+    if (matching.expiresAt < new Date()) throw new BadRequestException('Token expired');
 
-   /**
-    * Increment user's tokenVersion to invalidate all active JWTs
-    * Called when permissions change (role assignment, role removal, permission updates)
-    *
-    * TARGETED-REMEDIATION (P2, ADR-0006 §C1(2)): the increment is the REVOCATION act,
-    * and it now also emits `platform.revocation@v1` on `domain_events` so the
-    * verifier's deny-set hears about it within the TTL window instead of only at
-    * refresh. The publish carries the contract's exact vocabulary —
-    * `{userId, ver, tid, revokedAt}` plus the `contract` descriptor — and it is
-    * emitted AFTER the write commits, so the event can never name a version the
-    * database has not yet reached.
-    */
-   async incrementTokenVersion(userId: string): Promise<number> {
-     //
-     // Phase 7.29: THE ACT MOVED, THE ENTRY POINT DID NOT. Committing the durable version, recording
-     // it in this process deny-set (which evicts the sockets this process is holding, with no broker
-     // in the path) and announcing it to the other processes is one ordered act, owned by
-     // `PrincipalRevocationService`. This method stays as the historical entry point its callers
-     // already use, and keeps its signature: the committed version, or 0 when there was no account
-     // left to revoke.
-     //
-     const outcome = await this.revocation.revoke(userId, 'token_version_incremented');
-     return outcome.ver ?? 0;
-   }
- }
+    await this.prisma.user.update({
+      where: { id: matching.userId },
+      data: { emailVerified: true },
+    });
+
+    await this.prisma.emailVerification.update({
+      where: { id: matching.id },
+      data: { used: true },
+    });
+
+    this.logger.log(`Email verified for: ${matching.user.email}`);
+    return { verified: true, email: matching.user.email };
+  }
+
+  /**
+   * Increment user's tokenVersion to invalidate all active JWTs
+   * Called when permissions change (role assignment, role removal, permission updates)
+   *
+   * TARGETED-REMEDIATION (P2, ADR-0006 §C1(2)): the increment is the REVOCATION act,
+   * and it now also emits `platform.revocation@v1` on `domain_events` so the
+   * verifier's deny-set hears about it within the TTL window instead of only at
+   * refresh. The publish carries the contract's exact vocabulary —
+   * `{userId, ver, tid, revokedAt}` plus the `contract` descriptor — and it is
+   * emitted AFTER the write commits, so the event can never name a version the
+   * database has not yet reached.
+   */
+  async incrementTokenVersion(userId: string): Promise<number> {
+    //
+    // Phase 7.29: THE ACT MOVED, THE ENTRY POINT DID NOT. Committing the durable version, recording
+    // it in this process deny-set (which evicts the sockets this process is holding, with no broker
+    // in the path) and announcing it to the other processes is one ordered act, owned by
+    // `PrincipalRevocationService`. This method stays as the historical entry point its callers
+    // already use, and keeps its signature: the committed version, or 0 when there was no account
+    // left to revoke.
+    //
+    const outcome = await this.revocation.revoke(userId, 'token_version_incremented');
+    return outcome.ver ?? 0;
+  }
+}

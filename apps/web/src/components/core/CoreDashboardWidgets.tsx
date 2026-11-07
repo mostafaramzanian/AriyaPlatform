@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
  * Phase 49K: the dashboard widgets (D6–D9).
  * Phase 49C-4: the two navigation-derived widgets left the page. `quick-actions`
  * duplicated the sidebar it sat beside, and `modules` moved to the Account Center
- * (`/admin/profile?tab=modules`) as the shared `CoreModulesList` presentation —
+ * (`/home/profile?tab=modules`) as the shared `CoreModulesList` presentation —
  * same `visibleNavGroups` derivation, new home. Four widgets remain.
  *
  * WHAT A WIDGET MAY SHOW: only data an existing contract already returns. There is no
@@ -161,9 +161,9 @@ const loadReminders = () => listUpcomingReminders(WIDGET_LIST_SIZE);
 
 /**
  * Upcoming reminders over the existing 49I contract (D7), rendered WITHOUT a
- * card: it is the «یادآورها» tab of `CommunicationsCenterWidget`
+ * card: it is the «یادآور‌ها» tab of `CommunicationsCenterWidget`
  * (`CoreCommunicationsCenter.tsx`), which supplies the card shell, icon and
- * «تقویم و یادآورها» link. Same fetcher, same loading/error/empty contract as
+ * «تقویم و یادآور‌ها» link. Same fetcher, same loading/error/empty contract as
  * the retired standalone card.
  *
  * Presentation matches `UpcomingPanel` in `CoreCalendarView` — same Jalali day string,
@@ -179,7 +179,7 @@ export function RemindersBody() {
   return (
     <>
       {isLoading ? (
-        <CoreLoading label="در حال بارگذاری یادآورها..." lines={3} />
+        <CoreLoading label="در حال بار‌گذاری یادآور‌ها..." lines={3} />
       ) : error ? (
         <CoreError message={error} onRetry={reload} />
       ) : items.length === 0 ? (

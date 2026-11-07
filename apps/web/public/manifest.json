@@ -1,14 +1,14 @@
 {
-  "name": "پلتفرم آریا | پلتفرم هوش سازمانی",
+  "name": "آریا | پلتفرم یکپارچه کسب‌وکار",
   "short_name": "آریا",
-  "description": "پلتفرم هوش سازمانی آریا برای سازمان‌های مدرن.",
+  "description": "آریا، پلتفرم یکپارچه کسب‌وکار برای سازمان‌های مدرن.",
   "lang": "fa",
   "dir": "rtl",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#071A45",
+  "theme_color": "#071A45",
   "icons": [
     {
       "src": "/icon.svg",

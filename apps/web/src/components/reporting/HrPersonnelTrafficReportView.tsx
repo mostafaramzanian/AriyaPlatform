@@ -51,7 +51,7 @@ import { buildReportChartBuckets } from '@/lib/report-chart';
 import { JalaliDateInput } from '@/components/ui/jalali-date-input';
 
 /**
- * «گزارش تردد پرسنل» — `/admin/reporting/hr/personnel-traffic`, redesigned to the
+ * «گزارش تردد پرسنل» — `/home/reporting/hr/personnel-traffic`, redesigned to the
  * Stitch enterprise layout: header with window chip + Excel/Word/print actions,
  * a two-column workspace (advanced filters card + the Jalali day widget), a four-
  * card KPI strip, the source-share stacked bar, and the full register table with
@@ -336,7 +336,7 @@ export function HrPersonnelTrafficReportView() {
             </span>
           </div>
           <p className="max-w-2xl text-sm leading-7 text-muted-foreground">
-            فضای کاری گزارش‌های سازمان شما — رکوردهای ثبت‌شده ورود و خروج پرسنل در دفتر
+            فضای کاری گزارش‌های سازمان شما — رکورد‌های ثبت‌شده ورود و خروج پرسنل در دفتر
             حضور و غیاب، همراه با منبع ثبت و وضعیت پنجرهٔ تردد — خواندنی و بدون اثر؛
             هیچ ثبت یا اصلاحی در دفتر ایجاد نمی‌کند.
           </p>
@@ -368,11 +368,11 @@ export function HrPersonnelTrafficReportView() {
         >
           <div className="mb-4 flex items-center gap-2">
             <Filter className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h4 className="text-sm font-semibold text-foreground">فیلترهای پیشرفته گزارش تردد</h4>
+            <h4 className="text-sm font-semibold text-foreground">فیلتر‌های پیشرفته گزارش تردد</h4>
           </div>
           <form
             role="search"
-            aria-label="فیلترهای گزارش تردد پرسنل"
+            aria-label="فیلتر‌های گزارش تردد پرسنل"
             className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
@@ -501,7 +501,7 @@ export function HrPersonnelTrafficReportView() {
                 disabled={busy}
                 className="h-10 rounded-xl bg-primary px-5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
               >
-                اعمال فیلترها
+                اعمال فیلتر‌ها
               </button>
               {hasWindow || sourceInput !== '' || searchInput !== '' ? (
                 <button
@@ -520,7 +520,7 @@ export function HrPersonnelTrafficReportView() {
                   }}
                   className="h-10 rounded-xl border border-border px-4 text-sm text-foreground transition hover:bg-secondary disabled:opacity-50"
                 >
-                  پاک‌کردن فیلترها
+                  پاک‌کردن فیلتر‌ها
                 </button>
               ) : null}
             </div>
@@ -558,7 +558,7 @@ export function HrPersonnelTrafficReportView() {
           <div className="core-card p-4">
             <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
               <LogIn className="h-4 w-4 text-primary" aria-hidden="true" />
-              کل رکوردهای تردد
+              کل رکورد‌های تردد
             </div>
             <div className="mt-2 text-2xl font-bold tabular-nums text-foreground">
               {toPersianDigits(summary.total)}
@@ -590,7 +590,7 @@ export function HrPersonnelTrafficReportView() {
           <div className="core-card p-4">
             <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
               <UserX className="h-4 w-4 text-destructive" aria-hidden="true" />
-              روزهای تردد ناتمام
+              روز‌های تردد ناتمام
             </div>
             <div className="mt-2 text-2xl font-bold tabular-nums text-destructive">
               {toPersianDigits(summary.openCount)}
@@ -616,7 +616,7 @@ export function HrPersonnelTrafficReportView() {
           aria-label="خلاصه منابع ثبت تردد"
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-foreground">نسبت منبع ثبت ترددها در روز انتخابی</span>
+            <span className="font-medium text-foreground">نسبت منبع ثبت تردد‌ها در روز انتخابی</span>
             <span className="text-muted-foreground tabular-nums">
               {toPersianDigits(deviceCount)} دستگاه / {toPersianDigits(manualCount)} دستی
             </span>
@@ -724,7 +724,7 @@ export function HrPersonnelTrafficReportView() {
           data-testid="hr-personnel-traffic-report-loading"
           aria-busy="true"
         >
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={5} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={5} />
         </section>
       ) : !hasWindow && items.length === 0 ? (
         <section
@@ -739,7 +739,7 @@ export function HrPersonnelTrafficReportView() {
           data-testid="hr-personnel-traffic-report-table-card"
         >
           <ReportingEmptyState
-            message="برای این فیلترها رکوردی پیدا نشد."
+            message="برای این فیلتر‌ها رکوردی پیدا نشد."
             testId="hr-personnel-traffic-report-empty"
           />
         </section>
@@ -747,7 +747,7 @@ export function HrPersonnelTrafficReportView() {
         <section className="core-card overflow-hidden p-0" data-testid="hr-personnel-traffic-report-table">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
             <div>
-              <h4 className="text-sm font-semibold text-foreground">دفتر لاگ رکوردهای تردد</h4>
+              <h4 className="text-sm font-semibold text-foreground">دفتر لاگ رکورد‌های تردد</h4>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 نمایش جزئیات خام و محاسبه‌شده تردد {hasWindow ? `— ${windowLabel}` : ''}
               </p>
@@ -788,7 +788,7 @@ export function HrPersonnelTrafficReportView() {
                           </span>
                           <div>
                             <Link
-                              href={`/admin/reporting/hr/personnel-traffic/${row.id}`}
+                              href={`/home/reporting/hr/personnel-traffic/${row.id}`}
                               data-testid={`hr-personnel-traffic-report-row-link-${row.id}`}
                               className="block font-medium text-foreground underline-offset-4 hover:underline"
                             >
@@ -848,7 +848,7 @@ export function HrPersonnelTrafficReportView() {
                       </td>
                       <td className="px-4 py-3">
                         <Link
-                          href={`/admin/reporting/hr/personnel-traffic/${row.id}`}
+                          href={`/home/reporting/hr/personnel-traffic/${row.id}`}
                           data-testid={`hr-personnel-traffic-report-row-details-${row.id}`}
                           className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs text-primary transition hover:bg-secondary"
                         >

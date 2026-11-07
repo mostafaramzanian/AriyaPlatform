@@ -1,5 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
+// PHASE SEARCH-CORRESPONDENCE-12: the real backfill and reconciliation entry points are invoked as
+// CHILD PROCESSES with the exact flags the operator documentation states, so `spawn` is the honest way
+// to run them — an in-process call would prove the method, not the command.
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
 import {
   INestApplication,
   UnauthorizedException,
@@ -33,6 +38,9 @@ import {
 } from '../src/modules/correspondence/letter-search-source.service';
 import {
   letterAttachmentPassageId,
+  // PHASE SEARCH-CORRESPONDENCE-12: the official-date family, judged by the SAME id arithmetic the
+  // adapter mints with, so an assertion about "the date passage of this letter" cannot drift from it.
+  letterDatePassageId,
   parseLetterPassageId,
   MAX_ATTACHMENT_CONTENT_CHUNKS,
 } from '../src/modules/correspondence/letter-search-passages';
@@ -1059,7 +1067,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
     expect(found[0].sourceType).toBe('EXTERNAL');
     expect(found[0].sourceKey).toBe(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
     expect(found[0].title).toBe(`${taxLetterNumber} — ${SUBJECT_TAX}`);
-    expect(found[0].navigation.href).toBe(`/home/correspondence/${taxLetterId}`);
+    expect(found[0].navigation.href).toBe(`/admin/correspondence/${taxLetterId}`);
     expect(found[0].matchedBy.lexical).toBe(true);
     expect(found[0].snippet.length).toBeGreaterThan(0);
   });
@@ -1341,8 +1349,21 @@ describe('Correspondence letter search source E2E (projection, authorization, te
 
       expect(new Set(ids).size).toBe(ids.length);
       expect(ids.length).toBeGreaterThanOrEqual(1);
-      // Contiguous from 0: no gap, no stale tail.
-      ids.forEach((id, index) => expect(id).toBe(`${letterId}#${index}`));
+
+      // PHASE SEARCH-CORRESPONDENCE-12: the contiguity invariant is about the BODY family, so it is
+      // asserted on the body family's ids rather than on a key into a list that now ALSO carries the
+      // `#d` official-date row of every sent letter. Selecting by the PARSED kind is identity-based:
+      // adding the fifth family could not have invalidated it, and a sixth cannot either.
+      const bodyIds = (await indexRows(letterId))
+        .map((row) => row.sourceId)
+        .filter((id) => parseLetterPassageId(id)?.kind === 'BODY')
+        .sort(
+          (left, right) =>
+            Number(left.slice(left.lastIndexOf('#') + 1)) -
+            Number(right.slice(right.lastIndexOf('#') + 1))
+        );
+
+      bodyIds.forEach((id, index) => expect(id).toBe(`${letterId}#${index}`));
     }
 
     // The LONG letter really does span several passages, so the invariant above is not vacuous.
@@ -1414,7 +1435,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       // as `sourceId`, the entity route, and no passage id anywhere in the response.
       const cards = results.filter((result) => result.sourceId === taxLetterId);
       expect(cards).toHaveLength(1);
-      expect(cards[0].navigation.href).toBe(`/home/correspondence/${taxLetterId}`);
+      expect(cards[0].navigation.href).toBe(`/admin/correspondence/${taxLetterId}`);
       expect(JSON.stringify(res.body)).not.toContain(`${taxLetterId}#`);
       expect(res.body.count).toBe(res.body.results.length);
     }
@@ -1620,7 +1641,14 @@ describe('Correspondence letter search source E2E (projection, authorization, te
           .map((attachmentId) => attachmentPassage(attachedLetterId, attachmentId))
           .sort()
       );
-      expect(rows).toHaveLength(bodyRows.length + 4);
+      // PHASE SEARCH-CORRESPONDENCE-12: this letter is SENT, so it also owns its `#d` row. The count
+      // is expressed as the union of the PARSED families rather than as "body + 4", so it stays exact
+      // while a further family can no longer invalidate it silently.
+      const dateFamilyRows = rows.filter(
+        (row) => parseLetterPassageId(row.sourceId)?.kind === 'DATE'
+      );
+      expect(dateFamilyRows).toHaveLength(1);
+      expect(rows).toHaveLength(bodyRows.length + 4 + dateFamilyRows.length);
 
       // Every one of them is a real indexed row of this tenancy with a real vector, exactly like a body
       // passage: the second family is a second SET OF ROWS, not a second KIND of row.
@@ -1696,9 +1724,22 @@ describe('Correspondence letter search source E2E (projection, authorization, te
 
       // The sloppy spelling in the query therefore finds the careful spelling in the name.
       const sloppy = await search(ATTACH_ZWNJ_QUERY, senderId);
-      expect(letterResults(sloppy.body).map((result) => result.sourceId)).toEqual([
-        attachedLetterId,
-      ]);
+      const sloppyResults = letterResults(sloppy.body);
+      const zwnjHit = sloppyResults.find((result) => result.sourceId === attachedLetterId);
+
+      // The folded query found the carefully spelled NAME — which is what this case is about.
+      expect(zwnjHit).toBeDefined();
+      expect(zwnjHit!.matchedBy.lexical).toBe(true);
+
+      // PHASE SEARCH-CORRESPONDENCE-12: the previous form of this assertion ALSO claimed that no
+      // other letter could appear. That stopped being true when Phase 11 began indexing a YEAR as a
+      // passage of its own (`1405 ...`): a query that itself contains `1405` now has a SECOND, older
+      // reason to reach other dated letters — the SEMANTIC arm, whose deterministic test embedding
+      // collides numeric tokens. Rather than relax the case, the exclusivity claim is now made
+      // precisely and remains falsifiable: no OTHER letter may match it lexically.
+      for (const other of sloppyResults.filter((result) => result.sourceId !== attachedLetterId)) {
+        expect(other.matchedBy.lexical).toBe(false);
+      }
     });
 
     it('collapses a matching BODY and a matching FILE NAME into one card, counted once', async () => {
@@ -1715,7 +1756,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         (result) => result.sourceId === attachedLetterId
       );
       expect(cards).toHaveLength(1);
-      expect(cards[0].navigation.href).toBe(`/home/correspondence/${attachedLetterId}`);
+      expect(cards[0].navigation.href).toBe(`/admin/correspondence/${attachedLetterId}`);
       expect(res.body.count).toBe(res.body.results.length);
 
       // The entity id appears exactly twice for one card — `sourceId` and the href that opens it — so a
@@ -2286,7 +2327,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         navigation: { href: string };
       };
       expect(result.sourceKey).toBe(CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY);
-      expect(result.navigation.href).toBe(`/home/correspondence/${contentLetterId}`);
+      expect(result.navigation.href).toBe(`/admin/correspondence/${contentLetterId}`);
     });
 
     it('collapses a match on the body, the file name AND the file content into ONE card, counted once', async () => {
@@ -2849,7 +2890,7 @@ describe('Correspondence letter search source E2E (projection, authorization, te
       // No passage id of the content family, and no file text beyond what the caller typed.
       expect(serialized).not.toMatch(/#c[0-9a-f-]+_\d/);
       expect(serialized).not.toContain('صورتجلسه انبار مرکزی');
-      // No OBJECT PATH. The letter's own route legitimately contains `/home/correspondence/`, so the assertion
+      // No OBJECT PATH. The letter's own route legitimately contains `/admin/correspondence/`, so the assertion
       // is about the storage prefix — the one string that would mean a key escaped — rather than the word.
       expect(serialized).not.toContain(`correspondence/${contentLetterId}/`);
     });
@@ -3123,5 +3164,836 @@ describe('Correspondence letter search source E2E (projection, authorization, te
         expect(row.searchText).not.toContain(taxLetterNumber);
       }
     });
+  });
+  /* ============================================================================================
+   * PHASE SEARCH-CORRESPONDENCE-12 — REAL POSTGRESQL ACCEPTANCE OF THE OFFICIAL LETTER DATE, A
+   * TENANT-SCOPED `--no-content` BACKFILL, AND READ-ONLY RECONCILIATION.
+   *
+   * WHAT IS REAL HERE, AND WHAT IS THE ONE DOUBLE
+   * --------------------------------------------
+   *   REAL — PostgreSQL 16 + pgvector 0.8.7: the disposable cluster this phase created, whose
+   *          identity is attested with `pg_control_system()` and pinned in `apps/api/.env.e2e`. The
+   *          harness refuses any cluster that cannot match that pin.
+   *   REAL — the projection. Letters are created, dated, edited, sent, trashed and restored through
+   *          the module's OWN HTTP routes, so every `#d` row asserted below is a lifecycle hook's
+   *          work and not a test writing the index by hand.
+   *   REAL — retrieval: `GET /search` -> the shared normaliser -> the platform's hybrid pipeline ->
+   *          the PostgreSQL lexical statement (`plainto_tsquery('simple', ...)` against the GENERATED
+   *          `searchVector`) -> source dispatch -> the adapter's authoritative re-read -> one card.
+   *   REAL — the operator commands. `search:backfill:correspondence` and
+   *          `search:reconcile:correspondence` are spawned as CHILD PROCESSES with the exact
+   *          documented flags, against this cluster, and their stdout/exit codes are asserted.
+   *   DOUBLE — the EMBEDDING PROVIDER, and nothing else. The deterministic, in-process
+   *          OpenAI-compatible endpoint installed at module scope above answers `/v1/embeddings`, so
+   *          the production provider still builds the request and still validates the response
+   *          width, while the vector is a deterministic function of the text. No commercial
+   *          provider is exercised and this suite does not claim otherwise.
+   *
+   * WHY EVERY EXPECTED DATE IS A LITERAL
+   * -----------------------------------
+   * `'1405/04/10 1405/4/10'` is written out, never recomputed with `letterDateSearchText`. A test
+   * that called the helper to predict the helper would pass for ANY implementation, including a
+   * wrong one. The Asia/Tehran boundary is asserted STRUCTURALLY instead: the stored instant must
+   * sit at 20:30Z, which is 00:00 Tehran — so a UTC-read regression (a date projected one day early)
+   * fails here instead of looking like a typo in a fixture.
+   * ========================================================================================== */
+  describe('official letter date (PHASE 12: real PostgreSQL retrieval, tenant-scoped backfill, reconciliation)', () => {
+    /** The official date of the primary fixture: canonical and compact spellings DIFFER. */
+    const DATE = '1405/04/10';
+    /**
+     * THE STORED PROJECTION OF `DATE`, written out literally.
+     *
+     * TWO FACTS, DELIBERATELY ASSERTED SEPARATELY LATER. The value the adapter HANDS OVER is
+     * `'1405/04/10 1405/4/10'` (the canonical key, then the compact spelling a person types), but
+     * `SearchDocument.searchText` stores the platform's ONE normalised form, in which `/` is a token
+     * separator — so the ROW reads `'1405 04 10 1405 4 10'`. The authorized SNIPPET, by contrast, is
+     * built from the un-normalised value, so it still shows `1405/04/10`. Both are asserted below,
+     * which is why the slash is present in one expectation and absent from the other.
+     *
+     * Nothing here is recomputed with `letterDateSearchText` or `normalizeForIndex`: a test that
+     * predicted the implementation with the implementation would pass for any implementation.
+     */
+    const DATE_TEXT = '1405 04 10 1405 4 10';
+    /** The previous Jalali day: same year and month. A near match that must stay a SEPARATE letter. */
+    const DATE_NEAR = '1405/04/09';
+    const DATE_NEAR_TEXT = '1405 04 09 1405 4 9';
+    /** Where the corrected letter's date moves TO. A different month, so no token can collide. */
+    const DATE_CORRECTED_TO = '1405/05/02';
+    const DATE_CORRECTED_TEXT = '1405 05 02 1405 5 2';
+    /** The date a DRAFT carries before it is CLEARED through the module's own update route. */
+    const DATE_CLEARED = '1405/04/11';
+    /** A CONFIDENTIAL letter's date: a fact an unauthorized caller must never see. */
+    const DATE_CONFIDENTIAL = '1405/06/15';
+    /** A DRAFT's date, used for the soft-delete/restore pair. */
+    const DATE_TRASHED = '1405/09/05';
+    /** Tenant C - the clean partition the backfill and reconciliation are proven on. */
+    const DATE_C_FIRST = '1405/08/01';
+    const DATE_C_SECOND = '1405/08/02';
+
+    /** Subjects. ASCII on purpose: no probe below depends on them, and none may collide with a date. */
+    const SUBJECT_DATE_A = 'phase-twelve-date-primary';
+    const SUBJECT_DATE_NEAR = 'phase-twelve-date-neighbour';
+    const SUBJECT_DATE_CORRECTED = 'phase-twelve-date-corrected';
+    const SUBJECT_DATE_CLEARED = 'phase-twelve-date-cleared';
+    const SUBJECT_DATE_CONFIDENTIAL = 'phase-twelve-date-confidential';
+    const SUBJECT_DATE_TRASHED = 'phase-twelve-date-trashed';
+    const SUBJECT_DATE_UNDATED = 'phase-twelve-date-undated-draft';
+    const SUBJECT_DATE_FOREIGN = 'phase-twelve-date-foreign';
+    const SUBJECT_DATE_C_FIRST = 'phase-twelve-date-c-first';
+    const SUBJECT_DATE_C_SECOND = 'phase-twelve-date-c-second';
+    const SUBJECT_DATE_C_UNDATED = 'phase-twelve-date-c-undated';
+
+    /** The repository's api workspace - the cwd every operator command is documented from. */
+    const API_DIR = join(__dirname, '..');
+    let dateLetterId: string;
+    let nearDateLetterId: string;
+    let correctedDateLetterId: string;
+    let clearedDateDraftId: string;
+    let undatedDraftId: string;
+    let confidentialDateLetterId: string;
+    let trashedDateDraftId: string;
+    let foreignDateLetterId: string;
+
+    let tenantCId: string;
+    let tenantCOwnerId: string;
+    let tenantCRecipientId: string;
+    let cFirstLetterId: string;
+    let cSecondLetterId: string;
+    let cUndatedDraftId: string;
+
+    /** The rows of the date family, read with raw SQL because `embedding` is an Unsupported column. */
+    const dateRows = async (letterId: string) =>
+      core.$queryRaw<
+        Array<{
+          sourceId: string;
+          searchText: string;
+          tenantId: string | null;
+          sourceUpdatedAt: Date;
+        }>
+      >`
+        SELECT "sourceId", "searchText", "tenantId", "sourceUpdatedAt"
+        FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "sourceId" = ${letterDatePassageId(letterId)}
+        ORDER BY "sourceId"
+      `;
+
+    const dateRow = async (letterId: string) => (await dateRows(letterId))[0] ?? null;
+
+    /**
+     * THE LEXICAL VIEW OF ONE SEARCH RESPONSE.
+     *
+     * A date query is a HYBRID query, and the semantic arm legitimately returns other letters: the
+     * deterministic test embedding collides on numeric tokens, so `1405/04/10` is *similar* to every
+     * other document mentioning 1405. "This letter must not appear in the response AT ALL" is
+     * therefore a claim the pipeline never made, and asserting it would test the fake embedding
+     * rather than the date family.
+     *
+     * What the date family DOES guarantee — see `letter-date-text.ts` §"why the date is not an
+     * identifier" — is a match through the ORDINARY LEXICAL ARM on that day's tokens. So every
+     * appearance and disappearance assertion below is written against this set: precise, and
+     * falsifiable in the direction that matters.
+     */
+    const lexicallyMatched = (body: SearchResponseDto): Set<string> =>
+      new Set(
+        letterResults(body)
+          .filter((result) => result.matchedBy.lexical)
+          .map((result) => result.sourceId)
+      );
+
+    /**
+     * THE TSVECTOR ITSELF, asked directly. This is the evidence that the DATE is in the LEXICAL field
+     * rather than only in the vector — the statement mirrors `search.repository.ts` exactly
+     * (`plainto_tsquery('simple', ...)` against the generated `searchVector`), so a result that only
+     * the semantic arm could have produced cannot masquerade as a lexical match.
+     */
+    const dateLexicalMatch = async (letterId: string, normalizedQuery: string) => {
+      const rows = await core.$queryRaw<Array<{ n: bigint }>>`
+        SELECT count(*)::bigint AS n
+        FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "sourceId" = ${letterDatePassageId(letterId)}
+          AND "searchVector" @@ plainto_tsquery('simple', ${normalizedQuery})
+      `;
+      return Number(rows[0]?.n ?? 0);
+    };
+
+    /** Independent SQL counts of the date family for ONE tenant - never the reconciler's own numbers. */
+    const datePassageCensus = async (tenantId: string) => {
+      const rows = await core.$queryRaw<Array<{ rows: bigint; letters: bigint }>>`
+        SELECT count(*)::bigint AS rows,
+               count(DISTINCT split_part("sourceId", '#', 1))::bigint AS letters
+        FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "tenantId" = ${tenantId}
+          AND "sourceId" LIKE '%#d'
+      `;
+      return { rows: Number(rows[0]?.rows ?? 0), letters: Number(rows[0]?.letters ?? 0) };
+    };
+
+    /**
+     * Runs an operator command as a CHILD PROCESS and returns its exit code plus both streams.
+     *
+     * ASYNCHRONOUS ON PURPOSE. `execSync` would BLOCK this process's event loop — and the
+     * deterministic embedding endpoint lives in THIS process, so the child's `/v1/embeddings` call
+     * would never be answered and the run would deadlock. Awaiting the child keeps the server alive.
+     */
+    const runOperatorCommand = (
+      args: readonly string[]
+    ): Promise<{ code: number | null; stdout: string; stderr: string }> =>
+      new Promise((resolve) => {
+        const child = spawn('npm', [...args], {
+          cwd: API_DIR,
+          shell: true,
+          env: { ...process.env },
+        });
+        let stdout = '';
+        let stderr = '';
+        child.stdout?.on('data', (chunk) => {
+          stdout += String(chunk);
+        });
+        child.stderr?.on('data', (chunk) => {
+          stderr += String(chunk);
+        });
+        child.on('close', (code) => resolve({ code, stdout, stderr }));
+        child.on('error', () => resolve({ code: null, stdout, stderr: `${stderr}spawn failed` }));
+      });
+    /** Creates a DRAFT with an official date, addresses it and SENDS it through the routes. */
+    const createSentDatedLetter = async (params: {
+      caller: string;
+      recipient: string;
+      subject: string;
+      letterDate?: string | null;
+      /** Only the CONFIDENTIAL case needs it, and only an author holding `confidential.manage`. */
+      classification?: 'NORMAL' | 'CONFIDENTIAL';
+    }): Promise<string> => {
+      const draft = await createDraft(params.caller, {
+        subject: params.subject,
+        body: `<p>${params.subject}</p>`,
+        ...(params.letterDate !== undefined ? { letterDate: params.letterDate } : {}),
+        ...(params.classification !== undefined ? { classification: params.classification } : {}),
+      });
+      const addressed = await patch(`/correspondence/drafts/${draft.id}`, params.caller).send({
+        recipientIds: [params.recipient],
+      });
+      expect(addressed.status).toBe(200);
+      const sent = await sendDraft(params.caller, draft.id, `${params.subject}-${runId}`);
+      expect(sent.status).toBe(200);
+      return draft.id;
+    };
+
+    beforeAll(async () => {
+      // TENANT A — the mission's synthetic corpus. Every letter is created through the module's own
+      // routes, so its `#d` passage is produced by the send lifecycle and by nothing else.
+      dateLetterId = await createSentDatedLetter({
+        caller: senderId,
+        recipient: recipientId,
+        subject: SUBJECT_DATE_A,
+        letterDate: DATE,
+      });
+      nearDateLetterId = await createSentDatedLetter({
+        caller: senderId,
+        recipient: recipientId,
+        subject: SUBJECT_DATE_NEAR,
+        letterDate: DATE_NEAR,
+      });
+      // CORRECTION FIXTURE — a DRAFT, because a sent letter is deliberately immutable
+      // (`isLetterEditable`). It is corrected through the module's own PATCH route below and SENT
+      // afterwards, so the test covers both halves of the real lifecycle.
+      correctedDateLetterId = (
+        await createDraft(senderId, {
+          subject: SUBJECT_DATE_CORRECTED,
+          body: `<p>${SUBJECT_DATE_CORRECTED}</p>`,
+          letterDate: DATE,
+        })
+      ).id;
+      const correctedAddressed = await patch(
+        `/correspondence/drafts/${correctedDateLetterId}`,
+        senderId
+      ).send({ recipientIds: [recipientId] });
+      expect(correctedAddressed.status).toBe(200);
+      confidentialDateLetterId = await createSentDatedLetter({
+        caller: managerAId,
+        recipient: recipientId,
+        subject: SUBJECT_DATE_CONFIDENTIAL,
+        letterDate: DATE_CONFIDENTIAL,
+        // CONFIDENTIAL is the point of this fixture: the date is a fact whose DISCLOSURE is what must
+        // be refused, so the letter must actually carry the classification.
+        classification: 'CONFIDENTIAL',
+      });
+
+      // UNDATED. A DRAFT carries no official date until a human fills the field in, so this is the
+      // ONLY state the domain produces with `letterDate = null` — and it must mint no passage.
+      undatedDraftId = (
+        await createDraft(senderId, {
+          subject: SUBJECT_DATE_UNDATED,
+          body: `<p>${SUBJECT_DATE_UNDATED}</p>`,
+        })
+      ).id;
+
+      // A DRAFT that DOES carry a date: the clear-date case, plus one more for trash/restore.
+      clearedDateDraftId = (
+        await createDraft(senderId, {
+          subject: SUBJECT_DATE_CLEARED,
+          body: `<p>${SUBJECT_DATE_CLEARED}</p>`,
+          letterDate: DATE_CLEARED,
+        })
+      ).id;
+      trashedDateDraftId = (
+        await createDraft(senderId, {
+          subject: SUBJECT_DATE_TRASHED,
+          body: `<p>${SUBJECT_DATE_TRASHED}</p>`,
+          letterDate: DATE_TRASHED,
+        })
+      ).id;
+
+      // TENANT B — the SAME official date as tenant A's primary letter, so isolation is measured on
+      // the exact value rather than on an unrelated probe.
+      foreignDateLetterId = await createSentDatedLetter({
+        caller: foreignId,
+        recipient: foreignPeerId,
+        subject: SUBJECT_DATE_FOREIGN,
+        letterDate: DATE,
+      });
+
+      // TENANT C — a clean partition. Nothing else in this suite writes to it, which is what lets the
+      // reconciliation assert a real "findings: NONE" rather than a filtered subset of one.
+      const tenantC = await core.tenant.create({ data: { code: `corr-search-c-${runId}` } });
+      createdTenants.push(tenantC.id);
+      tenantCId = tenantC.id;
+      tenantCOwnerId = await makeUser(tenantCId, 'owner-c');
+      tenantCRecipientId = await makeUser(tenantCId, 'recipient-c');
+
+      cFirstLetterId = await createSentDatedLetter({
+        caller: tenantCOwnerId,
+        recipient: tenantCRecipientId,
+        subject: SUBJECT_DATE_C_FIRST,
+        letterDate: DATE_C_FIRST,
+      });
+      cSecondLetterId = await createSentDatedLetter({
+        caller: tenantCOwnerId,
+        recipient: tenantCRecipientId,
+        subject: SUBJECT_DATE_C_SECOND,
+        letterDate: DATE_C_SECOND,
+      });
+      cUndatedDraftId = (
+        await createDraft(tenantCOwnerId, {
+          subject: SUBJECT_DATE_C_UNDATED,
+          body: `<p>${SUBJECT_DATE_C_UNDATED}</p>`,
+        })
+      ).id;
+    }, 180_000);
+    /* ---------------------------------------------------------------------------------------- *
+     * 1. THE CONTRACT, RE-ATTESTED ON REAL ROWS  (§3)
+     * ---------------------------------------------------------------------------------------- */
+    it('projects exactly ONE #d passage, carrying both spellings of the official day', async () => {
+      const rows = await dateRows(dateLetterId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].sourceId).toBe(letterDatePassageId(dateLetterId));
+      // The literal expectation: canonical key, then the compact spelling a person types.
+      expect(rows[0].searchText).toBe(DATE_TEXT);
+      expect(rows[0].tenantId).toBe(tenantAId);
+
+      // THE ASIA/TEHRAN BOUNDARY, asserted structurally instead of re-derived. `letterDateToInstant`
+      // stores 00:00 Tehran; Iran has been a fixed UTC+03:30 with no DST since 2022, so that instant
+      // is 20:30Z on the PREVIOUS UTC day. A UTC read of this column would project the day BEFORE the
+      // one on the letter — which is exactly the defect this assertion makes visible.
+      const stored = await corrDb.letter.findUniqueOrThrow({
+        where: { id: dateLetterId },
+        select: { letterDate: true },
+      });
+      expect(stored.letterDate).not.toBeNull();
+      expect(stored.letterDate!.getUTCHours()).toBe(20);
+      expect(stored.letterDate!.getUTCMinutes()).toBe(30);
+    });
+
+    it('mints NO #d passage for a letter that states no date, and one for a draft that does', async () => {
+      expect(await dateRows(undatedDraftId)).toHaveLength(0);
+      const dated = await dateRows(clearedDateDraftId);
+      expect(dated).toHaveLength(1);
+      expect(dated[0].searchText).toBe('1405 04 11 1405 4 11');
+    });
+
+    it('refuses every id the date family did not mint, and stays disjoint from the other four', async () => {
+      // The parser is the FAIL-CLOSED gate `authorize` and `discard` both lean on: an id this module
+      // did not mint is not evidence of anything, so it must resolve to `null` rather than be
+      // generously interpreted.
+      for (const invalid of [
+        `${dateLetterId}#d0`,
+        `${dateLetterId}#dx`,
+        `${dateLetterId}#date`,
+        `${dateLetterId}#D`,
+        `${dateLetterId}#d#d`,
+      ]) {
+        expect(parseLetterPassageId(invalid)).toBeNull();
+      }
+
+      // The one id it DID mint parses back to its letter, and the date selector is a bare mark with
+      // nothing after it — the value is never part of the identity, which is what makes a corrected
+      // date an ordinary upsert rather than a new row plus an unnameable orphan.
+      expect(parseLetterPassageId(letterDatePassageId(dateLetterId))).toEqual({
+        kind: 'DATE',
+        letterId: dateLetterId,
+      });
+
+      // DISJOINT BY ALPHABET: a body selector is digits, the other two start with `a` / `c` / `f`.
+      expect(parseLetterPassageId(`${dateLetterId}#0`)).toEqual({
+        kind: 'BODY',
+        letterId: dateLetterId,
+        chunkIndex: 0,
+      });
+    });
+    /* ---------------------------------------------------------------------------------------- *
+     * 2. THE MOST IMPORTANT GATE — REAL POSTGRESQL RETRIEVAL THROUGH THE REAL SEARCH PATH (§6)
+     * ---------------------------------------------------------------------------------------- */
+    it('retrieves the dated letter LEXICALLY from PostgreSQL by its canonical Jalali date', async () => {
+      const res = await search(DATE, recipientId);
+      expect(res.status).toBe(200);
+
+      const hit = letterResults(res.body).find((result) => result.sourceId === dateLetterId);
+      expect(hit).toBeDefined();
+
+      // THE LEXICAL ARM ANSWERED. `matchedBy.lexical` is the platform's own statement that the
+      // tsvector matched — a semantic-only result would carry `lexical: false` and fail here.
+      expect(hit?.matchedBy.lexical).toBe(true);
+
+      // ...AND THE DATABASE AGREES, asked directly: the GENERATED `searchVector` of the `#d` row
+      // satisfies the same `plainto_tsquery('simple', ...)` the repository issues. This is the
+      // evidence that separates a real lexical hit from an in-memory or semantic-only claim.
+      expect(await dateLexicalMatch(dateLetterId, normalizeForQuery(DATE))).toBe(1);
+    });
+
+    it('retrieves the SAME letter by the compact spelling a person actually types', async () => {
+      const res = await search('1405/4/10', recipientId);
+      expect(letterResults(res.body).map((result) => result.sourceId)).toContain(dateLetterId);
+      expect(await dateLexicalMatch(dateLetterId, '1405 4 10')).toBe(1);
+    });
+
+    it('retrieves it through the shared normaliser for Persian and Arabic-Indic digit input', async () => {
+      // Persian digits — what the Persian UI's own date formatter renders.
+      const persian = await search('۱۴۰۵/۰۴/۱۰', recipientId);
+      expect(letterResults(persian.body).map((result) => result.sourceId)).toContain(dateLetterId);
+
+      // Arabic-Indic digits — the other script the platform's normaliser folds.
+      const arabic = await search('١٤٠٥/٠٤/١٠', recipientId);
+      expect(letterResults(arabic.body).map((result) => result.sourceId)).toContain(dateLetterId);
+    });
+
+    it('keeps a NEAR date a separate letter in both directions', async () => {
+      const near = await search(DATE_NEAR, recipientId);
+      const nearLexical = lexicallyMatched(near.body);
+      expect(nearLexical.has(nearDateLetterId)).toBe(true);
+      // The neighbouring DAY must not be reached lexically by this day's tokens.
+      expect(nearLexical.has(dateLetterId)).toBe(false);
+      expect((await dateRow(nearDateLetterId))?.searchText).toBe(DATE_NEAR_TEXT);
+
+      const primary = await search(DATE, recipientId);
+      const primaryLexical = lexicallyMatched(primary.body);
+      expect(primaryLexical.has(dateLetterId)).toBe(true);
+      expect(primaryLexical.has(nearDateLetterId)).toBe(false);
+    });
+
+    it('shows the matched date in the authorized snippet and leaks no internal identity', async () => {
+      const res = await search(DATE, recipientId);
+      const hit = letterResults(res.body).find((result) => result.sourceId === dateLetterId)!;
+
+      // The snippet is built from the value the caller MATCHED, not from an unrelated body line.
+      expect(hit.snippet).toContain('1405/04/10');
+
+      const serialized = JSON.stringify(hit);
+      expect(serialized).not.toContain(tenantAId);
+      // The internal passage id must never reach a client: the card is the LETTER.
+      expect(serialized).not.toContain(letterDatePassageId(dateLetterId));
+      expect(serialized).not.toContain('#d');
+    });
+    /* ---------------------------------------------------------------------------------------- *
+     * 3. AUTHORIZATION AND TENANT ISOLATION (§9) — the projection is not an access boundary
+     * ---------------------------------------------------------------------------------------- */
+    it('gives the date to a participant, one to the granted manager, and NONE to a stranger', async () => {
+      const asSender = await search(DATE, senderId);
+      expect(letterResults(asSender.body).map((result) => result.sourceId)).toContain(dateLetterId);
+
+      const asRecipient = await search(DATE, recipientId);
+      expect(letterResults(asRecipient.body).map((result) => result.sourceId)).toContain(
+        dateLetterId
+      );
+
+      // An ADMIN who is not a participant still reaches an ORDINARY letter in its own tenant — the
+      // existing manager edge, unchanged by this phase.
+      const asManager = await search(DATE, managerBId);
+      expect(letterResults(asManager.body).map((result) => result.sourceId)).toContain(
+        dateLetterId
+      );
+
+      // A same-tenant user with no edge and no grant reaches NOTHING — not one card, not one snippet.
+      const asStranger = await search(DATE, strangerId);
+      expect(letterResults(asStranger.body)).toHaveLength(0);
+    });
+
+    it('never crosses a tenancy, even when both tenancies hold the IDENTICAL date', async () => {
+      // The premise, asserted first so the negatives below cannot pass vacuously.
+      const foreignRow = await dateRow(foreignDateLetterId);
+      expect(foreignRow?.tenantId).toBe(tenantBId);
+      expect(foreignRow?.searchText).toBe(DATE_TEXT);
+
+      const tenantBView = await search(DATE, foreignId);
+      const bIds = letterResults(tenantBView.body).map((result) => result.sourceId);
+      expect(bIds).toContain(foreignDateLetterId);
+      expect(bIds).not.toContain(dateLetterId);
+
+      const tenantAView = await search(DATE, recipientId);
+      const aIds = letterResults(tenantAView.body).map((result) => result.sourceId);
+      expect(aIds).toContain(dateLetterId);
+      expect(aIds).not.toContain(foreignDateLetterId);
+    });
+
+    it('does not leak a CONFIDENTIAL letter date to an ADMIN without the entitlement', async () => {
+      // The recipient is a participant, so the date is theirs and the projection is real.
+      const asRecipient = await search(DATE_CONFIDENTIAL, recipientId);
+      expect(letterResults(asRecipient.body).map((result) => result.sourceId)).toContain(
+        confidentialDateLetterId
+      );
+      expect(await dateRows(confidentialDateLetterId)).toHaveLength(1);
+
+      // `managerB` is an ADMIN whose `correspondence.confidential.read` grant is WITHHELD for this
+      // run. The passage exists and is non-confidential in isolation — the PARENT's authoritative
+      // visibility is what refuses it, which is precisely the rule this assertion pins.
+      const asWithheldManager = await search(DATE_CONFIDENTIAL, managerBId);
+      expect(letterResults(asWithheldManager.body).map((result) => result.sourceId)).not.toContain(
+        confidentialDateLetterId
+      );
+
+      // The author is a participant, so they still find it.
+      const asAuthor = await search(DATE_CONFIDENTIAL, managerAId);
+      expect(letterResults(asAuthor.body).map((result) => result.sourceId)).toContain(
+        confidentialDateLetterId
+      );
+    });
+    /* ---------------------------------------------------------------------------------------- *
+     * 4. CORRECTION — the same fixed identity, updated IN PLACE  (§8.2)
+     * ---------------------------------------------------------------------------------------- */
+    it('corrects a date in place: same #d identity, new text, the old day stops answering', async () => {
+      const before = await dateRow(correctedDateLetterId);
+      expect(before?.searchText).toBe(DATE_TEXT);
+
+      // The module's OWN edit route. The draft is editable, and the update hook re-projects.
+      const updated = await patch(`/correspondence/drafts/${correctedDateLetterId}`, senderId).send(
+        {
+          letterDate: DATE_CORRECTED_TO,
+        }
+      );
+      expect(updated.status).toBe(200);
+
+      const after = await dateRows(correctedDateLetterId);
+      // ONE row, under the SAME id — a value-carrying identity would have minted a second row here
+      // and left the first one unnameable, i.e. a superseded date in the shared index forever.
+      expect(after).toHaveLength(1);
+      expect(after[0].sourceId).toBe(before!.sourceId);
+      expect(after[0].sourceId).toBe(letterDatePassageId(correctedDateLetterId));
+      expect(after[0].searchText).toBe(DATE_CORRECTED_TEXT);
+      expect(after[0].sourceUpdatedAt.getTime()).toBeGreaterThanOrEqual(
+        before!.sourceUpdatedAt.getTime()
+      );
+
+      // The OLD day must no longer reach this letter...
+      const oldProbe = await search(DATE, senderId);
+      expect(lexicallyMatched(oldProbe.body).has(correctedDateLetterId)).toBe(false);
+      // ...and the NEW one must, through the lexical arm.
+      const newProbe = await search(DATE_CORRECTED_TO, senderId);
+      expect(lexicallyMatched(newProbe.body).has(correctedDateLetterId)).toBe(true);
+      expect(
+        await dateLexicalMatch(correctedDateLetterId, normalizeForQuery(DATE_CORRECTED_TO))
+      ).toBe(1);
+
+      // SENDING afterwards must not disturb it: `letterDate` is already set, so the send path
+      // preserves the corrected value rather than overwriting it with the send instant.
+      const sent = await sendDraft(
+        senderId,
+        correctedDateLetterId,
+        `${SUBJECT_DATE_CORRECTED}-${runId}`
+      );
+      expect(sent.status).toBe(200);
+      const afterSend = await dateRows(correctedDateLetterId);
+      expect(afterSend).toHaveLength(1);
+      expect(afterSend[0].searchText).toBe(DATE_CORRECTED_TEXT);
+    }, 60_000);
+    /* ---------------------------------------------------------------------------------------- *
+     * 5. CLEARING, SOFT DELETE AND RESTORE  (§8.3, §8.4)
+     * ---------------------------------------------------------------------------------------- */
+    it('clears a date: exactly that #d passage is pruned, no other family is touched', async () => {
+      const before = await indexRows(clearedDateDraftId);
+      expect(await dateRows(clearedDateDraftId)).toHaveLength(1);
+      expect(before.length).toBeGreaterThan(1);
+
+      const cleared = await patch(`/correspondence/drafts/${clearedDateDraftId}`, senderId).send({
+        letterDate: null,
+      });
+      expect(cleared.status).toBe(200);
+
+      // The date passage is GONE — and it is the only row that went.
+      expect(await dateRows(clearedDateDraftId)).toHaveLength(0);
+      const after = await indexRows(clearedDateDraftId);
+      expect(after).toHaveLength(before.length - 1);
+      expect(after.some((row) => /#\d+$/.test(row.sourceId))).toBe(true);
+
+      // A superseded date must not remain searchable: the projection may not claim a value the
+      // authoritative row no longer holds.
+      const probe = await search(DATE_CLEARED, senderId);
+      expect(lexicallyMatched(probe.body).has(clearedDateDraftId)).toBe(false);
+
+      const stored = await corrDb.letter.findUniqueOrThrow({
+        where: { id: clearedDateDraftId },
+        select: { letterDate: true },
+      });
+      expect(stored.letterDate).toBeNull();
+    });
+
+    it('discards the date passage on soft delete and rebuilds it EXACTLY ONCE on restore', async () => {
+      expect(await dateRows(trashedDateDraftId)).toHaveLength(1);
+
+      const removed = await del(`/correspondence/drafts/${trashedDateDraftId}`, senderId);
+      expect(removed.status).toBe(200);
+
+      // The trash lifecycle withdrew EVERY passage of the letter, the date among them — nothing is
+      // left behind for `authorize` to answer with, and nothing is left for reconciliation to report.
+      expect(await dateRows(trashedDateDraftId)).toHaveLength(0);
+      expect(await indexRows(trashedDateDraftId)).toHaveLength(0);
+
+      const whileTrashed = await search(DATE_TRASHED, senderId);
+      expect(letterResults(whileTrashed.body).map((result) => result.sourceId)).not.toContain(
+        trashedDateDraftId
+      );
+
+      const trashItem = await core.trashItem.findFirst({
+        where: { entityId: trashedDateDraftId, entityType: 'CORRESPONDENCE_DRAFT' },
+        select: { id: true },
+      });
+      expect(trashItem).not.toBeNull();
+
+      const restored = await post(`/trash/${trashItem!.id}/restore`, senderId).send({});
+      expect(restored.status).toBe(200);
+
+      const restoredRows = await dateRows(trashedDateDraftId);
+      expect(restoredRows).toHaveLength(1);
+      expect(restoredRows[0].searchText).toBe('1405 09 05 1405 9 5');
+
+      const afterRestore = await search(DATE_TRASHED, senderId);
+      expect(letterResults(afterRestore.body).map((result) => result.sourceId)).toContain(
+        trashedDateDraftId
+      );
+
+      // ...and it is still only a PARTICIPANT's to find.
+      const strangerView = await search(DATE_TRASHED, strangerId);
+      expect(letterResults(strangerView.body).map((result) => result.sourceId)).not.toContain(
+        trashedDateDraftId
+      );
+    }, 60_000);
+    /* ---------------------------------------------------------------------------------------- *
+     * 6. THE REAL TENANT-SCOPED BACKFILL COMMAND  (§7)
+     *
+     * The command is spawned EXACTLY as documented — `npm run search:backfill:correspondence --
+     * --tenant=<uuid> --no-content` — against this cluster, and the pre-Phase-11 input state is
+     * manufactured by DELETING the date passages rather than by omitting them at creation, so what
+     * follows proves the command CREATES them.
+     * ---------------------------------------------------------------------------------------- */
+    const contentFamilyCount = async (tenantId: string) =>
+      Number(
+        (
+          await core.$queryRaw<Array<{ n: bigint }>>`
+            SELECT count(*)::bigint AS n
+            FROM "SearchDocument"
+            WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+              AND "tenantId" = ${tenantId}
+              AND ("sourceId" LIKE '%#c%' OR "sourceId" LIKE '%#a%')
+          `
+        )[0].n
+      );
+
+    it('recreates every MISSING date passage, for the selected tenant and no other', async () => {
+      const aDated = [
+        dateLetterId,
+        nearDateLetterId,
+        correctedDateLetterId,
+        confidentialDateLetterId,
+      ];
+
+      // THE HISTORICAL INPUT STATE: metadata, body and attachment families are all present; the date
+      // family is absent, because those letters were indexed before Phase 11 existed.
+      await core.$executeRaw`
+        DELETE FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "sourceId" = ANY(${aDated.map((id) => letterDatePassageId(id))})
+      `;
+      for (const id of aDated) expect(await dateRows(id)).toHaveLength(0);
+      expect(await dateRows(undatedDraftId)).toHaveLength(0);
+
+      // Baselines that must NOT move.
+      const foreignBefore = await dateRows(foreignDateLetterId);
+      expect(foreignBefore[0]?.searchText).toBe(DATE_TEXT);
+      const contentBefore = await contentFamilyCount(tenantAId);
+
+      const run = await runOperatorCommand([
+        'run',
+        'search:backfill:correspondence',
+        '--',
+        `--tenant=${tenantAId}`,
+        '--no-content',
+      ]);
+      expect(run.code).toBe(0);
+      // The command echoed ITS OWN scope, so "which tenant" is evidence rather than an assumption.
+      expect(run.stdout).toContain('backfill starting');
+      expect(run.stdout).toContain(`tenant=${tenantAId}`);
+      expect(run.stdout).toContain('content=false');
+
+      // EVERY eligible dated tenant-A letter has exactly one `#d`, with the right text.
+      expect((await dateRows(dateLetterId))[0]?.searchText).toBe(DATE_TEXT);
+      expect((await dateRows(nearDateLetterId))[0]?.searchText).toBe(DATE_NEAR_TEXT);
+      expect((await dateRows(correctedDateLetterId))[0]?.searchText).toBe(DATE_CORRECTED_TEXT);
+      expect((await dateRows(confidentialDateLetterId))[0]?.searchText).toBe(
+        '1405 06 15 1405 6 15'
+      );
+
+      // An UNDATED letter still has none — the backfill must not invent a date passage.
+      expect(await dateRows(undatedDraftId)).toHaveLength(0);
+      expect(await dateRows(clearedDateDraftId)).toHaveLength(0);
+
+      // TENANT B IS UNTOUCHED, row for row.
+      expect(await dateRows(foreignDateLetterId)).toEqual(foreignBefore);
+
+      // `--no-content` wrote no content or file-name passage.
+      expect(await contentFamilyCount(tenantAId)).toBe(contentBefore);
+    }, 300_000);
+
+    it('performs NO storage read on the --no-content path (instrumented provider)', async () => {
+      const storage = app.get<IStorageProvider>('IStorageProvider');
+      const readSpy = jest.spyOn(storage, 'readObject');
+      let outcome: Awaited<ReturnType<LetterSearchSourceService['backfill']>>;
+      try {
+        outcome = await adapter.backfill({ tenantId: tenantAId, extractContent: false });
+      } finally {
+        readSpy.mockRestore();
+      }
+
+      // THE PROOF §4.4 ASKS FOR: the object store was never consulted. `extractContents` is the only
+      // code path in this adapter that touches it, and `--no-content` replaces it with
+      // `NO_CONTENT_STATES`, so the spy sees nothing while the date family is still written.
+      expect(readSpy).not.toHaveBeenCalled();
+      expect(outcome.contentIndexed).toBe(0);
+      expect(outcome.contentEligible).toBe(0);
+
+      for (const id of [
+        dateLetterId,
+        nearDateLetterId,
+        correctedDateLetterId,
+        confidentialDateLetterId,
+      ]) {
+        expect(await dateRows(id)).toHaveLength(1);
+      }
+    }, 180_000);
+    it('a SECOND real backfill run is IDEMPOTENT: no duplicate row, no stale date', async () => {
+      const before = await datePassageCensus(tenantAId);
+
+      const rerun = await runOperatorCommand([
+        'run',
+        'search:backfill:correspondence',
+        '--',
+        `--tenant=${tenantAId}`,
+        '--no-content',
+      ]);
+      expect(rerun.code).toBe(0);
+
+      // Same number of rows, same number of letters: an idempotent upsert by passage identity, not an
+      // append. A cumulative projection would fail here.
+      expect(await datePassageCensus(tenantAId)).toEqual(before);
+
+      for (const id of [
+        dateLetterId,
+        nearDateLetterId,
+        correctedDateLetterId,
+        confidentialDateLetterId,
+      ]) {
+        expect(await dateRows(id)).toHaveLength(1);
+      }
+      expect(await dateRows(undatedDraftId)).toHaveLength(0);
+    }, 300_000);
+
+    /* ---------------------------------------------------------------------------------------- *
+     * 7. RECONCILIATION AND INDEPENDENT COUNTS  (§10)
+     * ---------------------------------------------------------------------------------------- */
+    it('reconciles to ZERO findings on a clean tenant, and raw SQL agrees with it', async () => {
+      // Put tenant C into the SAME pre-Phase-11 state, then repair it with the REAL command — so the
+      // reconciliation below runs against a genuine post-backfill corpus in a partition nothing else
+      // in this suite writes to.
+      await core.$executeRaw`
+        DELETE FROM "SearchDocument"
+        WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+          AND "sourceId" = ANY(${[cFirstLetterId, cSecondLetterId].map((id) =>
+            letterDatePassageId(id)
+          )})
+      `;
+      expect(await dateRows(cFirstLetterId)).toHaveLength(0);
+      expect(await dateRows(cSecondLetterId)).toHaveLength(0);
+
+      const backfillC = await runOperatorCommand([
+        'run',
+        'search:backfill:correspondence',
+        '--',
+        `--tenant=${tenantCId}`,
+        '--no-content',
+      ]);
+      expect(backfillC.code).toBe(0);
+      expect(backfillC.stdout).toContain(`tenant=${tenantCId}`);
+
+      // ---- INDEPENDENT COUNTS, taken with raw SQL. The reconciler's summary is never trusted alone.
+      const eligibleDated = await corrDb.letter.count({
+        where: { tenantId: tenantCId, deletedAt: null, letterDate: { not: null } },
+      });
+      const undated = await corrDb.letter.count({
+        where: { tenantId: tenantCId, deletedAt: null, letterDate: null },
+      });
+      const census = await datePassageCensus(tenantCId);
+
+      expect(eligibleDated).toBe(2);
+      expect(undated).toBe(1);
+      // The UNDATED draft of this tenant must have no date passage: the census is 2, not 3.
+      expect(await dateRows(cUndatedDraftId)).toHaveLength(0);
+      // eligible active dated letters  ==  distinct valid date passages  ==  total date passage rows
+      expect(census.letters).toBe(eligibleDated);
+      expect(census.rows).toBe(eligibleDated);
+
+      // No ORPHAN, no MIS-TENANTED, no SOFT-DELETED and no UNDATED letter may own a date passage.
+      const datedLetterIds = (
+        await core.$queryRaw<Array<{ letterId: string }>>`
+          SELECT DISTINCT split_part("sourceId", '#', 1) AS "letterId"
+          FROM "SearchDocument"
+          WHERE "sourceKey" = ${CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY}
+            AND "tenantId" = ${tenantCId}
+            AND "sourceId" LIKE '%#d'
+        `
+      ).map((row) => row.letterId);
+      const owners = await corrDb.letter.findMany({
+        where: { id: { in: datedLetterIds } },
+        select: { id: true, tenantId: true, deletedAt: true, letterDate: true },
+      });
+      expect(owners).toHaveLength(datedLetterIds.length);
+      for (const owner of owners) {
+        expect(owner.tenantId).toBe(tenantCId);
+        expect(owner.deletedAt).toBeNull();
+        expect(owner.letterDate).not.toBeNull();
+      }
+
+      // ---- THE READ-ONLY RECONCILER, through its real entry point.
+      const reconcile = await runOperatorCommand([
+        'run',
+        'search:reconcile:correspondence',
+        '--',
+        `--tenant=${tenantCId}`,
+      ]);
+      expect(reconcile.code).toBe(0);
+      expect(reconcile.stdout).toContain('CORRESPONDENCE LETTER SEARCH RECONCILIATION (read-only)');
+      expect(reconcile.stdout).toContain('findings          : NONE');
+      // The Phase 11 integration reported a NEW finding label; it must not be among the zero.
+      expect(reconcile.stdout).not.toContain('missing date passage');
+    }, 300_000);
   });
 });

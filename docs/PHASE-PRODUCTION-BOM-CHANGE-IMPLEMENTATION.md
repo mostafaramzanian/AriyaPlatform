@@ -20,7 +20,7 @@ not invent an answer.
 | # | Rule | Where it is in the source |
 | --- | --- | --- |
 | S1 | change types are exactly `تغییر موجودی` and `غیر فعال سازی` | `c_NoeaTaghir` `Lookup_StaticValues="تغییر موجودی;غیر فعال سازی"` |
-| S2 | for `تغییر موجودی`, at least one of the two deltas must be non-empty | `c_add` script: `check == 0` → «حداقل یکی از فیلدهای … باید مقداردهی گردد» |
+| S2 | for `تغییر موجودی`, at least one of the two deltas must be non-empty | `c_add` script: `check == 0` → «حداقل یکی از فیلد‌های … باید مقدار‌دهی گردد» |
 | S3 | a second detail for the same item in the same request is refused | `c_add` callback: `e.ListItems.length > 0` → «شما قبلا جزئیات این قطعه را تغییر و ثبت نموده اید» |
 | S4 | submit needs ≥ 1 selected row | `c_Control1`: `«اقلامی جهت تغییر ثبت نشده است!»` |
 | S5 | submit writes `status 0 → 1` | `c_Control1` script |

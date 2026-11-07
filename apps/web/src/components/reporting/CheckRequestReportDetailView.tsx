@@ -31,7 +31,7 @@ import { CheckRequestReportTimeline } from './CheckRequestReportTimeline';
 
 /**
  * Phase REPORTING-CHECK-REQUEST-REPORT: the READ-ONLY detail for ONE request
- * in the report — `/admin/reporting/check-requests/[id]`.
+ * in the report — `/home/reporting/check-requests/[id]`.
  *
  * WHAT THIS PAGE IS FOR, stated by its own structure: understanding and
  * reviewing the record (identity, classification, dates, status, decision,
@@ -152,7 +152,7 @@ export function CheckRequestReportDetailView({ requestId }: { requestId: string 
     <div data-testid="reporting-detail">
       <div className="mb-6 flex flex-col gap-3">
         <Link
-          href="/admin/reporting"
+          href="/home/reporting"
           data-testid="reporting-detail-back"
           className="inline-flex w-fit items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
         >
@@ -176,7 +176,7 @@ export function CheckRequestReportDetailView({ requestId }: { requestId: string 
 
       {loading && !row ? (
         <section className="core-card p-4 sm:p-6" data-testid="reporting-detail-loading" aria-busy="true">
-          <CoreLoading label="در حال بارگذاری جزئیات…" lines={4} />
+          <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={4} />
         </section>
       ) : row ? (
         <>

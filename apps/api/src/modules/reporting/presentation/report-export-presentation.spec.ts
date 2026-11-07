@@ -244,7 +244,7 @@ describe('purchase report document — the Commerce presentation', () => {
       'تاریخ ایجاد',
     ]);
     expect(doc.rows).toHaveLength(2);
-    expect(doc.rows[0][2]).toBe('تأییدشده');
+    expect(doc.rows[0][2]).toBe('تأیید‌شده');
     expect(doc.rows[0][3]).toBe(1260); // a NUMBER — the sheet may sum it
     expect(typeof doc.rows[0][3]).toBe('number');
     expect(doc.rows[0][4]).toBe('IRR');
@@ -349,7 +349,7 @@ describe('personnel-traffic report document — the HR presentation', () => {
     expect(doc.rows[0][5]).toBe('اصلاح دستی');
     // The summary counts rows per source, and only that.
     expect(doc.summary).toEqual([
-      { label: 'پانچ دستگاه', value: 8 },
+      { label: 'دستگاه حضور و غیاب', value: 8 },
       { label: 'اصلاح دستی', value: 1 },
       { label: 'جمع کل', value: 9 },
     ]);
@@ -372,7 +372,7 @@ describe('personnel-traffic report document — the HR presentation', () => {
 
   it('seals the two-member source vocabulary', () => {
     expect(PERSONNEL_TRAFFIC_REPORT_SOURCE_LABELS).toEqual({
-      DEVICE: 'پانچ دستگاه',
+      DEVICE: 'دستگاه حضور و غیاب',
       MANUAL: 'اصلاح دستی',
     });
     expect(toHrPersonnelTrafficReportExportDocument(result, {}, FIXED).rows[0][5]).toBe(

@@ -142,6 +142,17 @@ export class RateLimitMiddleware implements NestMiddleware {
     if (method === 'POST' && original.includes('/auth/login')) {
       return { action: 'login', countOn: 'failure' };
     }
+    // The login CAPTCHA issuer: counted on request — there is no credential to fail — with its
+    // own budget because a stuck person may legitimately refresh a few times, while an unbounded
+    // generator is an unbounded render+Redis cost.
+    if (method === 'POST' && original.includes('/auth/captcha/challenge')) {
+      return {
+        action: 'captcha-challenge',
+        countOn: 'request',
+        maxAttempts: Number(process.env.CAPTCHA_RATE_LIMIT_MAX || '40'),
+        windowSeconds: Number(process.env.CAPTCHA_RATE_LIMIT_WINDOW_SECONDS || '900'),
+      };
+    }
     // PHASE 8.3: the public ROI calculator. Counted on request for the same reason its two
     // predecessors are, and with a budget of its own because its job is different again: it writes
     // NO row, so this limit bounds computation rather than storage. It is smaller than the pricing

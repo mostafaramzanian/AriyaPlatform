@@ -35,7 +35,7 @@ import { buildReportChartBuckets } from '@/lib/report-chart';
 /**
  * Phase REPORTING-PURCHASE-REPORT: the second Reporting workspace —
  * «گزارش وضعیت و چرخه عمر درخواست‌های خرید» at
- * `/admin/reporting/purchase-requests`.
+ * `/home/reporting/purchase-requests`.
  *
  * WHAT THIS SCREEN IS: a READ-ONLY analytical surface over Commerce truth.
  * Structure, top to bottom (the same seven steps the first report established):
@@ -70,7 +70,7 @@ import { buildReportChartBuckets } from '@/lib/report-chart';
  * Reporting-specific state.
  *
  * STATES: forbidden (no `commerce.read`) → error (Persian + retry) → initial loading
- * (skeleton, table height preserved) → empty («برای این فیلترها…») → data. Rows stay
+ * (skeleton, table height preserved) → empty («برای این فیلتر‌ها…») → data. Rows stay
  * visible during a background refetch so the table never blinks.
  */
 const TONE_CLASSES: Record<CommerceTone, string> = {
@@ -216,7 +216,7 @@ export function PurchaseReportView() {
       <section className="core-card mb-4 p-4 sm:p-5" data-testid="purchase-report-filters">
         <form
           role="search"
-          aria-label="فیلترهای گزارش"
+          aria-label="فیلتر‌های گزارش"
           className="flex flex-wrap items-end gap-3"
           onSubmit={(event) => {
             event.preventDefault();
@@ -271,7 +271,7 @@ export function PurchaseReportView() {
             disabled={busy}
             className="h-10 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
-            اعمال فیلترها
+            اعمال فیلتر‌ها
           </button>
 
           {(statusFilter !== '' || appliedSearch !== '') && (
@@ -287,7 +287,7 @@ export function PurchaseReportView() {
               }}
               className="h-10 rounded-xl border border-border px-4 text-sm text-foreground transition hover:bg-secondary disabled:opacity-50"
             >
-              پاک‌کردن فیلترها
+              پاک‌کردن فیلتر‌ها
             </button>
           )}
         </form>
@@ -391,12 +391,12 @@ export function PurchaseReportView() {
           data-testid="purchase-report-loading"
           aria-busy="true"
         >
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={5} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={5} />
         </section>
       ) : items.length === 0 && !error ? (
         <section className="core-card p-4 sm:p-6" data-testid="purchase-report-table-card">
           <ReportingEmptyState
-            message="برای این فیلترها درخواستی پیدا نشد."
+            message="برای این فیلتر‌ها درخواستی پیدا نشد."
             testId="purchase-report-empty"
           />
         </section>
@@ -439,7 +439,7 @@ export function PurchaseReportView() {
                   >
                     <td className="px-3 py-3">
                       <Link
-                        href={`/admin/reporting/purchase-requests/${row.id}`}
+                        href={`/home/reporting/purchase-requests/${row.id}`}
                         data-testid={`purchase-report-row-link-${row.id}`}
                         className="font-medium text-foreground underline-offset-4 hover:underline"
                       >
@@ -465,7 +465,7 @@ export function PurchaseReportView() {
                     </td>
                     <td className="hidden px-3 py-3 sm:table-cell">
                       <Link
-                        href={`/admin/reporting/purchase-requests/${row.id}`}
+                        href={`/home/reporting/purchase-requests/${row.id}`}
                         data-testid={`purchase-report-row-details-${row.id}`}
                         className="text-sm text-primary underline-offset-4 hover:underline"
                       >

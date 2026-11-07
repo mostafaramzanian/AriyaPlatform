@@ -300,7 +300,7 @@ describe('updating an option group', () => {
 
     const labelInput = screen.getByTestId('hr-mission-group-label-input-DURATION');
     await userEvent.clear(labelInput);
-    await userEvent.type(labelInput, 'مدت ماموریت (بازنگری)');
+    await userEvent.type(labelInput, 'مدت ماموریت (باز‌نگری)');
     // `clear` FIRST, because the panel SEEDS this input from the group being edited (sortOrder `1`):
     // typing without clearing would append and send `15`, which is the control working correctly and
     // the assertion below wrong. The seeded value is asserted by the "untouched field" case instead.
@@ -322,7 +322,7 @@ describe('updating an option group', () => {
     // panel seeds the input from the group it is editing, so an untouched field is re-stated rather
     // than dropped.
     expect(body).toEqual({
-      label: 'مدت ماموریت (بازنگری)',
+      label: 'مدت ماموریت (باز‌نگری)',
       sortOrder: 5,
       required: false,
       active: false,

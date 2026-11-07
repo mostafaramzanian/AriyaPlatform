@@ -29,7 +29,7 @@ const timelineMock = fetchHrLeaveReportTimeline as jest.MockedFunction<
 
 /**
  * Phase REPORTING-HR-LEAVE-REQUEST: the READ-ONLY detail —
- * `/admin/reporting/hr/leave-requests/[id]` — as executable behavior:
+ * `/home/reporting/hr/leave-requests/[id]` — as executable behavior:
  * identity, status, period, instants, the authoritative timeline and the
  * forbidden/loading/error states. No mutation exists on this route.
  */
@@ -94,7 +94,7 @@ describe('HrLeaveReportDetailView — one register row, read-only', () => {
     // The only navigation is back to the report — no HR register link exists.
     expect(screen.getByText('بازگشت به گزارش درخواست‌های مرخصی')).toHaveAttribute(
       'href',
-      '/admin/reporting/hr/leave-requests'
+      '/home/reporting/hr/leave-requests'
     );
     expect(rowMock).toHaveBeenCalledWith(ROW_ID);
   });
@@ -108,7 +108,7 @@ describe('HrLeaveReportDetailView — one register row, read-only', () => {
     render(<HrLeaveReportDetailView rowId={ROW_ID} />);
 
     expect(await screen.findByTestId('hr-leave-report-detail-status-CANCELLED')).toHaveTextContent(
-      'لغوشده'
+      'لغو‌شده'
     );
     expect(screen.queryByText('این درخواست لغو نشده است.')).not.toBeInTheDocument();
   });
@@ -142,7 +142,9 @@ describe('HrLeaveReportDetailView — one register row, read-only', () => {
     render(<HrLeaveReportDetailView rowId={ROW_ID} />);
 
     expect(await screen.findByTestId('hr-leave-report-timeline')).toBeInTheDocument();
-    await waitFor(() => expect(timelineMock).toHaveBeenCalledWith(ROW_ID, { page: 1, pageSize: 20 }));
+    await waitFor(() =>
+      expect(timelineMock).toHaveBeenCalledWith(ROW_ID, { page: 1, pageSize: 20 })
+    );
     expect(screen.getByText('ثبت درخواست')).toBeInTheDocument();
     expect(screen.getByText('تأیید')).toBeInTheDocument();
   });

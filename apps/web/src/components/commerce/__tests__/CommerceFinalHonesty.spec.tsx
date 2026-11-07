@@ -213,28 +213,28 @@ describe('PHASE UI-5 — the final Commerce frontend gate', () => {
   });
 
   describe('§6 — navigation coherence', () => {
-    /** Every route `apps/web/src/app/admin/commerce` actually serves. */
+    /** Every route `apps/web/src/app/home/commerce` actually serves. */
     const REAL_ROUTES = [
-      '/admin/commerce',
-      '/admin/commerce/tasks',
-      '/admin/commerce/purchases',
-      '/admin/commerce/purchases/new',
-      '/admin/commerce/purchases/', // `[id]` — dynamic, matched by prefix
+      '/home/commerce',
+      '/home/commerce/tasks',
+      '/home/commerce/purchases',
+      '/home/commerce/purchases/new',
+      '/home/commerce/purchases/', // `[id]` — dynamic, matched by prefix
       // SUPPLIER MASTER DATA: the supplier directory, its create form and its
       // `[id]`/`[id]/edit` pages — served under the same prefix as purchases.
-      '/admin/commerce/suppliers/',
-      '/admin/commerce/suppliers',
-      '/admin/settings', // the Settings Center every configuration surface lives in
+      '/home/commerce/suppliers/',
+      '/home/commerce/suppliers',
+      '/home/settings', // the Settings Center every configuration surface lives in
     ];
 
     it('links only to routes that exist', () => {
       const hrefs = new Set<string>();
       for (const { code } of SOURCES) {
-        for (const match of code.matchAll(/["'`](\/admin\/[A-Za-z0-9/_-]*)["'`]/g)) {
+        for (const match of code.matchAll(/["'`](\/home\/[A-Za-z0-9/_-]*)["'`]/g)) {
           hrefs.add(match[1]);
         }
         for (const match of code.matchAll(/href=\{`([^`]+)`\}/g)) {
-          if (match[1].startsWith('/admin/')) {
+          if (match[1].startsWith('/home/')) {
             hrefs.add(match[1].replace(/\$\{[^}]+\}/g, 'x'));
           }
         }
@@ -253,8 +253,8 @@ describe('PHASE UI-5 — the final Commerce frontend gate', () => {
 
     it('keeps the register and task destinations the sidebar rail declares', () => {
       const home = source('CommerceHomeView.tsx');
-      expect(home).toContain('href="/admin/commerce/purchases"');
-      expect(home).toContain('href="/admin/commerce/tasks"');
+      expect(home).toContain('href="/home/commerce/purchases"');
+      expect(home).toContain('href="/home/commerce/tasks"');
     });
   });
 

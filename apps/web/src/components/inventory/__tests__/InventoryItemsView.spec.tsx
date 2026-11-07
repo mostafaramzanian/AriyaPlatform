@@ -45,7 +45,7 @@ const setStatusMock = setItemStatus as jest.MockedFunction<typeof setItemStatus>
 const updateMock = updateItem as jest.MockedFunction<typeof updateItem>;
 
 /**
- * PHASE W1-UI (Stitch port): the SKU register (`/admin/inventory/items`).
+ * PHASE W1-UI (Stitch port): the SKU register (`/home/inventory/items`).
  *
  * The strip is `GET …/items/overview` — the cards are NEVER a sum over the page
  * the table happens to be standing on. The «وضعیت» filter reaches the server as
@@ -208,7 +208,7 @@ it('clears every filter from the empty state when the register comes back empty'
   fetchItemsMock.mockResolvedValue({ items: [], total: 0 });
   render(<InventoryItemsView />);
 
-  // A filter is what makes the empty state offer «پاک کردن فیلترها».
+  // A filter is what makes the empty state offer «پاک کردن فیلتر‌ها».
   await userEvent.click(await screen.findByTestId('inventory-item-type-filter'));
   await userEvent.click(screen.getByTestId('inventory-item-type-filter-option-SERVICE'));
   await waitFor(() =>

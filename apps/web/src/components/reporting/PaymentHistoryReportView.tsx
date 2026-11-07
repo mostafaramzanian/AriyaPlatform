@@ -202,7 +202,7 @@ export function PaymentHistoryReportView() {
             گزارش تاریخچه پرداخت‌های بازرگانی
           </h3>
           <p className="mt-1 max-w-3xl text-sm leading-7 text-muted-foreground">
-            رویدادهای پرداخت ثبت‌شده در برابر اسناد خرید و توزیع آن‌ها بر پایه روش پرداخت؛ برای
+            رویداد‌های پرداخت ثبت‌شده در برابر اسناد خرید و توزیع آن‌ها بر پایه روش پرداخت؛ برای
             مشاهده و بررسی است و هیچ تغییری در داده‌های بازرگانی ایجاد نمی‌کند.
           </p>
         </div>
@@ -211,7 +211,7 @@ export function PaymentHistoryReportView() {
       <section className="core-card mb-4 p-4 sm:p-5" data-testid="payment-history-report-filters">
         <form
           role="search"
-          aria-label="فیلترهای گزارش"
+          aria-label="فیلتر‌های گزارش"
           className="flex flex-wrap items-end gap-3"
           onSubmit={applyFilters}
         >
@@ -297,7 +297,7 @@ export function PaymentHistoryReportView() {
             disabled={busy}
             className="h-10 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
-            اعمال فیلترها
+            اعمال فیلتر‌ها
           </button>
 
           {hasFilters && (
@@ -308,7 +308,7 @@ export function PaymentHistoryReportView() {
               onClick={clearFilters}
               className="h-10 rounded-xl border border-border px-4 text-sm text-foreground transition hover:bg-secondary disabled:opacity-50"
             >
-              پاک‌کردن فیلترها
+              پاک‌کردن فیلتر‌ها
             </button>
           )}
         </form>
@@ -411,12 +411,12 @@ export function PaymentHistoryReportView() {
           data-testid="payment-history-report-loading"
           aria-busy="true"
         >
-          <CoreLoading label="در حال بارگذاری گزارش…" lines={5} />
+          <CoreLoading label="در حال بار‌گذاری گزارش…" lines={5} />
         </section>
       ) : items.length === 0 && !error ? (
         <section className="core-card p-4 sm:p-6" data-testid="payment-history-report-table-card">
           <ReportingEmptyState
-            message="برای این فیلترها پرداختی پیدا نشد."
+            message="برای این فیلتر‌ها پرداختی پیدا نشد."
             testId="payment-history-report-empty"
           />
         </section>
@@ -459,7 +459,7 @@ export function PaymentHistoryReportView() {
                   >
                     <td className="px-3 py-3">
                       <Link
-                        href={`/admin/reporting/commerce/payment-history/${row.id}`}
+                        href={`/home/reporting/commerce/payment-history/${row.id}`}
                         data-testid={`payment-history-report-row-link-${row.id}`}
                         className="font-medium text-foreground underline-offset-4 hover:underline"
                       >
@@ -485,7 +485,7 @@ export function PaymentHistoryReportView() {
                     </td>
                     <td className="hidden px-3 py-3 sm:table-cell">
                       <Link
-                        href={`/admin/reporting/commerce/payment-history/${row.id}`}
+                        href={`/home/reporting/commerce/payment-history/${row.id}`}
                         data-testid={`payment-history-report-row-details-${row.id}`}
                         className="text-sm text-primary underline-offset-4 hover:underline"
                       >

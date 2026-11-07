@@ -66,6 +66,8 @@ function row(overrides: Partial<BomHeaderRecord> = {}): BomHeaderRecord {
     decidedByUserId: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+    deletedAt: null,
+    deletedByUserId: null,
     ...overrides,
   };
 }
@@ -843,5 +845,53 @@ describe('BomHeaderService.getTimeline — a rejected read', () => {
     expect(settled).not.toHaveProperty('resolved');
     expect(settled).toHaveProperty('rejected');
     expect((settled as { rejected: { status: number } }).rejected.status).toBe(503);
+  });
+});
+
+describe('BomHeaderService — DRAFT trash (central Trash)', () => {
+  it('soft-deletes a DRAFT BOM, audits and registers the trash card', async () => {
+    const { service, repository, audit } = build();
+    const trash = { registerDeleted: jest.fn().mockResolvedValue(undefined) };
+    (service as any).trash = trash;
+    (repository as any).softDeleteHeader = jest.fn().mockResolvedValue({ count: 1 });
+    repository.findById.mockResolvedValueOnce(row({ status: 'DRAFT' }));
+
+    await service.deleteBom(ACTOR, 'bom-1');
+
+    expect((repository as any).softDeleteHeader).toHaveBeenCalledWith(TENANT, 'bom-1', ACTOR.userId);
+    expect(audit.record).toHaveBeenCalledWith(ACTOR,
+      expect.objectContaining({ action: 'production.bom.trash', resourceId: 'bom-1' })
+    );
+    expect(trash.registerDeleted).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: TENANT }),
+      expect.objectContaining({ entityType: 'BOM_DRAFT', entityId: 'bom-1' })
+    );
+  });
+
+  it('refuses to trash a non-DRAFT BOM — routed/decided rows carry evidence', async () => {
+    const { service, repository } = build();
+    (repository as any).softDeleteHeader = jest.fn();
+    for (const status of ['SUBMITTED', 'APPROVED', 'REJECTED']) {
+      repository.findById.mockResolvedValueOnce(row({ status: status as never }));
+      await expect(service.deleteBom(ACTOR, 'b2')).rejects.toBeInstanceOf(ConflictException);
+    }
+    expect((repository as any).softDeleteHeader).not.toHaveBeenCalled();
+  });
+
+  it('handler restores only tenant-scoped trashed rows and previews them', async () => {
+    const { service, repository } = build();
+    let handler: any;
+    (service as any).trashHandlers = { register: (_t: string, h: any) => (handler = h) };
+    service.onModuleInit();
+    (repository as any).restoreTrashedHeader = jest.fn().mockResolvedValue({ count: 1 });
+    await handler.restore({ tenantId: TENANT, userId: 'u' }, 'b3');
+    expect((repository as any).restoreTrashedHeader).toHaveBeenCalledWith(TENANT, 'b3');
+
+    (repository as any).findTrashedHeader = jest.fn().mockResolvedValue({
+      title: 't', projectRef: 'p', productTreeRef: 'tr', status: 'DRAFT',
+      _count: { items: 3 }, createdAt: new Date(),
+    });
+    const pv = await handler.preview({ tenantId: TENANT, userId: 'u' }, 'b3');
+    expect(pv).toMatchObject({ itemCount: 3, projectRef: 'p' });
   });
 });

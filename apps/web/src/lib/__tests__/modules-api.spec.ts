@@ -93,7 +93,7 @@ const registration = (overrides: Partial<ModuleRegistration> = {}): ModuleRegist
 
 describe('moduleStatusLabel', () => {
   it('distinguishes the seven operator situations', () => {
-    expect(moduleStatusLabel(registration({ enabled: false }))).toBe('غیرفعال');
+    expect(moduleStatusLabel(registration({ enabled: false }))).toBe('غیر‌فعال');
     expect(moduleStatusLabel(registration({ hasCredential: false }))).toBe('کلید دسترسی صادر نشده');
     expect(moduleStatusLabel(registration({ instances: [] }))).toBe('در انتظار ثبت نمونه');
     expect(moduleStatusLabel(registration({ derivedLifecycle: 'INCOMPATIBLE' }))).toBe(
@@ -117,7 +117,7 @@ describe('moduleStatusLabel', () => {
       moduleStatusLabel(
         registration({ enabled: false, aggregateHealth: 'HEALTHY', hasCredential: true })
       )
-    ).toBe('غیرفعال');
+    ).toBe('غیر‌فعال');
   });
 });
 
@@ -155,7 +155,7 @@ describe('credentialStatusLabel', () => {
 
 describe('tenantScopeLabel', () => {
   it('names the scope explicitly rather than implying it from an empty list', () => {
-    expect(tenantScopeLabel({ tenantScope: 'ALL', tenantIds: [] })).toBe('همه مستأجرها');
+    expect(tenantScopeLabel({ tenantScope: 'ALL', tenantIds: [] })).toBe('همه مستأجر‌ها');
     expect(tenantScopeLabel({ tenantScope: 'RESTRICTED', tenantIds: ['t1', 't2'] })).toBe(
       '2 مستأجر مشخص'
     );

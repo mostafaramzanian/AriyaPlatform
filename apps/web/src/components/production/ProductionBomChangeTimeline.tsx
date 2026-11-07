@@ -23,7 +23,7 @@ import { ProductionCard, ProductionEmptyState, ProductionPagination } from './pr
 
 /**
  * Phase PRODUCTION-BOM-CHANGE: a change request's event history — a READ-ONLY section of
- * `/admin/production/changes/[id]`.
+ * `/home/production/changes/[id]`.
  *
  * COLLAPSED BY DEFAULT, FETCHED ON FIRST OPEN. The timeline is secondary material on an
  * authoring screen, so nothing is requested until the operator asks: the toggle arms the
@@ -75,7 +75,7 @@ export function ProductionBomChangeTimeline({ requestId }: { requestId: string }
         setError(
           productionErrorMessage(
             productionErrorCode(details),
-            productionServerMessage(details) ?? 'دریافت تاریخچه رویدادها با خطا مواجه شد.'
+            productionServerMessage(details) ?? 'دریافت تاریخچه رویداد‌ها با خطا مواجه شد.'
           )
         );
       } finally {
@@ -123,7 +123,7 @@ export function ProductionBomChangeTimeline({ requestId }: { requestId: string }
       >
         <span className="flex items-center gap-2">
           <History className="h-4 w-4 text-primary" aria-hidden="true" />
-          تاریخچه رویدادها
+          تاریخچه رویداد‌ها
           {page && (
             <span
               data-testid="production-change-timeline-count"
@@ -261,7 +261,7 @@ function ChangeTimelineRow({
             data-testid="production-change-timeline-changed-fields"
             className="mt-1.5 text-[11px] text-muted-foreground"
           >
-            فیلدهای تغییریافته: {entry.changedFields.join('، ')}
+            فیلد‌های تغییریافته: {entry.changedFields.join('، ')}
           </p>
         )}
       </div>

@@ -33,7 +33,7 @@ const createMock = createProductionBomChange as jest.MockedFunction<
 >;
 
 /**
- * PHASE PRODUCTION-BOM-CHANGE: the author form (`/admin/production/changes/new`).
+ * PHASE PRODUCTION-BOM-CHANGE: the author form (`/home/production/changes/new`).
  *
  * WHAT THESE SPECS ARE FOR: the form must send EXACTLY the four caller-owned fields and
  * nothing the server owns — no tenant, no requester, no project, no product tree, no status —
@@ -120,7 +120,7 @@ describe('ProductionBomChangeFormView', () => {
     for (const forbidden of ['tenantId', 'requesterUserId', 'projectRef', 'productTreeRef']) {
       expect({ forbidden, present: forbidden in payload }).toEqual({ forbidden, present: false });
     }
-    expect(pushMock).toHaveBeenCalledWith('/admin/production/changes/c-1');
+    expect(pushMock).toHaveBeenCalledWith('/home/production/changes/c-1');
   });
 
   it('omits `notes` entirely when it is left blank, rather than sending an empty string', async () => {
@@ -159,7 +159,7 @@ describe('ProductionBomChangeFormView', () => {
 
     // The MAPPED Persian sentence, not the server's English one and not the raw code.
     expect(await screen.findByTestId('production-change-form-error')).toHaveTextContent(
-      'برخی فیلدهای اجباری خالی یا نامعتبر است'
+      'برخی فیلد‌های اجباری خالی یا نامعتبر است'
     );
     expect(pushMock).not.toHaveBeenCalled();
   });

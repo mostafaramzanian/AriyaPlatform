@@ -167,7 +167,7 @@ const baseSchema = z.object({
       emptyToUndefined,
       z.string().refine((value) => /^https?:\/\/\S+$/.test(value), {
         message: 'JWT_JWKS_URI must be an absolute http(s) URL',
-      }),
+      })
     )
     .optional(),
   // ISSUANCE ONLY. A verifier-only runtime (the standalone HR runtime this work enables) must
@@ -175,14 +175,14 @@ const baseSchema = z.object({
   // same reason.
   JWT_ASYMMETRIC_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string()).optional(),
   JWT_ASYMMETRIC_ACCESS_TTL_SECONDS: optionalPositiveInt(
-    'JWT_ASYMMETRIC_ACCESS_TTL_SECONDS must be a positive whole number of seconds',
+    'JWT_ASYMMETRIC_ACCESS_TTL_SECONDS must be a positive whole number of seconds'
   ),
   // GAP-6 follow-up (cash/non-cash routing): the deployment's cash ceiling in تومان —
   // a CONFIRMED quotation total at or below it classifies as CASH, above it as NON_CASH.
   // Optional; the Commerce quotation service falls back to the documented provisional
   // default (30,000,000) and reclassifies reads only — nothing stored is rewritten.
   PURCHASE_CASH_MAX_AMOUNT: optionalPositiveInt(
-    'PURCHASE_CASH_MAX_AMOUNT must be a positive whole number (تومان)',
+    'PURCHASE_CASH_MAX_AMOUNT must be a positive whole number (تومان)'
   ),
   // Phase 52-ARCH-3C: the signing KEY SET and the key that signs. `JWT_SIGNING_KEYS` is a JSON
   // array of `{ kid, publicKey?, privateKey?, activatedAt?, retireAt? }` entries, parsed,
@@ -195,27 +195,29 @@ const baseSchema = z.object({
   // The migration bridge. Set to `false`, or set a sunset, to stop accepting shared-secret
   // tokens. Acceptance is ALSO disabled automatically the moment asymmetric keys are
   // configured (ADR-0006 §B5): there is no fallback chain.
-  JWT_LEGACY_HS256_ENABLED: z.preprocess(
-    emptyToUndefined,
-    z.enum(['true', 'false'], { message: 'JWT_LEGACY_HS256_ENABLED must be "true" or "false"' }),
-  ).optional(),
+  JWT_LEGACY_HS256_ENABLED: z
+    .preprocess(
+      emptyToUndefined,
+      z.enum(['true', 'false'], { message: 'JWT_LEGACY_HS256_ENABLED must be "true" or "false"' })
+    )
+    .optional(),
   JWT_LEGACY_HS256_SUNSET: z
     .preprocess(
       emptyToUndefined,
       z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
         message: 'JWT_LEGACY_HS256_SUNSET must be an ISO-8601 timestamp',
-      }),
+      })
     )
     .optional(),
   // ADR-0006 §C1(1): tokens HR accepts. A token whose `exp - iat` exceeds this is rejected.
   HR_ACCEPTED_TOKEN_MAX_TTL_SECONDS: requiredPositiveInt(
     'HR_ACCEPTED_TOKEN_MAX_TTL_SECONDS must be a positive whole number of seconds',
-    300,
+    300
   ),
   // ADR-0006 §B4: the ceiling on the `perm` claim, enforced at issuance and at verification.
   MAX_PERMISSIONS_PER_TOKEN: requiredPositiveInt(
     'MAX_PERMISSIONS_PER_TOKEN must be a positive whole number',
-    200,
+    200
   ),
   // Phase 7.29: how often an OPEN WebSocket re-asks the durable principal-status question, per user.
   //
@@ -229,7 +231,7 @@ const baseSchema = z.object({
   // gateway) clamps whatever it gets to [1000, 300000]: a typo can neither turn the check into a
   // per-frame query nor push the window past the TTL it is meant to bound.
   AUTH_PRINCIPAL_RECHECK_MS: optionalPositiveInt(
-    'AUTH_PRINCIPAL_RECHECK_MS must be a positive whole number of milliseconds',
+    'AUTH_PRINCIPAL_RECHECK_MS must be a positive whole number of milliseconds'
   ),
   // The legacy access-token lifetime. Previously read by the refresh path as
   // `JWT_EXPIRES_IN || '15m'` while the login path hard-coded `15m`; both now use this.
@@ -268,6 +270,45 @@ const baseSchema = z.object({
   PUBLIC_ROI_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().optional(),
   MAX_ACTIVE_SESSIONS_PER_USER: z.coerce.number().int().positive().default(10),
 
+  // ---------------------------------------------------------------------------
+  // PHASE LOGIN-SURFACE — what the PUBLIC sign-in page is allowed to know.
+  //
+  // The page states a service state, a session lifetime, a transport posture, an SSO offer and
+  // (outside production) a demo account. Every one of those is read from here rather than typed
+  // into the markup, so the page cannot claim something the deployment does not do.
+  //
+  // ALL OF THEM ARE OPTIONAL. A runtime that has never heard of this phase boots, and the page
+  // degrades to what can be measured (the database probe) instead of failing to render.
+  // ---------------------------------------------------------------------------
+
+  // The enterprise identity providers' authorization entry points. A provider is ENABLED exactly
+  // when its URL is set, so there is no second "enable" flag that could disagree with it. The
+  // value is used VERBATIM: the identity provider owns its own query contract.
+  SSO_LDAP_AUTHORIZE_URL: z.string().optional(),
+  SSO_GOV_AUTHORIZE_URL: z.string().optional(),
+
+  // A DECLARED maintenance window. Only 'true'/'1'/'yes'/'on' declare it (`parseDeclaredFlag`):
+  // `Boolean('false')` is `true`, and a window announced by a typo is a window that never opens.
+  MAINTENANCE_MODE: z.string().optional(),
+
+  // Operator-authored assurance copy for the badge under the card. Unset means the sentence is
+  // COMPOSED from the measured transport, so it cannot claim encryption on a hop that has none.
+  SECURITY_ASSURANCE_LABEL: z.string().optional(),
+
+  // The DEMO ACCOUNT the sign-in page may show, and the reason it is here: the account is the one
+  // the operator seeded, so only the operator's values can be right. Read ONLY outside production
+  // (`LoginSurfaceService.demoView`) — a demo credential published in production is a published
+  // password. Unset means the box is not rendered at all.
+  DEMO_ACCOUNT_EMAIL: z.string().optional(),
+  DEMO_ACCOUNT_PASSWORD: z.string().optional(),
+
+  // The SMS channel's configuration. Its presence — not a separate "enable" flag — is what offers the
+  // recovery screen's second tab (`LoginSurfaceRecoveryView.channels`), so the two can never disagree.
+  // The shape is documented where it is used: `notifications/sms/sms.service.ts`.
+  SMS_GATEWAY_URL: z.string().optional(),
+  SMS_GATEWAY_API_KEY: z.string().optional(),
+  SMS_SENDER: z.string().optional(),
+
   AI_CONFIG_ENCRYPTION_KEY: z.string().optional(),
 
   LOG_LEVEL: z.string().default('info'),
@@ -279,9 +320,7 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
   const parsed = baseSchema.safeParse(config);
 
   if (!parsed.success) {
-    const issues = parsed.error.issues.map(
-      (issue) => `${issue.path.join('.')}: ${issue.message}`,
-    );
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
     const message = `Environment validation failed:\n${issues.join('\n')}`;
     throw new Error(message);
   }
@@ -293,7 +332,7 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
   // first request.
   if (env.JWT_ASYMMETRIC_PUBLIC_KEY && env.JWT_JWKS_URI) {
     throw new Error(
-      'JWT_ASYMMETRIC_PUBLIC_KEY and JWT_JWKS_URI are both set. Configure exactly one key source: a static public key or a JWKS endpoint.',
+      'JWT_ASYMMETRIC_PUBLIC_KEY and JWT_JWKS_URI are both set. Configure exactly one key source: a static public key or a JWKS endpoint.'
     );
   }
 
@@ -302,17 +341,17 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     /-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(env.JWT_ASYMMETRIC_PUBLIC_KEY)
   ) {
     throw new Error(
-      'JWT_ASYMMETRIC_PUBLIC_KEY contains PRIVATE key material. A verification key must be public: a verifier that holds the signing key has signing authority.',
+      'JWT_ASYMMETRIC_PUBLIC_KEY contains PRIVATE key material. A verification key must be public: a verifier that holds the signing key has signing authority.'
     );
   }
 
   if (
     env.JWT_ASYMMETRIC_PUBLIC_KEY &&
-    !/-----BEGIN (?:RSA )?PUBLIC KEY-----|-----BEGIN CERTIFICATE-----/.test(env.JWT_ASYMMETRIC_PUBLIC_KEY)
+    !/-----BEGIN (?:RSA )?PUBLIC KEY-----|-----BEGIN CERTIFICATE-----/.test(
+      env.JWT_ASYMMETRIC_PUBLIC_KEY
+    )
   ) {
-    throw new Error(
-      'JWT_ASYMMETRIC_PUBLIC_KEY must be a PEM-encoded public key or certificate.',
-    );
+    throw new Error('JWT_ASYMMETRIC_PUBLIC_KEY must be a PEM-encoded public key or certificate.');
   }
 
   // Phase 52-ARCH-3C: the key set is a THIRD key source, so it obeys the same rule the two
@@ -341,7 +380,7 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     env.JWT_ASYMMETRIC_ACCESS_TTL_SECONDS > env.HR_ACCEPTED_TOKEN_MAX_TTL_SECONDS
   ) {
     throw new Error(
-      `JWT_ASYMMETRIC_ACCESS_TTL_SECONDS (${env.JWT_ASYMMETRIC_ACCESS_TTL_SECONDS}) exceeds HR_ACCEPTED_TOKEN_MAX_TTL_SECONDS (${env.HR_ACCEPTED_TOKEN_MAX_TTL_SECONDS}): this platform would reject the very tokens it mints.`,
+      `JWT_ASYMMETRIC_ACCESS_TTL_SECONDS (${env.JWT_ASYMMETRIC_ACCESS_TTL_SECONDS}) exceeds HR_ACCEPTED_TOKEN_MAX_TTL_SECONDS (${env.HR_ACCEPTED_TOKEN_MAX_TTL_SECONDS}): this platform would reject the very tokens it mints.`
     );
   }
 
@@ -352,7 +391,7 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     ] as const) {
       if (!noPlaceholder(value)) {
         throw new Error(
-          `${name} appears to be a placeholder. Set a strong, randomly-generated value in production.`,
+          `${name} appears to be a placeholder. Set a strong, randomly-generated value in production.`
         );
       }
     }
@@ -360,18 +399,18 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     const origins = resolveCorsOrigins(env.CORS_ORIGINS || env.CORS_ORIGIN);
     if (origins.length === 0) {
       throw new Error(
-        'CORS_ORIGINS (or CORS_ORIGIN) is required in production and must contain at least one explicit origin.',
+        'CORS_ORIGINS (or CORS_ORIGIN) is required in production and must contain at least one explicit origin.'
       );
     }
     if (origins.includes('*')) {
       throw new Error(
-        'CORS_ORIGINS wildcard "*" is not allowed when credentials are enabled. List explicit origins instead.',
+        'CORS_ORIGINS wildcard "*" is not allowed when credentials are enabled. List explicit origins instead.'
       );
     }
 
     if (!env.AI_CONFIG_ENCRYPTION_KEY || env.AI_CONFIG_ENCRYPTION_KEY.length < 32) {
       throw new Error(
-        'AI_CONFIG_ENCRYPTION_KEY is required in production and must be at least 32 bytes/characters.',
+        'AI_CONFIG_ENCRYPTION_KEY is required in production and must be at least 32 bytes/characters.'
       );
     }
   }
@@ -388,7 +427,7 @@ export function resolveCorsOrigins(value: string | undefined): string[] {
 }
 
 export function buildCorsOrigin(
-  config: Pick<ValidatedEnv, 'CORS_ORIGINS' | 'CORS_ORIGIN'>,
+  config: Pick<ValidatedEnv, 'CORS_ORIGINS' | 'CORS_ORIGIN'>
 ): (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => void {
   const allowlist = new Set(resolveCorsOrigins(config.CORS_ORIGINS || config.CORS_ORIGIN));
 

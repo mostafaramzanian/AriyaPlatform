@@ -668,7 +668,7 @@ describe('history — the SAME path per month, chronological, never partial', ()
       unitSemantic: 'SECONDS',
     });
     expect(history.supportingReport).toEqual({
-      href: '/admin/reporting/production',
+      href: '/home/reporting/production',
       titleFa: 'گزارش عملیات تولید',
     });
   });
@@ -849,7 +849,7 @@ describe('history — the SAME path per month, chronological, never partial', ()
     expect(cycle.items.map((item) => item.value)).toEqual([48 * HOURS, 12 * HOURS]);
     expect(cycle.comparison?.absoluteChange).toBe(-36 * HOURS);
     expect(cycle.comparison?.direction).toBe('DECREASE');
-    expect(cycle.supportingReport?.href).toBe('/admin/reporting/purchase-requests');
+    expect(cycle.supportingReport?.href).toBe('/home/reporting/purchase-requests');
 
     // KPI-004: one of one completed in each month → 100% vs 100%, points delta of ZERO.
     const completion = await service.getHistory(
@@ -878,6 +878,6 @@ describe('history — the SAME path per month, chronological, never partial', ()
       'AVAILABLE',
     ]);
     expect(financial.items[1].value).toBe(DAY);
-    expect(financial.supportingReport?.href).toBe('/admin/reporting');
+    expect(financial.supportingReport?.href).toBe('/home/reporting');
   });
 });

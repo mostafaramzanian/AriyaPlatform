@@ -80,7 +80,7 @@ the relationships are readable from source rather than inferred.
 | `ProductTree` | `{24C41644-1165-4A73-87B0-6CA9556A388B}` | `Title`, `code` | **product-tree source** (external to BOM) |
 | `لیست کارکنان` | `{42494FBF-81CD-4E37-9F21-98D802088485}` | `Title`, `PersonUser`, `ID` | requester / manager approval identity |
 | `درخواست کالا` | `{0566A7E2-1D68-4CEF-BBC8-DAA13843F397}` | purchase request | Purchase (**future boundary**) |
-| `ردیابی خریدها` | `{1BF7A6A2-0A1A-4B36-897F-03AED408AF14}` | `ID_BOM`, quantities, statuses | Purchase consumption of BOM items |
+| `ردیابی خرید‌ها` | `{1BF7A6A2-0A1A-4B36-897F-03AED408AF14}` | `ID_BOM`, quantities, statuses | Purchase consumption of BOM items |
 | `پیوست های بازرگانی` / `پیوست های لیست اقلام خرید` | `{D12E5396-…}` / `{5375E16A-…}` | attachments | Purchase only |
 
 ### 2.3 The single most important structural finding `[CONFIRMED]`
@@ -111,7 +111,7 @@ entitlement, the module never reads it.
 1. **The subject is a production artefact, not a purchase.** A BOM answers "what is this product
    made of, and in what quantity" — it exists before, and independently of, any purchase. The
    source proves this: `BomAdd` is reachable with no purchase record, and a purchase record
-   (`ردیابی خریدها`) *points at* BOM items (`ID_BOM`) rather than the reverse. `[CONFIRMED]`
+   (`ردیابی خرید‌ها`) *points at* BOM items (`ID_BOM`) rather than the reverse. `[CONFIRMED]`
 2. **The lifecycle is a production/engineering approval, not a procurement one.** The approver in
    the source is the **requester's manager** (`ModirTaeedKonandeh`, «مدیر درخواست کننده»), resolved
    from the employee list — an organisation approval, not a procurement decision on price or
@@ -530,7 +530,7 @@ Every rule below is traced to a **specific script in the supplied XML**. Rules a
 | V16 | `ضریب مصرف (درنقشه) نمی تواند خالی باشد!` | DATA VALIDATION | `ZaribMasraf_DarNaghshe` |
 | V17 | `ضریب مصرف (یدکی/تست) نمی تواند خالی باشد!` | DATA VALIDATION | `ZaribMasraf_YadakiDorriz` |
 | V18 | `کد استاندارد قطعه نمی تواند خالی باشد!` | DATA VALIDATION | `CodeStandardDarSanat` |
-| V19 | `کد استاندارد قطعه نمیتواند تکراری باشد!` | BUSINESS RULE | **duplicate standard code in scope** (§13.2) |
+| V19 | `کد استاندارد قطعه نمی‌تواند تکراری باشد!` | BUSINESS RULE | **duplicate standard code in scope** (§13.2) |
 | V20 | The item is written to `BOM_فهرست اقلام پروژه` with `BomAddRelated`, project, tree, part fields, both required coefficients, `CP_Ghatae` and (when editing) `ID` | BUSINESS RULE | the create/update payload |
 
 **Precise source behaviour:** code generation runs first, then the empty-field checks, and the
@@ -577,7 +577,7 @@ This is a maintenance action hidden on the third tab. It:
 2. for every item, computes `<tree code>-<zero-padded sequence index>` in list order and, **when the
    item's current `CodeStandardDarSanat` differs**, overwrites it;
 3. reports `کاربر گرامی تعداد.<n>کد استاندارد قطعه مربوطه به درخت محصول انتخابی اصلاح گردید.` or
-   `… هیچگونه مغایرتی … یافت نشد.`
+   `… هیچ‌گونه مغایرتی … یافت نشد.`
 
 **Classification:** LEGACY IMPLEMENTATION DETAIL encoding a real BUSINESS NEED — *a project's
 standard part codes must be renumbered consistently against the product tree's code*. In the source
@@ -771,7 +771,7 @@ merged.
   ```
 
   bound to the hidden control `c_Control27` (`Value_ListQueryField = CodeStandardDarSanat`).
-- **Decision** (V19): if `c_Control27 != ""` at save → `کد استاندارد قطعه نمیتواند تکراری باشد!`
+- **Decision** (V19): if `c_Control27 != ""` at save → `کد استاندارد قطعه نمی‌تواند تکراری باشد!`
 - **Scope:** **project + product tree + standard part code** — the tree **is** part of this
   criterion.
 
@@ -1228,11 +1228,11 @@ Purchase form (kharid.txt)
   ├─ selects a BOM item         (c_C_Select_Bom_Id)
   ├─ reads its coefficients / part data / suggested supplier / price from the BOM item
   └─ writes a purchase-tracking row referencing that BOM item
-     (ردیابی خریدها: ID_BOM = selectbomId, plus requested quantities and CP status)
+     (ردیابی خرید‌ها: ID_BOM = selectbomId, plus requested quantities and CP status)
 ```
 
 Evidence: `kharid.txt`, action `c_C_AfzoodanBe_List_Kahrid`, which writes
-`listitem.ID_BOM = selectbomId` into `ردیابی خریدها`.
+`listitem.ID_BOM = selectbomId` into `ردیابی خرید‌ها`.
 
 **Therefore: Procurement consumes an approved BOM. The BOM does not create purchase requests.**
 

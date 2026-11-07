@@ -6,7 +6,7 @@ import { fetchMissionOptionGroups, submitMyHrMissionRequest } from '@/lib/hr-mis
 import { missionOptionGroup, missionRequest } from './hr-fixtures';
 
 /**
- * PHASE 7.5 — ONE ROW PER REQUEST IN «مأموریتهای من».
+ * PHASE 7.5 — ONE ROW PER REQUEST IN «مأموریت‌های من».
  *
  * THE DEFECT THIS FILE PINS DOWN
  * -----------------------------
@@ -101,7 +101,7 @@ describe('MyMissionSection — the local echo and the read are one row set', () 
     rerender(<MyMissionSection items={[read]} loading={false} error={null} />);
 
     expect(screen.getAllByTestId('hr-my-mission-row-mis-echo')).toHaveLength(1);
-    expect(within(row()).getByText('تأییدشده')).toBeInTheDocument();
+    expect(within(row()).getByText('تأیید‌شده')).toBeInTheDocument();
     expect(within(row()).queryByText('در گردش تأیید')).not.toBeInTheDocument();
   });
 

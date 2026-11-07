@@ -26,7 +26,7 @@ import { HrBadge, HrCard, HrField, HrNotice } from './hr-ui';
  * Phase 54-J (§9, §10, §11): the DECISION panel for ONE leave request, mounted inline on the
  * register row rather than behind a route of its own.
  *
- * WHY THERE IS NO `/admin/hr/leave/[id]/approval` ROUTE
+ * WHY THERE IS NO `/home/hr/leave/[id]/approval` ROUTE
  * ----------------------------------------------------
  * The flow is a property of a request the operator is already looking at, and the register row
  * already names the employee, the type, the days and the reason — everything a decider needs in

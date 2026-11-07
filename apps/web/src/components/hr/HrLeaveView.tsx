@@ -33,7 +33,7 @@ import { HrBadge, HrCard, HrNotice, HrPageHeading, HrRecordStatusBadge } from '.
 import { LeaveApprovalPanel } from './LeaveApprovalPanel';
 
 /**
- * Phase 51-HR-3A-UI: the leave register — `/admin/hr/leave`.
+ * Phase 51-HR-3A-UI: the leave register — `/home/hr/leave`.
  *
  * WHAT THIS SCREEN IS. The tenant's own record of the leave people have ASKED FOR: who, for
  * which kind of leave, over which whole-day range, why, and whether the request still stands.
@@ -207,7 +207,7 @@ function LeaveRequestRow({
       <td className="px-4 py-3 text-sm">
         {canLinkEmployee ? (
           <Link
-            href={`/admin/hr/employees/${row.employee.id}`}
+            href={`/home/hr/employees/${row.employee.id}`}
             className="text-primary hover:underline"
             data-testid={`hr-leave-employee-${row.employee.employeeCode}`}
           >
@@ -628,7 +628,7 @@ export function HrLeaveView() {
           shift, §13). Saying so is what stops a reader from reading the register as a balance. */}
       <p className="mb-4 text-xs text-muted-foreground" data-testid="hr-leave-scope">
         این صفحه دفتر درخواست‌های مرخصی است: هر درخواست یک بازه روز کامل است و هر دو سر بازه شامل
-        می‌شود. روزهای کاری، مانده مرخصی و تصمیم تأیید یا رد در این مرحله محاسبه نمی‌شود.
+        می‌شود. روز‌های کاری، مانده مرخصی و تصمیم تأیید یا رد در این مرحله محاسبه نمی‌شود.
       </p>
 
       {notice && <HrNotice tone={notice.tone} message={notice.message} />}
@@ -640,7 +640,7 @@ export function HrLeaveView() {
           page of a tenant-wide register would say "no leave" about a request that was simply not
           in the page. */}
 
-      <HrCard title="فیلترها" testId="hr-leave-filters">
+      <HrCard title="فیلتر‌ها" testId="hr-leave-filters">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {/* Only offered with the read it needs: without `hr.employees.read` the register still
               renders in full, and no request that would 403 is ever issued. */}
@@ -709,7 +709,7 @@ export function HrLeaveView() {
             }}
             className="mt-4 bg-muted text-foreground hover:bg-muted/80"
           >
-            حذف فیلترها
+            حذف فیلتر‌ها
           </Button>
         )}
       </HrCard>
@@ -733,7 +733,7 @@ export function HrLeaveView() {
           <CoreEmpty
             message={
               hasFilters
-                ? 'درخواست مرخصی‌ای با این فیلترها یافت نشد.'
+                ? 'درخواست مرخصی‌ای با این فیلتر‌ها یافت نشد.'
                 : 'هنوز درخواست مرخصی‌ای ثبت نشده است.'
             }
           />
@@ -745,7 +745,7 @@ export function HrLeaveView() {
                   <th className="px-4 py-3 font-medium">کارمند</th>
                   <th className="px-4 py-3 font-medium">نوع مرخصی</th>
                   <th className="px-4 py-3 font-medium">بازه (شمسی)</th>
-                  <th className="px-4 py-3 font-medium">روزها (میلادی)</th>
+                  <th className="px-4 py-3 font-medium">روز‌ها (میلادی)</th>
                   <th className="px-4 py-3 font-medium">دلیل</th>
                   <th className="px-4 py-3 font-medium">وضعیت</th>
                   <th className="px-4 py-3 font-medium">اقدام</th>

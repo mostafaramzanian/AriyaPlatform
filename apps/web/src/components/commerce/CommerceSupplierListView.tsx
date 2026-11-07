@@ -30,7 +30,7 @@ import {
 } from './commerce-ui';
 
 /**
- * The supplier directory register — `/admin/commerce/suppliers`.
+ * The supplier directory register — `/home/commerce/suppliers`.
  *
  * EVERY CONTROL IS A REAL CONTRACT. `GET /commerce/suppliers` takes `page`,
  * `pageSize`, `search` (name OR company name, server-side), `entityType` and
@@ -84,7 +84,7 @@ export function CommerceSupplierListView() {
       .catch((err: unknown) => {
         if (!active) return;
         setError(
-          err instanceof CoreApiError ? err.message : 'بارگذاری فهرست تأمین‌کنندگان ناموفق بود.'
+          err instanceof CoreApiError ? err.message : 'بار‌گذاری فهرست تأمین‌کنندگان ناموفق بود.'
         );
         setLoading(false);
       });
@@ -115,7 +115,7 @@ export function CommerceSupplierListView() {
           </div>
           {canManage && (
             <Link
-              href="/admin/commerce/suppliers/new"
+              href="/home/commerce/suppliers/new"
               data-testid="supplier-new-link"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
             >
@@ -192,7 +192,7 @@ export function CommerceSupplierListView() {
             data-testid="supplier-apply-filters"
             className="inline-flex h-9 items-center rounded-xl border border-border px-4 text-sm font-medium text-foreground transition hover:bg-secondary"
           >
-            اعمال فیلترها
+            اعمال فیلتر‌ها
           </button>
         </form>
       </CommerceCard>
@@ -208,12 +208,12 @@ export function CommerceSupplierListView() {
 
         {data && rows.length === 0 && !error && (
           <CommerceEmptyState
-            message="تأمین‌کننده‌ای مطابق فیلترهای جاری یافت نشد."
+            message="تأمین‌کننده‌ای مطابق فیلتر‌های جاری یافت نشد."
             testId="supplier-list-empty"
             action={
               canManage ? (
                 <Link
-                  href="/admin/commerce/suppliers/new"
+                  href="/home/commerce/suppliers/new"
                   className="inline-flex h-9 items-center rounded-xl border border-border px-4 text-sm font-medium text-foreground transition hover:bg-secondary"
                 >
                   ثبت تأمین‌کنندهٔ جدید
@@ -252,7 +252,7 @@ export function CommerceSupplierListView() {
                     </td>
                     <td className="px-3 py-3">
                       <Link
-                        href={`/admin/commerce/suppliers/${supplier.id}`}
+                        href={`/home/commerce/suppliers/${supplier.id}`}
                         data-testid={`supplier-detail-link-${supplier.id}`}
                         className="text-sm font-medium text-primary hover:underline"
                       >

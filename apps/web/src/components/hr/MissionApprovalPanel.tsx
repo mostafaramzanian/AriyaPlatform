@@ -35,7 +35,7 @@ import { HrBadge, HrCard, HrField, HrNotice } from './hr-ui';
  * Phase 55 Step 8C: the DECISION panel for ONE mission request, mounted INLINE on the approver's
  * queue row rather than behind a route of its own.
  *
- * WHY THERE IS NO `/admin/hr/missions/[id]/approval` ROUTE
+ * WHY THERE IS NO `/home/hr/missions/[id]/approval` ROUTE
  * ------------------------------------------------------
  * The flow is a property of a request the approver is already looking at, and the queue row already
  * names the employee, the range, the duration and the destination — everything a decider needs in

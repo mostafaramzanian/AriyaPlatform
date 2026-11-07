@@ -189,8 +189,8 @@ export function CheckRequestAttachments({
         description={
           editable
             ? uploader
-              ? 'بارگذاری در این بخش بدون «نوع سند» انجام می‌شود؛ هیچ سندی برای ادامه فرآیند الزامی نیست.'
-              : 'نوع سند برای هر بارگذاری اجباری است؛ هیچ سندی برای ادامه فرآیند الزامی نیست.'
+              ? 'بار‌گذاری در این بخش بدون «نوع سند» انجام می‌شود؛ هیچ سندی برای ادامه فرآیند الزامی نیست.'
+              : 'نوع سند برای هر بار‌گذاری اجباری است؛ هیچ سندی برای ادامه فرآیند الزامی نیست.'
             : 'اسناد در این مرحله فقط‌خواندنی هستند.'
         }
       />
@@ -250,7 +250,7 @@ export function CheckRequestAttachments({
               onClick={handleUpload}
               className="inline-flex h-10 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
             >
-              بارگذاری
+              بار‌گذاری
             </button>
           </div>
         </div>
@@ -298,7 +298,7 @@ export function CheckRequestAttachments({
                   }}
                   className="rounded-lg border border-border px-2 py-1 text-xs transition hover:bg-secondary"
                 >
-                  دانلود
+                  دریافت
                 </button>
 
                 {editable && (

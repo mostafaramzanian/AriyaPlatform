@@ -3,6 +3,7 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { MAX_REMINDER_LIMIT, ReminderService } from './reminder.service';
 import { PrismaService } from '../database/prisma.service';
 import { RequestContextService } from '../common/request-context.service';
+import { TRASH_HANDLERS } from '../trash/trash-handler.contract';
 
 /**
  * Phase 49I unit coverage for the reminder service.
@@ -23,6 +24,7 @@ import { RequestContextService } from '../common/request-context.service';
 
 describe('ReminderService', () => {
   let service: ReminderService;
+  const handlers = { register: jest.fn() };
   let prisma: {
     reminder: Record<string, jest.Mock>;
     calendarOccasion: Record<string, jest.Mock>;
@@ -72,9 +74,11 @@ describe('ReminderService', () => {
   });
 
   beforeEach(async () => {
+    handlers.register.mockReset();
     const moduleRef = await Test.createTestingModule({
       providers: [
         ReminderService,
+        { provide: TRASH_HANDLERS, useValue: handlers },
         {
           provide: PrismaService,
           useValue: {
@@ -99,6 +103,28 @@ describe('ReminderService', () => {
     prisma = moduleRef.get(PrismaService);
 
     setContext(owner, tenantA);
+  });
+
+  describe('trash restore handler', () => {
+    it('restores only the same soft-deleted reminder for its owner and tenant', async () => {
+      service.onModuleInit();
+      prisma.reminder.updateMany.mockResolvedValue({ count: 1 });
+      const [type, handler] = handlers.register.mock.calls[0];
+      expect(type).toBe('REMINDER');
+      await handler.restore({ userId: owner, tenantId: tenantA }, 'reminder-1');
+      expect(prisma.reminder.updateMany).toHaveBeenCalledWith({
+        where: { id: 'reminder-1', deletedAt: { not: null }, userId: owner, tenantId: tenantA },
+        data: { deletedAt: null },
+      });
+      expect(prisma.reminder.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses a source that no longer matches the restore constraints', async () => {
+      service.onModuleInit();
+      prisma.reminder.updateMany.mockResolvedValue({ count: 0 });
+      await expect(handlers.register.mock.calls[0][1].restore({ userId: owner, tenantId: tenantA }, 'reminder-1'))
+        .rejects.toBeInstanceOf(NotFoundException);
+    });
   });
 
   describe('scope', () => {
@@ -441,20 +467,41 @@ describe('ReminderService', () => {
   });
 
   describe('deleteReminder', () => {
-    scoped('deletes only within the caller ownership predicate', async () => {
-      prisma.reminder.deleteMany.mockResolvedValue({ count: 1 });
+    scoped('soft-deletes within the caller ownership predicate — never physically', async () => {
+      prisma.reminder.findFirst.mockResolvedValue({ title: 'یادآور' });
+      prisma.reminder.updateMany.mockResolvedValue({ count: 1 });
 
       await service.deleteReminder(owner, 'target-id');
 
-      expect(prisma.reminder.deleteMany.mock.calls[0][0].where).toMatchObject({
-        id: 'target-id',
-        userId: owner,
-        tenantId: tenantA,
-      });
+      expect(prisma.reminder.deleteMany).not.toHaveBeenCalled();
+      const call = prisma.reminder.updateMany.mock.calls[0][0];
+      expect(call.where).toMatchObject({ id: 'target-id', userId: owner, tenantId: tenantA });
+      expect(call.data.deletedAt).toBeInstanceOf(Date);
+    });
+
+    scoped('registers a TrashItem and compensates when registration fails', async () => {
+      prisma.reminder.findFirst.mockResolvedValue({ title: 'یادآور' });
+      prisma.reminder.updateMany.mockResolvedValue({ count: 1 });
+      const trash = { registerDeleted: jest.fn().mockResolvedValue(undefined) };
+      (service as unknown as { trash: typeof trash }).trash = trash;
+
+      await service.deleteReminder(owner, 'target-id');
+      expect(trash.registerDeleted).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: owner, tenantId: tenantA }),
+        { entityType: 'REMINDER', entityId: 'target-id', title: 'یادآور' }
+      );
+
+      trash.registerDeleted.mockRejectedValueOnce(new Error('db down'));
+      await expect(service.deleteReminder(owner, 'target-id')).rejects.toThrow('db down');
+      // Compensation un-deletes so the reminder never vanishes without a card.
+      expect(prisma.reminder.updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: { id: 'target-id' }, data: { deletedAt: null } })
+      );
     });
 
     scoped('404s when nothing matched, so another user cannot probe ids', async () => {
-      prisma.reminder.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.reminder.findFirst.mockResolvedValue(null);
+      prisma.reminder.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(service.deleteReminder(owner, 'target-id')).rejects.toThrow(NotFoundException);
     });

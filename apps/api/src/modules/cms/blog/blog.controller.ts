@@ -1,6 +1,35 @@
 import { Logger } from '@nestjs/common';
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseFilters, UseInterceptors, UseGuards } from '@nestjs/common';
-import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiForbiddenResponse, ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags, ApiUnauthorizedResponse, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseFilters,
+  UseInterceptors,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiBody,
+  ApiConflictResponse,
+  ApiForbiddenResponse,
+  ApiInternalServerErrorResponse,
+  ApiNotFoundResponse,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+  ApiUnauthorizedResponse,
+  ApiUnprocessableEntityResponse,
+} from '@nestjs/swagger';
 import { BlogService } from './blog.service';
 import { RateLimitGuard } from '../common/rate-limit.guard';
 import { RateLimit } from '../common/rate-limit.decorator';
@@ -40,7 +69,7 @@ export class BlogController {
     @Query('cursor') cursor?: string,
     @Query('limit') limit = '20',
     @Query('category') category?: string,
-    @Query('tag') tag?: string,
+    @Query('tag') tag?: string
   ) {
     const filter: any = {};
     if (category) filter.categoryId = category;
@@ -77,7 +106,11 @@ export class BlogController {
   @Get('search')
   @ApiOperation({ summary: 'Search blog posts' })
   @ApiQuery({ name: 'q', required: true })
-  async search(@Query('q') q: string, @Query('cursor') cursor?: string, @Query('limit') limit = '20') {
+  async search(
+    @Query('q') q: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit = '20'
+  ) {
     return this.blogService.search(q, { cursor, limit: parseInt(limit, 10) });
   }
 
@@ -102,7 +135,14 @@ export class BlogController {
   @Get('admin')
   @Roles(Permissions.BLOG_WRITE)
   @ApiOperation({ summary: 'Admin list blog posts by status' })
-  @ApiQuery({ name: 'status', required: true, description: 'Status filter: DRAFT | REVIEW | SCHEDULED | PUBLISHED | ARCHIVED' })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    description: 'Status filter: ALL | DRAFT | REVIEW | SCHEDULED | PUBLISHED | ARCHIVED',
+  })
+  @ApiQuery({ name: 'q', required: false, description: 'Search title, slug or excerpt' })
+  @ApiQuery({ name: 'category', required: false, description: 'Filter by category id' })
+  @ApiQuery({ name: 'tag', required: false, description: 'Filter by tag id' })
   @ApiQuery({ name: 'cursor', required: false, description: 'Cursor for pagination' })
   @ApiQuery({ name: 'limit', required: false, description: 'Page size', example: '20' })
   @ApiResponse({ status: 200, description: 'Admin blog posts returned successfully' })
@@ -110,15 +150,28 @@ export class BlogController {
   @ApiUnauthorizedResponse({ description: 'Authentication required' })
   @ApiForbiddenResponse({ description: 'Insufficient permissions' })
   async adminList(
-    @Query('status') status: string,
+    @Query('status') status = 'ALL',
     @Query('cursor') cursor?: string,
     @Query('limit') limit = '20',
+    @Query('q') q?: string,
+    @Query('category') category?: string,
+    @Query('tag') tag?: string
   ) {
-    const allowedStatuses = ['DRAFT', 'REVIEW', 'SCHEDULED', 'PUBLISHED', 'ARCHIVED'];
+    const allowedStatuses = ['ALL', 'DRAFT', 'REVIEW', 'SCHEDULED', 'PUBLISHED', 'ARCHIVED'];
     if (!allowedStatuses.includes(status)) {
       throw new BadRequestException(`Invalid status. Allowed: ${allowedStatuses.join(', ')}`);
     }
-    return this.blogService.list({ cursor, limit: parseInt(limit, 10), filter: { status } });
+    const filter: {
+      status?: string;
+      allStatuses?: boolean;
+      query?: string;
+      categoryId?: string;
+      tagId?: string;
+    } = status === 'ALL' ? { allStatuses: true } : { status };
+    if (q?.trim()) filter.query = q.trim();
+    if (category) filter.categoryId = category;
+    if (tag) filter.tagId = tag;
+    return this.blogService.list({ cursor, limit: parseInt(limit, 10), filter });
   }
 
   /**
@@ -146,8 +199,30 @@ export class BlogController {
   @ApiBadRequestResponse({ description: 'Invalid pagination parameters' })
   @ApiUnauthorizedResponse({ description: 'Authentication required' })
   @ApiForbiddenResponse({ description: 'Insufficient permissions' })
-  async adminTrashList(@Query('cursor') cursor?: string, @Query('limit') limit = '20') {
-    return this.blogService.list({ cursor, limit: parseInt(limit, 10), filter: { deleted: true } });
+  async adminTrashList(
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit = '20',
+    @Query('q') q?: string,
+    @Query('category') category?: string,
+    @Query('tag') tag?: string
+  ) {
+    const filter: { deleted: boolean; query?: string; categoryId?: string; tagId?: string } = {
+      deleted: true,
+    };
+    if (q?.trim()) filter.query = q.trim();
+    if (category) filter.categoryId = category;
+    if (tag) filter.tagId = tag;
+    return this.blogService.list({ cursor, limit: parseInt(limit, 10), filter });
+  }
+
+  @Get('admin/stats')
+  @Roles(Permissions.BLOG_WRITE)
+  @ApiOperation({ summary: 'Admin blog overview statistics' })
+  @ApiResponse({ status: 200, description: 'Blog statistics returned successfully' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required' })
+  @ApiForbiddenResponse({ description: 'Insufficient permissions' })
+  async adminStats() {
+    return this.blogService.adminStats();
   }
 
   @Get('admin/:id')
@@ -192,10 +267,16 @@ export class BlogController {
   async create(@Body() dto: CreateBlogDto, @Req() req: { user?: { sub?: string } }) {
     const userId = req.user?.sub;
     const start = Date.now();
-    this.logger.debug({ start, requestId: (req as any)?.headers?.['x-request-id'] || null }, 'Blog create start');
+    this.logger.debug(
+      { start, requestId: (req as any)?.headers?.['x-request-id'] || null },
+      'Blog create start'
+    );
     const res = await this.blogService.createPost(dto, userId);
     const end = Date.now();
-    this.logger.debug({ durationMs: end - start, requestId: (req as any)?.headers?.['x-request-id'] || null }, 'Blog create end');
+    this.logger.debug(
+      { durationMs: end - start, requestId: (req as any)?.headers?.['x-request-id'] || null },
+      'Blog create end'
+    );
     return res;
   }
 
@@ -212,7 +293,11 @@ export class BlogController {
   @ApiNotFoundResponse({ description: 'Blog post not found' })
   @ApiUnprocessableEntityResponse({ description: 'Input validation failed' })
   @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
-  async update(@Param('id') id: string, @Body() dto: UpdateBlogDto, @Req() req: { user?: { sub?: string } }) {
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdateBlogDto,
+    @Req() req: { user?: { sub?: string } }
+  ) {
     const userId = req.user?.sub;
     return this.blogService.updatePost(id, dto, userId);
   }
@@ -245,7 +330,11 @@ export class BlogController {
   @ApiNotFoundResponse({ description: 'Blog post not found' })
   @ApiUnprocessableEntityResponse({ description: 'Input validation failed' })
   @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
-  async publish(@Param('id') id: string, @Body() dto: PublishBlogDto, @Req() req: { user?: { sub?: string } }) {
+  async publish(
+    @Param('id') id: string,
+    @Body() dto: PublishBlogDto,
+    @Req() req: { user?: { sub?: string } }
+  ) {
     const userId = req.user?.sub;
     return this.blogService.publishPost(id, dto, userId);
   }
@@ -257,7 +346,11 @@ export class BlogController {
   @ApiParam({ name: 'id', description: 'Blog post id' })
   @ApiBody({ type: PublishBlogDto })
   @ApiResponse({ status: 200, description: 'Blog post published successfully' })
-  async publishPatch(@Param('id') id: string, @Body() dto: PublishBlogDto, @Req() req: { user?: { sub?: string } }) {
+  async publishPatch(
+    @Param('id') id: string,
+    @Body() dto: PublishBlogDto,
+    @Req() req: { user?: { sub?: string } }
+  ) {
     const userId = req.user?.sub;
     return this.blogService.publishPost(id, dto, userId);
   }
@@ -290,7 +383,11 @@ export class BlogController {
   @ApiNotFoundResponse({ description: 'Blog post not found' })
   @ApiUnprocessableEntityResponse({ description: 'Input validation failed' })
   @ApiInternalServerErrorResponse({ description: 'Unexpected server error' })
-  async schedule(@Param('id') id: string, @Body() dto: PublishBlogDto, @Req() req: { user?: { sub?: string } }) {
+  async schedule(
+    @Param('id') id: string,
+    @Body() dto: PublishBlogDto,
+    @Req() req: { user?: { sub?: string } }
+  ) {
     const userId = req.user?.sub;
     if (!dto.scheduledAt) {
       throw new BadRequestException('scheduledAt is required');

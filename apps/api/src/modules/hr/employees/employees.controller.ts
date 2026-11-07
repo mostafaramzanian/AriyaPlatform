@@ -126,7 +126,7 @@ export class EmployeesController {
   }
 
   /**
-   * «بارگذاری گروهی» — a bounded batch create (`POST /hr/employees/import`). Rows are
+   * «بار‌گذاری گروهی» — a bounded batch create (`POST /hr/employees/import`). Rows are
    * named by catalogue CODES, resolved tenant-scoped in the service; each row takes
    * the real `create` path so audits, duplicate codes and interval rules are
    * identical to the single-create form. MANAGE permission, like `create`.

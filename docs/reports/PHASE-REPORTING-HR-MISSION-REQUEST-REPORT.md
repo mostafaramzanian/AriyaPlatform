@@ -96,8 +96,8 @@ disagree) feeds `listRequestPage` AND the new `countByStatus`.
 
 ```text
 DRAFT پیش‌نویس · SUBMITTED ارسال‌شده · IN_APPROVAL در گردش تأیید ·
-CORRECTION_REQUIRED نیازمند اصلاح · APPROVED تأییدشده · REJECTED ردشده ·
-CANCELLED لغوشده
+CORRECTION_REQUIRED نیازمند اصلاح · APPROVED تأیید‌شده · REJECTED رد‌شده ·
+CANCELLED لغو‌شده
 ```
 
 Source of truth: `domain/mission-status.ts` (backend) ↔ `hr-mission-api.ts`
@@ -210,7 +210,7 @@ inverted window and impossible day → 400; POST/PATCH/DELETE and register verbs
 - Vertical order: identity → filters → summary → status chart → export → table
   → pagination (the sibling order).
 - Filters rendered: `وضعیت` (closed seven), `حالت مدت` (HOURLY/DAILY), `از/تا
-  تاریخ (میلادی)` (intersection note below: «روزهای مأموریت را می‌سنجد … نه
+  تاریخ (میلادی)` (intersection note below: «روز‌های مأموریت را می‌سنجد … نه
   تاریخ ثبت و نه تاریخ تصمیم»). NO employee picker, NO catalogue filter, NO
   search — register declares none; the spec pins each absence.
 - Summary: server `summary` straight over the SAME filter (total card +

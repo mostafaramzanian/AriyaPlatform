@@ -128,7 +128,7 @@ describe('Platform Search Source E2E (registration, projection, authorization, t
     key: KEYS.purchase,
     ownerModuleId: 'test',
     weightClass: 'PRIMARY',
-    routeTemplate: '/admin/test/purchase-documents/:id',
+    routeTemplate: '/home/test/purchase-documents/:id',
     ...over,
   });
 
@@ -191,7 +191,7 @@ describe('Platform Search Source E2E (registration, projection, authorization, t
     const primarySource = adapterFor({
       key: KEYS.primary,
       weightClass: 'PRIMARY',
-      routeTemplate: '/admin/test/primary/:id',
+      routeTemplate: '/home/test/primary/:id',
     });
     primary = port.register(primarySource.adapter);
     seedPrimary = primarySource.seed;
@@ -199,13 +199,13 @@ describe('Platform Search Source E2E (registration, projection, authorization, t
     const supportingSource = adapterFor({
       key: KEYS.supporting,
       weightClass: 'SUPPORTING',
-      routeTemplate: '/admin/test/supporting/:id',
+      routeTemplate: '/home/test/supporting/:id',
     });
     supporting = port.register(supportingSource.adapter);
     seedSupporting = supportingSource.seed;
 
     const brokenAdapter: SearchSourceAdapter = {
-      descriptor: descriptor({ key: KEYS.broken, routeTemplate: '/admin/test/broken/:id' }),
+      descriptor: descriptor({ key: KEYS.broken, routeTemplate: '/home/test/broken/:id' }),
       authorize: async () => {
         throw new Error('test source is unavailable');
       },
@@ -318,7 +318,7 @@ describe('Platform Search Source E2E (registration, projection, authorization, t
       const docAHighlights = docA.highlights as { start: number; end: number }[];
       expect(docAHighlights.length).toBeGreaterThan(0);
       expect(docAHighlights[0].end).toBeGreaterThan(docAHighlights[0].start);
-      expect(docA.navigation).toEqual({ href: '/admin/test/purchase-documents/doc-a' });
+      expect(docA.navigation).toEqual({ href: '/home/test/purchase-documents/doc-a' });
       expect(docA.score).toBeGreaterThan(0);
       expect(docA.score).toBeLessThanOrEqual(1);
       // This environment has no embedding credential: both arms report honestly.
@@ -492,8 +492,8 @@ describe('Platform Search Source E2E (registration, projection, authorization, t
       const routes = [
         'https://evil.example/x',
         '//evil.example/x',
-        '/admin/../etc/passwd',
-        '/admin/x?q=1',
+        '/home/../etc/passwd',
+        '/home/x?q=1',
       ];
 
       routes.forEach((routeTemplate, index) => {

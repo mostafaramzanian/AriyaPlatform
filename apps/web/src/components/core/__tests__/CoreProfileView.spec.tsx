@@ -13,7 +13,7 @@ let mockTabParam: string | null = null;
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace }),
-  usePathname: () => '/admin/profile',
+  usePathname: () => '/home/profile',
   useSearchParams: () => new URLSearchParams(mockTabParam === null ? {} : { tab: mockTabParam }),
 }));
 
@@ -196,7 +196,7 @@ describe('CoreProfileView account tabs', () => {
     await user.click(await screen.findByRole('tab', { name: 'نشست‌های فعال' }));
 
     expect(screen.getByRole('tab', { name: 'نشست‌های فعال' })).toHaveAttribute('aria-selected', 'true');
-    expect(replace).toHaveBeenCalledWith('/admin/profile?tab=sessions', { scroll: false });
+    expect(replace).toHaveBeenCalledWith('/home/profile?tab=sessions', { scroll: false });
     // Only the active panel is mounted.
     expect(screen.queryByText('admin@localhost')).not.toBeInTheDocument();
     expect(screen.getByText('هیچ نشست فعالی ثبت نشده است.')).toBeInTheDocument();

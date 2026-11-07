@@ -17,6 +17,20 @@ import { cn } from '@/lib/utils';
  * THE VISUAL LANGUAGE IS UNCHANGED. `core-card` + `p-core-card` + the gradient icon
  * chip + `text-sm font-semibold` heading is exactly what `CoreDashboard` already
  * painted in 48C; this file restates it once instead of per section.
+ *
+ * `min-w-0` IS THE FIX FOR A MEASURED, DEVICE-ONLY DEFECT — not a tidy-up. The grid is
+ * single-column below `md:`, so every card shares ONE track, and a grid item's default
+ * `min-width: auto` lets a child's intrinsic width raise that track. Measured on a Galaxy
+ * A55 (`section[core-widget]#action-center`, 384px layout viewport, read with a temporary
+ * on-device overlay since removed):
+ * the kartable's filter-pill row contributed 436px of min-content, `p-core-card` added 48,
+ * and the card became 485px inside a 352px content area (384 − two 16px page gutters). The
+ * track then dragged EVERY card to 485 and the shell's `overflow-x-clip` cut the trailing
+ * (left, in RTL) edge instead of scrolling it — `document.scrollWidth` stayed 384, so the
+ * loss was silent. This same class of overflow is what once pushed Chrome Android into
+ * `visualViewport.scale = 0.77` and mis-anchored the fixed drawer (see CoreShell). Zeroing
+ * the floor makes the track authoritative again: a card can never be wider than the column
+ * it lives in, so an over-wide body must scroll or wrap INSIDE the card, where it is visible.
  */
 
 export interface CoreWidgetAction {
@@ -60,7 +74,11 @@ export function CoreWidgetCard({
       aria-labelledby={headingId}
       data-testid="core-widget"
       data-widget-id={id}
-      className={cn('core-card p-core-card', wide && 'md:col-span-2 lg:col-span-2', className)}
+      className={cn(
+        'core-card min-w-0 p-core-card',
+        wide && 'md:col-span-2 lg:col-span-2',
+        className
+      )}
     >
       <div className="flex items-center gap-3">
         <span
@@ -73,9 +91,7 @@ export function CoreWidgetCard({
           <h3 id={headingId} className="truncate text-sm font-semibold text-foreground">
             {title}
           </h3>
-          {subtitle && (
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p>
-          )}
+          {subtitle && <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p>}
         </div>
         {badge}
       </div>
@@ -150,7 +166,10 @@ export class CoreWidgetBoundary extends React.Component<BoundaryProps, BoundaryS
       <section
         data-testid="core-widget-error"
         data-widget-id={this.props.widgetId}
-        className={cn('core-card p-core-card', this.props.wide && 'md:col-span-2 lg:col-span-2')}
+        className={cn(
+          'core-card min-w-0 p-core-card',
+          this.props.wide && 'md:col-span-2 lg:col-span-2'
+        )}
       >
         <h3 className="text-sm font-semibold text-foreground">{this.props.title}</h3>
         <Alert

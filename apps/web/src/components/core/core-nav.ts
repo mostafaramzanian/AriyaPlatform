@@ -32,6 +32,7 @@ import {
   Search,
   Send,
   ShoppingCart,
+  Trash2,
   UserCircle,
   Users,
   Users2,
@@ -55,6 +56,14 @@ export interface CoreNavItem {
   icon: LucideIcon;
   /** Permission string from the backend catalogue; omit for always-visible. */
   permission?: string;
+  /**
+   * Phase SIDEBAR-BADGES: when set, the row renders the caller's authoritative
+   * unread count for that channel, fetched live from its own backend endpoint
+   * (announcements → /announcements/unread-count, conversations →
+   * /conversations/unread-count, surveys → /surveys/unread-count) and invalidated
+   * by the matching realtime channel. Hidden when the count is zero.
+   */
+  badgeKey?: 'announcements' | 'conversations' | 'surveys';
   /**
    * Phase KPI-RUNTIME: an ALTERNATIVE gate — the item is visible when the caller holds ANY
    * ONE of these permissions, rather than a single `permission`.
@@ -115,7 +124,7 @@ export interface CoreNavGroup {
   items: CoreNavItem[];
   /**
    * Phase 49C-2: TRUE when the group is no longer primary navigation and is reached
-   * only through the Settings Center (`/admin/settings`). A hidden group stays in
+   * only through the Settings Center (`/home/settings`). A hidden group stays in
    * `CORE_NAV` ON PURPOSE:
    * - the hrefs remain nav targets, so direct URLs keep working, `pageTitleFor` keeps
    *   resolving their titles, and `isNavTarget`/visit recording keep their verified
@@ -145,7 +154,7 @@ export const CORE_NAV: CoreNavGroup[] = [
    * single وبلاگ row is now the LAST row the sidebar renders. `platform` stays declared
    * after them, but it is the Settings-Center bucket with `sidebarHidden`, so it
    * renders nowhere and displaces nothing. The HR configuration surfaces («سیاست‌های
-   * مرخصی», «پیکربندی ماموریت‌ها») moved INTO that bucket — see the HR group's own note
+   * مرخصی», «پیکر‌بندی ماموریت‌ها») moved INTO that bucket — see the HR group's own note
    * below — so the rail now carries OPERATIONAL rows only and every configuration
    * destination is reached from «تنظیمات».
    *
@@ -156,9 +165,9 @@ export const CORE_NAV: CoreNavGroup[] = [
     id: 'overview',
     label: 'عمومی',
     items: [
-      { label: 'خانه', href: '/admin', icon: Home },
+      { label: 'خانه', href: '/home', icon: Home },
       /*
-       * Phase MANAGEMENT-DASHBOARD-V1: the management dashboard at `/admin/management`
+       * Phase MANAGEMENT-DASHBOARD-V1: the management dashboard at `/home/management`
        * («نمای مدیریت»). A first-class destination, placed right after «خانه».
        *
        * GATED ON A UNION OF THE FOUR V1 SOURCE REMITS: each card reads one of them, and a
@@ -167,7 +176,7 @@ export const CORE_NAV: CoreNavGroup[] = [
        */
       {
         label: 'نمای مدیریت',
-        href: '/admin/management',
+        href: '/home/management',
         icon: LayoutDashboard,
         anyOfPermissions: [
           'production.bom.read',
@@ -189,7 +198,7 @@ export const CORE_NAV: CoreNavGroup[] = [
        */
       {
         label: 'شاخص‌های کلیدی عملکرد',
-        href: '/admin/kpis',
+        href: '/home/kpis',
         icon: Gauge,
         anyOfPermissions: ['production.bom.read', 'commerce.read', 'financial.check.read'],
       },
@@ -199,7 +208,7 @@ export const CORE_NAV: CoreNavGroup[] = [
       // titles, the drift test and favourites/recent resolution all keep working.
       {
         label: 'حساب من',
-        href: '/admin/profile',
+        href: '/home/profile',
         icon: UserCircle,
         sidebarHidden: true,
       },
@@ -211,25 +220,45 @@ export const CORE_NAV: CoreNavGroup[] = [
       // dedicated access paths. Same preserved contract as «حساب من» above.
       {
         label: 'اعلان‌ها',
-        href: '/admin/notifications',
+        href: '/home/notifications',
         icon: Bell,
         sidebarHidden: true,
       },
       // Phase 49F. Also NOT permission-gated: a conversation is personal and the
       // backend routes carry no `@Roles()` check — membership is the only
       // authorization edge, enforced server-side on every read and write.
-      { label: 'اطلاعیه‌ها', href: '/admin/announcements', icon: Megaphone },
-      { label: 'پیام‌ها و گفتگوها', href: '/admin/messages', icon: MessageSquare },
+      {
+        label: 'اطلاعیه‌ها',
+        href: '/home/announcements',
+        icon: Megaphone,
+        badgeKey: 'announcements',
+      },
+      {
+        label: 'پیام‌ها و گفتگو‌ها',
+        href: '/home/messages',
+        icon: MessageSquare,
+        badgeKey: 'conversations',
+      },
+      // Phase 49H. Also NOT permission-gated, but for a different reason than
+      // support: `admin.surveys.manage` and `admin.surveys.results` ARE seeded in
+      // core_db, so gating on them would work — it would just hide the page from
+      // every non-admin, and answering a published survey is an ordinary
+      // authenticated-user capability. The authoring and results controls inside the
+      // page are driven by the server-computed `canManage` / `canViewResults` flags
+      // instead, so a participant sees the page without seeing admin affordances.
+      // Moved out of the `services` group: it belongs directly under پیام‌ها in the
+      // communication/personal block of the overview group.
+      { label: 'نظر‌سنجی‌ها', href: '/home/surveys', icon: ClipboardList, badgeKey: 'surveys' },
       // Phase 49I. Also NOT permission-gated, and for the strongest version of the
       // reason: a reminder is owned by exactly one user, the backend introduces no
       // calendar permission at all, and ownership is the only authorization edge. The
       // sidebar date chip links here, so gating the item would orphan the chip.
       // Phase 49C-3: removed from the STATIC rail — the rail's own date chip (deep link
-      // with the selected date) and the dashboard reminders widget's «تقویم و یادآورها»
+      // with the selected date) and the dashboard reminders widget's «تقویم و یادآور‌ها»
       // action are the dedicated access paths. Same preserved contract as «حساب من».
       {
         label: 'تقویم',
-        href: '/admin/calendar',
+        href: '/home/calendar',
         icon: CalendarDays,
         sidebarHidden: true,
       },
@@ -238,7 +267,7 @@ export const CORE_NAV: CoreNavGroup[] = [
       // hiding the link is presentation-only and never replaces that check.
       {
         label: 'دفترچه سازمانی',
-        href: '/admin/directory',
+        href: '/home/directory',
         icon: Users,
         permission: 'admin.users.read',
       },
@@ -248,7 +277,7 @@ export const CORE_NAV: CoreNavGroup[] = [
     id: 'correspondence',
     label: 'مکاتبات',
     // Phase 50: Official Correspondence. Deliberately NOT permission-gated, exactly
-    // like پیام‌ها / پشتیبانی / نظرسنجی‌ها above: the personal workflow (drafting,
+    // like پیام‌ها / پشتیبانی / نظر‌سنجی‌ها above: the personal workflow (drafting,
     // sending, receiving, referring, archiving into one's own folders) is an
     // ordinary authenticated-user capability bounded by ownership/recipient edges
     // and tenant scope INSIDE CorrespondenceService. The three seeded
@@ -271,7 +300,7 @@ export const CORE_NAV: CoreNavGroup[] = [
         // removed with the parity work, and «صندوق دریافت» is planned as a
         // dedicated core entry later. The href stays DECLARED so direct URLs,
         // titles, visit recording and the 49K drift test keep working.
-        href: '/admin/correspondence',
+        href: '/home/correspondence',
         icon: Mail,
         // Phase 50-LOVABLE-PARITY: the correspondence tree mirrors the Lovable
         // reference — no favourite star anywhere in the tree (`favoriteable: false`
@@ -282,37 +311,37 @@ export const CORE_NAV: CoreNavGroup[] = [
         children: [
           {
             label: 'پیشخوان مکاتبات',
-            href: '/admin/correspondence',
+            href: '/home/correspondence',
             icon: LayoutDashboard,
             favoriteable: false,
           },
           {
             label: 'ایجاد نامه جدید',
-            href: '/admin/correspondence/new',
+            href: '/home/correspondence/new',
             icon: FilePlus,
             favoriteable: false,
           },
           {
             label: 'پیش‌نویس‌ها',
-            href: '/admin/correspondence/drafts',
+            href: '/home/correspondence/drafts',
             icon: FileEdit,
             favoriteable: false,
           },
           {
             label: 'نامه‌های ارسالی',
-            href: '/admin/correspondence/sent',
+            href: '/home/correspondence/sent',
             icon: Send,
             favoriteable: false,
           },
           {
             label: 'جستجو',
-            href: '/admin/correspondence/search',
+            href: '/home/correspondence/search',
             icon: Search,
             favoriteable: false,
           },
           {
             label: 'بایگانی',
-            href: '/admin/correspondence/archive',
+            href: '/home/correspondence/archive',
             icon: Archive,
             favoriteable: false,
           },
@@ -339,7 +368,7 @@ export const CORE_NAV: CoreNavGroup[] = [
      *
      * THE MODULE ROW IS A REAL EXPANDABLE PARENT (ui-redesign): the same dropdown
      * pattern as the مکاتبات tree — clicking the row opens/closes the sub-tree and
-     * the chevron rotates. `/admin/hr` itself is a real page, so it is kept reachable
+     * the chevron rotates. `/home/hr` itself is a real page, so it is kept reachable
      * as the «پیشخوان» child rather than the row navigating anywhere. The parent is
      * gated on the UNION of every child read (`anyOfPermissions`): holding any single
      * area grant shows the toggle, and `visibleNavGroups` reduces the sub-tree to the
@@ -349,7 +378,7 @@ export const CORE_NAV: CoreNavGroup[] = [
     items: [
       {
         label: 'منابع انسانی',
-        href: '/admin/hr',
+        href: '/home/hr',
         icon: Users2,
         /*
          * THE UNION OF THE CHILDREN'S READS, AND — SINCE THE CONFIGURATION MOVE — NOTHING
@@ -358,7 +387,7 @@ export const CORE_NAV: CoreNavGroup[] = [
          * the hidden `platform` bucket (see its own note) and open the Settings Center's
          * «منابع انسانی» tab instead. Keeping either grant in this union would offer a
          * caller who holds ONLY a configuration grant a module row whose sub-tree is empty
-         * — the item degrades to a leaf — pointing at `/admin/hr`, a page that grant does
+         * — the item degrades to a leaf — pointing at `/home/hr`, a page that grant does
          * not read. The configuration authority's destination is the settings tab, and
          * that is the only thing it now opens.
          */
@@ -378,117 +407,127 @@ export const CORE_NAV: CoreNavGroup[] = [
           'hr.mission.read.team',
         ],
         children: [
-      // The home screen's OWN read is `hr.organization.read`: the aggregate it renders
-      // comes from `GET /hr/organization/summary`, which the organization controller
-      // guards with that permission — its own comment calls it "the real aggregate the HR
-      // home screen renders". The five latest personnel files it also loads need
-      // `hr.employees.read`, still enforced server-side per call, so a caller holding only
-      // the organization grant reaches the page and gets its own 403 rather than a link
-      // that bypasses anything.
-      {
-        label: 'پیشخوان منابع انسانی',
-        href: '/admin/hr',
-        icon: LayoutDashboard,
-        permission: 'hr.organization.read',
-      },
-      {
-        label: 'کارکنان',
-        href: '/admin/hr/employees',
-        icon: Users2,
-        permission: 'hr.employees.read',
-      },
-      {
-        label: 'چارت سازمانی',
-        href: '/admin/hr/organization',
-        icon: Network,
-        permission: 'hr.organization.read',
-      },
-      {
-        label: 'سمت‌ها',
-        href: '/admin/hr/positions',
-        icon: Briefcase,
-        permission: 'hr.positions.read',
-      },
-      // One canonical report; the legacy administrative attendance routes redirect here.
-      {
-        label: 'گزارش تردد پرسنل',
-        href: '/admin/reporting/hr/personnel-traffic',
-        icon: FileBarChart,
-        permission: 'hr.attendance.read',
-      },
-      // The SELF-SERVICE page, gated on its OWN permission — `hr.attendance.read.self`,
-      // not the register read. A staff account holding only the self grant sees this row
-      // and nothing else under the module: the register and the report stay hidden, the
-      // same boundary `AttendanceController` enforces server-side.
-      {
-        label: 'حضور و غیاب من',
-        href: '/admin/hr/my-attendance',
-        icon: CalendarDays,
-        permission: 'hr.attendance.read.self',
-      },
-      // Phase 51-HR-3A. The leave register — the requests this tenant has RECORDED, over the
-      // tenant's OWN catalogue of leave kinds. Gated on `hr.leave.read`, the read both
-      // `LeaveRequestsController.list` and `LeaveTypesController.list` enforce and the read
-      // `20260919120000_seed_hr_leave_permission_grants` seeds in core_db — and NOT on
-      // `hr.leave.manage`, for the reason the rows above give: a read is what entitles a person
-      // to open a page, and the register's own card writes nothing. The withdraw and approve controls
-      // inside the page are driven by the manage and approve grants separately.
-      //
-      // STILL ONE ROW, AND STILL NO ROW FOR THE CATALOGUE. The catalogue (`/hr/leave-types`) was
-      // never a route of its own and was never a nav target — it was a CARD inside this page. Its
-      // ADMINISTRATION is now a section of the Settings Center's HR tab, where configuration
-      // belongs; what stays here is its READ, the filter vocabulary and the precondition for
-      // submitting anything at all. A row that would open a page whose contents already live
-      // elsewhere is exactly what this list does not need.
-      {
-        label: 'مرخصی‌ها',
-        href: '/admin/hr/leave',
-        icon: CalendarOff,
-        anyOfPermissions: ['hr.leave.read.self', 'hr.leave.read.team', 'hr.leave.read', 'hr.leave.approve'],
-      },
-      // The MANAGER leave surfaces — two further grants on the same module, and neither is the
-      // register's read:
-      //
-      //   * «تأیید مرخصی» asks for `hr.leave.approve` — the grant `GET
-      //     /hr/leave-requests/approvals/pending` and both decision routes enforce. NOT
-      //     `hr.leave.read`: `HrLeaveApprovalView` states that it deliberately does not consult
-      //     that grant, because holding it would let a reader see a queue they can never decide.
-      //   * «مرخصی زیرمجموعه» asks for `hr.leave.read.team` — the grant `GET
-      //     /hr/leave-requests/team` enforces, whose scope is the actor's DIRECT REPORTS resolved
-      //     server-side. A holder of `hr.leave.read` sees the tenant register, not this row.
-      // Team and approval reads are tabs of the leave workspace.
-      /*
-       * TWO CONFIGURATION ROWS USED TO SIT HERE — «سیاست‌های مرخصی» (Phase 54-I) and «پیکربندی
-       * ماموریت‌ها» (Phase 55). The platform-wide configuration brief moved BOTH into the Settings
-       * Center: each is declared in the hidden `platform` bucket below, and each is a section of the
-       * «منابع انسانی» settings tab (`?tab=hr&view=...`). The rail therefore carries this module's
-       * OPERATIONAL rows only, and every configuration destination is reached from «تنظیمات» — the
-       * same product decision UI-4 applied to the Commerce configuration domain.
-       *
-       * NOTHING ABOUT THE SURFACES THEMSELVES CHANGED. Both routes still exist, still carry their own
-       * grants (`hr.leave.policy`, `hr.mission.policy` — the grants their controllers enforce), still
-       * resolve their titles through `pageTitleFor`, and remain nav targets: direct URLs, favourites
-       * and recent visits keep working exactly as before, because those resolve href → item and never
-       * a rail position.
-       *
-       * THE THIRD SURFACE OF THAT MOVE HAD NO ROW TO RETIRE. The leave-type catalogue
-       * (`/hr/leave-types`) was never a route of its own — it was a CARD inside the leave register —
-       * so nothing in this list changes for it: its administration now lives in the same settings tab
-       * (`?tab=hr&view=leave-types`) under `hr.leave.manage`, the grant its own write routes enforce.
-       * The register keeps the READ of it, which is exactly what its filter vocabulary and its
-       * request form need, and the catalogue's own card is gone from that page rather than left to
-       * rot beside a section that owns it.
-       */
-      // One workspace per domain; any authorized tab makes its entry visible.
-      // Each mounted panel independently enforces its own grant before reading data.
-      // Manage/policy grants do not confer workspace read access.
-      {
-        label: 'ماموریت‌ها',
-        href: '/admin/hr/missions',
-        icon: Plane,
-        anyOfPermissions: ['hr.mission.read.self', 'hr.mission.read.team', 'hr.mission.read', 'hr.mission.approve'],
-      },
-      // Team and approval reads are tabs of the mission workspace.
+          // The home screen's OWN read is `hr.organization.read`: the aggregate it renders
+          // comes from `GET /hr/organization/summary`, which the organization controller
+          // guards with that permission — its own comment calls it "the real aggregate the HR
+          // home screen renders". The five latest personnel files it also loads need
+          // `hr.employees.read`, still enforced server-side per call, so a caller holding only
+          // the organization grant reaches the page and gets its own 403 rather than a link
+          // that bypasses anything.
+          {
+            label: 'پیشخوان منابع انسانی',
+            href: '/home/hr',
+            icon: LayoutDashboard,
+            permission: 'hr.organization.read',
+          },
+          {
+            label: 'کارکنان',
+            href: '/home/hr/employees',
+            icon: Users2,
+            permission: 'hr.employees.read',
+          },
+          {
+            label: 'چارت سازمانی',
+            href: '/home/hr/organization',
+            icon: Network,
+            permission: 'hr.organization.read',
+          },
+          {
+            label: 'سمت‌ها',
+            href: '/home/hr/positions',
+            icon: Briefcase,
+            permission: 'hr.positions.read',
+          },
+          // One canonical report; the legacy administrative attendance routes redirect here.
+          {
+            label: 'گزارش تردد پرسنل',
+            href: '/home/reporting/hr/personnel-traffic',
+            icon: FileBarChart,
+            permission: 'hr.attendance.read',
+          },
+          // The SELF-SERVICE page, gated on its OWN permission — `hr.attendance.read.self`,
+          // not the register read. A staff account holding only the self grant sees this row
+          // and nothing else under the module: the register and the report stay hidden, the
+          // same boundary `AttendanceController` enforces server-side.
+          {
+            label: 'حضور و غیاب من',
+            href: '/home/hr/my-attendance',
+            icon: CalendarDays,
+            permission: 'hr.attendance.read.self',
+          },
+          // Phase 51-HR-3A. The leave register — the requests this tenant has RECORDED, over the
+          // tenant's OWN catalogue of leave kinds. Gated on `hr.leave.read`, the read both
+          // `LeaveRequestsController.list` and `LeaveTypesController.list` enforce and the read
+          // `20260919120000_seed_hr_leave_permission_grants` seeds in core_db — and NOT on
+          // `hr.leave.manage`, for the reason the rows above give: a read is what entitles a person
+          // to open a page, and the register's own card writes nothing. The withdraw and approve controls
+          // inside the page are driven by the manage and approve grants separately.
+          //
+          // STILL ONE ROW, AND STILL NO ROW FOR THE CATALOGUE. The catalogue (`/hr/leave-types`) was
+          // never a route of its own and was never a nav target — it was a CARD inside this page. Its
+          // ADMINISTRATION is now a section of the Settings Center's HR tab, where configuration
+          // belongs; what stays here is its READ, the filter vocabulary and the precondition for
+          // submitting anything at all. A row that would open a page whose contents already live
+          // elsewhere is exactly what this list does not need.
+          {
+            label: 'مرخصی‌ها',
+            href: '/home/hr/leave',
+            icon: CalendarOff,
+            anyOfPermissions: [
+              'hr.leave.read.self',
+              'hr.leave.read.team',
+              'hr.leave.read',
+              'hr.leave.approve',
+            ],
+          },
+          // The MANAGER leave surfaces — two further grants on the same module, and neither is the
+          // register's read:
+          //
+          //   * «تأیید مرخصی» asks for `hr.leave.approve` — the grant `GET
+          //     /hr/leave-requests/approvals/pending` and both decision routes enforce. NOT
+          //     `hr.leave.read`: `HrLeaveApprovalView` states that it deliberately does not consult
+          //     that grant, because holding it would let a reader see a queue they can never decide.
+          //   * «مرخصی زیرمجموعه» asks for `hr.leave.read.team` — the grant `GET
+          //     /hr/leave-requests/team` enforces, whose scope is the actor's DIRECT REPORTS resolved
+          //     server-side. A holder of `hr.leave.read` sees the tenant register, not this row.
+          // Team and approval reads are tabs of the leave workspace.
+          /*
+           * TWO CONFIGURATION ROWS USED TO SIT HERE — «سیاست‌های مرخصی» (Phase 54-I) and «پیکر‌بندی
+           * ماموریت‌ها» (Phase 55). The platform-wide configuration brief moved BOTH into the Settings
+           * Center: each is declared in the hidden `platform` bucket below, and each is a section of the
+           * «منابع انسانی» settings tab (`?tab=hr&view=...`). The rail therefore carries this module's
+           * OPERATIONAL rows only, and every configuration destination is reached from «تنظیمات» — the
+           * same product decision UI-4 applied to the Commerce configuration domain.
+           *
+           * NOTHING ABOUT THE SURFACES THEMSELVES CHANGED. Both routes still exist, still carry their own
+           * grants (`hr.leave.policy`, `hr.mission.policy` — the grants their controllers enforce), still
+           * resolve their titles through `pageTitleFor`, and remain nav targets: direct URLs, favourites
+           * and recent visits keep working exactly as before, because those resolve href → item and never
+           * a rail position.
+           *
+           * THE THIRD SURFACE OF THAT MOVE HAD NO ROW TO RETIRE. The leave-type catalogue
+           * (`/hr/leave-types`) was never a route of its own — it was a CARD inside the leave register —
+           * so nothing in this list changes for it: its administration now lives in the same settings tab
+           * (`?tab=hr&view=leave-types`) under `hr.leave.manage`, the grant its own write routes enforce.
+           * The register keeps the READ of it, which is exactly what its filter vocabulary and its
+           * request form need, and the catalogue's own card is gone from that page rather than left to
+           * rot beside a section that owns it.
+           */
+          // One workspace per domain; any authorized tab makes its entry visible.
+          // Each mounted panel independently enforces its own grant before reading data.
+          // Manage/policy grants do not confer workspace read access.
+          {
+            label: 'ماموریت‌ها',
+            href: '/home/hr/missions',
+            icon: Plane,
+            anyOfPermissions: [
+              'hr.mission.read.self',
+              'hr.mission.read.team',
+              'hr.mission.read',
+              'hr.mission.approve',
+            ],
+          },
+          // Team and approval reads are tabs of the mission workspace.
         ],
       },
     ],
@@ -506,7 +545,7 @@ export const CORE_NAV: CoreNavGroup[] = [
        * inside it, and Financial was the last module still drawn as a bare leaf. The parent
        * is a PURE TOGGLE on the expanded rail (`NavRow` renders a `<button>`, never a link)
        * and a plain LINK on the collapsed rail, which is why its `href` is the register
-       * itself: the one real page this module ships. An invented `/admin/financial` home
+       * itself: the one real page this module ships. An invented `/home/financial` home
        * would 404 for a collapsed rail and could never be a nav target, so none is declared.
        *
        * ONE CHILD TODAY, DELIBERATELY. The catalogue declares no placeholder targets, so the
@@ -518,20 +557,26 @@ export const CORE_NAV: CoreNavGroup[] = [
        * a `children` array that empties, so a caller without the grant loses the whole row
        * instead of getting a link that would 403.
        *
-       * `/admin/financial/check-requests` IS THE ONLY ALLOWLISTED HREF IN THIS GROUP: the
+       * `/home/financial/check-requests` IS THE ONLY ALLOWLISTED HREF IN THIS GROUP: the
        * create route (`/new`) and the detail/edit routes are reached from inside the
        * register, and an exact href allowlist can never hold a request id — the same rule
        * every other register states for its own detail pages.
        */
       {
         label: 'مالی',
-        href: '/admin/financial/check-requests',
+        href: '/home/financial',
         icon: Landmark,
         permission: 'financial.check.read',
         children: [
           {
+            label: 'پیشخوان مالی',
+            href: '/home/financial',
+            icon: Landmark,
+            permission: 'financial.check.read',
+          },
+          {
             label: 'درخواست‌های چک',
-            href: '/admin/financial/check-requests',
+            href: '/home/financial/check-requests',
             icon: Landmark,
             permission: 'financial.check.read',
           },
@@ -544,7 +589,7 @@ export const CORE_NAV: CoreNavGroup[] = [
     /*
      * RENAME (UI VOCABULARY): the module's DISPLAY name is «بازرگانی» — the Persian term
      * the product now uses for this domain. Nothing technical moved with the words: the
-     * group id stays `commerce`, every route stays `/admin/commerce/*`, and every gate
+     * group id stays `commerce`, every route stays `/home/commerce/*`, and every gate
      * stays `commerce.*`. The Persian name changed consistently wherever the module was
      * named (this catalogue, the page titles, the Settings Center tab, the module home
      * and the report copy) so no screen still says «تدارکات».
@@ -566,30 +611,30 @@ export const CORE_NAV: CoreNavGroup[] = [
      */
     items: [
       // ui-redesign: the module row is an expandable dropdown parent (same pattern as
-      // مکاتبات and منابع انسانی) — a pure toggle with the rotating chevron. `/admin/commerce`
+      // مکاتبات and منابع انسانی) — a pure toggle with the rotating chevron. `/home/commerce`
       // stays reachable as the «پیشخوان» child; the parent is gated on the union of the
       // child remits so any entitled caller sees it.
       {
         label: 'بازرگانی',
-        href: '/admin/commerce',
+        href: '/home/commerce',
         icon: ShoppingCart,
         anyOfPermissions: ['commerce.read', 'commerce.approve'],
         children: [
           {
             label: 'پیشخوان بازرگانی',
-            href: '/admin/commerce',
+            href: '/home/commerce',
             icon: ShoppingCart,
             permission: 'commerce.read',
           },
           {
             label: 'نیازمند اقدام من',
-            href: '/admin/commerce/tasks',
+            href: '/home/commerce/tasks',
             icon: Inbox,
             permission: 'commerce.approve',
           },
           {
             label: 'درخواست‌های خرید',
-            href: '/admin/commerce/purchases',
+            href: '/home/commerce/purchases',
             icon: Package,
             permission: 'commerce.read',
           },
@@ -598,7 +643,7 @@ export const CORE_NAV: CoreNavGroup[] = [
             // holding `commerce.read`; the WRITE button on that screen and every
             // banking screen are gated by `commerce.supplier.manage` in the view.
             label: 'تأمین‌کنندگان',
-            href: '/admin/commerce/suppliers',
+            href: '/home/commerce/suppliers',
             icon: Building2,
             permission: 'commerce.read',
           },
@@ -621,49 +666,49 @@ export const CORE_NAV: CoreNavGroup[] = [
     items: [
       {
         label: 'انبار',
-        href: '/admin/inventory',
+        href: '/home/inventory',
         icon: Boxes,
         permission: 'inventory.read',
         children: [
           {
             label: 'پیشخوان انبار',
-            href: '/admin/inventory',
+            href: '/home/inventory',
             icon: Boxes,
             permission: 'inventory.read',
           },
           {
             label: 'موجودی انبار',
-            href: '/admin/inventory/stock',
+            href: '/home/inventory/stock',
             icon: Package,
             permission: 'inventory.read',
           },
           {
             label: 'دفتر گردش کالا',
-            href: '/admin/inventory/movements',
+            href: '/home/inventory/movements',
             icon: ScrollText,
             permission: 'inventory.read',
           },
           {
             label: 'انتقال بین انبار‌ها',
-            href: '/admin/inventory/transfers',
+            href: '/home/inventory/transfers',
             icon: ArrowLeftRight,
             permission: 'inventory.read',
           },
           {
             label: 'شمارش موجودی',
-            href: '/admin/inventory/counts',
+            href: '/home/inventory/counts',
             icon: ClipboardList,
             permission: 'inventory.read',
           },
           {
             label: 'انبار‌ها و محل‌ها',
-            href: '/admin/inventory/warehouses',
+            href: '/home/inventory/warehouses',
             icon: Building2,
             permission: 'inventory.read',
           },
           {
             label: 'کالا‌ها',
-            href: '/admin/inventory/items',
+            href: '/home/inventory/items',
             icon: Archive,
             permission: 'inventory.read',
           },
@@ -685,19 +730,19 @@ export const CORE_NAV: CoreNavGroup[] = [
        */
       {
         label: 'تولید',
-        href: '/admin/production',
+        href: '/home/production',
         icon: Factory,
         anyOfPermissions: ['production.bom.read'],
         children: [
           {
             label: 'دفترچه فرمول‌ها (BOM)',
-            href: '/admin/production',
+            href: '/home/production',
             icon: Factory,
             permission: 'production.bom.read',
           },
           {
             label: 'درخواست‌های تغییر',
-            href: '/admin/production/changes',
+            href: '/home/production/changes',
             icon: FileEdit,
             permission: 'production.bom.read',
           },
@@ -722,15 +767,9 @@ export const CORE_NAV: CoreNavGroup[] = [
       // direct URLs and favourites/recent resolution all keep working. Ungated here
       // AND ungated as the menu entry — a user gains nothing new by either path, and
       // the route keeps its own server-side authorization regardless.
-      { label: 'پشتیبانی', href: '/admin/support', icon: LifeBuoy, sidebarHidden: true },
-      // Phase 49H. Also NOT permission-gated, but for a different reason than
-      // support: `admin.surveys.manage` and `admin.surveys.results` ARE seeded in
-      // core_db, so gating on them would work — it would just hide the page from
-      // every non-admin, and answering a published survey is an ordinary
-      // authenticated-user capability. The authoring and results controls inside the
-      // page are driven by the server-computed `canManage` / `canViewResults` flags
-      // instead, so a participant sees the page without seeing admin affordances.
-      { label: 'نظرسنجی‌ها', href: '/admin/surveys', icon: ClipboardList },
+      { label: 'پشتیبانی', href: '/home/support', icon: LifeBuoy, sidebarHidden: true },
+      // نظر‌سنجی‌ها moved to the overview group, directly under پیام‌ها و گفتگو‌ها —
+      // a nav-order-only change; the href, icon and ungated semantics are unchanged.
     ],
   },
   /*
@@ -750,14 +789,14 @@ export const CORE_NAV: CoreNavGroup[] = [
     items: [
       // Preserved CMS baseline. `blog.read` exists in the backend permission
       // catalogue and is returned by GET /rbac for content roles.
-      { label: 'وبلاگ', href: '/admin/blog', icon: FileText, permission: 'blog.read' },
+      { label: 'وبلاگ', href: '/home/blog', icon: FileText, permission: 'blog.read' },
     ],
   },
   {
     id: 'platform',
     label: 'تنظیمات پلتفرم',
     // Phase 49C-2: this group moved OUT of the sidebar. Its destinations are now
-    // tabs inside the Settings Center (/admin/settings) reached from the header user
+    // tabs inside the Settings Center (/home/settings) reached from the header user
     // menu's «تنظیمات» entry. The hrefs stay declared here (see `sidebarHidden`) so
     // direct routes, titles, drift checks and visit recording keep working.
     //
@@ -774,7 +813,7 @@ export const CORE_NAV: CoreNavGroup[] = [
       // entitled to see which provider and model are live.
       {
         label: 'هوش مصنوعی',
-        href: '/admin/ai',
+        href: '/home/ai',
         icon: BrainCircuit,
         permission: 'admin.ai.read',
       },
@@ -787,7 +826,7 @@ export const CORE_NAV: CoreNavGroup[] = [
       // driven by the manage permission separately.
       {
         label: 'اتوماسیون و یکپارچه‌سازی',
-        href: '/admin/integrations',
+        href: '/home/integrations',
         icon: Workflow,
         permission: 'admin.integrations.read',
       },
@@ -804,7 +843,7 @@ export const CORE_NAV: CoreNavGroup[] = [
       // moment a module was registered — the registry page lists them instead.
       {
         label: 'ماژول‌ها و سرویس‌های متصل',
-        href: '/admin/modules',
+        href: '/home/modules',
         icon: Boxes,
         permission: 'admin.modules.read',
       },
@@ -819,8 +858,8 @@ export const CORE_NAV: CoreNavGroup[] = [
       // the role that diagnoses incidents. The tab itself is driven by the security
       // permission separately, the same pattern the AI and 49L pages use for write controls.
       {
-        label: 'لاگ‌ها و رخدادها',
-        href: '/admin/observability',
+        label: 'لاگ‌ها و رخداد‌ها',
+        href: '/home/observability',
         icon: ScrollText,
         permission: 'admin.observability.read',
       },
@@ -833,29 +872,45 @@ export const CORE_NAV: CoreNavGroup[] = [
        * Center tab rather than by a rail row.
        *
        * BOTH ROWS MOVED HERE FROM THE HR SUB-TREE, WITH THEIR GRANTS UNCHANGED: `hr.mission.policy` on
-       * «پیکربندی ماموریت‌ها» — the grant every catalogue, approval-definition and policy-version
+       * «پیکر‌بندی ماموریت‌ها» — the grant every catalogue, approval-definition and policy-version
        * route of the Mission module answers to — and `hr.leave.policy` on «سیاست‌های مرخصی» — the
        * grant the simulate route, version authoring and publish enforce. Nothing became more or less
        * reachable; only the path to it did. They are the two sections of the «منابع انسانی» settings
        * tab (`?tab=hr&view=...`), whose own component states the domain's mental model.
        */
       {
-        label: 'پیکربندی ماموریت‌ها',
-        href: '/admin/hr/missions/configuration',
+        label: 'پیکر‌بندی ماموریت‌ها',
+        href: '/home/hr/missions/configuration',
         icon: Workflow,
         permission: 'hr.mission.policy',
       },
       {
         label: 'محدوده مشاهده تردد',
-        href: '/admin/settings/attendance-visibility',
+        href: '/home/settings/attendance-visibility',
         icon: CalendarClock,
         permission: 'hr.attendance.scope.manage',
       },
       {
         label: 'سیاست‌های مرخصی',
-        href: '/admin/hr/leave-policies',
+        href: '/home/hr/leave-policies',
         icon: CalendarOff,
         permission: 'hr.leave.policy',
+      },
+      /*
+       * CENTRAL TRASH (platform-wide «سطل زباله»): a GLOBAL platform destination,
+       * not a row inside any module tree — it moved out of the overview group so no
+       * module menu owns it and it is never duplicated. The page serves every
+       * user's OWN deleted items, so the entry stays ungated exactly like the
+       * personal surfaces above; the tenant-wide management view behind it is gated
+       * server-side by `admin.trash.manage` on `/trash`. The rail-hidden bucket
+       * keeps /home/trash a declared nav target (titles, direct URLs, the 49K drift
+       * test and favourites/recent all keep working) while the Settings Center's
+       * «سطل زباله» tab is the dedicated access path.
+       */
+      {
+        label: 'سطل زباله',
+        href: '/home/trash',
+        icon: Trash2,
       },
     ],
   },
@@ -979,7 +1034,7 @@ export function uniqueNavHrefs(items: CoreNavItem[]): CoreNavItem[] {
  *
  * Mirrors the server's `NAV_TARGETS` allowlist, which is built from the same hrefs. Used
  * to decide whether a visit is worth recording at all: `PATCH /me/preferences` drops an
- * href that is not a nav target, so sending `/admin/blog/42` would be a request whose
+ * href that is not a nav target, so sending `/home/blog/42` would be a request whose
  * only possible outcome is being ignored.
  *
  * EXACT, not longest-prefix — unlike `isNavItemActive`. A detail page is not the nav
@@ -999,7 +1054,7 @@ export function isNavTarget(pathname: string): boolean {
  * for the same reason `isNavTarget` mirrors `NAV_TARGETS`: the server already drops these hrefs
  * from `navRecent`, so sending one is a request whose only outcome is being discarded.
  *
- * WHY AN OBSERVABILITY PAGE IS EXCLUDED WHILE STILL BEING FAVOURITABLE: `/admin/observability`
+ * WHY AN OBSERVABILITY PAGE IS EXCLUDED WHILE STILL BEING FAVOURITABLE: `/home/observability`
  * displays application logs, audit events and security events. An automatic "recent" entry for
  * it would be a second record of who inspected the audit trail — written by the reader's own
  * browser and stored outside any audit table. A FAVOURITE is different: it is an explicit,
@@ -1008,11 +1063,11 @@ export function isNavTarget(pathname: string): boolean {
  * Prefix-matched, so a future detail route beneath one of these paths is covered without an edit.
  */
 export const RECENT_EXCLUDED_PREFIXES: readonly string[] = [
-  '/admin/security',
-  '/admin/audit',
-  '/admin/observability',
-  '/admin/profile/security',
-  '/admin/profile/login-history',
+  '/home/security',
+  '/home/audit',
+  '/home/observability',
+  '/home/profile/security',
+  '/home/profile/login-history',
 ];
 
 /** True when the href is an audit surface whose visits are never recorded. */
@@ -1029,8 +1084,8 @@ export function isRecordableVisit(pathname: string): boolean {
 
 /** Longest-prefix match so nested routes highlight their parent entry. */
 export function isNavItemActive(pathname: string, href: string): boolean {
-  if (href === '/admin') {
-    return pathname === '/admin';
+  if (href === '/home') {
+    return pathname === '/home';
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -1039,10 +1094,10 @@ export function isNavItemActive(pathname: string, href: string): boolean {
  * Phase 51-HR-2: the ONE declared href whose row lights up for `pathname`.
  *
  * `isNavItemActive` answers "does this href COVER the path", which is exactly right when
- * the path is a detail page with no row of its own: `/admin/blog/42` still lights up
+ * the path is a detail page with no row of its own: `/home/blog/42` still lights up
  * وبلاگ, and that is why the rule is a prefix. It is wrong as soon as a more specific row
- * exists, because then two rows answer yes at once — `/admin/hr/employees` is covered by
- * BOTH `/admin/hr` and its own row. That is the same defect Phase 50 fixed for an
+ * exists, because then two rows answer yes at once — `/home/hr/employees` is covered by
+ * BOTH `/home/hr` and its own row. That is the same defect Phase 50 fixed for an
  * expandable parent and its selected child (`NavRow`), and it appears for the same
  * reason: a navigation list can only ever have one "you are here".
  *
@@ -1077,9 +1132,9 @@ export function activeNavHref(pathname: string, items: CoreNavItem[]): string | 
  * recent visit and never reaches the server allowlist.
  */
 const PAGE_TITLE_ALIASES: Readonly<Record<string, string>> = {
-  '/admin/settings': 'تنظیمات',
+  '/home/settings': 'تنظیمات',
   /*
-   * Phase REPORTING-UI: `/admin/reporting` is a REAL route with deliberately NO rail
+   * Phase REPORTING-UI: `/home/reporting` is a REAL route with deliberately NO rail
    * row — adding one is a platform-navigation decision (the Production/Financial
    * first-UI-phase precedent), and the rail must not claim destinations behind a
    * business capability that does not exist yet. The alias is the mechanism this file
@@ -1089,80 +1144,80 @@ const PAGE_TITLE_ALIASES: Readonly<Record<string, string>> = {
    * never enters `navRecent`, and never needs a row in the server's `NAV_TARGETS`
    * (the 49K drift test stays untouched, entry for entry).
    */
-  '/admin/reporting': 'گزارش‌گیری',
+  '/home/reporting': 'گزارش‌گیری',
   /*
-   * Phase REPORTING-PURCHASE-REPORT: `/admin/reporting/purchase-requests` follows the
+   * Phase REPORTING-PURCHASE-REPORT: `/home/reporting/purchase-requests` follows the
    * same shape — a REAL route with deliberately NO rail row. `pageTitleFor` matches
    * exact pathnames here, so both report routes need their own entry; the deep detail
    * id route reads most honestly as the register's own title.
    */
-  '/admin/reporting/purchase-requests': 'گزارش درخواست‌های خرید',
+  '/home/reporting/purchase-requests': 'گزارش درخواست‌های خرید',
   /*
-   * Phase REPORTING-PRODUCTION-REPORT: `/admin/reporting/production` follows the
+   * Phase REPORTING-PRODUCTION-REPORT: `/home/reporting/production` follows the
    * same shape — a REAL route with deliberately NO rail row. `pageTitleFor` matches
    * exact pathnames here, so the register route needs its own entry; the deep detail
    * id route reads most honestly as the register's own title.
    */
-  '/admin/reporting/production': 'گزارش عملیات تولید',
+  '/home/reporting/production': 'گزارش عملیات تولید',
   /*
    * Phase REPORTING-PRODUCTION-BOM-CHANGE-REPORT:
-   * `/admin/reporting/production/bom-change-requests` follows the same shape — a REAL
+   * `/home/reporting/production/bom-change-requests` follows the same shape — a REAL
    * route with deliberately NO rail row. `pageTitleFor` matches exact pathnames here,
    * so the register route needs its own entry; the deep detail id route reads most
    * honestly as the register's own title. The full report name lives in the page's
    * identity block and `metadata.title`.
    */
-  '/admin/reporting/production/bom-change-requests': 'گزارش درخواست‌های تغییر BOM',
+  '/home/reporting/production/bom-change-requests': 'گزارش درخواست‌های تغییر BOM',
   /*
-   * Phase REPORTING-HR-PERSONNEL-TRAFFIC: `/admin/reporting/hr/personnel-traffic`
+   * Phase REPORTING-HR-PERSONNEL-TRAFFIC: `/home/reporting/hr/personnel-traffic`
    * follows the same shape — a REAL route with deliberately NO rail row.
    * `pageTitleFor` matches exact pathnames here, so the register route needs its own
    * entry; the deep detail id route reads most honestly as the register's own title.
    */
-  '/admin/reporting/hr/personnel-traffic': 'گزارش تردد پرسنل',
+  '/home/reporting/hr/personnel-traffic': 'گزارش تردد پرسنل',
   /*
-   * Phase REPORTING-HR-LEAVE-REQUEST: `/admin/reporting/hr/leave-requests`
+   * Phase REPORTING-HR-LEAVE-REQUEST: `/home/reporting/hr/leave-requests`
    * follows the same shape — a REAL route with deliberately NO rail row.
    * `pageTitleFor` matches exact pathnames here, so the register route needs its own
    * entry; the deep detail id route reads most honestly as the register's own title.
    */
-  '/admin/reporting/hr/leave-requests': 'گزارش وضعیت درخواست‌های مرخصی',
+  '/home/reporting/hr/leave-requests': 'گزارش وضعیت درخواست‌های مرخصی',
   /*
-   * Phase REPORTING-HR-MISSION-REQUEST: `/admin/reporting/hr/mission-requests`
+   * Phase REPORTING-HR-MISSION-REQUEST: `/home/reporting/hr/mission-requests`
    * follows the same shape — a REAL route with deliberately NO rail row.
    * `pageTitleFor` matches exact pathnames here, so the register route needs its own
    * entry; the deep detail id route reads most honestly as the register's own title.
    */
-  '/admin/reporting/hr/mission-requests': 'گزارش وضعیت درخواست‌های مأموریت',
+  '/home/reporting/hr/mission-requests': 'گزارش وضعیت درخواست‌های مأموریت',
   /*
-   * Phase REPORTING-COMMERCE-PAYMENT-HISTORY: `/admin/reporting/commerce/payment-history`
+   * Phase REPORTING-COMMERCE-PAYMENT-HISTORY: `/home/reporting/commerce/payment-history`
    * follows the same shape — a REAL route with deliberately NO rail row.
    * `pageTitleFor` matches exact pathnames here, so the register route needs its own
    * entry; the deep detail id route reads most honestly as the register's own title.
    */
-  '/admin/reporting/commerce/payment-history': 'گزارش تاریخچه پرداخت‌های بازرگانی',
+  '/home/reporting/commerce/payment-history': 'گزارش تاریخچه پرداخت‌های بازرگانی',
   /*
-   * Phase REPORTING-COMMERCE-RETURN-LIFECYCLE: `/admin/reporting/commerce/return-lifecycle`
+   * Phase REPORTING-COMMERCE-RETURN-LIFECYCLE: `/home/reporting/commerce/return-lifecycle`
    * follows the same shape — a REAL route with deliberately NO rail row.
    * `pageTitleFor` matches exact pathnames here, so the register route needs its own
    * entry; the deep detail id route reads most honestly as the register's own title.
    */
-  '/admin/reporting/commerce/return-lifecycle': 'گزارش چرخه حیات مرجوعی‌های بازرگانی',
+  '/home/reporting/commerce/return-lifecycle': 'گزارش چرخه حیات مرجوعی‌های بازرگانی',
   /*
-   * Phase REPORTING-COMMERCE-RECEIVING-STATUS: `/admin/reporting/commerce/receiving`
+   * Phase REPORTING-COMMERCE-RECEIVING-STATUS: `/home/reporting/commerce/receiving`
    * follows the same shape — a REAL route with deliberately NO rail row.
    * `pageTitleFor` matches exact pathnames here, so the register route needs its own
    * entry; the deep detail id route reads most honestly as the register's own title.
    */
-  '/admin/reporting/commerce/receiving': 'گزارش وضعیت دریافت‌های بازرگانی',
+  '/home/reporting/commerce/receiving': 'گزارش وضعیت دریافت‌های بازرگانی',
   /*
-   * Phase KPI-RUNTIME: `/admin/kpis` now HAS a `CORE_NAV` row (unlike every reporting route
+   * Phase KPI-RUNTIME: `/home/kpis` now HAS a `CORE_NAV` row (unlike every reporting route
    * above), so `pageTitleFor` normally resolves its title from that row — this entry is the
    * FALLBACK for the exact path when the row is filtered out of the flattened list the
    * resolver walks. The two strings are stated identically on purpose: the header must never
    * disagree with the rail about what this page is called.
    */
-  '/admin/kpis': 'شاخص‌های کلیدی عملکرد',
+  '/home/kpis': 'شاخص‌های کلیدی عملکرد',
 };
 
 export function pageTitleFor(pathname: string): string {

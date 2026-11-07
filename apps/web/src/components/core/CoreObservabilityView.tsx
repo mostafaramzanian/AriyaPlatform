@@ -38,9 +38,9 @@ import {
 } from './observability-tables';
 
 /**
- * Phase 49M-2: the observability screen — "لاگ‌ها و رخدادها".
+ * Phase 49M-2: the observability screen — "لاگ‌ها و رخداد‌ها".
  *
- * Backed by `/admin/observability`, gated on `admin.observability.read` for four of the five
+ * Backed by `/home/observability`, gated on `admin.observability.read` for four of the five
  * tabs and on `admin.security.read` for the security tab. Both are seeded in core_db, so the
  * gating is real — but it is still presentation only: the controller enforces the same strings.
  *
@@ -78,8 +78,8 @@ interface TabDefinition {
 
 const TABS: TabDefinition[] = [
     {id: 'logs', label: 'لاگ‌های برنامه'},
-    {id: 'audit', label: 'رخدادهای حسابرسی'},
-    {id: 'security', label: 'رخدادهای امنیتی', permission: SECURITY_PERMISSION},
+    {id: 'audit', label: 'رخداد‌های حسابرسی'},
+    {id: 'security', label: 'رخداد‌های امنیتی', permission: SECURITY_PERMISSION},
     {id: 'lifecycle', label: 'چرخه حیات پلتفرم'},
     {id: 'retention', label: 'نگهداشت داده'},
 ];
@@ -103,7 +103,7 @@ const HEALTH_PRESENTATION: Record<
     healthy: {symbol: '✓', label: 'سالم', className: 'bg-emerald-100 text-emerald-800'},
     degraded: {symbol: '⚠', label: 'کاهش‌یافته', className: 'bg-amber-100 text-amber-900'},
     unhealthy: {symbol: '✕', label: 'ناسالم', className: 'bg-red-100 text-red-800'},
-    disabled: {symbol: '○', label: 'غیرفعال', className: 'bg-muted text-muted-foreground'},
+    disabled: {symbol: '○', label: 'غیر‌فعال', className: 'bg-muted text-muted-foreground'},
 };
 
 /** Default window: the last hour. Narrow on purpose — see the component comment. */
@@ -307,7 +307,7 @@ export function CoreObservabilityView() {
      *
      * Keyed on `applied`, NOT `filters`: a `useEffect` over the live control state would fire a
      * query per keystroke against the largest tables in the installation. The user presses
-     * "اعمال فیلترها" and that copies `filters` into `applied`.
+     * "اعمال فیلتر‌ها" and that copies `filters` into `applied`.
      */
     React.useEffect(() => {
         if (!canRead || isPermissionsLoading) return;
@@ -419,7 +419,7 @@ export function CoreObservabilityView() {
             .catch((err: unknown) => {
                 if (!active) return;
                 setError({
-                    message: err instanceof Error ? err.message : 'دریافت رخدادها با خطا مواجه شد.',
+                    message: err instanceof Error ? err.message : 'دریافت رخداد‌ها با خطا مواجه شد.',
                     status: err instanceof CoreApiError ? err.status : null,
                 });
                 setIsLoading(false);
@@ -475,7 +475,7 @@ export function CoreObservabilityView() {
     ];
 
     if (isPermissionsLoading) {
-        return <CoreLoading label="در حال بارگذاری دسترسی‌ها..."/>;
+        return <CoreLoading label="در حال بار‌گذاری دسترسی‌ها..."/>;
     }
 
     // Presentation-only gate. Every route enforces the same permission server-side.
@@ -490,7 +490,7 @@ export function CoreObservabilityView() {
             <header className="space-y-1">
                 <h1 className="flex items-center gap-2 text-xl font-semibold text-foreground">
                     <ScrollText className="h-5 w-5" aria-hidden="true"/>
-                    لاگ‌ها و رخدادها
+                    لاگ‌ها و رخداد‌ها
                 </h1>
                 <p className="text-sm text-muted-foreground">
                     این صفحه فقط خواندنی است. هیچ رخدادی از اینجا ثبت یا حذف نمی‌شود؛ حذف تنها بر اساس سیاست
@@ -500,7 +500,7 @@ export function CoreObservabilityView() {
 
             {health && healthPresentation && (
                 <section
-                    aria-label="وضعیت سامانه رخدادنگاری"
+                    aria-label="وضعیت سامانه رخداد‌نگاری"
                     className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-muted/30 p-4 text-xs text-muted-foreground"
                 >
                     <Badge {...healthPresentation} />
@@ -517,7 +517,7 @@ export function CoreObservabilityView() {
                         </>
                     )}
                     {health.database && !health.database.reachable && (
-                        <span>پایگاه‌داده رخدادها در دسترس نیست.</span>
+                        <span>پایگاه‌داده رخداد‌ها در دسترس نیست.</span>
                     )}
                 </section>
             )}
@@ -543,7 +543,7 @@ export function CoreObservabilityView() {
             {/* Not a `<form>` with an `onSubmit` alone: Enter inside a filter field should apply, and a
           `<form>` gives that for free — but the button is still explicit for pointer users. */}
             <form
-                aria-label="فیلترها"
+                aria-label="فیلتر‌ها"
                 className="space-y-4 rounded-2xl border border-border p-4"
                 onSubmit={(event) => {
                     event.preventDefault();
@@ -682,7 +682,7 @@ export function CoreObservabilityView() {
                             label="نوع رخداد"
                             name="eventType"
                             value={filters.eventType}
-                            options={optionsOf(vocabulary?.securityEventTypes, 'همه رخدادها')}
+                            options={optionsOf(vocabulary?.securityEventTypes, 'همه رخداد‌ها')}
                             onChange={(event) => setField('eventType')(event.target.value)}
                         />
                         <Select
@@ -764,17 +764,17 @@ export function CoreObservabilityView() {
 
                 {tab === 'retention' && (
                     <p className="text-xs text-muted-foreground">
-                        آخرین اجراهای سیاست نگهداشت. این فهرست بازه زمانی ندارد.
+                        آخرین اجرا‌های سیاست نگهداشت. این فهرست بازه زمانی ندارد.
                     </p>
                 )}
 
                 {tab !== 'retention' && (
                     <div className="flex flex-wrap items-center gap-2">
                         <Button type="submit" className="text-sm">
-                            اعمال فیلترها
+                            اعمال فیلتر‌ها
                         </Button>
                         <Button type="button" onClick={resetFilters} className="text-sm">
-                            بازنشانی
+                            باز‌نشانی
                         </Button>
                         <span className="text-xs text-muted-foreground">
               حداکثر بازه مجاز {MAX_RANGE_DAYS} روز است.
@@ -787,7 +787,7 @@ export function CoreObservabilityView() {
           a screen reader would otherwise announce nothing at all after "بعدی". */}
             <section aria-label="نتایج" aria-live="polite" className="space-y-4">
                 {isLoading ? (
-                    <CoreLoading label="در حال بارگذاری رخدادها..."/>
+                    <CoreLoading label="در حال بار‌گذاری رخداد‌ها..."/>
                 ) : error ? (
                     <CoreError message={error.message} onRetry={reload}/>
                 ) : rows.length === 0 ? (

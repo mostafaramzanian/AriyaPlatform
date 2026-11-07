@@ -1,5 +1,6 @@
 import { API_BASE_URL } from './constants';
 import { getAccessToken, isTokenExpired, refreshAccessToken } from './auth-api';
+import { corePost } from './core-http';
 import { listMessages, type Message, type Conversation, type PresenceEntry } from './messaging-api';
 
 /**
@@ -15,10 +16,11 @@ import { listMessages, type Message, type Conversation, type PresenceEntry } fro
  * newer than the last message it holds. That is why a dropped frame, a failed
  * handshake or a long offline period degrades to a re-read instead of data loss.
  *
- * The token travels in the query string because the browser WebSocket API cannot
- * set an Authorization header. It is read once per connection attempt and refreshed
- * beforehand when stale, so a socket is never opened with a token the server will
- * reject.
+ * The credential is a ONE-USE TICKET, not the access JWT: the client exchanges its token
+ * for one over authenticated HTTPS (`POST /api/v1/messaging/socket-tickets`) and offers
+ * only the ticket, in the `Sec-WebSocket-Protocol` list. Nothing reusable reaches the URL,
+ * and the ticket is never written to storage — it lives in memory for one handshake and
+ * dies when it is spent or when its 30-second lifetime runs out.
  */
 
 /** Server → client event names, frozen by the Phase 49F contract. */
@@ -53,6 +55,15 @@ export interface MessagingSocketHandlers {
    */
   onRecovered?: (conversationId: string, messages: Message[]) => void;
   onStatusChange?: (status: SocketStatus) => void;
+  /**
+   * Ticket issuance failed, so NO socket was attempted.
+   *
+   * Separate from `onError` (a frame from inside an open connection) and from
+   * `onStatusChange` (which cannot say why): a caller that wants to tell "the API refused to
+   * mint a credential" apart from "the socket dropped" needs the distinction here, because
+   * the two have different remedies.
+   */
+  onTicketIssueFailed?: (error: unknown) => void;
 }
 
 export type SocketStatus = 'idle' | 'connecting' | 'open' | 'closed';
@@ -67,14 +78,58 @@ const RECONNECT_MAX_MS = 30_000;
 /**
  * Derives the socket URL from the configured API origin.
  *
+ * NO CREDENTIAL GOES IN THIS URL, and that is the point of the ticket mechanism: a URL is
+ * copied into access logs, proxy traces and error reports by default, so anything reusable
+ * printed here has already leaked. The ticket travels in the subprotocol offer instead.
+ *
  * The gateway path is NOT under the `/api/v1` global prefix (Nest does not apply
  * prefixes to WebSocket paths), so the origin is taken and the path appended.
  */
-export function messagingSocketUrl(token: string, apiBase: string = API_BASE_URL): string {
+export function messagingSocketUrl(apiBase: string = API_BASE_URL): string {
   const origin = new URL(apiBase, typeof window === 'undefined' ? 'http://localhost' : window.location.href);
   const protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
 
-  return `${protocol}//${origin.host}/ws/messaging?token=${encodeURIComponent(token)}`;
+  return `${protocol}//${origin.host}/ws/messaging`;
+}
+
+/** The one application subprotocol this client speaks. Mirrors the API's constant exactly. */
+export const MESSAGING_SUBPROTOCOL = 'aria.messaging.v1';
+
+/** The prefix the ticket is offered under, inside the same subprotocol list. */
+export const MESSAGING_TICKET_PROTOCOL_PREFIX = 'aria.ticket.';
+
+/** A minted, unspent ticket. In memory only — never written to any storage. */
+export interface SocketTicket {
+  readonly ticket: string;
+  readonly expiresIn: number;
+}
+
+/**
+ * The subprotocol list for ONE handshake.
+ *
+ * The application protocol is FIRST, deliberately: a server with no selection hook echoes
+ * back the first token offered, and echoing the ticket would put credential material in a
+ * response header. Ordering this way means such a server still negotiates the harmless
+ * value; this platform's gateway selects explicitly, so it cannot get it wrong at all.
+ */
+export function socketProtocols(ticket: string): string[] {
+  return [MESSAGING_SUBPROTOCOL, `${MESSAGING_TICKET_PROTOCOL_PREFIX}${ticket}`];
+}
+
+/**
+ * Mints a one-use ticket over the existing authenticated HTTP transport.
+ *
+ * Uses the same session mechanism as every other core call, so the ticket request inherits
+ * the refresh-on-401 behaviour and the same error mapping. It THROWS when no usable session
+ * exists, which is what lets the caller tell "I could not even ask" apart from "the socket
+ * refused me".
+ */
+export async function requestSocketTicket(): Promise<SocketTicket> {
+  const issued = await corePost<SocketTicket>('/messaging/socket-tickets');
+  if (!issued || typeof issued.ticket !== 'string' || issued.ticket.length === 0) {
+    throw new Error('The socket ticket endpoint returned no ticket');
+  }
+  return issued;
 }
 
 /**
@@ -113,8 +168,12 @@ export class MessagingSocket {
   }
 
   /**
-   * Opens the connection. Refreshes a stale token FIRST, so the handshake is not
-   * spent on a token the server would close with 4401.
+   * Opens the connection with a FRESH, single-use ticket.
+   *
+   * The session is still the gate — a ticket is issued only to an authenticated caller, so a
+   * stale access token is refreshed BEFORE the issuance request rather than being spent on a
+   * predictable 401. The ticket itself is not refreshable and must never be cached: it is
+   * minted here, offered once, and dropped.
    */
   async connect(): Promise<void> {
     if (typeof window === 'undefined') return;
@@ -133,8 +192,25 @@ export class MessagingSocket {
       return;
     }
 
+    let ticket: SocketTicket;
+    try {
+      ticket = await requestSocketTicket();
+    } catch (err) {
+      // Issuance failed, so NOTHING was opened: there is no socket to recover, only a
+      // credential to obtain. Reported separately and retried on the normal backoff.
+      this.handlers.onTicketIssueFailed?.(err);
+      this.setStatus('closed');
+      if (!this.disposed) this.scheduleReconnect();
+      return;
+    }
+
+    // The request was awaited, so the owner may have been disposed — or replaced — while it
+    // was in flight. An unspent ticket costs nothing (it expires), but a socket created after
+    // disposal would be a connection nobody owns.
+    if (this.disposed) return;
+
     this.setStatus('connecting');
-    const socket = new WebSocket(messagingSocketUrl(token));
+    const socket = new WebSocket(messagingSocketUrl(), socketProtocols(ticket.ticket));
     this.socket = socket;
 
     socket.onopen = () => {
@@ -153,8 +229,10 @@ export class MessagingSocket {
       this.socket = null;
       this.setStatus('closed');
 
-      // 4401 means the token was refused. Retrying with the same credentials would
-      // loop, so this reconnects only after a successful refresh.
+      // 4401 means the ticket was refused (invalid, expired or already spent) — and since a
+      // ticket is minted from the access token, a refused handshake often means the SESSION
+      // moved on: revoked, expired, or replaced. Retrying the same credential would loop, so
+      // this reconnects only after a successful refresh, which mints a different ticket.
       if (this.disposed) return;
 
       if (event.code === WS_CLOSE_UNAUTHORIZED) {
@@ -358,12 +436,17 @@ export class MessagingSocket {
   }
 
   /**
-   * Reconnects after refreshing the token. Used for 4401 only, where retrying with
-   * the same credentials could never succeed.
+   * Reconnects after refreshing the session. Used for 4401 only.
+   *
+   * A refused ticket is a statement about the SESSION the ticket was minted from, not about
+   * the ticket: tickets are objects this client just created, so the only credential that can
+   * genuinely have gone bad is the access token behind it. Refreshing here — and then minting
+   * a NEW ticket on the reconnect — is what keeps a revoked-then-restored session from being
+   * locked out permanently by a loop that retries the same token forever.
    */
   private async reconnectAfterRefresh(): Promise<void> {
-    const token = await refreshAccessToken().catch(() => null);
-    if (!token || this.disposed) return;
+    const refreshed = await refreshAccessToken().catch(() => null);
+    if (!refreshed || this.disposed) return;
     this.scheduleReconnect();
   }
 

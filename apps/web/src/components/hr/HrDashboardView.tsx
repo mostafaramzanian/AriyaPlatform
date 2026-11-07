@@ -93,8 +93,7 @@ function presentCount(rows: HrAttendance[]): number {
 }
 
 const fa = (value: number) => value.toLocaleString('fa-IR');
-const pct = (part: number, whole: number) =>
-  whole > 0 ? Math.round((part / whole) * 100) : 0;
+const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 function presenceDot(status: string) {
   if (status === 'ACTIVE') return 'bg-emerald-500';
@@ -141,23 +140,24 @@ function EmployeeAvatar({ employee }: { employee: HrEmployee }) {
 
 const AREAS = [
   {
-    href: '/admin/hr/employees',
+    href: '/home/hr/employees',
     key: 'employees',
     label: 'کارکنان',
-    hint: 'پرونده پرسنلی، قراردادها و سوابق استخدامی',
+    hint: 'پرونده پرسنلی، قرارداد‌ها و سوابق استخدامی',
     icon: Users,
-    iconClasses: 'bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground',
+    iconClasses:
+      'bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground',
   },
   {
-    href: '/admin/hr/organization',
+    href: '/home/hr/organization',
     key: 'organization',
     label: 'چارت سازمانی',
-    hint: 'واحدها، سلسله‌مراتب سازمانی و سطوح نظارت',
+    hint: 'واحد‌ها، سلسله‌مراتب سازمانی و سطوح نظارت',
     icon: Network,
     iconClasses: 'bg-sky-500/10 text-sky-500 group-hover:bg-sky-500 group-hover:text-white',
   },
   {
-    href: '/admin/hr/positions',
+    href: '/home/hr/positions',
     key: 'positions',
     label: 'سمت‌ها و مشاغل',
     hint: 'تعریف شرح وظایف شغلی و رتبه‌بندی فنی',
@@ -166,16 +166,15 @@ const AREAS = [
       'bg-emerald-500/10 text-emerald-500 group-hover:bg-emerald-500 group-hover:text-white',
   },
   {
-    href: '/admin/hr/attendance',
+    href: '/home/hr/attendance',
     key: 'attendance',
     label: 'حضور و غیاب',
-    hint: 'دفتر پانچ روزهای کاری، شیفت‌ها و ساعات اضافه',
+    hint: 'سوابق حضور روزانه، شیفت‌ها و ساعات اضافه',
     icon: Fingerprint,
-    iconClasses:
-      'bg-violet-500/10 text-violet-500 group-hover:bg-violet-500 group-hover:text-white',
+    iconClasses: 'bg-cyan-500/10 text-cyan-500 group-hover:bg-cyan-500 group-hover:text-white',
   },
   {
-    href: '/admin/hr/leave',
+    href: '/home/hr/leave',
     key: 'leave',
     label: 'مرخصی و مأموریت',
     hint: 'دفتر درخواست‌های مرخصی استحقاقی و مأموریت‌ها',
@@ -213,8 +212,7 @@ export function HrDashboardView() {
   React.useEffect(() => {
     let active = true;
 
-    const optional = <T,>(p: Promise<T>, fallback: T) =>
-      p.catch(() => fallback) as Promise<T>;
+    const optional = <T,>(p: Promise<T>, fallback: T) => p.catch(() => fallback) as Promise<T>;
 
     Promise.all([
       fetchHrOrganizationSummary(),
@@ -309,7 +307,7 @@ export function HrDashboardView() {
     },
     {
       key: 'units',
-      label: 'واحدهای سازمانی',
+      label: 'واحد‌های سازمانی',
       value: fa(summary?.units ?? 0),
       meta: `${fa(summary?.activeUnits ?? 0)} واحد فعال`,
       bar: 'bg-sky-500',
@@ -320,7 +318,7 @@ export function HrDashboardView() {
     },
     {
       key: 'activeUnits',
-      label: 'واحدهای فعال',
+      label: 'واحد‌های فعال',
       value: fa(summary?.activeUnits ?? 0),
       meta: `${fa(pct(summary?.activeUnits ?? 0, summary?.units ?? 0))}٪ از کل`,
       bar: 'bg-emerald-500',
@@ -334,10 +332,10 @@ export function HrDashboardView() {
       label: 'سمت‌های شغلی',
       value: fa(summary?.positions ?? 0),
       meta: `${fa(summary?.activePositions ?? 0)} سمت فعال`,
-      bar: 'bg-violet-500',
+      bar: 'bg-cyan-500',
       barPct: pct(summary?.activePositions ?? 0, summary?.positions ?? 0),
       icon: Briefcase,
-      iconClasses: 'bg-violet-500/10 text-violet-500',
+      iconClasses: 'bg-cyan-500/10 text-cyan-500',
       testId: 'hr-count-positions',
     },
     {
@@ -355,7 +353,10 @@ export function HrDashboardView() {
       key: 'pending',
       label: 'کارتابل درخواست‌ها',
       value: fa(pendingTotal),
-      meta: pendingTotal === 0 ? 'هیچ درخواست معلقی نیست' : `${fa(leavePending)} مرخصی · ${fa(missionPending)} مأموریت`,
+      meta:
+        pendingTotal === 0
+          ? 'هیچ درخواست معلقی نیست'
+          : `${fa(leavePending)} مرخصی · ${fa(missionPending)} مأموریت`,
       bar: pendingTotal === 0 ? 'bg-muted' : 'bg-amber-500',
       barPct: pendingTotal === 0 ? 0 : 100,
       icon: ClipboardList,
@@ -382,7 +383,7 @@ export function HrDashboardView() {
             </span>
           </div>
           <p className="text-xs text-muted-foreground sm:pr-10">
-            نمای جامع آماری، تحلیل وضعیت پرسنل فعال، واحدهای تشکیلاتی و ارزیابی تردد روزانه
+            نمای جامع آماری، تحلیل وضعیت پرسنل فعال، واحد‌های تشکیلاتی و ارزیابی تردد روزانه
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -417,7 +418,7 @@ export function HrDashboardView() {
             <span>{exporting ? 'در حال آماده‌سازی…' : 'خروجی اکسل'}</span>
           </button>
           <Link
-            href="/admin/hr/employees?new=1"
+            href="/home/hr/employees?new=1"
             data-testid="hr-new-employee"
             className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground shadow-md transition-all hover:bg-primary/90 active:scale-95"
           >
@@ -522,12 +523,12 @@ export function HrDashboardView() {
                   تازه‌ترین پرونده‌های پرسنل
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  نمایش وضعیت احراز هویت، حساب کاربری و قراردادها
+                  نمایش وضعیت احراز هویت، حساب کاربری و قرارداد‌ها
                 </p>
               </div>
             </div>
             <Link
-              href="/admin/hr/employees"
+              href="/home/hr/employees"
               className="flex items-center gap-1.5 self-start rounded-lg bg-muted px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground sm:self-auto"
             >
               <Search className="h-3.5 w-3.5" aria-hidden="true" />
@@ -565,7 +566,7 @@ export function HrDashboardView() {
                           <div className="flex flex-col">
                             <div className="flex items-center gap-2">
                               <Link
-                                href={`/admin/hr/employees/${employee.id}`}
+                                href={`/home/hr/employees/${employee.id}`}
                                 className="text-[15px] font-semibold text-foreground hover:text-primary"
                               >
                                 {hrDisplayName(employee.identity, employee.employeeCode)}
@@ -619,14 +620,14 @@ export function HrDashboardView() {
                       <td className="px-4 py-3.5 text-left">
                         <div className="inline-flex items-center gap-1">
                           <Link
-                            href={`/admin/hr/employees/${employee.id}`}
+                            href={`/home/hr/employees/${employee.id}`}
                             aria-label="مشاهده پروفایل کامل"
                             className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-primary"
                           >
                             <Eye className="h-4 w-4" aria-hidden="true" />
                           </Link>
                           <Link
-                            href={`/admin/hr/employees/${employee.id}`}
+                            href={`/home/hr/employees/${employee.id}`}
                             aria-label="ویرایش اطلاعات"
                             className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-sky-500"
                           >
@@ -634,7 +635,7 @@ export function HrDashboardView() {
                           </Link>
                           {!employee.userId && (
                             <Link
-                              href={`/admin/hr/employees/${employee.id}`}
+                              href={`/home/hr/employees/${employee.id}`}
                               aria-label="صدور حساب کاربری"
                               className="rounded-lg p-1.5 text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
                             >
@@ -654,7 +655,7 @@ export function HrDashboardView() {
               نمایش ردیف ۱ تا {fa(employees.length)} از مجموع {fa(totalFiles)} پرونده ثبتی
             </span>
             <Link
-              href="/admin/hr/employees"
+              href="/home/hr/employees"
               className="rounded-lg bg-muted px-3 py-1 text-center font-semibold text-foreground transition-colors hover:bg-accent"
             >
               مشاهده همهٔ پرونده‌ها
@@ -695,7 +696,10 @@ export function HrDashboardView() {
                     strokeWidth="3.5"
                   />
                 </svg>
-                <span className="absolute text-sm font-semibold text-foreground" data-testid="hr-completeness">
+                <span
+                  className="absolute text-sm font-semibold text-foreground"
+                  data-testid="hr-completeness"
+                >
                   {fa(completeness)}٪
                 </span>
               </div>
@@ -714,7 +718,10 @@ export function HrDashboardView() {
                 <span className="font-semibold text-foreground">{fa(linkedPct)}٪</span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full bg-primary" style={{ width: `${linkedPct}%` }} />
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${linkedPct}%` }}
+                />
               </div>
             </div>
             <div className="space-y-1">
@@ -723,7 +730,10 @@ export function HrDashboardView() {
                 <span className="font-semibold text-foreground">{fa(assignedPct)}٪</span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full bg-sky-500" style={{ width: `${assignedPct}%` }} />
+                <div
+                  className="h-full rounded-full bg-sky-500"
+                  style={{ width: `${assignedPct}%` }}
+                />
               </div>
             </div>
           </div>
@@ -733,7 +743,7 @@ export function HrDashboardView() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Network className="h-5 w-5 text-sky-500" aria-hidden="true" />
-                <h3 className="text-[15px] font-semibold text-foreground">رویدادهای سازمانی</h3>
+                <h3 className="text-[15px] font-semibold text-foreground">رویداد‌های سازمانی</h3>
               </div>
               <span className="text-[10.5px] text-muted-foreground">
                 {today ? `${today.monthName} ${toPersianDigits(String(today.jy))}` : '—'}
@@ -748,10 +758,10 @@ export function HrDashboardView() {
                       صدور حساب کاربری سامانه
                     </span>
                     <p className="text-xs leading-5 text-muted-foreground">
-                      {fa(missing)} پرسنل فاقد لاگین به پرتال شخصی هستند.
+                      {fa(missing)} پرسنل فاقد امکان ورود به پرتال شخصی هستند.
                     </p>
                     <Link
-                      href="/admin/hr/employees?linked=unlinked"
+                      href="/home/hr/employees?linked=unlinked"
                       className="mt-2 self-start text-[10.5px] text-primary hover:underline"
                     >
                       مشاهده پرونده‌های فاقد حساب ←
@@ -770,7 +780,7 @@ export function HrDashboardView() {
                       {fa(leavePending)} مرخصی و {fa(missionPending)} مأموریت در کارتابل شماست.
                     </p>
                     <Link
-                      href="/admin/hr/leave"
+                      href="/home/hr/leave"
                       className="mt-2 self-start text-[10.5px] text-primary hover:underline"
                     >
                       رفتن به کارتابل ←

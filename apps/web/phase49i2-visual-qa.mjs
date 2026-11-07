@@ -71,7 +71,7 @@ async function signIn(page) {
   throw new Error('could not sign in after 3 attempts');
 }
 
-/** Opens /admin/calendar?date=… and waits until the grid + occasions section settle. */
+/** Opens /home/calendar?date=… and waits until the grid + occasions section settle. */
 async function gotoCalendarDay(page, date) {
   const query = date ? `?date=${encodeURIComponent(date)}` : '';
   await page.goto(`${BASE}/admin/calendar${query}`, { waitUntil: 'domcontentloaded' });

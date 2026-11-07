@@ -35,7 +35,7 @@ describe('neutralizeCsvFormula — a spreadsheet must never evaluate a data cell
   it.each([
     ['عادی', 'ordinary Persian text'],
     ['SUP-2026-0001', 'a supplier reference'],
-    ['مرکز هزینه برنامهریزی', 'a cost center'],
+    ['مرکز هزینه برنامه‌ریزی', 'a cost center'],
     ['a=b', 'an equals sign that is not first'],
     ['۱۲۳۴', 'Persian digits'],
     ['- ', 'this one DOES begin with a marker — asserted in the table above'],

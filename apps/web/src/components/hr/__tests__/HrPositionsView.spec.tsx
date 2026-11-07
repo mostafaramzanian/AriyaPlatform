@@ -30,9 +30,7 @@ jest.mock('@/lib/hr-api', () => ({
 
 const permissionsMock = useCorePermissions as jest.MockedFunction<typeof useCorePermissions>;
 const listMock = fetchHrPositions as jest.MockedFunction<typeof fetchHrPositions>;
-const summaryMock = fetchHrPositionSummary as jest.MockedFunction<
-  typeof fetchHrPositionSummary
->;
+const summaryMock = fetchHrPositionSummary as jest.MockedFunction<typeof fetchHrPositionSummary>;
 const unitsMock = fetchHrUnits as jest.MockedFunction<typeof fetchHrUnits>;
 const createMock = createHrPosition as jest.MockedFunction<typeof createHrPosition>;
 const updateMock = updateHrPosition as jest.MockedFunction<typeof updateHrPosition>;
@@ -106,7 +104,7 @@ describe('HrPositionsView', () => {
 
   it('renders the real position rows with their unit and status word', async () => {
     listMock.mockResolvedValue(
-      page([position({ id: 'pos-9', code: 'POS-9', title: 'تحلیلگر داده' })], 1),
+      page([position({ id: 'pos-9', code: 'POS-9', title: 'تحلیلگر داده' })], 1)
     );
 
     render(<HrPositionsView />);
@@ -134,8 +132,8 @@ describe('HrPositionsView', () => {
             ],
           }),
         ],
-        1,
-      ),
+        1
+      )
     );
 
     render(<HrPositionsView />);
@@ -152,9 +150,7 @@ describe('HrPositionsView', () => {
     await screen.findByTestId('hr-position-table');
     expect(screen.getByText('تشکیلات و ساختار')).toBeInTheDocument();
     expect(screen.getByText('سمت‌ها و جایگاه‌های سازمانی')).toBeInTheDocument();
-    expect(await screen.findByTestId('hr-position-active-chip')).toHaveTextContent(
-      '۳ جایگاه فعال',
-    );
+    expect(await screen.findByTestId('hr-position-active-chip')).toHaveTextContent('۳ جایگاه فعال');
     expect(screen.getByTestId('hr-position-kpi-total')).toHaveTextContent('۴');
     expect(screen.getByTestId('hr-position-kpi-occupied')).toHaveTextContent('۲');
     expect(screen.getByTestId('hr-position-kpi-vacant')).toHaveTextContent('۱');
@@ -182,7 +178,7 @@ describe('HrPositionsView', () => {
     await waitFor(
       () =>
         expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'تحلیلگر' })),
-      { timeout: 5000 },
+      { timeout: 5000 }
     );
     // Typing eight characters never becomes eight requests.
     expect(listMock.mock.calls.length).toBeLessThan(3);
@@ -197,7 +193,7 @@ describe('HrPositionsView', () => {
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-status-filter'), 'INACTIVE');
 
     await waitFor(() =>
-      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'INACTIVE' })),
+      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'INACTIVE' }))
     );
   });
 
@@ -208,7 +204,7 @@ describe('HrPositionsView', () => {
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-status-filter'), 'VACANT');
 
     await waitFor(() =>
-      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ vacancy: 'VACANT' })),
+      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ vacancy: 'VACANT' }))
     );
     // And it never masquerades as the record-status parameter.
     expect(listMock.mock.calls.at(-1)?.[0]?.status).toBeUndefined();
@@ -221,33 +217,33 @@ describe('HrPositionsView', () => {
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-unit-filter'), 'unit-1');
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ organizationUnitId: 'unit-1' }),
-      ),
+        expect.objectContaining({ organizationUnitId: 'unit-1' })
+      )
     );
 
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-band-filter'), 'EXECUTIVE');
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ seniorityBand: 'EXECUTIVE' }),
-      ),
+        expect.objectContaining({ seniorityBand: 'EXECUTIVE' })
+      )
     );
   });
 
-  it('«بازنشانی فیلترها» clears every filter and re-reads unfiltered', async () => {
+  it('«باز‌نشانی فیلتر‌ها» clears every filter and re-reads unfiltered', async () => {
     render(<HrPositionsView />);
     await screen.findByTestId('hr-position-table');
 
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-band-filter'), 'STAFF');
     await waitFor(() =>
-      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ seniorityBand: 'STAFF' })),
+      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ seniorityBand: 'STAFF' }))
     );
 
     await userEvent.click(screen.getByTestId('hr-position-filter-reset'));
 
     await waitFor(() =>
       expect(listMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ seniorityBand: undefined, organizationUnitId: undefined }),
-      ),
+        expect.objectContaining({ seniorityBand: undefined, organizationUnitId: undefined })
+      )
     );
   });
 
@@ -260,7 +256,7 @@ describe('HrPositionsView', () => {
 
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-status-filter'), 'ACTIVE');
 
-    expect(await screen.findByText('هیچ سمتی با این فیلترها یافت نشد.')).toBeInTheDocument();
+    expect(await screen.findByText('هیچ سمتی با این فیلتر‌ها یافت نشد.')).toBeInTheDocument();
   });
 
   it('renders a 403 as forbidden without offering a retry that cannot succeed', async () => {
@@ -296,7 +292,7 @@ describe('HrPositionsView', () => {
     await userEvent.click(screen.getByTestId('hr-position-next'));
 
     await waitFor(() =>
-      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })),
+      expect(listMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
     );
   });
   it('hides every mutation control without hr.positions.manage', async () => {
@@ -309,7 +305,7 @@ describe('HrPositionsView', () => {
     expect(screen.queryByTestId('hr-position-edit-pos-1')).not.toBeInTheDocument();
     expect(screen.queryByTestId('hr-position-toggle-pos-1')).not.toBeInTheDocument();
     // Without hr.organization.read the unit catalogue is not read at all —
-    // and the «همه واحدها» filter simply is not offered.
+    // and the «همه واحد‌ها» filter simply is not offered.
     expect(unitsMock).not.toHaveBeenCalled();
     expect(document.getElementById('hr-position-unit-filter')).toBeNull();
   });
@@ -342,7 +338,7 @@ describe('HrPositionsView', () => {
         title: 'کارشناس شبکه',
         organizationUnitId: 'unit-1',
         capacity: 1,
-      }),
+      })
     );
     expect(await screen.findByTestId('hr-notice-ok')).toHaveTextContent(/ثبت شد/);
   });
@@ -357,7 +353,10 @@ describe('HrPositionsView', () => {
     await userEvent.type(byId<HTMLInputElement>('hr-position-code'), 'DIR-01');
     await userEvent.type(byId<HTMLInputElement>('hr-position-title'), 'مدیر ارشد راهبری');
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-unit'), 'unit-1');
-    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-position-seniority-band'), 'EXECUTIVE');
+    await userEvent.selectOptions(
+      byId<HTMLSelectElement>('hr-position-seniority-band'),
+      'EXECUTIVE'
+    );
     await userEvent.clear(byId<HTMLInputElement>('hr-position-capacity'));
     await userEvent.type(byId<HTMLInputElement>('hr-position-capacity'), '2');
     await userEvent.type(byId<HTMLInputElement>('hr-position-grade'), '18');
@@ -371,7 +370,7 @@ describe('HrPositionsView', () => {
         seniorityBand: 'EXECUTIVE',
         grade: 18,
         capacity: 2,
-      }),
+      })
     );
   });
 
@@ -436,7 +435,7 @@ describe('HrPositionsView', () => {
         seniorityBand: 'SPECIALIST',
         grade: 14,
         capacity: 1,
-      }),
+      })
     );
     const payload = updateMock.mock.calls[0]?.[1];
     expect(payload).not.toHaveProperty('code');
@@ -463,7 +462,7 @@ describe('HrPositionsView', () => {
     await userEvent.click(screen.getByTestId('hr-position-edit-pos-1'));
     const title = byId<HTMLInputElement>('hr-position-title');
     await userEvent.clear(title);
-    await userEvent.type(title, 'عنوان ردشده');
+    await userEvent.type(title, 'عنوان رد‌شده');
     await userEvent.click(screen.getByTestId('hr-position-edit-submit'));
 
     expect(await screen.findByTestId('hr-notice-error')).toBeInTheDocument();
@@ -471,4 +470,3 @@ describe('HrPositionsView', () => {
     expect(screen.getByTestId('hr-position-row-pos-1')).toHaveTextContent('کارشناس');
   });
 });
-

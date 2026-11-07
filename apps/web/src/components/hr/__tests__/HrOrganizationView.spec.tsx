@@ -125,7 +125,7 @@ describe('HrOrganizationView', () => {
     expect(screen.getByTestId('hr-org-node-U-200')).toHaveAttribute('data-depth', '0');
     // The child really lives INSIDE the parent's subtree, not merely after it in the DOM.
     expect(
-      screen.getByTestId('hr-org-node-U-100').contains(screen.getByTestId('hr-org-node-U-110')),
+      screen.getByTestId('hr-org-node-U-100').contains(screen.getByTestId('hr-org-node-U-110'))
     ).toBe(true);
   });
 
@@ -136,7 +136,7 @@ describe('HrOrganizationView', () => {
     render(<HrOrganizationView />);
 
     expect(await screen.findByTestId('hr-org-tree-total')).toHaveTextContent(
-      (4).toLocaleString('fa-IR'),
+      (4).toLocaleString('fa-IR')
     );
   });
 
@@ -154,8 +154,8 @@ describe('HrOrganizationView', () => {
      */
     expect(
       within(await screen.findByTestId('hr-org-tree-card')).getByText(
-        'هنوز واحد سازمانی ثبت نشده است.',
-      ),
+        'هنوز واحد سازمانی ثبت نشده است.'
+      )
     ).toBeInTheDocument();
     expect(screen.queryByTestId('hr-org-tree')).not.toBeInTheDocument();
   });
@@ -182,7 +182,7 @@ describe('HrOrganizationView', () => {
     await screen.findByTestId('hr-unit-table');
 
     const labels = Array.from(document.querySelectorAll('button')).map((button) =>
-      button.textContent?.trim(),
+      button.textContent?.trim()
     );
     expect(labels).not.toContain('حذف');
     expect(statusMock).not.toHaveBeenCalled();
@@ -238,7 +238,9 @@ describe('HrOrganizationView', () => {
     await userEvent.type(byId<HTMLInputElement>('hr-unit-name'), 'پشتیبانی');
     await userEvent.click(screen.getByTestId('hr-unit-create-submit'));
 
-    await waitFor(() => expect(createMock).toHaveBeenCalledWith({ code: 'U-900', name: 'پشتیبانی' }));
+    await waitFor(() =>
+      expect(createMock).toHaveBeenCalledWith({ code: 'U-900', name: 'پشتیبانی' })
+    );
     // The confirmation carries the name the SERVER echoed, not the one that was typed.
     expect(await screen.findByTestId('hr-notice-ok')).toHaveTextContent(/پشتیبانی/);
   });
@@ -259,7 +261,7 @@ describe('HrOrganizationView', () => {
     await userEvent.click(screen.getByTestId('hr-unit-edit-submit'));
 
     await waitFor(() =>
-      expect(updateMock).toHaveBeenCalledWith('unit-4', { name: 'مالی', parentId: 'unit-1' }),
+      expect(updateMock).toHaveBeenCalledWith('unit-4', { name: 'مالی', parentId: 'unit-1' })
     );
     // `UpdateOrganizationUnitDto` has no `code` field: sending one would be rejected outright
     // by the whitelist pipe, so the code must never appear in the payload.
@@ -333,8 +335,8 @@ describe('HrOrganizationView', () => {
           kind: 'OPERATIONAL',
           managerName: 'مهندس احمدی',
           monthlyBudget: '1400000000',
-        }),
-      ),
+        })
+      )
     );
     // Untouched optional fields are absent — the API's absent-means-unset rule.
     expect(createMock.mock.calls[0][0]).not.toHaveProperty('location');
@@ -363,8 +365,8 @@ describe('HrOrganizationView', () => {
     await waitFor(() =>
       expect(updateMock).toHaveBeenCalledWith(
         'unit-4',
-        expect.objectContaining({ name: 'مالی', managerName: null }),
-      ),
+        expect.objectContaining({ name: 'مالی', managerName: null })
+      )
     );
   });
 
@@ -419,7 +421,7 @@ describe('HrOrganizationView', () => {
             }),
           ],
         }),
-      ]),
+      ])
     );
 
     render(<HrOrganizationView />);
@@ -472,11 +474,11 @@ describe('HrOrganizationView', () => {
 
     expect(screen.getByTestId('hr-org-open-studio')).toHaveAttribute(
       'href',
-      '/admin/hr/organization/chart',
+      '/home/hr/organization/chart'
     );
     expect(screen.getByTestId('hr-org-open-studio-hero')).toHaveAttribute(
       'href',
-      '/admin/hr/organization/chart',
+      '/home/hr/organization/chart'
     );
     expect(screen.getByTestId('hr-org-minimap')).toBeInTheDocument();
 
@@ -484,7 +486,7 @@ describe('HrOrganizationView', () => {
     await userEvent.click(screen.getByTestId('hr-org-select-U-100'));
     expect(screen.getByTestId('hr-org-open-studio')).toHaveAttribute(
       'href',
-      '/admin/hr/organization/chart?unit=U-100',
+      '/home/hr/organization/chart?unit=U-100'
     );
   });
 });

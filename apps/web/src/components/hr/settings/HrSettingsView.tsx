@@ -12,9 +12,9 @@ import { HrMissionConfigurationView } from '../HrMissionConfigurationView';
 
 /**
  * THE HR CONFIGURATION DOMAIN, mounted inside the existing Settings Center
- * (`/admin/settings?tab=hr`) — never a second settings architecture, never an HR sidebar row.
+ * (`/home/settings?tab=hr`) — never a second settings architecture, never an HR sidebar row.
  *
- * WHY THIS COMPONENT EXISTS (platform-wide configuration brief). «پیکربندی ماموریت‌ها» and
+ * WHY THIS COMPONENT EXISTS (platform-wide configuration brief). «پیکر‌بندی ماموریت‌ها» and
  * «سیاست‌های مرخصی» were rail rows inside the HR sub-tree, although neither is an operational
  * page: one authors the Mission module's rule set, the other governs leave. The brief moved
  * every configuration surface of the platform into the Settings Center, and the Commerce
@@ -26,7 +26,7 @@ import { HrMissionConfigurationView } from '../HrMissionConfigurationView';
  * Two of the three mount the very component their old route rendered
  * (`HrMissionConfigurationView`, `HrLeavePolicyEntryView`), so every read, refusal sentence,
  * empty state and write control is the one verified there, and
- * `/admin/hr/missions/configuration` plus `/admin/hr/leave-policies` keep resolving to those
+ * `/home/hr/missions/configuration` plus `/home/hr/leave-policies` keep resolving to those
  * same components for anyone who arrives by URL — those routes did not disappear, they stopped
  * being rail rows. The third section is the leave-type CATALOGUE («انواع مرخصی»), which used to
  * be a CARD inside the leave register and is now `HrLeaveTypesPanel`: it never had a route of
@@ -47,7 +47,7 @@ import { HrMissionConfigurationView } from '../HrMissionConfigurationView';
  *
  * PERMISSIONS (presentation only; the backend stays authoritative). The two grants are the ones
  * the removed rail rows carried, unchanged, so nobody's reachability changed — only the path:
- *   hr.mission.policy → the «پیکربندی ماموریت‌ها» section (the grant every catalogue,
+ *   hr.mission.policy → the «پیکر‌بندی ماموریت‌ها» section (the grant every catalogue,
  *                       approval-definition and policy-version route enforces).
  *   hr.leave.policy   → the «انواع و سیاست‌های مرخصی» section (the grant the simulate route,
  *                       version authoring and publish enforce).
@@ -94,7 +94,7 @@ const SECTIONS: ReadonlyArray<HrSettingsSection> = [
   },
   {
     key: 'mission-configuration',
-    label: 'پیکربندی ماموریت‌ها',
+    label: 'پیکر‌بندی ماموریت‌ها',
     permission: 'hr.mission.policy',
   },
   {
@@ -164,7 +164,7 @@ export function HrSettingsView() {
     (next: HrSettingsViewKey) => {
       if (next === activeSection) return;
       setActiveSection(next);
-      router.replace(`${pathname ?? '/admin/settings'}?tab=hr&view=${next}`, { scroll: false });
+      router.replace(`${pathname ?? '/home/settings'}?tab=hr&view=${next}`, { scroll: false });
     },
     [activeSection, pathname, router],
   );
@@ -175,7 +175,7 @@ export function HrSettingsView() {
 
   if (visibleSections.length === 0 || activeSection === null) {
     return (
-      <CoreForbidden message="برای پیکربندی منابع انسانی به مجوز hr.mission.policy، hr.leave.policy، hr.leave.manage یا hr.attendance.scope.manage نیاز دارید." />
+      <CoreForbidden message="برای پیکر‌بندی منابع انسانی به مجوز hr.mission.policy، hr.leave.policy، hr.leave.manage یا hr.attendance.scope.manage نیاز دارید." />
     );
   }
 
@@ -184,7 +184,7 @@ export function HrSettingsView() {
       <div className="space-y-1">
         <h2 className="text-lg font-semibold text-foreground">منابع انسانی</h2>
         <p className="text-xs text-muted-foreground">
-          پیکربندی قواعد و سیاست‌های منابع انسانی — مجموعه قواعد ماموریت، گردش تأیید و انواع و
+          پیکر‌بندی قواعد و سیاست‌های منابع انسانی — مجموعه قواعد ماموریت، گردش تأیید و انواع و
           سیاست‌های مرخصی
         </p>
       </div>
@@ -196,7 +196,7 @@ export function HrSettingsView() {
         domain's own convention).
       */}
       <nav
-        aria-label="بخش‌های پیکربندی منابع انسانی"
+        aria-label="بخش‌های پیکر‌بندی منابع انسانی"
         className="core-card flex items-center gap-1 overflow-x-auto p-2"
         data-testid="hr-settings-subnav"
       >

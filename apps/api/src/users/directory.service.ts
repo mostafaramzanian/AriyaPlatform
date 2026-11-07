@@ -1,8 +1,15 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { Prisma } from '../generated/core-client';
 import { PrismaService } from '../database/prisma.service';
 import { RequestContextService } from '../common/request-context.service';
 import { DirectoryQueryDto } from './dto/directory-query.dto';
+import { CONNECTION_REGISTRY, ConnectionRegistryPort } from '../messaging/connection-registry';
 
 /**
  * Phase 49D-1: Organization Directory reads.
@@ -70,6 +77,8 @@ export interface DirectoryMember {
     avatarUrl: string | null;
     jobTitle: string | null;
   } | null;
+  /** True while the member holds at least one live socket — live registry, not a stored flag. */
+  online: boolean;
 }
 
 export interface DirectoryListResult {
@@ -79,7 +88,10 @@ export interface DirectoryListResult {
 
 @Injectable()
 export class DirectoryService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() @Inject(CONNECTION_REGISTRY) private readonly registry?: ConnectionRegistryPort
+  ) {}
 
   private tenantId(): string {
     const tenantId = RequestContextService.get()?.tenantId;
@@ -100,7 +112,10 @@ export class DirectoryService {
 
   async listDirectory(query: DirectoryQueryDto): Promise<DirectoryListResult> {
     const tenantId = this.tenantId();
-    const limit = Math.min(Math.max(query.limit ?? DEFAULT_DIRECTORY_LIMIT, 1), MAX_DIRECTORY_LIMIT);
+    const limit = Math.min(
+      Math.max(query.limit ?? DEFAULT_DIRECTORY_LIMIT, 1),
+      MAX_DIRECTORY_LIMIT
+    );
 
     const where: Prisma.UserWhereInput = { tenantId };
 
@@ -131,7 +146,36 @@ export class DirectoryService {
     const hasMore = rows.length > limit;
     if (hasMore) rows.pop();
 
-    return { items: rows as DirectoryMember[], hasMore };
+    const registry = this.registry;
+    const items = (rows as DirectoryMember[]).map((member) => ({
+      ...member,
+      online: registry?.isOnline(member.id) ?? false,
+    }));
+
+    return { items, hasMore };
+  }
+
+  /**
+   * Tenant-scoped register metrics for the directory header strip. Same tenant
+   * predicate as the list — a member of another tenant is never counted.
+   */
+  async summaryDirectory(): Promise<{
+    total: number;
+    departments: number;
+    withExtension: number;
+    managers: number;
+  }> {
+    const tenantId = this.tenantId();
+    const [total, departments, withExtension, managers] = await Promise.all([
+      this.prisma.user.count({ where: { tenantId } }),
+      this.prisma.user.groupBy({
+        by: ['department'],
+        where: { tenantId, department: { not: null } },
+      }),
+      this.prisma.user.count({ where: { tenantId, extension: { not: null } } }),
+      this.prisma.user.count({ where: { tenantId, managerId: { not: null } } }),
+    ]);
+    return { total, departments: departments.length, withExtension, managers };
   }
 
   async getDirectoryMember(id: string): Promise<DirectoryMember> {
@@ -148,6 +192,6 @@ export class DirectoryService {
       throw new NotFoundException('Directory member not found');
     }
 
-    return member as DirectoryMember;
+    return { ...(member as DirectoryMember), online: this.registry?.isOnline(member.id) ?? false };
   }
 }

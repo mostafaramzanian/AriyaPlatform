@@ -66,7 +66,7 @@ async function main() {
         text: document.body.innerText.slice(0, 400),
       }));
       console.log('DIAG shell not rendered:', JSON.stringify(diag));
-      throw new Error('core shell never rendered on /admin/blog');
+      throw new Error('core shell never rendered on /home/blog');
     }
   }
 
@@ -339,7 +339,7 @@ async function main() {
   await page.evaluate(() => {
     document
       .querySelector('[data-testid="core-sidebar-drawer"]')
-      .querySelector('a[href="/admin/profile"]')
+      .querySelector('a[href="/home/profile"]')
       .click();
   });
   await sleep(1800);
@@ -351,7 +351,7 @@ async function main() {
   }));
   check(
     '18. mobile: selecting a link navigates and closes the drawer',
-    afterNav.state === 'closed' && afterNav.url === '/admin/profile',
+    afterNav.state === 'closed' && afterNav.url === '/home/profile',
     JSON.stringify(afterNav),
   );
 
@@ -450,7 +450,7 @@ async function main() {
   );
 
   const benign =
-    /manifest\.json|favicon\.ico|apple-touch-icon\.png|cdn\.jsdelivr\.net|\/api\/v1\/blog\/admin/;
+    /manifest\.json|favicon\.ico|apple-touch-icon\.png|cdn\.jsdelivr\.net|\/api\/v1\/blog\/home/;
   const realFailures = [...new Set(failedRequests)].filter((u) => !benign.test(u));
   check(
     '24. no unexpected failed requests',

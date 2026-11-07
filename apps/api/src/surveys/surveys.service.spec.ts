@@ -12,6 +12,7 @@ import { PermissionService } from '../auth/rbac/services/permission.service';
 import { AuditService } from '../common/audit.service';
 import { Permissions } from '../auth/rbac/constants/permissions';
 import { Prisma } from '../generated/core-client';
+import { TRASH_HANDLERS } from '../trash/trash-handler.contract';
 
 /**
  * Phase 49H unit coverage for the Surveys / Participation service.
@@ -38,12 +39,15 @@ describe('SurveysService', () => {
   let prisma: {
     survey: Record<string, jest.Mock>;
     surveyQuestion: Record<string, jest.Mock>;
+    surveyReadState: Record<string, jest.Mock>;
+    user: Record<string, jest.Mock>;
     surveyResponse: Record<string, jest.Mock>;
     surveyAnswer: Record<string, jest.Mock>;
     $transaction: jest.Mock;
   };
   let permissions: { userHasPermission: jest.Mock };
   let audit: { log: jest.Mock };
+  const handlers = { register: jest.fn() };
 
   const participant = 'user-participant';
   const manager = 'user-manager';
@@ -70,7 +74,7 @@ describe('SurveysService', () => {
   const surveyRow = (overrides: Record<string, unknown> = {}) => ({
     id: 'survey-1',
     tenantId: tenantA,
-    title: 'نظرسنجی رضایت',
+    title: 'نظر‌سنجی رضایت',
     description: null,
     status: 'PUBLISHED',
     isAnonymous: true,
@@ -82,21 +86,23 @@ describe('SurveysService', () => {
     updatedAt: new Date('2026-08-01T00:00:00Z'),
     createdById: manager,
     createdBy: person(manager),
-    _count: { questions: 2 },
+    _count: { questions: 2, responses: 3 },
     ...overrides,
   });
 
   /** Grants only the permissions named, so a viewer is never implicitly a manager. */
   const grant = (...granted: string[]) => {
     permissions.userHasPermission.mockImplementation(async (_userId: string, perm: string) =>
-      granted.includes(perm),
+      granted.includes(perm)
     );
   };
 
   beforeEach(async () => {
+    handlers.register.mockReset();
     const moduleRef = await Test.createTestingModule({
       providers: [
         SurveysService,
+        { provide: TRASH_HANDLERS, useValue: handlers },
         {
           provide: PrismaService,
           useValue: {
@@ -105,15 +111,19 @@ describe('SurveysService', () => {
               findFirst: jest.fn(),
               create: jest.fn(),
               update: jest.fn(),
+              updateMany: jest.fn(),
               delete: jest.fn(),
+              count: jest.fn().mockResolvedValue(0),
             },
             surveyQuestion: { findMany: jest.fn(), count: jest.fn(), deleteMany: jest.fn() },
+            user: { count: jest.fn().mockResolvedValue(0) },
             surveyResponse: {
               findMany: jest.fn().mockResolvedValue([]),
               findUnique: jest.fn().mockResolvedValue(null),
               count: jest.fn().mockResolvedValue(0),
             },
             surveyAnswer: { groupBy: jest.fn().mockResolvedValue([]), findMany: jest.fn() },
+            surveyReadState: { upsert: jest.fn() },
             $transaction: jest.fn(),
           },
         },
@@ -128,6 +138,28 @@ describe('SurveysService', () => {
     audit = moduleRef.get(AuditService);
 
     grant();
+  });
+
+  describe('trash restore handler', () => {
+    it('restores only a soft-deleted DRAFT in the authenticated tenant', async () => {
+      service.onModuleInit();
+      prisma.survey.updateMany.mockResolvedValue({ count: 1 });
+      const [type, handler] = handlers.register.mock.calls[0];
+      expect(type).toBe('SURVEY_DRAFT');
+      await handler.restore({ userId: manager, tenantId: tenantA }, 'survey-1');
+      expect(prisma.survey.updateMany).toHaveBeenCalledWith({
+        where: { id: 'survey-1', deletedAt: { not: null }, status: 'DRAFT', tenantId: tenantA },
+        data: { deletedAt: null },
+      });
+      expect(prisma.survey.delete).not.toHaveBeenCalled();
+    });
+
+    it('refuses a source that no longer matches the restore constraints', async () => {
+      service.onModuleInit();
+      prisma.survey.updateMany.mockResolvedValue({ count: 0 });
+      await expect(handlers.register.mock.calls[0][1].restore({ userId: manager, tenantId: tenantA }, 'survey-1'))
+        .rejects.toBeInstanceOf(NotFoundException);
+    });
   });
 
   describe('scope', () => {
@@ -154,11 +186,11 @@ describe('SurveysService', () => {
 
       expect(permissions.userHasPermission).toHaveBeenCalledWith(
         viewer,
-        Permissions.ADMIN_SURVEYS_MANAGE,
+        Permissions.ADMIN_SURVEYS_MANAGE
       );
       expect(permissions.userHasPermission).toHaveBeenCalledWith(
         viewer,
-        Permissions.ADMIN_SURVEYS_RESULTS,
+        Permissions.ADMIN_SURVEYS_RESULTS
       );
     });
   });
@@ -208,7 +240,7 @@ describe('SurveysService', () => {
       prisma.survey.findFirst.mockResolvedValue(null);
 
       await expect(service.getSurvey(participant, 'survey-elsewhere')).rejects.toThrow(
-        NotFoundException,
+        NotFoundException
       );
     });
   });
@@ -228,10 +260,7 @@ describe('SurveysService', () => {
     // 9
     it('reports hasMore and drops the probe row from the page', async () => {
       setContext(participant, tenantA);
-      prisma.survey.findMany.mockResolvedValue([
-        surveyRow({ id: 's1' }),
-        surveyRow({ id: 's2' }),
-      ]);
+      prisma.survey.findMany.mockResolvedValue([surveyRow({ id: 's1' }), surveyRow({ id: 's2' })]);
 
       const page = await service.listSurveys(participant, { limit: 1 });
 
@@ -252,8 +281,158 @@ describe('SurveysService', () => {
       expect(args.cursor).toEqual({ id: 'survey-9' });
       expect(args.skip).toBe(1);
     });
+
+    it('sends search as a case-insensitive title/description match — never a client filter', async () => {
+      setContext(participant, tenantA);
+      prisma.survey.findMany.mockResolvedValue([]);
+
+      await service.listSurveys(participant, { search: 'رضایت' });
+
+      const args = prisma.survey.findMany.mock.calls[0][0];
+      expect(args.where.OR).toEqual([
+        { title: { contains: 'رضایت', mode: 'insensitive' } },
+        { description: { contains: 'رضایت', mode: 'insensitive' } },
+      ]);
+    });
+
+    it('scopes the answered filter to the caller, not to all respondents', async () => {
+      setContext(participant, tenantA);
+      prisma.survey.findMany.mockResolvedValue([]);
+
+      await service.listSurveys(participant, { response: 'answered' });
+      expect(prisma.survey.findMany.mock.calls[0][0].where.responses).toEqual({
+        some: { userId: participant },
+      });
+
+      await service.listSurveys(participant, { response: 'unanswered' });
+      expect(prisma.survey.findMany.mock.calls[1][0].where.responses).toEqual({
+        none: { userId: participant },
+      });
+    });
+
+    it('projects responseCount only to a results viewer — never to a plain participant', async () => {
+      setContext(participant, tenantA);
+      prisma.survey.findMany.mockResolvedValue([surveyRow()]);
+
+      const page = await service.listSurveys(participant, {});
+      expect(page.items[0].responseCount).toBeNull();
+    });
+
+    it('projects the real response count when the caller may read results', async () => {
+      setContext(viewer, tenantA);
+      grant(Permissions.ADMIN_SURVEYS_RESULTS);
+      prisma.survey.findMany.mockResolvedValue([surveyRow()]);
+
+      const page = await service.listSurveys(viewer, {});
+      expect(page.items[0].responseCount).toBe(3);
+    });
   });
 
+  describe('inboxPending', () => {
+    it('lists only open, visible, unanswered surveys — drafts and answered ones excluded', async () => {
+      setContext(participant, tenantA);
+      prisma.survey.findMany.mockResolvedValue([
+        { id: 's1', title: 'نظر‌سنجی', publishedAt: null, createdAt: new Date('2026-10-01'), readStates: [] },
+      ]);
+      prisma.survey.count.mockResolvedValueOnce(1);
+
+      const page = await service.inboxPending(participant);
+
+      const where = prisma.survey.findMany.mock.calls[0][0].where;
+      expect(where.status).toBe('PUBLISHED');
+      expect(where.AND).toContainEqual({ responses: { none: { userId: participant } } });
+      expect(page.items[0]).toMatchObject({ status: 'جدید', unread: true, href: '/home/surveys/s1' });
+      expect(page.pendingCount).toBe(1);
+    });
+
+    it('labels a read-but-unanswered survey as read — never re-flags it as new', async () => {
+      setContext(participant, tenantA);
+      prisma.survey.findMany.mockResolvedValue([
+        { id: 's1', title: 'نظر‌سنجی', publishedAt: null, createdAt: new Date(), readStates: [{ id: 'r1' }] },
+      ]);
+      prisma.survey.count.mockResolvedValueOnce(1);
+
+      const page = await service.inboxPending(participant);
+      expect(page.items[0]).toMatchObject({ status: 'خوانده‌شده', unread: false });
+    });
+  });
+
+  describe('unreadCount / markSurveyRead', () => {
+    it('counts only visible published/closed surveys with no read row and no response', async () => {
+      setContext(participant, tenantA);
+      prisma.survey.count.mockResolvedValueOnce(3);
+
+      const result = await service.unreadCount(participant);
+
+      expect(result).toEqual({ unreadCount: 3 });
+      const where = prisma.survey.count.mock.calls[0][0].where;
+      expect(where.status).toEqual({ in: ['PUBLISHED', 'CLOSED'] });
+      // Drafts stay invisible: the predicate is the same visibility() the list uses.
+      expect(where.tenantId).toBe(tenantA);
+      expect(where.NOT.OR).toContainEqual({ responses: { some: { userId: participant } } });
+      expect(where.NOT.OR).toContainEqual({ readStates: { some: { userId: participant } } });
+    });
+
+    it('marks read by upserting the caller-scoped row — never another user', async () => {
+      setContext(participant, tenantA);
+      prisma.survey.findFirst.mockResolvedValue(surveyRow());
+
+      const result = await service.markSurveyRead(participant, 's1');
+
+      expect(result).toEqual({ read: true });
+      expect(prisma.surveyReadState.upsert).toHaveBeenCalledWith({
+        where: { surveyId_userId: { surveyId: 's1', userId: participant } },
+        create: { surveyId: 's1', userId: participant, tenantId: tenantA },
+        update: {},
+      });
+    });
+  });
+
+  describe('summarySurveys', () => {
+    it('applies the same visibility predicate as the list — participants cannot leak drafts', async () => {
+      setContext(participant, tenantA);
+
+      await service.summarySurveys(participant);
+
+      const calls = prisma.survey.count.mock.calls.map(([arg]) => arg.where);
+      for (const where of calls) {
+        expect(where).toMatchObject({ tenantId: tenantA });
+      }
+      expect(calls[0].status).toEqual({ in: ['PUBLISHED', 'CLOSED'] });
+      // answeredByMe is a survey predicate pinned to the caller's own response rows.
+      expect(calls[2].responses).toEqual({ some: { userId: participant } });
+    });
+
+    it('returns tenant-scoped counts and the audience denominator from real rows', async () => {
+      setContext(manager, tenantA);
+      grant(Permissions.ADMIN_SURVEYS_MANAGE);
+      prisma.survey.count
+        .mockResolvedValueOnce(28) // total
+        .mockResolvedValueOnce(5) // answerableNow
+        .mockResolvedValueOnce(12) // respondedByMe
+        .mockResolvedValueOnce(11); // drafts
+      prisma.user.count.mockResolvedValue(40);
+
+      const summary = await service.summarySurveys(manager);
+
+      expect(summary).toEqual({
+        total: 28,
+        answerableNow: 5,
+        respondedByMe: 12,
+        drafts: 11,
+        audienceSize: 40,
+      });
+      expect(prisma.user.count).toHaveBeenCalledWith({ where: { tenantId: tenantA } });
+    });
+
+    it('reports drafts as zero for a participant — drafts are invisible to them', async () => {
+      setContext(participant, tenantA);
+
+      const summary = await service.summarySurveys(participant);
+
+      expect(summary.drafts).toBe(0);
+    });
+  });
 
   describe('projection', () => {
     const detailMocks = (row: Record<string, unknown> = {}) => {
@@ -332,7 +511,6 @@ describe('SurveysService', () => {
     });
   });
 
-
   describe('authoring', () => {
     const validQuestions = [
       {
@@ -347,7 +525,7 @@ describe('SurveysService', () => {
       setContext(participant, tenantA);
 
       await expect(
-        service.createSurvey(participant, { title: 'ت', questions: validQuestions }),
+        service.createSurvey(participant, { title: 'ت', questions: validQuestions })
       ).rejects.toThrow(ForbiddenException);
       expect(prisma.survey.create).not.toHaveBeenCalled();
     });
@@ -368,7 +546,9 @@ describe('SurveysService', () => {
       expect(data.createdById).toBe(manager);
       // Order is assigned server-side from the array index, never from the client.
       expect(data.questions.create[0].order).toBe(1);
-      expect(data.questions.create[0].options.create.map((o: { order: number }) => o.order)).toEqual([1, 2]);
+      expect(
+        data.questions.create[0].options.create.map((o: { order: number }) => o.order)
+      ).toEqual([1, 2]);
     });
 
     // 18
@@ -380,7 +560,7 @@ describe('SurveysService', () => {
         service.createSurvey(manager, {
           title: 'ت',
           questions: [{ type: 'SINGLE_CHOICE', text: 'ت', options: [{ label: 'الف' }] }],
-        }),
+        })
       ).rejects.toThrow(BadRequestException);
       expect(prisma.survey.create).not.toHaveBeenCalled();
     });
@@ -394,7 +574,7 @@ describe('SurveysService', () => {
         service.createSurvey(manager, {
           title: 'ت',
           questions: [{ type: 'TEXT', text: 'ت', options: [{ label: 'الف' }] }],
-        }),
+        })
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -422,7 +602,7 @@ describe('SurveysService', () => {
               options: [{ label: 'الف' }, { label: 'ب' }],
             },
           ],
-        }),
+        })
       ).rejects.toThrow(/cannot exceed the option count/);
     });
 
@@ -434,7 +614,7 @@ describe('SurveysService', () => {
         service.createSurvey(manager, {
           title: 'ت',
           questions: [{ type: 'RATING', text: 'ت', maxSelections: 1 }],
-        }),
+        })
       ).rejects.toThrow(/MULTIPLE_CHOICE/);
     });
 
@@ -448,7 +628,7 @@ describe('SurveysService', () => {
           questions: [
             { type: 'SINGLE_CHOICE', text: 'ت', options: [{ label: 'الف' }, { label: 'الف' }] },
           ],
-        }),
+        })
       ).rejects.toThrow(/distinct/);
     });
 
@@ -464,7 +644,7 @@ describe('SurveysService', () => {
           ],
           startsAt: '2026-09-10T00:00:00.000Z',
           endsAt: '2026-09-01T00:00:00.000Z',
-        }),
+        })
       ).rejects.toThrow(/endsAt must be after startsAt/);
     });
 
@@ -474,12 +654,11 @@ describe('SurveysService', () => {
       prisma.survey.findFirst.mockResolvedValue(surveyRow({ status: 'PUBLISHED' }));
 
       await expect(service.updateSurvey(manager, 'survey-1', { title: 'دیگر' })).rejects.toThrow(
-        ConflictException,
+        ConflictException
       );
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
   });
-
 
   describe('lifecycle', () => {
     beforeEach(() => {
@@ -497,7 +676,7 @@ describe('SurveysService', () => {
       prisma.survey.findFirst.mockResolvedValue(surveyRow({ status: 'PUBLISHED' }));
 
       await expect(
-        service.changeStatus(manager, 'survey-1', { status: 'PUBLISHED' }),
+        service.changeStatus(manager, 'survey-1', { status: 'PUBLISHED' })
       ).rejects.toThrow(ConflictException);
       expect(prisma.survey.update).not.toHaveBeenCalled();
     });
@@ -506,11 +685,11 @@ describe('SurveysService', () => {
     it('treats CLOSED as terminal — there is no reopen path', async () => {
       setContext(manager, tenantA);
       prisma.survey.findFirst.mockResolvedValue(
-        surveyRow({ status: 'CLOSED', closedAt: new Date() }),
+        surveyRow({ status: 'CLOSED', closedAt: new Date() })
       );
 
       await expect(
-        service.changeStatus(manager, 'survey-1', { status: 'PUBLISHED' }),
+        service.changeStatus(manager, 'survey-1', { status: 'PUBLISHED' })
       ).rejects.toThrow(ConflictException);
     });
 
@@ -521,7 +700,7 @@ describe('SurveysService', () => {
       prisma.surveyQuestion.count.mockResolvedValue(0);
 
       await expect(
-        service.changeStatus(manager, 'survey-1', { status: 'PUBLISHED' }),
+        service.changeStatus(manager, 'survey-1', { status: 'PUBLISHED' })
       ).rejects.toThrow(BadRequestException);
       expect(prisma.survey.update).not.toHaveBeenCalled();
     });
@@ -537,7 +716,7 @@ describe('SurveysService', () => {
       expect(data.status).toBe('PUBLISHED');
       expect(data.publishedAt).toBeInstanceOf(Date);
       expect(audit.log).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'survey.publish', resource: 'survey' }),
+        expect.objectContaining({ action: 'survey.publish', resource: 'survey' })
       );
     });
 
@@ -557,12 +736,40 @@ describe('SurveysService', () => {
       prisma.surveyResponse.count.mockResolvedValue(1);
 
       await expect(service.deleteSurvey(manager, 'survey-1')).rejects.toThrow(
-        /responses cannot be deleted/,
+        /responses cannot be deleted/
       );
       expect(prisma.survey.delete).not.toHaveBeenCalled();
     });
-  });
 
+    // Phase B wiring — soft delete into the centralized Trash.
+    it('soft-deletes a draft, registers the TrashItem, and compensates on failure', async () => {
+      setContext(manager, tenantA);
+      prisma.survey.findFirst.mockResolvedValue(surveyRow({ status: 'DRAFT', publishedAt: null }));
+      prisma.surveyResponse.count.mockResolvedValue(0);
+      prisma.survey.update.mockResolvedValue({});
+      const trash = { registerDeleted: jest.fn().mockResolvedValue(undefined) };
+      (service as unknown as { trash: typeof trash }).trash = trash;
+
+      await service.deleteSurvey(manager, 'survey-1');
+
+      // Physical delete is never called — soft delete only.
+      expect(prisma.survey.delete).not.toHaveBeenCalled();
+      const upd = prisma.survey.update.mock.calls.at(-1)[0];
+      expect(upd.where).toEqual({ id: 'survey-1' });
+      expect(upd.data.deletedAt).toBeInstanceOf(Date);
+      expect(trash.registerDeleted).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: manager, tenantId: tenantA }),
+        expect.objectContaining({ entityType: 'SURVEY_DRAFT', entityId: 'survey-1' })
+      );
+
+      // Registration failure → compensation clears deletedAt and the error propagates.
+      trash.registerDeleted.mockRejectedValueOnce(new Error('core_db down'));
+      await expect(service.deleteSurvey(manager, 'survey-1')).rejects.toThrow('core_db down');
+      expect(prisma.survey.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: { id: 'survey-1' }, data: { deletedAt: null } })
+      );
+    });
+  });
 
   describe('participation', () => {
     const openSurvey = () => prisma.survey.findFirst.mockResolvedValue(surveyRow());
@@ -588,7 +795,7 @@ describe('SurveysService', () => {
                 .mockResolvedValue({ id: 'resp-1', createdAt: new Date('2026-08-30T09:00:00Z') }),
             },
             surveyAnswer: { createMany: jest.fn() },
-          }),
+          })
       );
     });
 
@@ -623,7 +830,7 @@ describe('SurveysService', () => {
               }),
             },
             surveyAnswer: { createMany: jest.fn() },
-          }),
+          })
       );
 
       await service.submitResponse(participant, 'survey-1', {
@@ -640,7 +847,7 @@ describe('SurveysService', () => {
       prisma.survey.findFirst.mockResolvedValue(surveyRow({ status: 'CLOSED' }));
 
       await expect(
-        service.submitResponse(participant, 'survey-1', { answers: [] }),
+        service.submitResponse(participant, 'survey-1', { answers: [] })
       ).rejects.toThrow(ConflictException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
@@ -654,7 +861,7 @@ describe('SurveysService', () => {
       await expect(
         service.submitResponse(participant, 'survey-1', {
           answers: [{ questionId: 'q-from-elsewhere', optionIds: ['o1'] }],
-        }),
+        })
       ).rejects.toThrow(/Unknown question for this survey/);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
@@ -668,11 +875,10 @@ describe('SurveysService', () => {
       await expect(
         service.submitResponse(participant, 'survey-1', {
           answers: [{ questionId: 'q1', optionIds: ['o-other'] }],
-        }),
+        })
       ).rejects.toThrow(/does not belong to question/);
     });
   });
-
 
   describe('one response per user', () => {
     const singleChoice = {
@@ -696,7 +902,7 @@ describe('SurveysService', () => {
       await expect(
         service.submitResponse(participant, 'survey-1', {
           answers: [{ questionId: 'q1', optionIds: ['o1'] }],
-        }),
+        })
       ).rejects.toThrow(ConflictException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
@@ -710,13 +916,13 @@ describe('SurveysService', () => {
         new Prisma.PrismaClientKnownRequestError('unique', {
           code: 'P2002',
           clientVersion: 'test',
-        }),
+        })
       );
 
       await expect(
         service.submitResponse(participant, 'survey-1', {
           answers: [{ questionId: 'q1', optionIds: ['o1'] }],
-        }),
+        })
       ).rejects.toThrow(ConflictException);
     });
 
@@ -729,7 +935,7 @@ describe('SurveysService', () => {
       await expect(
         service.submitResponse(participant, 'survey-1', {
           answers: [{ questionId: 'q1', optionIds: ['o1'] }],
-        }),
+        })
       ).rejects.toThrow(/connection reset/);
     });
 
@@ -744,7 +950,7 @@ describe('SurveysService', () => {
             { questionId: 'q1', optionIds: ['o1'] },
             { questionId: 'q1', optionIds: ['o2'] },
           ],
-        }),
+        })
       ).rejects.toThrow(/Duplicate answer/);
     });
 
@@ -760,11 +966,10 @@ describe('SurveysService', () => {
       await expect(
         service.submitResponse(participant, 'survey-1', {
           answers: [{ questionId: 'q1', optionIds: ['o1'] }],
-        }),
+        })
       ).rejects.toThrow(/Missing answers for required question/);
     });
   });
-
 
   describe('results and anonymity', () => {
     const resultsMocks = () => {
@@ -793,9 +998,7 @@ describe('SurveysService', () => {
         },
       ]);
       prisma.surveyResponse.count.mockResolvedValue(3);
-      prisma.surveyAnswer.findMany.mockResolvedValue([
-        { questionId: 'q2', textValue: 'خوب بود' },
-      ]);
+      prisma.surveyAnswer.findMany.mockResolvedValue([{ questionId: 'q2', textValue: 'خوب بود' }]);
     };
 
     // 41
@@ -873,5 +1076,3 @@ describe('SurveysService', () => {
     });
   });
 });
-
-

@@ -319,7 +319,7 @@ describe('manual refresh', () => {
     render(<ManagementDashboardView />);
     await screen.findByTestId('mgt-prd-01-chart');
 
-    expect(screen.getAllByRole('button', { name: 'بروزرسانی' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'بهروز‌رسانی' })).toHaveLength(1);
   });
 
   it('re-queries only the issued sources and leaves hidden sources unrequested', async () => {
@@ -371,24 +371,24 @@ describe('queues and footer', () => {
     expect(screen.queryByTestId('mgt-que-01-count')).not.toBeInTheDocument();
   });
 
-  it('drills the Financial card to /admin/reporting', async () => {
+  it('drills the Financial card to /home/reporting', async () => {
     setPermissions([FINANCIAL]);
     render(<ManagementDashboardView />);
     await screen.findByTestId('mgt-fin-01-chart');
 
-    expect(screen.getByTestId('mgt-fin-01').querySelector('a')).toHaveAttribute('href', '/admin/reporting');
+    expect(screen.getByTestId('mgt-fin-01').querySelector('a')).toHaveAttribute('href', '/home/reporting');
   });
 
   it('renders the four footer shortcuts', async () => {
     setPermissions([PRODUCTION]);
     render(<ManagementDashboardView />);
 
-    const nav = screen.getByRole('navigation', { name: 'پیوندهای سریع' });
+    const nav = screen.getByRole('navigation', { name: 'پیوند‌های سریع' });
     expect(nav.querySelectorAll('a')).toHaveLength(4);
-    expect(nav.querySelector('a[href="/admin/kpis"]')).not.toBeNull();
-    expect(nav.querySelector('a[href="/admin/reporting"]')).not.toBeNull();
-    expect(nav.querySelector('a[href="/admin/reporting/purchase-requests"]')).not.toBeNull();
-    expect(nav.querySelector('a[href="/admin/reporting/production"]')).not.toBeNull();
+    expect(nav.querySelector('a[href="/home/kpis"]')).not.toBeNull();
+    expect(nav.querySelector('a[href="/home/reporting"]')).not.toBeNull();
+    expect(nav.querySelector('a[href="/home/reporting/purchase-requests"]')).not.toBeNull();
+    expect(nav.querySelector('a[href="/home/reporting/production"]')).not.toBeNull();
   });
 });
 

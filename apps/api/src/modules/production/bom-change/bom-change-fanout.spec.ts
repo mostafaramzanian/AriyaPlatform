@@ -70,7 +70,7 @@ describe('bom-change fanout — submit', () => {
     const [users, event, payload] = registry.publishToUsers.mock.calls[0];
     expect(users).toEqual([APPROVER]);
     expect(event).toBe('request.status_changed');
-    expect(payload).toEqual({ id: 'bcr-1', kind: 'bom-change', status: 'SUBMITTED' });
+    expect(payload).toEqual({ id: 'bcr-1', kind: 'bom-change', status: 'SUBMITTED', v: expect.any(String) });
   });
 
   it('publishes nothing when the conditional submit fails', async () => {
@@ -106,7 +106,7 @@ describe('bom-change fanout — decide', () => {
     expect(registry.publishToUsers).toHaveBeenCalledTimes(1);
     const [users, , payload] = registry.publishToUsers.mock.calls[0];
     expect(users).toEqual([REQUESTER]);
-    expect(payload).toEqual({ id: 'bcr-1', kind: 'bom-change', status: 'APPROVED' });
+    expect(payload).toEqual({ id: 'bcr-1', kind: 'bom-change', status: 'APPROVED', v: expect.any(String) });
   });
 
   it('publishes nothing when the conditional decide fails', async () => {

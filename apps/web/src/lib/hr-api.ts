@@ -36,11 +36,7 @@ export const HR_DEFAULT_PAGE_SIZE = 20;
 export const HR_MAX_PAGE_SIZE = 100;
 
 export type HrAttendanceVisibilityScope =
-  | 'SELF'
-  | 'DIRECT_REPORTS'
-  | 'REPORTING_TREE'
-  | 'ORGANIZATION_UNIT'
-  | 'TENANT';
+  'SELF' | 'DIRECT_REPORTS' | 'REPORTING_TREE' | 'ORGANIZATION_UNIT' | 'TENANT';
 
 export interface HrAttendanceVisibilityPolicyInput {
   scope: HrAttendanceVisibilityScope;
@@ -64,7 +60,7 @@ export function fetchHrAttendanceVisibilityPolicies(): Promise<HrAttendanceVisib
 
 export function upsertHrAttendanceVisibilityPolicy(
   userId: string,
-  input: HrAttendanceVisibilityPolicyInput,
+  input: HrAttendanceVisibilityPolicyInput
 ): Promise<HrAttendanceVisibilityPolicy> {
   return corePut(`/hr/attendance-visibility-policies/${encodeURIComponent(userId)}`, input);
 }
@@ -459,7 +455,7 @@ export function fetchHrEmployeeSummary(): Promise<HrEmployeeSummary> {
 export async function downloadHrEmployeesXlsx(input: HrEmployeeQuery = {}): Promise<Blob> {
   const response = await authenticatedFetch(
     `${API_ENDPOINT}/hr/employees/export/xlsx${buildEmployeeQuery({ ...input, pageSize: undefined, page: undefined })}`,
-    { method: 'GET' },
+    { method: 'GET' }
   );
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { message?: string };
@@ -468,7 +464,7 @@ export async function downloadHrEmployeesXlsx(input: HrEmployeeQuery = {}): Prom
   return response.blob();
 }
 
-/** One row of the «بارگذاری گروهی» CSV, already parsed client-side. */
+/** One row of the «بار‌گذاری گروهی» CSV, already parsed client-side. */
 export interface HrEmployeeImportRow {
   employeeCode: string;
   employmentType: HrEmploymentType;
@@ -654,14 +650,17 @@ export function updateHrEmployee(id: string, input: HrEmployeePatch): Promise<Hr
 }
 
 /** ACTIVE or INACTIVE only. TERMINATED is produced by `terminateHrEmployee`, never typed. */
-export function setHrEmployeeStatus(id: string, status: HrManualEmployeeStatus): Promise<HrEmployee> {
+export function setHrEmployeeStatus(
+  id: string,
+  status: HrManualEmployeeStatus
+): Promise<HrEmployee> {
   return corePatch<HrEmployee>(`/hr/employees/${id}/status`, { status });
 }
 
 /** TRANSFER / PROMOTION: opens a new interval and closes the current one. */
 export function openHrEmploymentInterval(
   id: string,
-  input: HrIntervalInput,
+  input: HrIntervalInput
 ): Promise<HrEmploymentRecord> {
   return corePost<HrEmploymentRecord>(`/hr/employees/${id}/employment-records`, input);
 }
@@ -669,22 +668,22 @@ export function openHrEmploymentInterval(
 /** Ends employment on a chosen date. Nothing is deleted; every interval is retained. */
 export function terminateHrEmployee(
   id: string,
-  input: HrTerminationInput,
+  input: HrTerminationInput
 ): Promise<{ employee: HrEmployee; closedRecord: HrEmploymentRecord }> {
   return corePost<{ employee: HrEmployee; closedRecord: HrEmploymentRecord }>(
     `/hr/employees/${id}/terminate`,
-    input,
+    input
   );
 }
 
 /** Re-engages a terminated employee by APPENDING an interval — never by reopening one. */
 export function rehireHrEmployee(
   id: string,
-  input: HrIntervalInput,
+  input: HrIntervalInput
 ): Promise<{ employee: HrEmployee; record: HrEmploymentRecord }> {
   return corePost<{ employee: HrEmployee; record: HrEmploymentRecord }>(
     `/hr/employees/${id}/rehire`,
-    input,
+    input
   );
 }
 
@@ -698,13 +697,13 @@ export function rehireHrEmployee(
 
 const EMPLOYEE_STATUS_LABELS: Record<HrEmployeeStatus, string> = {
   ACTIVE: 'فعال',
-  INACTIVE: 'غیرفعال',
+  INACTIVE: 'غیر‌فعال',
   TERMINATED: 'خاتمه‌یافته',
 };
 
 const RECORD_STATUS_LABELS: Record<HrRecordStatus, string> = {
   ACTIVE: 'فعال',
-  INACTIVE: 'غیرفعال',
+  INACTIVE: 'غیر‌فعال',
 };
 
 const INTERVAL_STATUS_LABELS: Record<HrIntervalStatus, string> = {
@@ -957,7 +956,7 @@ export function fetchMyHrAttendance(input: HrMyAttendanceQuery = {}): Promise<Hr
 // second, redundant channel (§30).
 
 const ATTENDANCE_SOURCE_LABELS: Record<HrAttendanceSource, string> = {
-  DEVICE: 'پانچ دستگاه',
+  DEVICE: 'دستگاه حضور و غیاب',
   MANUAL: 'اصلاح دستی',
 };
 
@@ -1249,12 +1248,8 @@ export type HrMyLeaveQuery = Pick<
   'leaveTypeId' | 'status' | 'from' | 'to' | 'page' | 'pageSize'
 >;
 
-export function fetchMyHrLeaveRequests(
-  input: HrMyLeaveQuery = {}
-): Promise<HrMyLeavePage> {
-  return coreGet<HrMyLeavePage>(
-    `/hr/leave-requests/me${buildLeaveRequestQuery(input)}`
-  );
+export function fetchMyHrLeaveRequests(input: HrMyLeaveQuery = {}): Promise<HrMyLeavePage> {
+  return coreGet<HrMyLeavePage>(`/hr/leave-requests/me${buildLeaveRequestQuery(input)}`);
 }
 
 /**
@@ -1397,9 +1392,7 @@ export type HrTeamLeaveQuery = Pick<
   'leaveTypeId' | 'status' | 'from' | 'to' | 'page' | 'pageSize'
 >;
 
-export function fetchTeamLeaveRequests(
-  input: HrTeamLeaveQuery = {}
-): Promise<HrTeamLeavePage> {
+export function fetchTeamLeaveRequests(input: HrTeamLeaveQuery = {}): Promise<HrTeamLeavePage> {
   return coreGet<HrTeamLeavePage>(`/hr/leave-requests/team${buildLeaveRequestQuery(input)}`);
 }
 
@@ -1476,10 +1469,7 @@ export interface HrLeaveAttachmentRef {
  * unwrapped row. `authenticatedFetch` already skips its JSON default for a `FormData` body and
  * lets the browser set the multipart boundary, so the hand-rolled version bought nothing.
  */
-export function uploadHrLeaveAttachment(
-  id: string,
-  file: File
-): Promise<HrLeaveAttachmentRef> {
+export function uploadHrLeaveAttachment(id: string, file: File): Promise<HrLeaveAttachmentRef> {
   const body = new FormData();
   body.append('file', file);
   return corePostForm<HrLeaveAttachmentRef>(`/hr/leave-requests/${id}/attachment`, body);
@@ -1541,10 +1531,10 @@ const LEAVE_REQUEST_STATUS_LABELS: Record<HrLeaveRequestStatus, string> = {
   PENDING: 'ثبت‌شده',
   // The approval flow's own outcome words — the same wording `hr-leave-approval-api.ts`
   // uses for a step's decision, and the words the reporting exports pin to this file.
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
   // The API's own word for the act: `POST :id/cancel` stamps `cancelledAt`.
-  CANCELLED: 'لغوشده',
+  CANCELLED: 'لغو‌شده',
 };
 
 export function hrLeaveRequestStatusLabel(status: HrLeaveRequestStatus): string {

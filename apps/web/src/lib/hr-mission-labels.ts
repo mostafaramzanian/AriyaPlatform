@@ -39,7 +39,7 @@ import type {
  *
  * The distinction is load-bearing, not cosmetic: a flow that ended is not a request that succeeded.
  * A `CANCELLED` request can leave a `COMPLETED` flow behind it, and its own badge must still read
- * «لغوشده».
+ * «لغو‌شده».
  */
 
 const REQUEST_STATUS_LABELS: Record<HrMissionRequestStatus, string> = {
@@ -47,9 +47,9 @@ const REQUEST_STATUS_LABELS: Record<HrMissionRequestStatus, string> = {
   SUBMITTED: 'ارسال‌شده',
   IN_APPROVAL: 'در گردش تأیید',
   CORRECTION_REQUIRED: 'نیازمند اصلاح',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
-  CANCELLED: 'لغوشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
+  CANCELLED: 'لغو‌شده',
 };
 
 /** The status in Persian. Total over the seven members — a new one must be named here. */
@@ -82,7 +82,7 @@ const LOCATION_LABELS: Record<HrMissionLocationType, string> = {
 
 const ENGAGEMENT_LABELS: Record<HrMissionEngagementType, string> = {
   PROJECT: 'پروژه‌ای',
-  NON_PROJECT: 'غیرپروژه‌ای',
+  NON_PROJECT: 'غیر‌پروژه‌ای',
 };
 
 export function missionDurationLabel(mode: HrMissionDurationMode): string {
@@ -158,10 +158,10 @@ const APPROVAL_INSTANCE_STATUS_LABELS: Record<HrMissionApprovalInstanceStatus, s
 const APPROVAL_STEP_STATUS_LABELS: Record<HrMissionApprovalStepStatus, string> = {
   PENDING: 'در انتظار',
   ACTIVE: 'در نوبت تصمیم',
-  APPROVED: 'تأییدشده',
-  REJECTED: 'ردشده',
+  APPROVED: 'تأیید‌شده',
+  REJECTED: 'رد‌شده',
   SKIPPED: 'عبورکرده',
-  CANCELLED: 'لغوشده',
+  CANCELLED: 'لغو‌شده',
 };
 
 const APPROVAL_RESOLUTION_REASON_LABELS: Record<HrMissionApprovalResolutionReason, string> = {
@@ -264,14 +264,14 @@ export function missionApprovalStepStatusTone(status: HrMissionApprovalStepStatu
  *     `status`. Mapping one onto the other would let a screen claim a group is «پیش‌نویس».
  *   * `missionDefinitionStatusLabel` — the flow's three-valued status, kept SEPARATE from the
  *     version's four-valued one below, because «بایگانی‌شده» is not a state a flow can be in and
- *     «غیرفعال» is not a state a version can be in. One shared map would have to be partial, and a
+ *     «غیر‌فعال» is not a state a version can be in. One shared map would have to be partial, and a
  *     partial map is how a raw English token leaks onto a Persian screen.
  *   * `missionPolicyVersionStatusLabel`/`…Meaning` — the version's own four, whose meanings are the
  *     lifecycle consequences an operator chooses between when they press publish.
  *
  * THE VERSION LABEL DELIBERATELY REUSES THE LEAVE-LIFECYCLE WORDING: both are the same four §10.3
  * states of the same Rule Engine, and two admin screens in one product disagreeing about what
- * «منتشرشده» is called would be a vocabulary split with no defensible reason. The sentences are
+ * «منتشر‌شده» is called would be a vocabulary split with no defensible reason. The sentences are
  * restated rather than imported because `hr-leave-policy-api` is the LEAVE domain's client, and a
  * Mission screen importing it would couple two domains through a label table.
  */
@@ -281,11 +281,11 @@ export function missionApprovalStepStatusTone(status: HrMissionApprovalStepStatu
  *
  * `active: false` is a real, non-destructive state: the row stays in the catalogue and in every
  * request already recorded against it, it simply stops being OFFERED. That is why the wording is
- * «غیرفعال» and not anything resembling deletion — no route in this contract deletes a group or an
+ * «غیر‌فعال» and not anything resembling deletion — no route in this contract deletes a group or an
  * option, and a screen must never imply one exists.
  */
 export function missionCatalogueActiveLabel(active: boolean): string {
-  return active ? 'فعال' : 'غیرفعال';
+  return active ? 'فعال' : 'غیر‌فعال';
 }
 
 /** Tone for the catalogue flag: an inactive row is muted, never red — it is not an error. */
@@ -295,7 +295,7 @@ export function missionCatalogueActiveTone(active: boolean): HrTone {
 
 const DEFINITION_STATUS_LABELS: Record<HrMissionDefinitionStatus, string> = {
   ACTIVE: 'فعال',
-  INACTIVE: 'غیرفعال',
+  INACTIVE: 'غیر‌فعال',
   DRAFT: 'پیش‌نویس',
 };
 
@@ -316,8 +316,8 @@ export function missionDefinitionStatusTone(status: HrMissionDefinitionStatus): 
 
 const POLICY_VERSION_STATUS_LABELS: Record<HrMissionPolicyVersionStatus, string> = {
   DRAFT: 'پیش‌نویس',
-  VALIDATED: 'اعتبارسنجی‌شده',
-  PUBLISHED: 'منتشرشده',
+  VALIDATED: 'اعتبار‌سنجی‌شده',
+  PUBLISHED: 'منتشر‌شده',
   ARCHIVED: 'بایگانی‌شده',
 };
 
@@ -331,7 +331,7 @@ const POLICY_VERSION_STATUS_LABELS: Record<HrMissionPolicyVersionStatus, string>
  */
 const POLICY_VERSION_STATUS_MEANINGS: Record<HrMissionPolicyVersionStatus, string> = {
   DRAFT: 'در حال تنظیم است و هنوز بر تصمیم‌های جدید اعمال نمی‌شود.',
-  VALIDATED: 'اعتبارسنجی شده است، اما تا انتشار بر تصمیم‌های جدید اعمال نمی‌شود.',
+  VALIDATED: 'اعتبار‌سنجی شده است، اما تا انتشار بر تصمیم‌های جدید اعمال نمی‌شود.',
   PUBLISHED: 'نسخه‌ای است که تصمیم‌های جدید ماموریت بر اساس آن گرفته می‌شود.',
   ARCHIVED:
     'نسخه تاریخی است؛ تصمیم‌های گذشته با آن توضیح داده می‌شوند، اما تصمیم جدیدی بر اساس آن گرفته نمی‌شود.',

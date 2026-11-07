@@ -1,12 +1,16 @@
 import {
   BadRequestException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { OccasionCategory, Prisma } from '../generated/core-client';
 import { PrismaService } from '../database/prisma.service';
 import { RequestContextService } from '../common/request-context.service';
+import { TrashService } from '../trash/trash.service';
+import { TRASH_HANDLERS } from '../trash/trash-handler.contract';
 import {
   APP_TIME_ZONE,
   describeJalaliDay,
@@ -126,7 +130,63 @@ interface Scope {
 
 @Injectable()
 export class ReminderService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly trash?: TrashService,
+    @Optional()
+    @Inject(TRASH_HANDLERS)
+    private readonly trashHandlers?: {
+      register(t: string, h: import('../trash/trash-handler.contract').TrashHandler): void;
+    }
+  ) {}
+
+  onModuleInit() {
+    this.trashHandlers?.register('REMINDER', {
+      listTrashed: async (limit) => {
+        const rows = await this.prisma.reminder.findMany({
+          where: { deletedAt: { not: null } },
+          orderBy: { deletedAt: 'asc' },
+          take: limit,
+          select: { id: true, tenantId: true, userId: true, title: true },
+        });
+        return rows.map((r) => ({
+          entityId: r.id,
+          tenantId: r.tenantId,
+          deletedById: r.userId ?? null,
+          title: r.title,
+        }));
+      },
+      restore: async (actor, id) => {
+        const restored = await this.prisma.reminder.updateMany({
+          where: { id, deletedAt: { not: null }, userId: actor.userId, tenantId: actor.tenantId },
+          data: { deletedAt: null },
+        });
+        if (restored.count === 0) throw new NotFoundException('Reminder no longer restorable');
+      },
+      preview: async (actor, id) => {
+        const reminder = await this.prisma.reminder.findFirst({
+          where: { id, deletedAt: { not: null }, userId: actor.userId, tenantId: actor.tenantId },
+          select: {
+            title: true,
+            note: true,
+            dueAt: true,
+            allDay: true,
+            enabled: true,
+            createdAt: true,
+          },
+        });
+        if (!reminder) throw new NotFoundException('Reminder no longer viewable');
+        return {
+          title: reminder.title,
+          note: reminder.note,
+          dueAt: reminder.dueAt,
+          allDay: reminder.allDay,
+          enabled: reminder.enabled,
+          createdAt: reminder.createdAt,
+        };
+      },
+    });
+  }
 
   /**
    * Resolves the caller's own scope and asserts it matches the subject the
@@ -149,7 +209,9 @@ export class ReminderService {
    * would silently widen the query to every tenant-less reminder in the database.
    */
   private ownership(scope: Scope): Prisma.ReminderWhereInput {
-    return { userId: scope.userId, tenantId: scope.tenantId };
+    // deletedAt IS NULL: a trashed reminder never lists, fires, or edits again
+    // until it is restored — the soft delete is a full hiding edge, not a flag.
+    return { userId: scope.userId, tenantId: scope.tenantId, deletedAt: null };
   }
 
   private clampLimit(limit?: number): number {
@@ -162,7 +224,7 @@ export class ReminderService {
 
     if (!parsed) {
       throw new BadRequestException(
-        `${field} must be a valid Jalali date in YYYY/MM/DD form using Latin digits`,
+        `${field} must be a valid Jalali date in YYYY/MM/DD form using Latin digits`
       );
     }
 
@@ -192,7 +254,7 @@ export class ReminderService {
     date: JalaliDate,
     time: string | undefined,
     allDay: boolean,
-    now: Date,
+    now: Date
   ): Date {
     if (allDay && time !== undefined) {
       throw new BadRequestException('An all-day reminder cannot carry a time');
@@ -277,7 +339,7 @@ export class ReminderService {
   async createReminder(
     userId: string,
     dto: CreateReminderDto,
-    now: Date = new Date(),
+    now: Date = new Date()
   ): Promise<ReminderDto> {
     const scope = this.scope(userId);
     const date = this.requireJalaliDate(dto.date);
@@ -333,7 +395,7 @@ export class ReminderService {
   async listUpcomingReminders(
     userId: string,
     query: ReminderQueryDto,
-    now: Date = new Date(),
+    now: Date = new Date()
   ): Promise<ReminderListResult> {
     const scope = this.scope(userId);
     const limit = this.clampLimit(query.limit);
@@ -380,7 +442,7 @@ export class ReminderService {
     userId: string,
     id: string,
     dto: UpdateReminderDto,
-    now: Date = new Date(),
+    now: Date = new Date()
   ): Promise<ReminderDto> {
     const scope = this.scope(userId);
     const current = await this.requireOwned(scope, id);
@@ -460,12 +522,32 @@ export class ReminderService {
   async deleteReminder(userId: string, id: string): Promise<{ id: string; deleted: true }> {
     const scope = this.scope(userId);
 
-    const result = await this.prisma.reminder.deleteMany({
+    // Phase 4: soft delete into the centralized Trash — the row stays hidden by
+    // the ownership predicate until restored; never physically removed here.
+    const reminder = await this.prisma.reminder.findFirst({
       where: { id, ...this.ownership(scope) },
+      select: { title: true },
+    });
+    const result = await this.prisma.reminder.updateMany({
+      where: { id, ...this.ownership(scope) },
+      data: { deletedAt: new Date() },
     });
 
     if (result.count === 0) {
       throw new NotFoundException('Reminder not found');
+    }
+
+    try {
+      await this.trash?.registerDeleted(scope, {
+        entityType: 'REMINDER',
+        entityId: id,
+        title: reminder?.title ?? 'یادآور',
+      });
+    } catch (err) {
+      await this.prisma.reminder
+        .updateMany({ where: { id }, data: { deletedAt: null } })
+        .catch(() => null);
+      throw err;
     }
 
     return { id, deleted: true };

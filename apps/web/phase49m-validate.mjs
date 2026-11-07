@@ -228,7 +228,7 @@ async function main() {
 
     // ── Navigation: ONE registry ENTRY, not one per module ────────────────────────
     const moduleLinks = await page.evaluate(() =>
-      [...document.querySelectorAll('a[href^="/admin/modules"]')].map((a) => a.getAttribute('href')),
+      [...document.querySelectorAll('a[href^="/home/modules"]')].map((a) => a.getAttribute('href')),
     );
 
     // DISTINCT hrefs, not link count: `CoreShell` renders the nav twice — the desktop rail and the
@@ -239,7 +239,7 @@ async function main() {
 
     check(
       'navigation has exactly ONE modules href, not one per registered module',
-      distinctModuleHrefs.length === 1 && distinctModuleHrefs[0] === '/admin/modules',
+      distinctModuleHrefs.length === 1 && distinctModuleHrefs[0] === '/home/modules',
       JSON.stringify(distinctModuleHrefs),
     );
 

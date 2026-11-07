@@ -89,7 +89,7 @@ async function main() {
   await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle2' });
   await sleep(900);
 
-  check('1. sidebar renders on /admin', !!(await page.$('[data-testid="core-sidebar"]')));
+  check('1. sidebar renders on /home', !!(await page.$('[data-testid="core-sidebar"]')));
   check(
     '2. real identity from session',
     await page.evaluate(() => document.body.innerText.includes('admin@localhost')),
@@ -143,7 +143,7 @@ async function main() {
   await page.goto(`${BASE}/admin/blog`, { waitUntil: 'networkidle2' });
   await sleep(1200);
   const blogTitle = await page.$eval('h1', (el) => el.textContent?.trim() ?? '').catch(() => '');
-  check('10. /admin/blog renders', blogTitle.length > 0, blogTitle);
+  check('10. /home/blog renders', blogTitle.length > 0, blogTitle);
   await page.screenshot({ path: `${OUT}/desktop-1440-blog-dark.png` });
 
   for (const [w, h] of [
@@ -204,7 +204,7 @@ async function main() {
   await page.goto(`${BASE}/admin/profile`, { waitUntil: 'networkidle2' });
   await sleep(1200);
   check(
-    '16. /admin/profile renders account data',
+    '16. /home/profile renders account data',
     await page.evaluate(() => document.body.innerText.includes('اطلاعات حساب')),
   );
   await page.screenshot({ path: `${OUT}/desktop-1440-profile-light.png` });
@@ -238,7 +238,7 @@ async function main() {
   //    (same block that fails `docker compose build web`).
   //  - GET /api/v1/blog/admin 500 is the known blog-api issue seen during next build.
   const benign =
-    /manifest\.json|favicon\.ico|apple-touch-icon\.png|cdn\.jsdelivr\.net|\/api\/v1\/blog\/admin/;
+    /manifest\.json|favicon\.ico|apple-touch-icon\.png|cdn\.jsdelivr\.net|\/api\/v1\/blog\/home/;
   const realFailures = [...new Set(failedRequests)].filter((u) => !benign.test(u));
   check(
     '21. no unexpected failed requests',

@@ -374,7 +374,7 @@ services:
       # Phase 49L: SSRF policy for the automation integration.
       #
       # No N8N_BASE_URL or N8N_WEBHOOK_SECRET is declared here on purpose — those are Core
-      # Settings in "IntegrationConfig", managed through /admin/integrations, with the
+      # Settings in "IntegrationConfig", managed through /home/integrations, with the
       # secret encrypted under AI_CONFIG_ENCRYPTION_KEY. Duplicating a credential in env
       # and in the database is what §15 forbids.
       #
@@ -480,13 +480,21 @@ services:
       context: ./
       dockerfile: ./infrastructure/docker/Dockerfile.frontend
       args:
-        # GAP-ENV-1: NEXT_PUBLIC_* values are inlined into the browser bundle at
-        # BUILD time — setting them as container environment cannot change a built
-        # image. The authoritative input is this build ARG, matching the format
-        # apps/web/src/lib/constants.ts expects: origin + '/api' (the '/v1' suffix
-        # is appended by the code, not stored here).
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001/api}
-        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+        # GAP-ENV-1 + PHASE 8.7: NEXT_PUBLIC_* values are inlined into the browser bundle at
+        # BUILD time — setting them as container environment cannot change a built image.
+        #
+        # THE DEFAULT IS THE SAME-ORIGIN PATH, NOT A HOST. `/api` makes the browser call /api/v1/...
+        # on the origin that served the page, and nginx (conf.d/frontend.conf, `location /api/`)
+        # routes it to the API. That is why this image is HOST-AGNOSTIC: it can be deployed to any
+        # hostname without a rebuild, and no visitor is ever told to call `localhost` — the defect
+        # that made the login page's status, CAPTCHA and submit fail for every remote reader.
+        # apps/web/scripts/validate-public-env.mjs (run by `prebuild`) refuses a loopback or
+        # internal-service value here, because such a mistake cannot be observed on the machine
+        # that makes it.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+        # Canonical/OpenGraph origin only (never used to reach the API). Empty means "fall back to
+        # the brand domain", and the sitemap route prefers the origin of each request.
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-}
     # PHASE 8.5.1 (HS-4): THE NEXT.JS SERVER REACHES THE API BY SERVICE NAME, NOT BY localhost.
     #
     # `submitPublicLead` and `requestRoiEstimate` POST to `<base>/public/leads` and

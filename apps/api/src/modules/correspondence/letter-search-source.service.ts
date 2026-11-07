@@ -32,6 +32,7 @@ import {
 } from '../../platform/search-source/search-source.contract';
 import { extractLetterBodyText, planLetterSearchChunks } from './letter-body-text';
 import { letterAttachmentSearchText } from './letter-attachment-name';
+import { letterDateSearchText } from './letter-date-text';
 import {
   ATTACHMENT_CONTENT_READ_TIMEOUT_MS,
   ATTACHMENT_CONTENT_SKIP_REASONS,
@@ -51,6 +52,10 @@ import {
   letterContentPassageId,
   letterContentRemovalIds,
   letterContentRemovalIdsFor,
+  // PHASE SEARCH-CORRESPONDENCE-11: the FIFTH family. `letterDatePassageId` mints the one id, and
+  // `letterDatePassageIds` is the range of one that `discard` names unconditionally.
+  letterDatePassageId,
+  letterDatePassageIds,
   parseLetterPassageId,
 } from './letter-search-passages';
 import { CorrespondencePrismaService } from './database/correspondence-prisma.service';
@@ -426,6 +431,36 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
         continue;
       }
 
+      // PHASE SEARCH-CORRESPONDENCE-11: the FIFTH family — the letter's OFFICIAL DATE.
+      //
+      // THE ONLY FACT THIS PASSAGE NEEDS IS THE ONE IT CAME FROM, and it is re-derived from the LIVE row rather
+      // than trusted from the id: the id is `#d` and says nothing about which day it was minted for, so a passage
+      // left behind by a letter whose date was CLEARED would otherwise be answered with the wrong date (or with
+      // the body's first window, which is what the fallback below would do with it). `letterDateSearchText`
+      // returning `null` therefore means "the projection could not have produced this passage" and the answer is
+      // to drop it — the same fail-closed shape the attachment and archive branches use.
+      //
+      // NO SECOND READ, NO OBJECT STORE, NO INDEX READ: the date is a column on the row that was already fetched
+      // and already proved visible to this actor. This is the cheapest family in the adapter, and it stays that
+      // way on purpose.
+      if (passage.kind === 'DATE') {
+        const officialDate = letterDateSearchText(row.letterDate);
+        if (officialDate === null) continue;
+
+        entries.push({
+          entityId,
+          // The card is the LETTER, exactly as it is for every other fragment: the date is one fact about one
+          // letter, so ten passages of a letter still collapse to one result.
+          aggregateEntityId: row.id,
+          title: letterSearchTitle(row),
+          // The date the caller matched, in the same two spellings the projection indexes, so the highlighted
+          // phrase is the value that answered the query rather than an unrelated line of the body.
+          snippetFields: [officialDate],
+          timestamp: letterSearchTimestamp(row),
+        });
+        continue;
+      }
+
       entries.push({
         // THE ID THE PLATFORM ASKED ABOUT, echoed exactly: the platform matches answers to candidates by
         // this id, and an answer under a different id would be silently dropped.
@@ -621,6 +656,12 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
         letterId,
         (archives.get(letterId) ?? []).map((entry) => entry.id)
       ),
+      // PHASE SEARCH-CORRESPONDENCE-11: and the FIFTH family — the official date, named UNCONDITIONALLY because
+      // it is a fixed id rather than a derivable range. Whether the letter states a date is not a question this
+      // method can answer: it holds ids, not rows. Removal is idempotent, so naming a passage that was never
+      // minted is a no-op, and NOT naming one that WAS minted would leave the last thing a user read about a
+      // trashed letter sitting in the shared index.
+      ...letterDatePassageIds(letterId),
     ]);
 
     const letters = await this.removeInBatches(ids);
@@ -1423,6 +1464,12 @@ export class LetterSearchSourceService implements SearchSourceAdapter {
         ...(archives.get(row.id) ?? []).flatMap((entry) =>
           letterArchiveSearchText(entry) === null ? [letterArchivePassageId(row.id, entry.id)] : []
         ),
+        // PHASE SEARCH-CORRESPONDENCE-11: the DATE family is prunable here EXACTLY, and unlike the archive family
+        // it needs no second row to decide: the letter's own `letterDate` is the fact, so a letter whose date was
+        // CLEARED names its one date passage and nothing else. Omitting this would leave a superseded date
+        // searchable after the letter stopped stating it — a projection claiming a value the authoritative row no
+        // longer holds, which is exactly the divergence `reconcile-correspondence-letter-search.ts` reports.
+        ...(letterDateSearchText(row.letterDate) === null ? [letterDatePassageId(row.id)] : []),
       ]);
 
       if (stale.length > 0) await this.removeInBatches(stale);
@@ -1585,6 +1632,18 @@ export interface LetterSearchRelatedFacts {
  * provider's input window accepts - a claim nobody could verify and this module does not make. One
  * passage per row means every vector represents text the provider actually received; the PRICE is that a
  * long letter needs several embedding calls, which is stated in the phase's report rather than hidden.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-11 ADDS A FIFTH FAMILY, APPENDED LAST: ONE passage per letter carrying its OFFICIAL
+ * DATE (`${letterId}#d`, `letterDateSearchText`). Appended rather than inserted, because the four earlier
+ * families' order is compared by tests and by the operator's reconciliation script, and a new family that
+ * renumbered an existing record would make two projections of one letter disagree for no reason.
+ *
+ * IT IS A SEPARATE PASSAGE AND NOT AN EIGHTH METADATA FIELD, and that is a design decision rather than a
+ * preference. The metadata list is the seven facts the workspace shows as badges and identifiers, and it is at
+ * seven of the platform's `MAX_SEARCH_CONTENT_FIELDS` (eight) — adding the date there would put EVERY letter at
+ * the ceiling, so the next field anybody wanted would refuse the whole projection for every letter in every
+ * tenant. A separate passage also keeps the date's tokens out of the body's `ts_rank_cd` neighbourhood and gives
+ * the family its own identity to prune, which is what makes "the date was corrected" an ordinary upsert.
  */
 export function letterSearchProjections(
   row: LetterSearchRow,
@@ -1693,7 +1752,36 @@ export function letterSearchProjections(
     ];
   });
 
-  return [...bodyRecords, ...attachmentRecords, ...contentRecords, ...archiveRecords];
+  // THE FIFTH FAMILY: the letter's OFFICIAL DATE, one passage, and only when the letter states one.
+  //
+  // NO DATE, NO PASSAGE — and that is what keeps the family honest for every artifact this domain actually
+  // produces: a DRAFT carries no official date (the column is nullable and the composer sends `null` until a
+  // human fills the field in), so minting a row with blank text would fail the platform's own non-blank CHECK
+  // per-row while the batch reported success. `letterDateSearchText` answering `null` is therefore a REFUSAL,
+  // exactly as it is for an attachment whose name sanitizes to nothing.
+  //
+  // THE TEXT IS THE DATE AND NOTHING ELSE: no letter number, no subject, no status. Repeating the metadata into
+  // this passage would make a date query — or a date-shaped token inside any query — retrieve the letter through
+  // the family that answers a different question, and would put the letter's vocabulary at a second position in
+  // the vector space it already occupies.
+  const dateText = letterDateSearchText(row.letterDate);
+  const dateRecords: SearchProjectionRecord[] =
+    dateText === null
+      ? []
+      : [
+          {
+            entityId: letterDatePassageId(row.id),
+            // The parent's tenant, like every other family: a date has no tenancy of its own.
+            tenantId: row.tenantId,
+            searchContent: [dateText],
+            // The letter's version. A corrected date is a new version of the letter, and the platform's staleness
+            // check compares this column against the row's `updatedAt`, so a projection that claimed otherwise
+            // would be reported as stale forever.
+            sourceUpdatedAt: row.updatedAt,
+          },
+        ];
+
+  return [...bodyRecords, ...attachmentRecords, ...contentRecords, ...archiveRecords, ...dateRecords];
 }
 
 /**
@@ -1846,12 +1934,22 @@ export const CORRESPONDENCE_LETTER_SEARCH_SOURCE_KEY = 'correspondence.letter';
 export const CORRESPONDENCE_SEARCH_OWNER_MODULE_ID = 'correspondence';
 
 /**
- * `/home/correspondence/:id` — the letter detail page, which EXISTS
- * (`apps/web/src/app/home/correspondence/[id]/page.tsx`) and is the page the module's own
- * notifications already link to. The platform composes the href and URL-encodes the id; this module
- * never builds a URL.
+ * `/admin/correspondence/:id` — the letter detail page, which EXISTS in the web app this release is
+ * deployed with (`apps/web/src/app/admin/correspondence/[id]/page.tsx`) and is the page this module's
+ * own inbox results already link to (`correspondence-inbox.source.ts`). The platform composes the href
+ * and URL-encodes the id; this module never builds a URL.
+ *
+ * PHASE SEARCH-CORRESPONDENCE-10A — WHY THIS IS `/admin` AND NOT `/home`. The web app's authenticated
+ * route tree moves to `/home/**` only in an UNCOMMITTED working-tree change (the ui-redesign), so at
+ * this commit — and in every deployed web image (`erp-web`, `aria864-web:rc4`, `aria85-web:8.5.0`) —
+ * `/admin/correspondence/<id>` is the only page that answers: `/home/correspondence/<id>` is a 404, and
+ * the deployed API's own `SEARCH_ROUTES` still compose `/admin/**` for every platform source. A card
+ * that navigates to a 404 is worse than no card, and a single response that mixes `/admin/**` and
+ * `/home/**` destinations is broken whichever web image is deployed. This constant therefore states
+ * the page that exists; when the `/home` tree lands as a COMMITTED web change together with
+ * `src/search/search-routes.ts`, it flips to `/home/correspondence/:id` in that same commit.
  */
-export const CORRESPONDENCE_LETTER_SEARCH_SOURCE_ROUTE_TEMPLATE = '/home/correspondence/:id';
+export const CORRESPONDENCE_LETTER_SEARCH_SOURCE_ROUTE_TEMPLATE = '/admin/correspondence/:id';
 
 /**
  * `PRIMARY` — authored, intentional content, which is the platform's own stated meaning of the class
@@ -1911,6 +2009,10 @@ const LETTER_SEARCH_SELECT = {
   // actually answered the query. Nothing else about the body leaves this file: no raw HTML is projected,
   // serialized, logged or returned.
   bodyHtml: true,
+  // PHASE SEARCH-CORRESPONDENCE-11: the OFFICIAL DATE, and it is read for TWO facts now. It was already the
+  // first candidate of the card's display date (`letterSearchTimestamp`); since this phase it is ALSO the text of
+  // the date passage (`letterDateSearchText` → `${letterId}#d`). Nothing about the column changes, and nothing
+  // else becomes readable through it: the passage carries the Jalali day and no other value from this row.
   letterDate: true,
   sentAt: true,
   createdAt: true,

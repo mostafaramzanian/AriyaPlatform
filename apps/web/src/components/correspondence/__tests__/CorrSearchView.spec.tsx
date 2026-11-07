@@ -148,7 +148,7 @@ describe('server-side filtering', () => {
     );
   });
 
-  it('maps every panel field to real server params on «اعمال فیلترها»', async () => {
+  it('maps every panel field to real server params on «اعمال فیلتر‌ها»', async () => {
     const user = userEvent.setup();
     render(<CorrSearchView />);
     await waitFor(() => expect(searchMock).toHaveBeenCalled());
@@ -160,9 +160,9 @@ describe('server-side filtering', () => {
     await user.selectOptions(screen.getByLabelText('طبقه‌بندی محرمانگی'), 'SECRET');
     await user.selectOptions(screen.getByLabelText('دسته‌بندی و حوزه موضوعی'), 'بخشنامه');
     await user.click(screen.getByRole('checkbox', { name: /فایل پیوست/ }));
-    await user.click(screen.getByRole('checkbox', { name: /امضای دیجیتال/ }));
+    await user.click(screen.getByRole('checkbox', { name: /امضای ترسیمی/ }));
 
-    await user.click(screen.getByRole('button', { name: /اعمال فیلترها/ }));
+    await user.click(screen.getByRole('button', { name: /اعمال فیلتر‌ها/ }));
     await waitFor(() =>
       expect(searchMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -186,7 +186,7 @@ describe('server-side filtering', () => {
 
     await user.click(screen.getByRole('button', { name: 'از تاریخ' }));
     await user.click(await screen.findByTestId('jalali-picker-stub'));
-    await user.click(screen.getByRole('button', { name: /اعمال فیلترها/ }));
+    await user.click(screen.getByRole('button', { name: /اعمال فیلتر‌ها/ }));
 
     // ۱۴۰۵/۰۷/۱۵ → ۲۰۲۶-۱۰-۰۷ start-of-day ISO bound
     await waitFor(() =>
@@ -223,7 +223,7 @@ describe('server-side filtering', () => {
       });
       await user.click(await screen.findByRole('button', { name: /رضا کریمی/ }));
 
-      await user.click(screen.getByRole('button', { name: /اعمال فیلترها/ }));
+      await user.click(screen.getByRole('button', { name: /اعمال فیلتر‌ها/ }));
       await waitFor(() =>
         expect(searchMock).toHaveBeenLastCalledWith(expect.objectContaining({ partyId: 'u-9' })),
       );
@@ -250,7 +250,7 @@ describe('server-side filtering', () => {
     await waitFor(() => expect(searchMock).toHaveBeenCalled());
 
     await user.selectOptions(screen.getByLabelText('فوریت'), 'URGENT');
-    await user.click(screen.getByRole('button', { name: /اعمال فیلترها/ }));
+    await user.click(screen.getByRole('button', { name: /اعمال فیلتر‌ها/ }));
     await waitFor(() =>
       expect(searchMock).toHaveBeenLastCalledWith(expect.objectContaining({ urgency: 'URGENT' })),
     );

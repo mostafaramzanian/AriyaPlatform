@@ -23,8 +23,8 @@ import {
  *
  * STATE WORDS ARE TYPE-SEALED over the closed five-member set and pinned to the
  * web's `RETURN_STATE_LABELS` wording by `report-export-labels.spec.ts` — the exact
- * words the commerce returns section already shows («درخواست‌شده»/«تأییدشده»/«کالا
- * برگشت خورد»/«بازپرداخت‌شده»/«ردشده»): one lifecycle, two surfaces, one wording.
+ * words the commerce returns section already shows («درخواست‌شده»/«تأیید‌شده»/«کالا
+ * برگشت خورد»/«باز‌پرداخت‌شده»/«رد‌شده»): one lifecycle, two surfaces, one wording.
  */
 export const RETURN_LIFECYCLE_REPORT_TITLE = 'گزارش چرخه حیات مرجوعی‌های بازرگانی';
 
@@ -33,10 +33,10 @@ export const RETURN_LIFECYCLE_REPORT_FILE_BASE = 'commerce-return-lifecycle-repo
 /** The state word per member — the web's `RETURN_STATE_LABELS` wording. */
 export const RETURN_REPORT_STATE_LABELS: Record<ReturnState, string> = {
   REQUESTED: 'درخواست‌شده',
-  APPROVED: 'تأییدشده',
+  APPROVED: 'تأیید‌شده',
   RECEIVED_BACK: 'کالا برگشت خورد',
-  REFUNDED: 'بازپرداخت‌شده',
-  REJECTED: 'ردشده',
+  REFUNDED: 'باز‌پرداخت‌شده',
+  REJECTED: 'رد‌شده',
 };
 
 export function returnReportStateExportLabel(state: string): string {

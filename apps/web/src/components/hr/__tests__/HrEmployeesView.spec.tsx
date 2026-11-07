@@ -15,7 +15,15 @@ import {
 import { fetchDirectory } from '@/lib/directory-api';
 import { assignCoreRole, fetchAssignableRoles } from '@/lib/rbac-api';
 import { createUserAccount } from '@/lib/users-api';
-import { UNIT_IT, POS_ENGINEER, employee, employeeDetail, page, position, unit } from './hr-fixtures';
+import {
+  UNIT_IT,
+  POS_ENGINEER,
+  employee,
+  employeeDetail,
+  page,
+  position,
+  unit,
+} from './hr-fixtures';
 
 jest.mock('@/components/core/useCorePermissions', () => ({
   useCorePermissions: jest.fn(),
@@ -55,9 +63,7 @@ const unitsMock = fetchHrUnits as jest.MockedFunction<typeof fetchHrUnits>;
 const positionsMock = fetchHrPositions as jest.MockedFunction<typeof fetchHrPositions>;
 const summaryMock = fetchHrEmployeeSummary as jest.MockedFunction<typeof fetchHrEmployeeSummary>;
 const createMock = createHrEmployee as jest.MockedFunction<typeof createHrEmployee>;
-const nextCodeMock = fetchNextHrEmployeeCode as jest.MockedFunction<
-  typeof fetchNextHrEmployeeCode
->;
+const nextCodeMock = fetchNextHrEmployeeCode as jest.MockedFunction<typeof fetchNextHrEmployeeCode>;
 const directoryMock = fetchDirectory as jest.MockedFunction<typeof fetchDirectory>;
 const rolesMock = fetchAssignableRoles as jest.MockedFunction<typeof fetchAssignableRoles>;
 const assignRoleMock = assignCoreRole as jest.MockedFunction<typeof assignCoreRole>;
@@ -153,7 +159,7 @@ describe('HrEmployeesView', () => {
     render(<HrEmployeesView />);
 
     const link = await screen.findByTestId('hr-employee-link-E-7');
-    expect(link).toHaveAttribute('href', '/admin/hr/employees/emp-7');
+    expect(link).toHaveAttribute('href', '/home/hr/employees/emp-7');
 
     // Scoped to the table: the unit and position names are also the filter `<option>`
     // labels, so an unscoped query would match the filter as well as the row.
@@ -174,7 +180,7 @@ describe('HrEmployeesView', () => {
           passwordHash: 'super-secret-hash',
           tokenVersion: 7,
         } as never),
-      ]),
+      ])
     );
 
     render(<HrEmployeesView />);
@@ -193,10 +199,8 @@ describe('HrEmployeesView', () => {
 
     await waitFor(
       () =>
-        expect(employeesMock).toHaveBeenLastCalledWith(
-          expect.objectContaining({ search: 'نوری' }),
-        ),
-      { timeout: 5000 },
+        expect(employeesMock).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'نوری' })),
+      { timeout: 5000 }
     );
     // A filter change is a NEW query: it goes back to page one.
     expect(employeesMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }));
@@ -208,20 +212,20 @@ describe('HrEmployeesView', () => {
 
     await userEvent.selectOptions(
       byId<HTMLSelectElement>('hr-employee-status-filter'),
-      'TERMINATED',
+      'TERMINATED'
     );
 
     await waitFor(() =>
       expect(employeesMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ status: 'TERMINATED', page: 1 }),
-      ),
+        expect.objectContaining({ status: 'TERMINATED', page: 1 })
+      )
     );
   });
 
   it('scopes by unit and drops a position that does not belong to the new unit', async () => {
     unitsMock.mockResolvedValue(page([unit(), unit({ id: 'unit-2', code: 'U-200' })]));
     positionsMock.mockResolvedValue(
-      page([position(), position({ id: 'pos-2', organizationUnitId: 'unit-2' })]),
+      page([position(), position({ id: 'pos-2', organizationUnitId: 'unit-2' })])
     );
 
     render(<HrEmployeesView />);
@@ -230,16 +234,16 @@ describe('HrEmployeesView', () => {
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-employee-unit-filter'), 'unit-1');
     await waitFor(() =>
       expect(employeesMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ organizationUnitId: 'unit-1' }),
-      ),
+        expect.objectContaining({ organizationUnitId: 'unit-1' })
+      )
     );
 
     // pos-1 is a legal filter for unit-1 …
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-employee-position-filter'), 'pos-1');
     await waitFor(() =>
       expect(employeesMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ organizationUnitId: 'unit-1', positionId: 'pos-1' }),
-      ),
+        expect.objectContaining({ organizationUnitId: 'unit-1', positionId: 'pos-1' })
+      )
     );
 
     // … but not for unit-2, so switching units must clear it rather than send it.
@@ -247,8 +251,8 @@ describe('HrEmployeesView', () => {
 
     await waitFor(() =>
       expect(employeesMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ organizationUnitId: 'unit-2' }),
-      ),
+        expect.objectContaining({ organizationUnitId: 'unit-2' })
+      )
     );
     const lastCall = employeesMock.mock.calls.at(-1)?.[0];
     expect(lastCall?.positionId).toBeUndefined();
@@ -264,7 +268,7 @@ describe('HrEmployeesView', () => {
 
     await userEvent.selectOptions(byId<HTMLSelectElement>('hr-employee-status-filter'), 'ACTIVE');
 
-    expect(await screen.findByText('هیچ کارمندی با این فیلترها یافت نشد.')).toBeInTheDocument();
+    expect(await screen.findByText('هیچ کار‌مندی با این فیلتر‌ها یافت نشد.')).toBeInTheDocument();
   });
 
   it('renders a 403 from the list route as forbidden, with no retry', async () => {
@@ -278,7 +282,7 @@ describe('HrEmployeesView', () => {
 
   it('renders a retryable failure and re-reads the same query', async () => {
     employeesMock.mockRejectedValueOnce(
-      new CoreApiError('دریافت فهرست کارکنان با خطا مواجه شد.', 500),
+      new CoreApiError('دریافت فهرست کارکنان با خطا مواجه شد.', 500)
     );
 
     render(<HrEmployeesView />);
@@ -302,7 +306,7 @@ describe('HrEmployeesView', () => {
     await userEvent.click(screen.getByTestId('hr-employee-next'));
 
     await waitFor(() =>
-      expect(employeesMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })),
+      expect(employeesMock).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
     );
     expect(screen.getByTestId('hr-employee-prev')).toBeEnabled();
   });
@@ -328,8 +332,8 @@ describe('HrEmployeesView', () => {
     expect(screen.getByTestId('hr-employee-create-open')).toBeDisabled();
     expect(
       screen.getByText(
-        'برای ثبت پرونده جدید، مجوز خواندن چارت سازمانی (hr.organization.read) و سمت‌ها (hr.positions.read) نیز لازم است.',
-      ),
+        'برای ثبت پرونده جدید، مجوز خواندن چارت سازمانی (hr.organization.read) و سمت‌ها (hr.positions.read) نیز لازم است.'
+      )
     ).toBeInTheDocument();
   });
 
@@ -358,13 +362,13 @@ describe('HrEmployeesView', () => {
 
     await userEvent.selectOptions(
       byId<HTMLSelectElement>('hr-employee-account-filter'),
-      'unlinked',
+      'unlinked'
     );
 
     await waitFor(() =>
       expect(employeesMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ linked: false, page: 1 }),
-      ),
+        expect.objectContaining({ linked: false, page: 1 })
+      )
     );
   });
 
@@ -372,22 +376,15 @@ describe('HrEmployeesView', () => {
     render(<HrEmployeesView />);
     await screen.findByTestId('hr-employee-table');
 
-    await userEvent.selectOptions(
-      byId<HTMLSelectElement>('hr-employee-status-filter'),
-      'ACTIVE',
-    );
+    await userEvent.selectOptions(byId<HTMLSelectElement>('hr-employee-status-filter'), 'ACTIVE');
     await waitFor(() =>
-      expect(employeesMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ status: 'ACTIVE' }),
-      ),
+      expect(employeesMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'ACTIVE' }))
     );
     expect(await screen.findByText(/وضعیت: فعال/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByTestId('hr-employee-clear-filters'));
     await waitFor(() =>
-      expect(employeesMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ status: undefined }),
-      ),
+      expect(employeesMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: undefined }))
     );
     expect(screen.queryByText(/وضعیت: فعال/)).not.toBeInTheDocument();
   });
@@ -450,12 +447,8 @@ describe('HrEmployeesView', () => {
       Object.defineProperty(URL, 'createObjectURL', { value: () => '', writable: true });
       Object.defineProperty(URL, 'revokeObjectURL', { value: () => undefined, writable: true });
     }
-    const createObjectURL = jest
-      .spyOn(URL, 'createObjectURL')
-      .mockReturnValue('blob:draft');
-    const revokeObjectURL = jest
-      .spyOn(URL, 'revokeObjectURL')
-      .mockImplementation(() => undefined);
+    const createObjectURL = jest.spyOn(URL, 'createObjectURL').mockReturnValue('blob:draft');
+    const revokeObjectURL = jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     const anchorClick = jest
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => undefined);
@@ -467,7 +460,7 @@ describe('HrEmployeesView', () => {
 
     // The note is honest: files are excluded from the local snapshot.
     expect(await screen.findByTestId('hr-employee-draft-note')).toHaveTextContent(
-      'پیش‌نویس روی این مرورگر ذخیره شد',
+      'پیش‌نویس روی این مرورگر ذخیره شد'
     );
     const raw = window.localStorage.getItem('hr-employee-create-draft');
     expect(raw).toBeTruthy();
@@ -590,8 +583,8 @@ describe('HrEmployeesView', () => {
 
     expect(
       await screen.findByText(
-        'برای اعمال سطح دسترسی اولیه، ابتدا حساب کاربری هسته (SSO) را متصل یا بسازید.',
-      ),
+        'برای اعمال سطح دسترسی اولیه، ابتدا حساب کاربری هسته (SSO) را متصل یا بسازید.'
+      )
     ).toBeInTheDocument();
     expect(createMock).not.toHaveBeenCalled();
     expect(assignRoleMock).not.toHaveBeenCalled();
@@ -625,22 +618,19 @@ describe('HrEmployeesView', () => {
     // a valid UUID satisfies the form and the DTO alike.
     await userEvent.type(
       byId<HTMLInputElement>('hr-employee-user-id'),
-      '0f0f9d34-9d1b-4a5e-8f6d-2b7a1c2d3e4f',
+      '0f0f9d34-9d1b-4a5e-8f6d-2b7a1c2d3e4f'
     );
     await userEvent.click(screen.getByTestId('hr-employee-create-submit'));
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
     // The access level is NEVER inside the HR payload — HR owns no roles.
     expect(createMock).not.toHaveBeenCalledWith(
-      expect.objectContaining({ accessRoleId: expect.anything() }),
+      expect.objectContaining({ accessRoleId: expect.anything() })
     );
     await waitFor(() => expect(assignRoleMock).toHaveBeenCalledTimes(1));
-    expect(assignRoleMock).toHaveBeenCalledWith(
-      '0f0f9d34-9d1b-4a5e-8f6d-2b7a1c2d3e4f',
-      'role-1',
-    );
+    expect(assignRoleMock).toHaveBeenCalledWith('0f0f9d34-9d1b-4a5e-8f6d-2b7a1c2d3e4f', 'role-1');
     expect(await screen.findByTestId('hr-notice-ok')).toHaveTextContent(
-      'پرونده E-3003 ثبت شد و سطح دسترسی اولیه اعمال گردید.',
+      'پرونده E-3003 ثبت شد و سطح دسترسی اولیه اعمال گردید.'
     );
   });
 
@@ -668,7 +658,7 @@ describe('HrEmployeesView', () => {
 
     await waitFor(() => expect(createUserMock).toHaveBeenCalledTimes(1));
     expect(createUserMock).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'new@aria.local', firstName: 'سارا' }),
+      expect.objectContaining({ email: 'new@aria.local', firstName: 'سارا' })
     );
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
     // The personnel record links the PROVISIONED id and carries the profile fields.
@@ -677,7 +667,7 @@ describe('HrEmployeesView', () => {
         userId: 'aaaaaaaa-1111-4111-8111-222222222222',
         firstName: 'سارا',
         nationalCode: '0012345678',
-      }),
+      })
     );
     const notice = await screen.findByTestId('hr-notice-ok');
     expect(notice).toHaveTextContent('پرونده E-4001 ثبت شد');
@@ -692,7 +682,7 @@ describe('HrEmployeesView', () => {
     ]);
     createMock.mockResolvedValue(employeeDetail({ employeeCode: 'E-3004' }));
     assignRoleMock.mockRejectedValue(
-      new CoreApiError('نشست شما منقضی شده است. لطفاً دوباره وارد شوید.', 401),
+      new CoreApiError('نشست شما منقضی شده است. لطفاً دوباره وارد شوید.', 401)
     );
     await openCreateForm();
 
@@ -705,20 +695,18 @@ describe('HrEmployeesView', () => {
     await userEvent.selectOptions(byId('hr-employee-position'), POS_ENGINEER);
     await userEvent.type(
       byId<HTMLInputElement>('hr-employee-user-id'),
-      '0f0f9d34-9d1b-4a5e-8f6d-2b7a1c2d3e4f',
+      '0f0f9d34-9d1b-4a5e-8f6d-2b7a1c2d3e4f'
     );
     await userEvent.click(screen.getByTestId('hr-employee-create-submit'));
 
     // The employee exists; hiding that would send the operator to create a duplicate.
     const notice = await screen.findByTestId('hr-notice-error');
-    expect(notice).toHaveTextContent(
-      'پرونده E-3004 ثبت شد، اما اعطای سطح دسترسی اولیه ناموفق بود',
-    );
+    expect(notice).toHaveTextContent('پرونده E-3004 ثبت شد، اما اعطای سطح دسترسی اولیه ناموفق بود');
     expect(createMock).toHaveBeenCalledTimes(1);
   });
 
   /**
-   * THE PLATFORM POPUP RULE (docs/PLATFORM-POPUP-DISMISSAL.md) on «بارگذاری گروهی پرسنل»,
+   * THE PLATFORM POPUP RULE (docs/PLATFORM-POPUP-DISMISSAL.md) on «بار‌گذاری گروهی پرسنل»,
    * which previously had NEITHER dismissal path. Both ways out are asserted, plus the one
    * click that must NOT dismiss — a click inside the card.
    */
@@ -739,7 +727,7 @@ describe('HrEmployeesView', () => {
 
     // A click on the backdrop itself is the empty area; `fireEvent` dispatches exactly there.
     const dialog = await openImport();
-    await user.click(within(dialog).getByText('بارگذاری گروهی پرسنل'));
+    await user.click(within(dialog).getByText('بار‌گذاری گروهی پرسنل'));
     expect(screen.getByTestId(dialogId)).toBeInTheDocument();
     fireEvent.click(dialog);
     await waitFor(() => expect(screen.queryByTestId(dialogId)).not.toBeInTheDocument());

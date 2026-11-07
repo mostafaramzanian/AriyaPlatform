@@ -43,7 +43,7 @@ import { ProductionCard, ProductionPageHeading } from './production-ui';
 
 /**
  * Phase PRODUCTION-BOM (Stitch Aria Industrial Core redesign): the BOM author form —
- * `/admin/production/new` (create) and `/admin/production/[id]/edit` (edit while DRAFT).
+ * `/home/production/new` (create) and `/home/production/[id]/edit` (edit while DRAFT).
  *
  * ONE FORM, TWO MODES, AND THE MODE IS THE ROUTE. `editBomId` decides POST vs PATCH; there
  * is no hidden "is edit" flag a caller could set on a create request. In edit mode the row
@@ -227,7 +227,7 @@ export function ProductionBomFormView({ editBomId }: { editBomId: string | null 
           approverUserId: approverUserId.trim(),
           comments: comments.trim(),
         });
-        router.push(`/admin/production/${updated.id}`);
+        router.push(`/home/production/${updated.id}`);
         return;
       }
 
@@ -241,7 +241,7 @@ export function ProductionBomFormView({ editBomId }: { editBomId: string | null 
       });
       // «ایجاد و افزودن اقلام» lands on the detail screen, whose items grid and dialog are
       // the real authoring surface — the header must persist before a line can attach.
-      router.push(`/admin/production/${created.id}`);
+      router.push(`/home/production/${created.id}`);
     } catch (err: unknown) {
       const details = err instanceof CoreApiError ? err.details : undefined;
       setError(
@@ -276,7 +276,7 @@ export function ProductionBomFormView({ editBomId }: { editBomId: string | null 
         <CoreForbidden message="این BOM دیگر پیش‌نویس نیست و قابل ویرایش نمی‌باشد." />
         <div className="mt-4">
           <Link
-            href={`/admin/production/${existing.id}`}
+            href={`/home/production/${existing.id}`}
             className="text-sm text-foreground underline underline-offset-4"
           >
             بازگشت به BOM
@@ -314,7 +314,7 @@ export function ProductionBomFormView({ editBomId }: { editBomId: string | null 
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              اعتبارسنجی سمت سرور فعال
+              اعتبار‌سنجی سمت سرور فعال
             </span>
           </div>
         }
@@ -454,7 +454,7 @@ export function ProductionBomFormView({ editBomId }: { editBomId: string | null 
                     />
                   )}
                   <p className="text-[11px] text-muted-foreground">
-                    شاخه دقیق قرارگیری قطعه در کاتالوگ محصول پایانی.
+                    شاخه دقیق قرار‌گیری قطعه در کاتالوگ محصول پایانی.
                   </p>
                 </div>
 
@@ -565,13 +565,13 @@ export function ProductionBomFormView({ editBomId }: { editBomId: string | null 
               </div>
               {isEdit && existing ? (
                 <p className="text-sm text-muted-foreground">
-                  تعداد کل اقلام پیکربندی‌شده:{' '}
+                  تعداد کل اقلام پیکر‌بندی‌شده:{' '}
                   <span className="font-semibold text-foreground">
                     {itemTotal === null ? '—' : `${itemTotal} ردیف`}
                   </span>{' '}
                   — اقلام را از{' '}
                   <Link
-                    href={`/admin/production/${existing.id}`}
+                    href={`/home/production/${existing.id}`}
                     className="text-primary underline-offset-4 hover:underline"
                   >
                     صفحهٔ جزئیات BOM
@@ -631,7 +631,7 @@ export function ProductionBomFormView({ editBomId }: { editBomId: string | null 
         {/* Action bar */}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-sm">
           <Link
-            href={isEdit && existing ? `/admin/production/${existing.id}` : '/admin/production'}
+            href={isEdit && existing ? `/home/production/${existing.id}` : '/home/production'}
             data-testid="production-bom-form-cancel"
             className="inline-flex h-10 items-center rounded-xl px-4 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >

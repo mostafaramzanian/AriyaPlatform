@@ -188,7 +188,7 @@ Explicitly NON-audited (pinned `UNAUDITED_SERVICES`, `commerce-isolation.spec.ts
   route shape would follow existing Commerce REST conventions (`purchase.controller.ts`
   resource style), served `Controller → resolveCommerceActor → read service →
   CommerceAuditGateway → AUDIT_PORT`.
-- **Frontend compatibility (§29): no change needed.** The Purchase Detail «رویدادها»
+- **Frontend compatibility (§29): no change needed.** The Purchase Detail «رویداد‌ها»
   tab already states honestly: "تاریخچهٔ کامل مممیزی از طریق Commerce در دسترس نیست"
   (`CommercePurchaseDetailView.tsx:811-816`), built only from reads the page performs.
   UI-0: "no Commerce activity/timeline read exists (audit lives in the platform trail,

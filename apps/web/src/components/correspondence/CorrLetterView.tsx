@@ -3,14 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { useReloadToken } from '@/hooks/use-reload-token';
-import {
-  Archive,
-  ArrowRight,
-  Download,
-  Forward,
-  Paperclip,
-  Printer,
-} from 'lucide-react';
+import { Archive, ArrowRight, Download, Forward, Paperclip, Printer } from 'lucide-react';
 import {
   STATUS_LABELS,
   TRACKING_EVENT_LABELS,
@@ -19,6 +12,7 @@ import {
   corrUserName,
   downloadAttachment,
   fetchLetterContent,
+  fetchLetterSignature,
   fetchTracking,
   formatCorrDate,
   formatCorrTime,
@@ -50,6 +44,9 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
   const [notice, setNotice] = React.useState<string | null>(null);
   const [showReferral, setShowReferral] = React.useState(false);
   const [showPrint, setShowPrint] = React.useState(false);
+  // The letter-scoped signature URL, resolved when the print preview opens — the print path
+  // never uses the owner-only download route, so a recipient's preview can carry the image too.
+  const [printSignatureUrl, setPrintSignatureUrl] = React.useState<string | null>(null);
   const [isBusy, setIsBusy] = React.useState(false);
   // Loading/error arming lives in event handlers (retry, actions) and in the
   // letterId-change reset below — never in the effect body
@@ -64,6 +61,21 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
     setIsLoading(true);
     setError(null);
   }
+
+  React.useEffect(() => {
+    if (!showPrint) return;
+    let active = true;
+    fetchLetterSignature(letterId)
+      .then((sig) => {
+        if (active) setPrintSignatureUrl(sig?.url ?? null);
+      })
+      .catch(() => {
+        if (active) setPrintSignatureUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showPrint, letterId]);
 
   React.useEffect(() => {
     let active = true;
@@ -94,7 +106,7 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
         <p className="text-sm text-destructive">{error ?? 'نامه یافت نشد.'}</p>
         <button
           type="button"
-          onClick={() => router.push('/admin/correspondence')}
+          onClick={() => router.push('/home/correspondence')}
           className="mt-3 text-xs font-medium text-primary underline-offset-4 hover:underline"
         >
           بازگشت به کارتابل
@@ -128,7 +140,7 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
   const doArchive = withBusy(() => archiveLetter(content.id, null), 'نامه بایگانی شد.');
   const doMarkRead = withBusy(
     () => markLetter(content.id, 'READ'),
-    'نامه خوانده‌شده علامت‌گذاری شد.',
+    'نامه خوانده‌شده علامت‌گذاری شد.'
   );
 
   return (
@@ -136,7 +148,7 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
       <nav aria-label="مسیر" className="flex items-center gap-2 text-xs text-muted-foreground">
         <button
           type="button"
-          onClick={() => router.push('/admin/correspondence')}
+          onClick={() => router.push('/home/correspondence')}
           className="inline-flex items-center gap-1 transition hover:text-foreground"
         >
           <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -171,7 +183,10 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
           <span>فوریت: {URGENCY_LABELS[content.urgency]}</span>
         </div>
       </header>
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-card" aria-label="جزئیات نامه">
+      <section
+        className="rounded-2xl border border-border bg-card p-5 shadow-card"
+        aria-label="جزئیات نامه"
+      >
         <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
           <div className="flex gap-2">
             <dt className="text-muted-foreground">فرستنده:</dt>
@@ -211,15 +226,21 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
         </dl>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-card" aria-label="متن نامه">
+      <section
+        className="rounded-2xl border border-border bg-card p-5 shadow-card"
+        aria-label="متن نامه"
+      >
         <div
           className="text-[12.5px] leading-8 text-foreground"
           dangerouslySetInnerHTML={{ __html: content.bodyHtml }}
         />
       </section>
 
-      {(content.attachments.length > 0) && (
-        <section className="rounded-2xl border border-border bg-card p-5 shadow-card" aria-label="پیوست‌ها">
+      {content.attachments.length > 0 && (
+        <section
+          className="rounded-2xl border border-border bg-card p-5 shadow-card"
+          aria-label="پیوست‌ها"
+        >
           <h2 className="mb-3 flex items-center gap-2 text-xs font-bold text-foreground">
             <Paperclip className="size-3.5" aria-hidden="true" />
             پیوست‌ها ({content.attachments.length.toLocaleString('fa-IR')})
@@ -250,7 +271,7 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
                       anchor.remove();
                     } catch (err: unknown) {
                       setActionError(
-                        err instanceof Error ? err.message : 'دریافت پیوست ناموفق بود.',
+                        err instanceof Error ? err.message : 'دریافت پیوست ناموفق بود.'
                       );
                     }
                   }}
@@ -265,7 +286,10 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
         </section>
       )}
 
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-card" aria-label="اقدامات">
+      <section
+        className="rounded-2xl border border-border bg-card p-5 shadow-card"
+        aria-label="اقدامات"
+      >
         {notice && (
           <p
             role="status"
@@ -326,7 +350,10 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-card" aria-label="سابقه ردیابی">
+      <section
+        className="rounded-2xl border border-border bg-card p-5 shadow-card"
+        aria-label="سابقه ردیابی"
+      >
         <h2 className="mb-3 text-xs font-bold text-foreground">ردیابی و سابقه</h2>
         {tracking.length === 0 ? (
           <p className="text-[11.5px] text-muted-foreground">رخدادی ثبت نشده است.</p>
@@ -343,10 +370,7 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
                 {event.actor && (
                   <span className="text-muted-foreground">{corrUserName(event.actor)}</span>
                 )}
-                <span
-                  className="text-muted-foreground"
-                  title={formatCorrTime(event.createdAt)}
-                >
+                <span className="text-muted-foreground" title={formatCorrTime(event.createdAt)}>
                   {formatCorrDate(event.createdAt)}
                 </span>
               </li>
@@ -374,8 +398,8 @@ export function CorrLetterView({ letterId }: { letterId: string }) {
         recipients={content.recipients ?? []}
         signerName={null}
         organizationName={null}
+        signatureUrl={printSignatureUrl}
       />
     </article>
   );
 }
-

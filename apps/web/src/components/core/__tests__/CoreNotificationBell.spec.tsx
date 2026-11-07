@@ -13,7 +13,7 @@ import {
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => '/admin',
+  usePathname: () => '/home',
 }));
 
 jest.mock('@/lib/core-http', () => ({
@@ -94,8 +94,8 @@ describe('CoreNotificationBell', () => {
     await waitFor(() =>
       expect(screen.getByTestId('notification-bell')).toHaveAttribute(
         'aria-label',
-        'اعلان‌ها، 2 اعلان خوانده‌نشده',
-      ),
+        'اعلان‌های شخصی، 2 اعلان خوانده‌نشده'
+      )
     );
   });
 
@@ -128,7 +128,7 @@ describe('CoreNotificationBell', () => {
 
     await userEvent.click(screen.getByTestId('notification-bell'));
 
-    await waitFor(() => expect(listMock).toHaveBeenCalledWith({ limit: 8 }));
+    await waitFor(() => expect(listMock).toHaveBeenCalledWith({ limit: 8, state: 'unread' }));
     expect(screen.getByTestId('notification-panel')).toBeInTheDocument();
   });
 
@@ -136,7 +136,7 @@ describe('CoreNotificationBell', () => {
     render(<CoreNotificationBell />);
     await userEvent.click(screen.getByTestId('notification-bell'));
 
-    expect(await screen.findByText('اعلانی برای نمایش وجود ندارد.')).toBeInTheDocument();
+    expect(await screen.findByText('اعلان خوانده‌نشده‌ای وجود ندارد.')).toBeInTheDocument();
   });
 
   it('shows a panel-local error with a retry when the list fails', async () => {
@@ -191,9 +191,8 @@ describe('CoreNotificationBell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'خوانده شد: اعلان اول' }));
 
     expect(markReadMock).toHaveBeenCalledWith('n1');
-    await waitFor(() =>
-      expect(screen.getByTestId('notification-item')).toHaveAttribute('data-unread', 'false'),
-    );
+    // Unread-only panel: the read row leaves immediately after API success.
+    await waitFor(() => expect(screen.queryByTestId('notification-item')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.queryByTestId('notification-badge')).not.toBeInTheDocument());
   });
 
@@ -212,16 +211,13 @@ describe('CoreNotificationBell', () => {
     await userEvent.click(screen.getByTestId('notification-mark-all'));
 
     expect(markAllMock).toHaveBeenCalledTimes(1);
-    await waitFor(() =>
-      expect(
-        screen.getAllByTestId('notification-item').every(
-          (node) => node.getAttribute('data-unread') === 'false',
-        ),
-      ).toBe(true),
-    );
+    await waitFor(() => expect(screen.queryByTestId('notification-item')).not.toBeInTheDocument());
+    expect(await screen.findByText('اعلان خوانده‌نشده‌ای وجود ندارد.')).toBeInTheDocument();
   });
 
   it('disables mark-all when nothing in the panel is unread', async () => {
+    // The API only returns unread rows to this panel, but even if a read row
+    // leaked through, the mark-all button stays disabled for it.
     listMock.mockResolvedValue({
       items: [item({ readAt: '2026-08-28T09:00:00.000Z' })],
       hasMore: false,
@@ -238,8 +234,8 @@ describe('CoreNotificationBell', () => {
     render(<CoreNotificationBell />);
     await userEvent.click(screen.getByTestId('notification-bell'));
 
-    const link = await screen.findByRole('link', { name: /اعلان/ });
-    expect(link).toHaveAttribute('href', '/admin/notifications');
+    const link = await screen.findByRole('link', { name: /مرکز اعلان/ });
+    expect(link).toHaveAttribute('href', '/home/notifications');
   });
 
   it('closes the panel on Escape', async () => {
@@ -249,9 +245,7 @@ describe('CoreNotificationBell', () => {
 
     await userEvent.keyboard('{Escape}');
 
-    await waitFor(() =>
-      expect(screen.queryByTestId('notification-panel')).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByTestId('notification-panel')).not.toBeInTheDocument());
   });
 
   it('never sends a userId or tenantId in any request', async () => {
@@ -278,14 +272,10 @@ describe('CoreNotificationBell', () => {
     render(<CoreNotificationBell />);
 
     const bell = screen.getByTestId('notification-bell');
-    await waitFor(() =>
-      expect(bell.querySelector('svg')).toHaveClass('animate-bell-shake'),
-    );
+    await waitFor(() => expect(bell.querySelector('svg')).toHaveClass('animate-bell-shake'));
 
     // Opening the panel records the seen count — the shake stops immediately.
     await userEvent.click(bell);
-    await waitFor(() =>
-      expect(bell.querySelector('svg')).not.toHaveClass('animate-bell-shake'),
-    );
+    await waitFor(() => expect(bell.querySelector('svg')).not.toHaveClass('animate-bell-shake'));
   });
 });

@@ -16,10 +16,11 @@ import {
   SearchX,
   Send,
   Table2,
+  Trash2,
   TrendingDown,
   TrendingUp,
   Truck,
-  X
+  X,
 } from 'lucide-react';
 
 import { CoreForbidden, CoreLoading } from '@/components/core/CoreStates';
@@ -31,6 +32,7 @@ import { Button } from '@/components/ui/button';
 import { toPersianDigits } from '@/lib/calendar-api';
 import {
   cancelTransfer,
+  deleteTransfer,
   createTransfer,
   dispatchTransfer,
   fetchTransfers,
@@ -38,13 +40,13 @@ import {
   receiveTransfer,
   type InventoryTransfer,
   type InventoryTransferStatus,
-  type InventoryTransfersOverview
+  type InventoryTransfersOverview,
 } from '@/lib/inventory-api';
 import {
   inventoryInstantLabel,
   inventoryQuantityLabel,
   inventoryQuantityWithUnit,
-  inventoryTransferStatusLabel
+  inventoryTransferStatusLabel,
 } from '@/lib/inventory-labels';
 import {
   InventoryConfirmDialog,
@@ -56,7 +58,7 @@ import {
   unitsForItem,
   useInventoryLookups,
   useWarehouseLocations,
-  WarehousePicker
+  WarehousePicker,
 } from './inventory-shared';
 import {
   ST_BANNER,
@@ -74,12 +76,12 @@ import {
   ST_TOOL_BTN,
   ST_TR,
   ST_TRANSFER_TABLE,
-  ST_TYPE
+  ST_TYPE,
 } from './inventory-stock-theme';
 
 /**
- * Phase W1-UI (second generation): the transfer workspace — `/admin/inventory/transfers`,
- * re-cut to the zip's `stitch_/_5/code.html` («انتقال بین انبارها»).
+ * Phase W1-UI (second generation): the transfer workspace — `/home/inventory/transfers`,
+ * re-cut to the zip's `stitch_/_5/code.html` («انتقال بین انبار‌ها»).
  *
  * WHAT CAME OVER FROM THE ZIP, ELEMENT BY ELEMENT: the title block (accent bar, h1, the
  * «حواله جابه‌جایی موجودی» badge, the description that explains where «در راه» stock lives), the
@@ -88,7 +90,7 @@ import {
  * record-count chip and its four status chips, the six-column table (کالا و مشخصات فنی | مقدار |
  * مسیر تردد | وضعیت حواله | زمان ایجاد | عملیات) with its two-line route cell, the empty block,
  * the «نمایش ردیف x تا y از مجموع N» footer with its pager, and the closing «سازوکار کسر و اضافه
- * خودکار موجودی انبارها» explainer — the layout, the surfaces, the typescale and the tokens of
+ * خودکار موجودی انبار‌ها» explainer — the layout, the surfaces, the typescale and the tokens of
  * `inventory-stock-theme.ts`, which is the sheet this screen and the stock screen share.
  *
  * LETTERED ICONS ARE THE ONE DEVIATION, documented in that token file: the zip renders Material
@@ -144,8 +146,7 @@ const TR_TD = 'px-3 py-5 align-middle text-[var(--im-fg3)]';
 const TR_CHIP_BASE =
   'rounded-lg px-3 py-1.5 text-[0.75rem] leading-[1rem] font-medium transition-colors';
 const TR_CHIP_ON = `${TR_CHIP_BASE} bg-[var(--im-pri)] font-semibold text-[var(--im-onpri)]`;
-const TR_CHIP_OFF =
-  `${TR_CHIP_BASE} bg-[var(--im-s3d)] text-[var(--im-fg3)] hover:bg-[var(--im-elev)] hover:text-[var(--im-fgd)]`;
+const TR_CHIP_OFF = `${TR_CHIP_BASE} bg-[var(--im-s3d)] text-[var(--im-fg3)] hover:bg-[var(--im-elev)] hover:text-[var(--im-fgd)]`;
 
 /** The design's four chips, in its order, each bound to the lifecycle status it names. */
 const STATUS_CHIPS: ReadonlyArray<{
@@ -156,8 +157,18 @@ const STATUS_CHIPS: ReadonlyArray<{
 }> = [
   { key: 'all', label: 'همه وضعیت‌ها', testId: 'inventory-transfer-filter-all' },
   { key: 'draft', label: 'پیش‌نویس', status: 'DRAFT', testId: 'inventory-transfer-filter-draft' },
-  { key: 'transit', label: 'در راه', status: 'DISPATCHED', testId: 'inventory-transfer-filter-transit' },
-  { key: 'received', label: 'تکمیل‌شده', status: 'RECEIVED', testId: 'inventory-transfer-filter-received' }
+  {
+    key: 'transit',
+    label: 'در راه',
+    status: 'DISPATCHED',
+    testId: 'inventory-transfer-filter-transit',
+  },
+  {
+    key: 'received',
+    label: 'تکمیل‌شده',
+    status: 'RECEIVED',
+    testId: 'inventory-transfer-filter-received',
+  },
 ];
 
 export function InventoryTransfersView() {
@@ -187,7 +198,7 @@ export function InventoryTransfersView() {
   const [createOpen, setCreateOpen] = React.useState(false);
   const [action, setAction] = React.useState<{
     transfer: InventoryTransfer;
-    verb: 'dispatch' | 'receive' | 'cancel';
+    verb: 'dispatch' | 'receive' | 'cancel' | 'trash';
   } | null>(null);
   const [pending, setPending] = React.useState(false);
 
@@ -279,6 +290,9 @@ export function InventoryTransfersView() {
       } else if (verb === 'receive') {
         await receiveTransfer(transfer.id);
         setFeedback('انتقال دریافت شد — مقدار به انبار مقصد اضافه شد.');
+      } else if (verb === 'trash') {
+        await deleteTransfer(transfer.id);
+        setFeedback('پیش‌نویس انتقال به سطل زباله منتقل شد.');
       } else {
         await cancelTransfer(transfer.id);
         setFeedback('انتقال لغو شد.');
@@ -316,15 +330,15 @@ export function InventoryTransfersView() {
               aria-hidden="true"
               className="h-6 w-2.5 rounded-full bg-[var(--im-pri)] shadow-[0_0_12px_var(--im-pria6)]"
             />
-            <h1 className={`${ST_TYPE.headlineXl} text-[var(--im-fgd)]`}>انتقال بین انبارها</h1>
+            <h1 className={`${ST_TYPE.headlineXl} text-[var(--im-fgd)]`}>انتقال بین انبار‌ها</h1>
             <span data-testid="inventory-transfer-badge" className={ST_PILL_LIVE}>
               حواله جابه‌جایی موجودی
             </span>
           </div>
           <p className={`${ST_TYPE.bodyMd} ms-4 max-w-3xl text-[var(--im-fg3)]`}>
-            ارسال کالا بین انبارها؛ موجودی اقلام در وضعیت{' '}
-            <span className="font-medium text-[var(--im-cynt)]">«در راه»</span> تا زمان تایید نهایی در
-            هیچ انباری منظور نخواهد شد.
+            ارسال کالا بین انبار‌ها؛ موجودی اقلام در وضعیت{' '}
+            <span className="font-medium text-[var(--im-cynt)]">«در راه»</span> تا زمان تایید نهایی
+            در هیچ انباری منظور نخواهد شد.
           </p>
         </div>
 
@@ -339,7 +353,9 @@ export function InventoryTransfersView() {
             <RefreshCw
               aria-hidden="true"
               className={`h-[18px] w-[18px] text-[var(--im-prit)] ${
-                refreshing ? 'animate-spin' : 'transition-transform duration-500 group-hover:rotate-180'
+                refreshing
+                  ? 'animate-spin'
+                  : 'transition-transform duration-500 group-hover:rotate-180'
               }`}
             />
             <span>تازه‌سازی</span>
@@ -372,7 +388,7 @@ export function InventoryTransfersView() {
           </span>
         </div>
       )}
-{/* ---- 3. The four-card operational pulse — every figure read from the register ---- */}
+      {/* ---- 3. The four-card operational pulse — every figure read from the register ---- */}
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <TransferKpiCard
           testId="inventory-transfer-kpi-month"
@@ -477,7 +493,7 @@ export function InventoryTransfersView() {
               </tr>
             </thead>
             <tbody className={ST_TBODY}>
-{loading && rows.length === 0 ? (
+              {loading && rows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
@@ -505,12 +521,18 @@ export function InventoryTransfersView() {
                             {item ? item.name : transfer.itemId}
                           </span>
                           <div className="mt-0.5 flex items-center gap-1.5">
-                            <span className={`${ST_MONO} ${ST_TYPE.labelSm} text-[var(--im-mut2)]`} dir="ltr">
+                            <span
+                              className={`${ST_MONO} ${ST_TYPE.labelSm} text-[var(--im-mut2)]`}
+                              dir="ltr"
+                            >
                               {item?.sku ?? '—'}
                             </span>
                             {transfer.note && (
                               <>
-                                <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[var(--im-outl)]" />
+                                <span
+                                  aria-hidden="true"
+                                  className="h-1 w-1 rounded-full bg-[var(--im-outl)]"
+                                />
                                 <span
                                   className={`${ST_TYPE.labelSm} max-w-[14rem] truncate text-[var(--im-mut2)]`}
                                   title={transfer.note}
@@ -525,10 +547,14 @@ export function InventoryTransfersView() {
 
                       <td className={`${TR_TD} text-center`}>
                         <div className="inline-flex flex-col items-center">
-                          <span className={`${ST_TYPE.headlineMd} font-bold ${quantityTone(transfer.status)}`}>
+                          <span
+                            className={`${ST_TYPE.headlineMd} font-bold ${quantityTone(transfer.status)}`}
+                          >
                             {inventoryQuantityLabel(transfer.quantity)}
                           </span>
-                          <span className={`${ST_TYPE.labelSm} text-[var(--im-mut2)]`}>{transfer.unit}</span>
+                          <span className={`${ST_TYPE.labelSm} text-[var(--im-mut2)]`}>
+                            {transfer.unit}
+                          </span>
                         </div>
                       </td>
 
@@ -548,7 +574,9 @@ export function InventoryTransfersView() {
                         <div className={`${ST_MONO} ${ST_TYPE.bodySm} text-[var(--im-mut2)]`}>
                           <div>{instant.includes('، ') ? instant.split('، ')[0] : instant}</div>
                           {instant.includes('، ') && (
-                            <div className={`${ST_TYPE.labelSm} mt-0.5`}>{instant.split('، ')[1]}</div>
+                            <div className={`${ST_TYPE.labelSm} mt-0.5`}>
+                              {instant.split('، ')[1]}
+                            </div>
                           )}
                         </div>
                       </td>
@@ -611,17 +639,19 @@ export function InventoryTransfersView() {
                   <strong className="text-[var(--im-fgd)]" data-testid="inventory-transfer-visible">
                     {toPersianDigits(firstRow)}
                   </strong>{' '}
-                  تا <strong className="text-[var(--im-fgd)]">{toPersianDigits(lastRow)}</strong> از مجموع{' '}
-                  <strong className="text-[var(--im-fgd)]">{toPersianDigits(total)}</strong> جابه‌جایی انبار
-                  ثبت‌شده
+                  تا <strong className="text-[var(--im-fgd)]">{toPersianDigits(lastRow)}</strong> از
+                  مجموع <strong className="text-[var(--im-fgd)]">{toPersianDigits(total)}</strong>{' '}
+                  جابه‌جایی انبار ثبت‌شده
                 </>
               )}
             </span>
             <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[var(--im-outl)]" />
-            <span className="text-[var(--im-cynt)]">موجودی «در راه» در هیچ انباری قابل استفاده نیست</span>
+            <span className="text-[var(--im-cynt)]">
+              موجودی «در راه» در هیچ انباری قابل استفاده نیست
+            </span>
           </div>
           <nav
-            aria-label="صفحهبندی"
+            aria-label="صفحه‌بندی"
             data-testid="inventory-pagination"
             className="flex items-center gap-1"
           >
@@ -638,7 +668,9 @@ export function InventoryTransfersView() {
             >
               قبلی
             </button>
-            <span className={`${ST_MONO} rounded-lg bg-[var(--im-pri)] px-3 py-1 font-bold text-[var(--im-onpri)]`}>
+            <span
+              className={`${ST_MONO} rounded-lg bg-[var(--im-pri)] px-3 py-1 font-bold text-[var(--im-onpri)]`}
+            >
               {toPersianDigits(page)}
             </span>
             <button
@@ -669,7 +701,7 @@ export function InventoryTransfersView() {
           </span>
           <div className="flex flex-col">
             <span className={`${ST_TYPE.labelLg} font-bold text-[var(--im-fgd)]`}>
-              سازوکار کسر و اضافه خودکار موجودی انبارها
+              سازوکار کسر و اضافه خودکار موجودی انبار‌ها
             </span>
             <p className={`${ST_TYPE.bodySm} mt-1 leading-relaxed text-[var(--im-fg3)]`}>
               هنگام صدور دستور «ارسال»، کالا بلافاصله از موجودی انبار مبدأ کسر گردیده و به سرفصل
@@ -710,7 +742,9 @@ export function InventoryTransfersView() {
             ? 'تایید ارسال حواله'
             : action?.verb === 'receive'
               ? 'تایید دریافت در مقصد'
-              : 'لغو انتقال بین‌انباری'
+              : action?.verb === 'trash'
+                ? 'انتقال پیش‌نویس به سطل زباله'
+                : 'لغو انتقال بین‌انباری'
         }
         description={
           action && (
@@ -726,16 +760,20 @@ export function InventoryTransfersView() {
             ? 'مقدار از موجودی انبار مبدأ کسر می‌شود و تا زمان «دریافت در مقصد» در وضعیت در راه است — در هیچ‌یک از دو انبار قابل استفاده نیست.'
             : action?.verb === 'receive'
               ? 'مقدار به موجودی انبار مقصد اضافه می‌شود و انتقال تکمیل می‌گردد. این عمل قابل واگردانی مستقیم نیست.'
-              : 'حواله پیش‌نویس لغو می‌شود؛ هیچ گردشی در دفتر ثبت نشده است و پیش‌نویس با وضعیت «لغو‌شده» بایگانی می‌گردد.'
+              : action?.verb === 'trash'
+                ? 'پیش‌نویس به سطل زباله منتقل می‌شود و از فهرست انتقال‌ها خارج می‌گردد؛ بازیابی آن از «سطل زباله» در تنظیمات سامانه ممکن است.'
+                : 'حواله پیش‌نویس لغو می‌شود؛ هیچ گردشی در دفتر ثبت نشده است و پیش‌نویس با وضعیت «لغو‌شده» بایگانی می‌گردد.'
         }
         confirmLabel={
           action?.verb === 'dispatch'
             ? 'تأیید ارسال'
             : action?.verb === 'receive'
               ? 'تأیید دریافت'
-              : 'تأیید لغو حواله'
+              : action?.verb === 'trash'
+                ? 'انتقال به سطل زباله'
+                : 'تأیید لغو حواله'
         }
-        confirmTone={action?.verb === 'cancel' ? 'danger' : 'primary'}
+        confirmTone={action?.verb === 'cancel' || action?.verb === 'trash' ? 'danger' : 'primary'}
         pending={pending}
         testId="inventory-transfer-action-dialog"
         onCancel={() => setAction(null)}
@@ -762,7 +800,7 @@ function TransferKpiCard({
   icon,
   iconClass,
   valueClass = 'text-[var(--im-fgd)]',
-  footnote
+  footnote,
 }: {
   testId: string;
   label: string;
@@ -815,11 +853,17 @@ function quantityTone(status: InventoryTransferStatus): string {
 function MonthTrendFootnote({ overview }: { overview: InventoryTransfersOverview | null }) {
   if (!overview) return <span className={`${ST_TYPE.bodySm} text-[var(--im-mut2)]`}>—</span>;
   if (overview.lastMonth === 0) {
-    return <span className={`${ST_TYPE.bodySm} text-[var(--im-mut2)]`}>بدون ماه گذشته برای مقایسه</span>;
+    return (
+      <span className={`${ST_TYPE.bodySm} text-[var(--im-mut2)]`}>بدون ماه گذشته برای مقایسه</span>
+    );
   }
   const delta = overview.thisMonth - overview.lastMonth;
   if (delta === 0) {
-    return <span className={`${ST_TYPE.bodySm} text-[var(--im-mut2)]`}>بدون تغییر نسبت به ماه گذشته</span>;
+    return (
+      <span className={`${ST_TYPE.bodySm} text-[var(--im-mut2)]`}>
+        بدون تغییر نسبت به ماه گذشته
+      </span>
+    );
   }
   const rising = delta > 0;
   return (
@@ -876,9 +920,9 @@ function TransferStatusPill({ status }: { status: InventoryTransferStatus }) {
     DISPATCHED: { className: 'bg-[var(--im-cyna2)] text-[var(--im-cynt)]', pulse: true },
     RECEIVED: {
       className: 'bg-[var(--im-grnda2)] text-[var(--im-grnt)]',
-      icon: <Check className="h-3.5 w-3.5" aria-hidden="true" />
+      icon: <Check className="h-3.5 w-3.5" aria-hidden="true" />,
     },
-    CANCELLED: { className: 'bg-[var(--im-errda3)] text-[var(--im-errt)]' }
+    CANCELLED: { className: 'bg-[var(--im-errda3)] text-[var(--im-errt)]' },
   };
   const { className, pulse, icon } = look[status];
   return (
@@ -887,7 +931,10 @@ function TransferStatusPill({ status }: { status: InventoryTransferStatus }) {
       className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[0.75rem] leading-[1rem] font-medium ${className}`}
     >
       {pulse && (
-        <span aria-hidden="true" className="h-1.5 w-1.5 animate-ping rounded-full bg-[var(--im-cynt)]" />
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 animate-ping rounded-full bg-[var(--im-cynt)]"
+        />
       )}
       {icon}
       {status === 'DISPATCHED'
@@ -906,7 +953,7 @@ function TransferStatusPill({ status }: { status: InventoryTransferStatus }) {
 function RouteCell({
   from,
   to,
-  status
+  status,
 }: {
   from: { name: string; code: string };
   to: { name: string; code: string };
@@ -916,7 +963,7 @@ function RouteCell({
     DRAFT: { Icon: ArrowLeftRight, tile: 'bg-[var(--im-pria2)] text-[var(--im-prit)]' },
     DISPATCHED: { Icon: Truck, tile: 'bg-[var(--im-cyna2)] text-[var(--im-cynt)]' },
     RECEIVED: { Icon: ArrowLeft, tile: 'bg-[var(--im-grnda3)] text-[var(--im-grnt)]' },
-    CANCELLED: { Icon: X, tile: 'bg-[var(--im-elev)] text-[var(--im-mut2)]' }
+    CANCELLED: { Icon: X, tile: 'bg-[var(--im-elev)] text-[var(--im-mut2)]' },
   };
   const { Icon, tile } = marker[status];
   const cancelled = status === 'CANCELLED';
@@ -924,13 +971,18 @@ function RouteCell({
   return (
     <div
       className={`mx-auto flex max-w-md items-center justify-center gap-2 rounded-lg px-3 py-2 ${
-        cancelled ? 'bg-[var(--im-dima3)] text-[var(--im-mut2)] line-through' : 'bg-[var(--im-dima5)]'
+        cancelled
+          ? 'bg-[var(--im-dima3)] text-[var(--im-mut2)] line-through'
+          : 'bg-[var(--im-dima5)]'
       }`}
     >
       <span className={`${ST_TYPE.bodySm} min-w-0 truncate font-medium text-[var(--im-fg3)]`}>
         {from.name}
       </span>
-      <span className={`${ST_MONO} ${ST_TYPE.labelSm} min-w-0 truncate text-[var(--im-mut2)]`} dir="ltr">
+      <span
+        className={`${ST_MONO} ${ST_TYPE.labelSm} min-w-0 truncate text-[var(--im-mut2)]`}
+        dir="ltr"
+      >
         ({from.code})
       </span>
       <span
@@ -942,7 +994,10 @@ function RouteCell({
       <span className={`${ST_TYPE.bodySm} min-w-0 truncate font-medium text-[var(--im-fg3)]`}>
         {to.name}
       </span>
-      <span className={`${ST_MONO} ${ST_TYPE.labelSm} min-w-0 truncate text-[var(--im-mut2)]`} dir="ltr">
+      <span
+        className={`${ST_MONO} ${ST_TYPE.labelSm} min-w-0 truncate text-[var(--im-mut2)]`}
+        dir="ltr"
+      >
         ({to.code})
       </span>
     </div>
@@ -958,17 +1013,19 @@ function RouteCell({
 function TransferRowActions({
   transfer,
   canManage,
-  onAct
+  onAct,
 }: {
   transfer: InventoryTransfer;
   canManage: boolean;
-  onAct: (verb: 'dispatch' | 'receive' | 'cancel') => void;
+  onAct: (verb: 'dispatch' | 'receive' | 'cancel' | 'trash') => void;
 }) {
   const dense = `${ST_TOOL_BTN} px-3 py-1.5 text-[0.75rem] leading-[1rem]`;
 
   if (transfer.status === 'DRAFT') {
     if (!canManage) {
-      return <span className={`${ST_TYPE.labelSm} text-[var(--im-mut2)]`}>در انتظار اقدام انباردار</span>;
+      return (
+        <span className={`${ST_TYPE.labelSm} text-[var(--im-mut2)]`}>در انتظار اقدام انباردار</span>
+      );
     }
     return (
       <span className="flex flex-wrap items-center justify-end gap-2">
@@ -990,13 +1047,26 @@ function TransferRowActions({
           <Ban className="h-4 w-4" aria-hidden="true" />
           لغو
         </button>
+        <button
+          type="button"
+          onClick={() => onAct('trash')}
+          data-testid={`inventory-transfer-trash-${transfer.id}`}
+          className={`${dense} bg-[var(--im-errda2)] text-[var(--im-errt)] hover:bg-[var(--im-errbg)] hover:text-[var(--im-onerr)]`}
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+          حذف
+        </button>
       </span>
     );
   }
 
   if (transfer.status === 'DISPATCHED') {
     if (!canManage) {
-      return <span className={`${ST_TYPE.labelSm} text-[var(--im-cynt)]`}>در راه — در انتظار دریافت</span>;
+      return (
+        <span className={`${ST_TYPE.labelSm} text-[var(--im-cynt)]`}>
+          در راه — در انتظار دریافت
+        </span>
+      );
     }
     return (
       <button
@@ -1049,7 +1119,7 @@ function TransferRowActions({
 function TransferFormDialog({
   lookups,
   onClose,
-  onDone
+  onDone,
 }: {
   lookups: ReturnType<typeof useInventoryLookups>;
   onClose: () => void;
@@ -1093,9 +1163,11 @@ function TransferFormDialog({
         toLocationId: toLoc || undefined,
         quantity: qty,
         unit,
-        note: note.trim() || undefined
+        note: note.trim() || undefined,
       });
-      onDone(`انتقال ${quantity} ${unit} به‌صورت پیش‌نویس ثبت شد — برای ارسال، دکمه «ارسال» را بزنید.`);
+      onDone(
+        `انتقال ${quantity} ${unit} به‌صورت پیش‌نویس ثبت شد — برای ارسال، دکمه «ارسال» را بزنید.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ایجاد انتقال ناموفق بود.');
     } finally {
@@ -1107,7 +1179,7 @@ function TransferFormDialog({
     <InventoryDialog
       open
       wide
-      title="انتقال جدید بین انبارها"
+      title="انتقال جدید بین انبار‌ها"
       onClose={onClose}
       pending={pending}
       testId="inventory-transfer-form-dialog"

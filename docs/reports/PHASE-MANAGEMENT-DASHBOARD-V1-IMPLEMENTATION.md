@@ -32,11 +32,11 @@ Uses server values only: `display`/`value`, `unit`, `period` (including `complet
 
 ### Refresh and time semantics
 
-One `بروزرسانی` control re-queries only the currently issued cards. No polling, timers or cache. The scope line states the KPI month is the server-resolved current month and other cards are `وضعیت فعلی`.
+One `بهروز‌رسانی` control re-queries only the currently issued cards. No polling, timers or cache. The scope line states the KPI month is the server-resolved current month and other cards are `وضعیت فعلی`.
 
 ### Queues and copy
 
-Two queues show a count only (no inbox rows). Labels: `در انتظار تصمیم بازرگانی`, `در انتظار تأیید مأموریت`, `وضعیت درخواستهای چک`, `وضعیت اسناد خرید`, `وضعیت ساختارهای BOM`, `شاخصهای کلیدی — ماه جاری`.
+Two queues show a count only (no inbox rows). Labels: `در انتظار تصمیم بازرگانی`, `در انتظار تأیید مأموریت`, `وضعیت درخواست‌های چک`, `وضعیت اسناد خرید`, `وضعیت ساختار‌های BOM`, `شاخص‌های کلیدی — ماه جاری`.
 
 ### Footer shortcuts
 

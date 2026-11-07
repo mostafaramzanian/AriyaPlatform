@@ -23,6 +23,11 @@ import { RulesModule } from './rules/rules.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { PrincipalStatusGuard } from './auth/guards/principal-status.guard';
 import { PrincipalRevocationModule } from './auth/principal-revocation.module';
+// PHASE LOGIN-SURFACE: the public sign-in page's bootstrap data, its measured service state and
+// the server-sent stream that keeps that state live. Registered at BOTH Core-owning composition
+// roots, because both can be the API a browser's sign-in page talks to — a deployment that
+// booted without it would serve a page that cannot report its own state.
+import { LoginSurfaceModule } from './login-surface/login-surface.module';
 import { RolesGuard } from './auth/rbac/guards/roles.guard';
 import { BlogModule } from './modules/cms/blog/blog.module';
 import { MediaModule } from './modules/cms/media/media.module';
@@ -251,6 +256,11 @@ import { RateLimitMiddleware } from './common/rate-limit.middleware';
     // allowed?" from the Core row, and the single act that revokes one. Imported at every Core-owning
     // composition root so the answer (and the act) cannot exist in one runtime and not another.
     PrincipalRevocationModule,
+    // PHASE LOGIN-SURFACE: what the PUBLIC sign-in page is allowed to know. Composed at every
+    // Core-owning root so the page cannot report one thing about this runtime and another about
+    // the next — and so an unauthenticated surface never has to reach a business domain to
+    // describe the platform.
+    LoginSurfaceModule,
   ],
   controllers: [AppController],
   providers: [

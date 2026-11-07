@@ -195,7 +195,7 @@ describe('CommerceWorkflowEditor — the draft lifecycle', () => {
 
     expect(
       await screen.findByTestId('commerce-workflow-editor-status-VALIDATED')
-    ).toHaveTextContent('اعتبارسنجی‌شده');
+    ).toHaveTextContent('اعتبار‌سنجی‌شده');
     const publishOpen = await screen.findByTestId('commerce-workflow-publish-open');
 
     await user.click(publishOpen);
@@ -211,7 +211,7 @@ describe('CommerceWorkflowEditor — the draft lifecycle', () => {
     await waitFor(() => expect(publishMock).toHaveBeenCalledWith('version-1'));
     expect(
       await screen.findByTestId('commerce-workflow-editor-status-PUBLISHED')
-    ).toHaveTextContent('منتشرشده');
+    ).toHaveTextContent('منتشر‌شده');
   });
 });
 

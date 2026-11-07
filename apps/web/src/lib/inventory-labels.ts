@@ -23,7 +23,7 @@ export type InventoryTone = 'ok' | 'muted' | 'danger' | 'info' | 'warn';
 // ---------------------------------------------------------------------------
 
 export function inventoryWarehouseStatusLabel(status: InventoryWarehouseStatus): string {
-  return status === 'ACTIVE' ? 'فعال' : 'غیرفعال';
+  return status === 'ACTIVE' ? 'فعال' : 'غیر‌فعال';
 }
 
 export function inventoryWarehouseStatusTone(status: InventoryWarehouseStatus): InventoryTone {
@@ -35,7 +35,7 @@ export function inventoryItemTypeLabel(type: InventoryItemType): string {
     case 'STOCKED':
       return 'انبارداری';
     case 'NON_STOCKED':
-      return 'غیرانبارداری';
+      return 'غیر‌انبارداری';
     case 'SERVICE':
       return 'خدماتی';
   }

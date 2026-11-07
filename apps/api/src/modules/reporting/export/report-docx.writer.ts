@@ -25,13 +25,13 @@ import {
  *   <title>                         Persian, bold, right-aligned
  *   زمان تولید: <Jalali — time>
  *   صفحه: ۱ از ۳ / ردیف‌های این خروجی / مجموع
- *   فیلترها: وضعیت: تأییدشده …     (or «—» when unfiltered)
+ *   فیلتر‌ها: وضعیت: تأیید‌شده …     (or «—» when unfiltered)
  *   خلاصه: <label> …               (label/value paragraphs, not a second table)
  *   جدول داده‌ها:
  *   ┌ localized headers ┐
  *   │ typed rows        │         the ONE table in the document
  *   └───────────────────┘
- *   (when empty) برای این فیلترها ردیفی وجود ندارد.
+ *   (when empty) برای این فیلتر‌ها ردیفی وجود ندارد.
  *
  * RTL AND PERSIAN. Every paragraph carries `bidirectional: true` and right alignment — the
  * Persian-first product text is the document's own language, not a decoration. Numbers
@@ -62,7 +62,7 @@ export async function renderReportDocx(doc: ReportExportDocument): Promise<Buffe
     children.push(metaLine(line.label, line.value));
   }
   if (doc.filters.length === 0) {
-    children.push(metaLine('فیلترها', '—'));
+    children.push(metaLine('فیلتر‌ها', '—'));
   }
 
   children.push(sectionHeading('خلاصه'));
@@ -94,7 +94,7 @@ export async function renderReportDocx(doc: ReportExportDocument): Promise<Buffe
   );
 
   if (doc.rows.length === 0) {
-    children.push(bodyLine('برای این فیلترها ردیفی وجود ندارد.'));
+    children.push(bodyLine('برای این فیلتر‌ها ردیفی وجود ندارد.'));
   }
 
   const document = new Document({

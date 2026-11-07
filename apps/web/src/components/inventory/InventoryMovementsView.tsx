@@ -73,7 +73,7 @@ import {
 } from './inventory-stock-theme';
 
 /**
- * Phase W1-UI (second generation): the stock ledger — `/admin/inventory/movements`, re-cut to the
+ * Phase W1-UI (second generation): the stock ledger — `/home/inventory/movements`, re-cut to the
  * zip's `stitch_(11)` export («دفتر گردش کالا» / «Immutable Ledger v4»).
  *
  * THE LEDGER IS APPEND-ONLY ON SCREEN AS IT IS IN THE DATABASE: there is no edit and no delete
@@ -109,7 +109,7 @@ import {
  *   - its «خروجی اکسل» button produced no file. This one builds a real CSV of the rows on screen
  *     (UTF-8 BOM, so Excel reads the Persian headers as Persian) and its title says exactly what it
  *     exports rather than naming a spreadsheet format this platform cannot write;
- *   - its «پایگاه داده رمزنگاریشده بلاکچین انبار» and «آخرین پینگ: ۴ ثانیه پیش» are claims this
+ *   - its «پایگاه داده رمز‌نگاری‌شده بلاکچین انبار» and «آخرین پینگ: ۴ ثانیه پیش» are claims this
  *     platform cannot make — there is no chain and no device ping. The footer states what is true
  *     (the ledger is append-only) and the closing card prints the ledger's own Σ, the one
  *     invariant the datastore genuinely keeps.
@@ -448,7 +448,7 @@ export function InventoryMovementsView() {
           <p className={`${ST_TYPE.bodyMd} ms-4 flex max-w-3xl items-center gap-1.5 text-[var(--im-fg3)]`}>
             <ShieldCheck className="h-[18px] w-[18px] shrink-0 text-[var(--im-grnt)]" aria-hidden="true" />
             <span>
-              ثبتهای تغییر‌ناپذیر موجودی — هر اصلاح یک «برگشت ثبت» جدید است، نه ویرایش یا حذف
+              ثبت‌های تغییر‌ناپذیر موجودی — هر اصلاح یک «برگشت ثبت» جدید است، نه ویرایش یا حذف
               مستقیم
             </span>
           </p>
@@ -660,7 +660,7 @@ export function InventoryMovementsView() {
                   className="absolute end-2.5 flex items-center gap-1 rounded-lg bg-[var(--im-elev2)] px-2 py-1 text-[0.6875rem] leading-[0.875rem] font-medium text-[var(--im-fg3)] transition-colors hover:text-[var(--im-fgd)]"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>پاکسازی</span>
+                  <span>پاک‌سازی</span>
                 </button>
               )}
             </form>
@@ -857,7 +857,7 @@ export function InventoryMovementsView() {
               <SearchX className="h-7 w-7" aria-hidden="true" />
             </span>
             <span className={`${ST_TYPE.headlineMd} font-bold text-[var(--im-fgd)]`}>
-              {filtered ? 'گردشی با این فیلترها یافت نشد' : 'هنوز گردشی در دفتر ثبت نشده است'}
+              {filtered ? 'گردشی با این فیلتر‌ها یافت نشد' : 'هنوز گردشی در دفتر ثبت نشده است'}
             </span>
             <p className={`${ST_TYPE.bodySm} mt-1 max-w-md text-[var(--im-mut2)]`}>
               {filtered
@@ -994,10 +994,10 @@ export function InventoryMovementsView() {
               />
             </div>
             <p className={`${ST_TYPE.bodySm} leading-relaxed text-[var(--im-fg3)]`}>
-              هر ثبت، دفتر را بی‌درنگ در سرور می‌نویسد و این صفحه آن را بازخوانی می‌کند.{' '}
+              هر ثبت، دفتر را بی‌درنگ در سرور می‌نویسد و این صفحه آن را باز‌خوانی می‌کند.{' '}
               {lastReadAt
-                ? `آخرین بازخوانی موفق: ${inventoryTimeLabel(lastReadAt.toISOString())}.`
-                : 'در حال نخستین بازخوانی...'}
+                ? `آخرین باز‌خوانی موفق: ${inventoryTimeLabel(lastReadAt.toISOString())}.`
+                : 'در حال نخستین باز‌خوانی...'}
             </p>
           </div>
         </section>

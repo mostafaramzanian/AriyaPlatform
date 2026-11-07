@@ -20,7 +20,7 @@ import { ProductionReportTimeline } from './ProductionReportTimeline';
 
 /**
  * Phase REPORTING-PRODUCTION-REPORT: the READ-ONLY detail for ONE BOM in
- * the report — `/admin/reporting/production/[id]`.
+ * the report — `/home/reporting/production/[id]`.
  *
  * WHAT THIS PAGE IS FOR, stated by its own structure: understanding and reviewing the
  * record (identity, classification, status, decision, flow). WHAT IT IS NOT:
@@ -130,7 +130,7 @@ export function ProductionReportDetailView({ bomId }: { bomId: string }) {
   if (isLoading) {
     return (
       <div data-testid="production-report-detail">
-        <CoreLoading label="در حال بارگذاری جزئیات…" lines={5} />
+        <CoreLoading label="در حال بار‌گذاری جزئیات…" lines={5} />
       </div>
     );
   }
@@ -150,7 +150,7 @@ export function ProductionReportDetailView({ bomId }: { bomId: string }) {
     <div data-testid="production-report-detail" className="flex flex-col gap-4">
       <div>
         <Link
-          href="/admin/reporting/production"
+          href="/home/reporting/production"
           className="text-sm text-primary underline-offset-4 hover:underline"
         >
           بازگشت به گزارش عملیات تولید

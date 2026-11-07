@@ -63,7 +63,7 @@ import { ProductionBomChangeTimeline } from './ProductionBomChangeTimeline';
 
 /**
  * Phase PRODUCTION-BOM-CHANGE (Stitch Aria Industrial Core redesign): the change-request
- * screen — `/admin/production/changes/[id]`.
+ * screen — `/home/production/changes/[id]`.
  *
  * THE REFERENCE'S ECR STEPPER IS THIS ROW'S REAL LIFECYCLE, NOT DECORATION:
  *   01 «تکمیل فرم مهندسی» = DRAFT (header + items still authored),
@@ -416,7 +416,7 @@ export function ProductionBomChangeDetailView({ requestId }: { requestId: string
       <ProductionPageHeading
         eyebrow="مهندسی ساخت و تولید • چرخهٔ عمر محصول (PLM)"
         title={change.title}
-        description="درخواست تغییر اقلام، مقادیر یا مشخصات فنی یک BOM برای ممیزی فنی و تایید مافوق — تغییرات تاییدشده مستقیماً بر ساختار محصول اثر می‌گذارند."
+        description="درخواست تغییر اقلام، مقادیر یا مشخصات فنی یک BOM برای ممیزی فنی و تایید مافوق — تغییرات تایید‌شده مستقیماً بر ساختار محصول اثر می‌گذارند."
         testId="production-change-detail-heading"
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -429,7 +429,7 @@ export function ProductionBomChangeDetailView({ requestId }: { requestId: string
             </span>
             <ProductionBomStatusBadge status={change.status as ProductionBomStatus} />
             <Link
-              href="/admin/production/changes"
+              href="/home/production/changes"
               data-testid="production-change-back"
               className="inline-flex h-9 items-center rounded-xl border border-border px-3 text-xs font-medium text-foreground transition hover:bg-secondary"
             >
@@ -468,7 +468,7 @@ export function ProductionBomChangeDetailView({ requestId }: { requestId: string
                 label="شناسه BOM مرجع"
                 value={
                   <Link
-                    href={`/admin/production/${change.bomId}`}
+                    href={`/home/production/${change.bomId}`}
                     data-testid="production-change-bom-link"
                     className="text-primary underline-offset-4 hover:underline"
                   >
@@ -961,7 +961,7 @@ export function ProductionBomChangeDetailView({ requestId }: { requestId: string
             </dl>
             <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
-              تغییرات تاییدشده از مسیر چرخهٔ ممیزی فنی اعمال می‌شوند.
+              تغییرات تایید‌شده از مسیر چرخهٔ ممیزی فنی اعمال می‌شوند.
             </p>
           </ProductionCard>
 
@@ -1057,7 +1057,7 @@ export function ProductionBomChangeDetailView({ requestId }: { requestId: string
       {isDraft && canManage && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-sm">
           <Link
-            href="/admin/production/changes"
+            href="/home/production/changes"
             className="inline-flex h-10 items-center rounded-xl px-4 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
           >
             انصراف

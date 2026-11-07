@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { EmploymentRepository } from './employment.repository';
 import type { EmploymentIntervalCreateData } from './employment.repository';
 import { HrActor } from '../hr-actor';
@@ -7,6 +7,7 @@ import { HR_AUDIT_ACTION, HR_AUDIT_RESOURCE, HR_MIN_EMPLOYMENT_YEAR } from '../h
 import { CreateEmploymentRecordDto, TerminateEmploymentDto } from '../dto/employee.dto';
 import { OrganizationService } from '../organization/organization.service';
 import { PositionsService } from '../positions/positions.service';
+import { EmployeeDirectorySearchSourceService } from '../employees/employee-directory-search-source.service';
 import {
   formatIsoDate,
   parseIsoDateValue,
@@ -158,7 +159,19 @@ export class EmploymentService {
     private readonly records: EmploymentRepository,
     private readonly organization: OrganizationService,
     private readonly positions: PositionsService,
-    private readonly audit: HrAuditGateway
+    private readonly audit: HrAuditGateway,
+    /**
+     * PHASE HR-SEARCH-4: the EMPLOYEE DIRECTORY source, injected OPTIONAL — a transfer, a termination and
+     * a rehire each change the CURRENT ASSIGNMENT, which is two indexed fields of the directory
+     * projection (the position title and the organization-unit name). Without these hooks a transferred
+     * colleague would still be found under the unit they left.
+     *
+     * `@Optional()` for the same reason `AttendanceService` uses it on its own source: a unit test that
+     * builds this service without a Nest container must keep working, and a search projection is a cache
+     * that can never change the answer of an employment write.
+     */
+    @Optional()
+    private readonly directorySearch?: EmployeeDirectorySearchSourceService
   ) {}
 
   // -------------------------------------------------------------------------
@@ -474,6 +487,11 @@ export class EmploymentService {
         }),
     );
 
+    // PHASE HR-SEARCH-4: the CURRENT ASSIGNMENT is two indexed directory fields, and this is the write that
+    // changes it. Awaited (the refresh re-reads the authoritative row and never throws), so a projection
+    // failure cannot change the answer of a transfer that already committed.
+    await this.directorySearch?.refresh(actor.tenantId, employeeId);
+
     return serializeEmploymentRecord(created);
   }
 
@@ -523,6 +541,11 @@ export class EmploymentService {
       employeeId,
       outbox,
     );
+
+    // PHASE HR-SEARCH-4: the open interval is CLOSED here, so the current assignment the directory
+    // projection carries no longer exists. Without this refresh the person would still be found under the
+    // unit and position they just left.
+    await this.directorySearch?.refresh(actor.tenantId, employeeId);
 
     return {
       employee: updatedEmployee,
@@ -591,6 +614,10 @@ export class EmploymentService {
       employeeId,
       outbox,
     );
+
+    // PHASE HR-SEARCH-4: a rehire OPENS an interval, so the person is a directory record with a current
+    // assignment again. The refresh is what puts the new unit and position into their document.
+    await this.directorySearch?.refresh(actor.tenantId, employeeId);
 
     return {
       employee: updatedEmployee,

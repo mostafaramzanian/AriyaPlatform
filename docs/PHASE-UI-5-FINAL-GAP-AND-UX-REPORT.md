@@ -47,7 +47,7 @@ Classification key: **STILL OPEN · CLOSED · PARTIALLY CLOSED · UNKNOWN**.
   Purchase Detail discloses the gap in words («جزئیات گردش کار از طریق سرویس‌های فعلی در دسترس
   نیست») and My Tasks keeps UI-0 §8.1's **Option A**: it scans the latest page of SUBMITTED
   documents, states its bound («ممکن است موارد خارج از این بازه در آن نباشند» + the cap note)
-  and never claims «همه کارهای شما». Both statements are pinned by
+  and never claims «همه کار‌های شما». Both statements are pinned by
   `CommerceFinalHonesty.spec.tsx`.
 - **GAP-2.** Settings offers no line-routing configuration and nothing in the UI implies it
   exists; the deferred-needle scan fails the build if `line-routing` ever appears as a call.
@@ -59,7 +59,7 @@ Classification key: **STILL OPEN · CLOSED · PARTIALLY CLOSED · UNKNOWN**.
   (document number) plus its status/requester filters, with the Persian empty state. No fake
   global search, no client-side scan of the corpus.
 - **GAP-6.** No quotation/confirmation/correction UI exists or is implied.
-- **GAP-7.** The detail's «رویدادها» tab lists only read-derived milestones and discloses its
+- **GAP-7.** The detail's «رویداد‌ها» tab lists only read-derived milestones and discloses its
   own provenance («تاریخچهٔ کامل ممیزی از طریق Commerce در دسترس نیست»). Observability is never
   queried as a substitute; nothing is reconstructed from unrelated tables.
 - **GAP-8 (the integrated gap).** See §C — the directory search is now the requester's real
@@ -130,7 +130,7 @@ and belong to UI-1…UI-4), and every Core/HR surface.
 
 - **Home** is task-first: three server-total counters, the register/task shortcuts, the five
   latest documents. No KPI, no spend figure (GAP-4), server totals only.
-- **My Tasks** keeps Option A with its disclosure and cap note; never «همه کارهای شما»; every
+- **My Tasks** keeps Option A with its disclosure and cap note; never «همه کار‌های شما»; every
   actionable row answers *what / why / state / what can I do* (document number, line label,
   document + approval badges, «مشاهده و تصمیم‌گیری»).
 
@@ -170,7 +170,7 @@ record refreshed.
 
 ## L. SETTINGS — FINAL STATE
 
-`تنظیمات → تدارکات و فرآیند خرید` renders as a product area with three named sections (فرآیندها /
+`تنظیمات → تدارکات و فرآیند خرید` renders as a product area with three named sections (فرآیند‌ها /
 بازرگانی / گروه‌ها), no engine row names as primary UX, published = immutable sentence, draft =
 editable sentence, save gated until dirty. No line-routing panel (GAP-2) and no raw developer
 console.
@@ -183,7 +183,7 @@ and pinned that absence in tests. No workflow decision UI exists or is implied.
 ## N. SEARCH / NOTIFICATION / AUDIT — FINAL STATE
 
 Search = the register's server-supported `search` param only. Notifications = untouched platform
-bell; no Commerce notification centre. Audit = read-derived «رویدادها» with an explicit
+bell; no Commerce notification centre. Audit = read-derived «رویداد‌ها» with an explicit
 disclosure; never Observability, never reconstructed.
 
 ## O. RTL / ACCESSIBILITY — FINAL STATE
@@ -203,7 +203,7 @@ widths (§S).
 
 One ladder (`commerceActionErrorMessage`): known refusals → their Persian sentence with the
 server's quantities, then HTTP class (400/403/404/409/5xx), then the caller's neutral fallback.
-409 always reads «وضعیت … تغییر کرده است؛ وضعیت را بازخوانی کنید»-shaped copy; network failure
+409 always reads «وضعیت … تغییر کرده است؛ وضعیت را باز‌خوانی کنید»-shaped copy; network failure
 keeps the form; technical detail is never the primary message (browser-proven in §S).
 
 ## R. PERFORMANCE — FINAL STATE

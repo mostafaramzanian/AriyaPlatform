@@ -153,7 +153,7 @@ export function formatPayback(scenario: RoiScenarioView): string {
   if (scenario.payback.months !== null) return `${scenario.payback.months} ماه`;
 
   return scenario.payback.status === 'NOT_REACHED_WITHIN_EVALUATION_PERIOD'
-    ? 'در دورهٔ ارزیابی جبران نمیشود'
+    ? 'در دورهٔ ارزیابی جبران نمی‌شود'
     : UNKNOWN_AMOUNT;
 }
 
@@ -169,32 +169,32 @@ export const SCENARIO_LABELS: Record<RoiScenarioName, string> = {
  * says what it is: the visitor's own assumption, raised by a factor the visitor can change.
  */
 export const SCENARIO_NOTES: Record<RoiScenarioName, string> = {
-  CONSERVATIVE: 'نصف نرخی که خودتان وارد کردهاید.',
-  EXPECTED: 'دقیقاً همان نرخی که خودتان وارد کردهاید.',
-  OPTIMISTIC: 'نرخ خودتان با ضریب بیشتر؛ سقف آن، ساعتهایی است که خودتان اعلام کردهاید.',
+  CONSERVATIVE: 'نصف نرخی که خودتان وارد کرده‌اید.',
+  EXPECTED: 'دقیقاً همان نرخی که خودتان وارد کرده‌اید.',
+  OPTIMISTIC: 'نرخ خودتان با ضریب بیشتر؛ سقف آن، ساعت‌هایی است که خودتان اعلام کرده‌اید.',
 };
 
 /** The words the page prints above every result. Not decoration: a condition of showing a figure. */
 export const RESULT_DISCLAIMERS = [
   'این محاسبه یک برآورد است، نه تضمین بازگشت سرمایه.',
-  'نتیجه فقط بر اساس اعداد و فرضهایی است که خودتان وارد کردهاید.',
-  'آریا هیچ نرخ صرفهجویی از پیش تعیینشدهای اعمال نمیکند و هیچ نتیجهٔ اندازهگیریشدهای برای سازمان شما در اختیار ندارد.',
+  'نتیجه فقط بر اساس اعداد و فرض‌هایی است که خودتان وارد کرده‌اید.',
+  'آریا هیچ نرخ صرفه‌جویی از پیش تعیین‌شده‌ای اعمال نمی‌کند و هیچ نتیجهٔ اندازه‌گیری‌شده‌ای برای سازمان شما در اختیار ندارد.',
 ];
 
 /** Why a commercial cost is unavailable, in the visitor's words rather than in a code. */
 const COST_BASIS_REASONS: Record<string, string> = {
   PUBLIC_NUMERICAL_PRICING_IS_SWITCHED_OFF:
-    'فهرست قیمت منتشرشده در این نسخه فعال نیست، بنابراین هزینهٔ پیادهسازی نامشخص است.',
-  NO_PUBLIC_PRICE_LIST_IS_CONFIGURED: 'هیچ فهرست قیمت منتشرشدهای برای این سامانه تنظیم نشده است.',
+    'فهرست قیمت منتشر‌شده در این نسخه فعال نیست، بنابراین هزینهٔ پیاده‌سازی نامشخص است.',
+  NO_PUBLIC_PRICE_LIST_IS_CONFIGURED: 'هیچ فهرست قیمت منتشر‌شده‌ای برای این سامانه تنظیم نشده است.',
   NO_APPROVED_PRICE_COULD_BE_READ: 'برای این ترکیب، قیمت مصوبی وجود ندارد.',
-  THE_PRICE_LIST_QUOTES_A_DIFFERENT_CURRENCY: 'فهرست قیمت به ارز دیگری است و ما ارزها را تبدیل نمیکنیم.',
-  CUSTOMER_DECLARED_NO_IMPLEMENTATION_COST: 'هزینهٔ پیادهسازی در این محاسبه لحاظ نشده است.',
-  THE_CALLER_DID_NOT_DECLARE_RECURRING_COSTS: 'هزینههای تکرارشونده اعلام نشدهاند.',
-  THE_PRICING_SERVICE_COULD_NOT_BE_REACHED: 'سامانهٔ قیمتگذاری در دسترس نبود.',
+  THE_PRICE_LIST_QUOTES_A_DIFFERENT_CURRENCY: 'فهرست قیمت به ارز دیگری است و ما ارز‌ها را تبدیل نمی‌کنیم.',
+  CUSTOMER_DECLARED_NO_IMPLEMENTATION_COST: 'هزینهٔ پیاده‌سازی در این محاسبه لحاظ نشده است.',
+  THE_CALLER_DID_NOT_DECLARE_RECURRING_COSTS: 'هزینه‌های تکرارشونده اعلام نشده‌اند.',
+  THE_PRICING_SERVICE_COULD_NOT_BE_REACHED: 'سامانهٔ قیمت‌گذاری در دسترس نبود.',
 };
 
 export function describeCostBasisReason(reason?: string): string {
-  const fallback = 'هزینهٔ تجاری نامشخص است؛ بنابراین بازگشت سرمایه محاسبه نمیشود.';
+  const fallback = 'هزینهٔ تجاری نامشخص است؛ بنابراین بازگشت سرمایه محاسبه نمی‌شود.';
 
   return reason === undefined ? fallback : (COST_BASIS_REASONS[reason] ?? fallback);
 }
@@ -209,11 +209,11 @@ export function describeCostBasisReason(reason?: string): string {
 export function describeCostBasisSource(source: RoiCostBasisView['source']): string {
   switch (source) {
     case 'VERIFIED_COMMERCIAL_PRICE':
-      return 'قیمت منتشرشدهٔ آریا (فهرست قیمت مصوب)';
+      return 'قیمت منتشر‌شدهٔ آریا (فهرست قیمت مصوب)';
     case 'CUSTOMER_ESTIMATE':
-      return 'برآورد واردشده توسط خودتان (نه قیمت آریا)';
+      return 'برآورد وارد‌شده توسط خودتان (نه قیمت آریا)';
     case 'NONE':
-      return 'هزینهٔ پیادهسازی در این محاسبه لحاظ نشده است';
+      return 'هزینهٔ پیاده‌سازی در این محاسبه لحاظ نشده است';
     default:
       return 'هزینه در دسترس نیست';
   }

@@ -136,6 +136,47 @@ export function weightCandidate(
 }
 
 /**
+ * Merges the LEXICAL side's retrieval paths into ONE candidate list, keeping the best score per row.
+ *
+ * There are two of them — the plain token match (`lexicalCandidates`) and the exact identifier match
+ * (`identifierCandidates`) — and they are ONE arm, not two: an identifier hit is lexical evidence
+ * (the caller's own characters are in the document), it must report `matchedBy.lexical`, and it must
+ * reach the merge as a lexical score so a row found by BOTH paths is counted once with the stronger
+ * evidence. Splitting them into separate arms would have made the identifier path look semantic.
+ *
+ * MAX, NOT LAST: the arms overlap whenever the query's descriptive tokens happen to be in the
+ * document too, and `mergeCandidates` treats the list it is given as already deduped, so dropping the
+ * weaker duplicate here is what keeps that guarantee (a naive concatenation would let a 0.09
+ * cover-density score overwrite the identifier arm's full score purely by arriving later).
+ *
+ * The first-seen identity wins (`sourceKey`, `tenantId`) and only the score is raised: both paths
+ * read the same `SearchDocument` row, so they cannot disagree about who owns it.
+ */
+export function mergeLexicalArms(
+  ...arms: ReadonlyArray<readonly RetrievedCandidate[]>
+): RetrievedCandidate[] {
+  const merged = new Map<string, RetrievedCandidate>();
+
+  for (const arm of arms) {
+    for (const candidate of arm) {
+      const key = mergeKey(candidate);
+      const existing = merged.get(key);
+
+      if (existing === undefined) {
+        merged.set(key, candidate);
+        continue;
+      }
+
+      if (candidate.score > existing.score) {
+        merged.set(key, { ...existing, score: candidate.score });
+      }
+    }
+  }
+
+  return [...merged.values()];
+}
+
+/**
  * Merges the two arms into one deduped, descending-score list.
  *
  * Dedupe is by the SAME key the projection is unique on — (`sourceType`,
@@ -223,6 +264,15 @@ function mergeKey(candidate: { sourceType: SearchSourceType; sourceKey: string; 
     ? externalCandidateKey(candidate.sourceKey, candidate.sourceId)
     : candidateKey(candidate.sourceType, candidate.sourceId);
 }
+
+/**
+ * The merge key, EXPORTED for the one caller that needs the same identity without merging:
+ * `SearchService` records which candidates the identifier arm returned and then asks, of every
+ * candidate in a constrained namespace, "is this one of them?" — a set-membership question whose
+ * answer must use the SAME identity the merge uses, or a row could count as verified here and as two
+ * rows there.
+ */
+export const candidateMergeKey = mergeKey;
 
 /**
  * Maps a raw `ts_rank_cd` value into [0,1].
