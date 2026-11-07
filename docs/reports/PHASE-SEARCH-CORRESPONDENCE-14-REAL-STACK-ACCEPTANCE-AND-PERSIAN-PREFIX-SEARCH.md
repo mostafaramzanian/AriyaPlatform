@@ -214,7 +214,7 @@ command timeout kills the child and leaves empty logs that look like a silent cr
 | --- | --- |
 | `a98b525` | backend: prefix arm, intent catalogue/resolver/availability, repository prefix SQL, commerce fixture repair (18 files, +1909/−34) |
 | `d0ba83f` | frontend: grouped incremental results, server-verified destinations + specs (5 files, +530/−30) |
-| *(this phase's final commit)* | **new e2e specs** `test/search-prefix.e2e-spec.ts`, `test/correspondence-scope-all.e2e-spec.ts`, and this report |
+| `8bb4686` | **new e2e specs** `test/search-prefix.e2e-spec.ts`, `test/correspondence-scope-all.e2e-spec.ts`, and this report |
 
 `.env.e2e` is intentionally absent (gitignored, §F).
 
