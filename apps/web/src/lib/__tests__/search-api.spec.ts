@@ -45,6 +45,9 @@ const EMPTY = {
   mode: 'LEXICAL' as const,
   degraded: true,
   sourceCounts: {},
+  // PHASE SEARCH-14: always present in a response; empty here because these tests are about the
+  // request SHAPE, and a suggestion would only add noise to the assertions.
+  intents: [],
 };
 
 /** The path passed to `coreGet` for the most recent call. */

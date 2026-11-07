@@ -61,11 +61,17 @@ function response(overrides: Partial<SearchResponse> = {}): SearchResponse {
     mode: 'LEXICAL',
     degraded: true,
     sourceCounts: { TICKET: 1 },
+    // PHASE SEARCH-14: the field is part of the response contract now, always an array. Empty here
+    // because this file is about retrieval; the suggestion rendering has its own spec.
+    intents: [],
     ...overrides,
   };
 }
 
-/** Types into the desktop field. Real timers: the 350ms debounce is awaited via findBy*. */
+/**
+ * Types into the desktop field. Real timers: the debounce (250ms since PHASE SEARCH-14, which made
+ * this field INCREMENTAL) is awaited via findBy*.
+ */
 async function type(text: string) {
   const user = userEvent.setup();
   await user.type(screen.getByTestId('global-search-input'), text);

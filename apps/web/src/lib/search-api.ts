@@ -95,6 +95,48 @@ export interface SearchResponse {
    */
   degraded: boolean;
   sourceCounts: Partial<Record<SearchSourceType, number>>;
+  /**
+   * PHASE SEARCH-14 (P-INTENT): NAVIGATION AFFORDANCES — A SEPARATE CAPABILITY from retrieval,
+   * presented in the same panel.
+   *
+   * Each names a route that already exists and that the SERVER verified this caller may open
+   * (`IntentAvailabilityService` asks RBAC and the entitlement registry per candidate and drops
+   * what it may not offer), so the client renders them without applying a gate of its own. They are
+   * computed from the platform's capability catalogue rather than from indexed rows, which is why a
+   * query can suggest a capability while matching no result — and why the field is filled even when
+   * `results` is empty.
+   *
+   * ALWAYS AN ARRAY, `[]` when empty: an absent field would make the client distinguish "this server
+   * is too old to suggest" from "nothing to suggest", and only the second is a fact.
+   */
+  intents: IntentSuggestion[];
+}
+
+/**
+ * One intent suggestion, mirroring `IntentSuggestionDto` on the server.
+ *
+ * NOTHING HERE EXECUTES ANYTHING: there is no `action`, no callback and no id to POST. A suggestion
+ * is a link to a page, and it can only ever be that.
+ */
+export interface IntentSuggestion {
+  id: string;
+  label: string;
+  description: string;
+  /** A page route built server-side. Never assembled from matched text. */
+  route: string;
+  /** Present ONLY when the destination is module-scoped. Omitted for a personal surface. */
+  moduleId?: string;
+  /** Persian, explains WHY it is here: the matched terms, or the capability's curated line. */
+  reason: string;
+  /** The curated terms the query hit, most specific first. Empty for a signal-based match. */
+  matchedTerms: string[];
+  score: number;
+  /**
+   * A TWO-VALUE BUCKET, never a percentage. The server's `score` orders suggestions; it is not a
+   * probability of anything (`HIGH` = something specific matched, `MEDIUM` = prefix-only signal).
+   */
+  confidence: 'HIGH' | 'MEDIUM';
+  matchedBy: { lexical: boolean; semantic: boolean };
 }
 
 /** Backend defaults and caps, mirrored so the UI never asks for more than it can get. */
