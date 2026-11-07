@@ -1,0 +1,89 @@
+# STAGING EDGE — a production-mode front door for the same tree the dev servers run from.
+#
+# WHY THIS PROJECT EXISTS. Before it, the only browser-facing listeners on this host were `next dev`
+# on :13000 and the API on :13001: development servers, which must not be published. The documented
+# public shape (one origin, `/api/*` and `/ws/*` to the API) had no healthy implementation here,
+# because the repository's `infrastructure/nginx/conf.d/` is mounted by two RUNNING stacks (aria85,
+# aria864) and adding a server block there would have reconfigured them too.
+#
+# WHAT ISOLATES IT. Its own compose project (`aria-staging`), its own container, its own config
+# directory, its own network, its own port, and — on the application side — its own PM2 processes
+# (:14000/:14001) with their own env files and their own Next build directory (`NEXT_DIST_DIR`).
+# Nothing in this file touches the `erp` (production) project, the `aria85`/`aria864` stacks, or the
+# standing dev servers on :13000/:13001.
+name: aria-staging
+
+services:
+  edge:
+    image: nginx:1.29-alpine
+    container_name: aria-staging-edge
+    restart: unless-stopped
+
+    ports:
+      # TWO PUBLISHES, ONE PROCESS, DIFFERENT REACH.
+      #
+      # `18080` is THE TUNNEL'S FRONT DOOR AND IS BOUND TO LOOPBACK ONLY. The `127.0.0.1:` prefix is
+      # load-bearing, not decoration: without it Docker binds 0.0.0.0 and the entry point the ngrok
+      # agent dials would simultaneously be a LAN entry point — a second, unintended way in. The
+      # agent runs on this host, so `ngrok http 127.0.0.1:18080` reaches it and nothing off-host can.
+      #
+      # `14080` is the LAN entry and is unchanged. A LAN browser needs the listener on the host's LAN
+      # address, and Windows Firewall still decides whether anything off-host may connect (inbound is
+      # Block by default; no rule exists for 14080 unless an administrator adds one).
+      #
+      # Neither publish is the application: 14000/14001 are intentionally absent, because they exist
+      # for this edge to dial, not for browsers or other machines to reach.
+      - "127.0.0.1:18080:80"
+      - "14080:80"
+
+    volumes:
+      # Mounted from the repository's single source of truth rather than copied, so the browser
+      # security policy cannot drift between this edge and the other stacks.
+      - ../nginx/snippets:/etc/nginx/snippets:ro
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+
+    extra_hosts:
+      # The application processes are PM2 services on the HOST, not containers of this project, so the
+      # edge has to be told where "the host" is. That is also why the front door is a container that
+      # adds routing instead of a second copy of the app.
+      #
+      # WHY A LITERAL IPv4 AND NOT THE `host-gateway` KEYWORD. `host-gateway` does not inject ONE
+      # address — Docker Desktop writes the host-gateway IPv4 AND an IPv6 counterpart into the edge's
+      # /etc/hosts:
+      #     192.168.65.254          host.docker.internal
+      #     fdc4:f303:9324::254     host.docker.internal
+      # nginx expands `server <name>:<port>` into ONE PEER PER RESOLVED ADDRESS, and the edge's default
+      # route is IPv4-only (`default via 172.26.0.1 dev eth0`, no IPv6 on the project network), so the
+      # IPv6 peer has NO ROUTE AT ALL: every request nginx hands it dies in
+      # `connect() to [fdc4:f303:9324::254]:1400x failed (101: Network unreachable)`.
+      #
+      # MEASURED, not deduced: 465 such failures in one container's log, at a steady ONE PER ~10 s of
+      # active traffic — round-robin only re-selects a failed peer once `fail_timeout` (10 s, default)
+      # has passed, and the re-selection fails again immediately. Small GETs hide it, because nginx
+      # retries them on the next peer before the client ever sees anything; what cannot hide is a
+      # connection that is created ONCE and then kept: a `/ws/messaging` upgrade or the
+      # `/login-surface/status/stream` SSE endpoint (both appear in the failure log). A browser that
+      # lands on the dead peer for one of those simply never gets its socket, intermittently.
+      #
+      # THE PINNED ADDRESS IS THE SAME HOST-GATEWAY the keyword resolves to (checked inside the edge:
+      # `getent ahostsv4 host.docker.internal`), so reachability is unchanged — only the unresolvable
+      # IPv6 twin is removed from nginx's rotation. An installation configured with a different
+      # `--host-gateway-ip` overrides this without editing the file:
+      #     $env:STAGING_HOST_GATEWAY_IP = "<address>"; node scripts/run-staging.cjs up
+      # and can re-measure with: docker exec aria-staging-edge getent ahostsv4 host.docker.internal
+      - "host.docker.internal:${STAGING_HOST_GATEWAY_IP:-192.168.65.254}"
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    networks:
+      - edge
+
+networks:
+  edge:
+    name: aria-staging-edge
