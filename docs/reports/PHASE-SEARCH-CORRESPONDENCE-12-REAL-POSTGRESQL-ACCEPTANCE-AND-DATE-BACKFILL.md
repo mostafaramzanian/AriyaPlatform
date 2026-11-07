@@ -6,17 +6,17 @@ disposable PostgreSQL 16 + pgvector cluster: retrieval through the real `GET /se
 `search:reconcile:correspondence` to **zero findings**. Three stale assertions the Phase 11 work left behind were
 found by this acceptance and fixed. No production or development database was touched (§K).
 
-| Item                                               | Value                                                                                    |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Worktree                                           | `E:\Ariya-Dev\.tmp-p11-wt` — on `release/correspondence-search-11`                       |
-| Phase 11 implementation                            | **`c1a7405`** — `feat(correspondence): make the official letter date searchable`         |
-| Phase 11 report commit                             | **`0557d7d`** — `docs(correspondence): record the Phase 11 report commit hash (c1a7405)` |
-| Phase 12 source commit                             | recorded in §B.3 after this report's commit (no product code changed — see §B.2)         |
-| Phase 12 report                                    | this file                                                                                |
-| Release branch `release/correspondence-search-10a` | **`ed590e4` — UNCHANGED**                                                                |
-| Feature under test                                 | `${letterId}#d` — the OFFICIAL LETTER DATE (passage family 5 of 5)                       |
-| Disposable cluster                                 | `aria-p12-e2e-postgres`, `system_identifier = 7705305197771833382` (§C)                  |
-| Files changed by this phase                        | `apps/api/test/correspondence-search-source.e2e-spec.ts` (+ this report)                 |
+| Item                                               | Value                                                                                                                                                                                                                   |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worktree                                           | `E:\Ariya-Dev\.tmp-p11-wt` — on `release/correspondence-search-11`                                                                                                                                                      |
+| Phase 11 implementation                            | **`c1a7405`** — `feat(correspondence): make the official letter date searchable`                                                                                                                                        |
+| Phase 11 report commit                             | **`0557d7d`** — `docs(correspondence): record the Phase 11 report commit hash (c1a7405)`                                                                                                                                |
+| Phase 12 source commit                             | **`0d20bcd`** — `test(correspondence): accept the official letter date on real PostgreSQL` — 2 files, +1755 / −6; its hash was recorded by the follow-up `docs(correspondence): record the Phase 12 commit hash` commit |
+| Phase 12 report                                    | this file                                                                                                                                                                                                               |
+| Release branch `release/correspondence-search-10a` | **`ed590e4` — UNCHANGED**                                                                                                                                                                                               |
+| Feature under test                                 | `${letterId}#d` — the OFFICIAL LETTER DATE (passage family 5 of 5)                                                                                                                                                      |
+| Disposable cluster                                 | `aria-p12-e2e-postgres`, `system_identifier = 7705305197771833382` (§C)                                                                                                                                                 |
+| Files changed by this phase                        | `apps/api/test/correspondence-search-source.e2e-spec.ts` (+ this report)                                                                                                                                                |
 
 ---
 
@@ -626,18 +626,18 @@ missing, stale/unexpected, duplicate, orphan, malformed — is **zero**.
 
 ### I.1 Gates, commands and totals
 
-| Gate | Result |
-| --- | --- |
-| **Correspondence search e2e** — `jest --config jest-e2e.json --runInBand test/correspondence-search-source.e2e-spec.ts` | **88 / 88 passed**, 1 suite, 106 s |
-| **The same suite at the committed baseline** (Phase 11 content, this phase's additions removed) | **70 total — 67 passed, 3 FAILED** (§I.4) |
-| **Focused Phase 11 unit specs** — `letter-date-text`, `letter-search-passages`, `letter-search-source.service`, `correspondence.service` | **4 suites / 184 tests passed** |
-| **Full unit suite** — `jest` (api workspace) | 379 suites — **374 passed**, 2 failed to compile, 1 skipped; 6 228 tests — **6 212 passed, 3 failed**, 13 pending |
-| **TypeScript, `src/**`** — `tsc --noEmit -p apps/api/tsconfig.json` | **exit 0, no diagnostics** |
-| **TypeScript, reconciliation script** (outside the project tsconfig) — `tsc --noEmit --strict … scripts/reconcile-correspondence-letter-search.ts` | **0 diagnostics** |
-| **TypeScript, the e2e spec** (also outside the project tsconfig) — checked through a phase-local project that includes `test/**` | **0 diagnostics** |
-| **ESLint** on the changed file | **0 findings** |
-| **Prettier** on the changed file and this report | `All matched files use Prettier code style!` |
-| **`git diff --check`** | **exit 0** |
+| Gate                                                                                                                                               | Result                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Correspondence search e2e** — `jest --config jest-e2e.json --runInBand test/correspondence-search-source.e2e-spec.ts`                            | **88 / 88 passed**, 1 suite, 106 s                                                                                |
+| **The same suite at the committed baseline** (Phase 11 content, this phase's additions removed)                                                    | **70 total — 67 passed, 3 FAILED** (§I.4)                                                                         |
+| **Focused Phase 11 unit specs** — `letter-date-text`, `letter-search-passages`, `letter-search-source.service`, `correspondence.service`           | **4 suites / 184 tests passed**                                                                                   |
+| **Full unit suite** — `jest` (api workspace)                                                                                                       | 379 suites — **374 passed**, 2 failed to compile, 1 skipped; 6 228 tests — **6 212 passed, 3 failed**, 13 pending |
+| **TypeScript, `src/**`** — `tsc --noEmit -p apps/api/tsconfig.json`                                                                                | **exit 0, no diagnostics**                                                                                        |
+| **TypeScript, reconciliation script** (outside the project tsconfig) — `tsc --noEmit --strict … scripts/reconcile-correspondence-letter-search.ts` | **0 diagnostics**                                                                                                 |
+| **TypeScript, the e2e spec** (also outside the project tsconfig) — checked through a phase-local project that includes `test/**`                   | **0 diagnostics**                                                                                                 |
+| **ESLint** on the changed file                                                                                                                     | **0 findings**                                                                                                    |
+| **Prettier** on the changed file and this report                                                                                                   | `All matched files use Prettier code style!`                                                                      |
+| **`git diff --check`**                                                                                                                             | **exit 0**                                                                                                        |
 
 `ENVIRONMENTAL_LINE_ENDING_EXCEPTION` still applies to a repository-wide `format:check` on Windows (git reports
 `LF will be replaced by CRLF`); the two files this phase touched were checked directly and pass.
@@ -646,12 +646,12 @@ missing, stale/unexpected, duplicate, orphan, malformed — is **zero**.
 
 These reproduce the failures Phase 11 recorded in a pristine worktree, and are **not** attributable to this phase:
 
-| # | Location | Error | Kind |
-| --- | --- | --- | --- |
-| 1 | `src/modules/commerce/quotation/quotation.service.spec.ts:103` | `TS2345` — mock lacks `readObject` on `IStorageProvider` | suite fails to **compile**; 0 tests run |
-| 2 | `src/modules/commerce/search/commerce-search-source.service.spec.ts:273` | `TS2741` — mock lacks `permissions` on `SearchSourceActorContext` | suite fails to **compile**; 0 tests run |
-| 3 | `src/modules/hr/employees/employees.service.spec.ts` | directory summary — hard-coded `2026-10` mock against an assertion that derives its last slot from the current date (now November 2026) | 1 test fails |
-| 4 | `src/commercial-document/commercial-document.live-verify.spec.ts` | skipped by design | 1 suite **skipped** |
+| #   | Location                                                                 | Error                                                                                                                                   | Kind                                    |
+| --- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 1   | `src/modules/commerce/quotation/quotation.service.spec.ts:103`           | `TS2345` — mock lacks `readObject` on `IStorageProvider`                                                                                | suite fails to **compile**; 0 tests run |
+| 2   | `src/modules/commerce/search/commerce-search-source.service.spec.ts:273` | `TS2741` — mock lacks `permissions` on `SearchSourceActorContext`                                                                       | suite fails to **compile**; 0 tests run |
+| 3   | `src/modules/hr/employees/employees.service.spec.ts`                     | directory summary — hard-coded `2026-10` mock against an assertion that derives its last slot from the current date (now November 2026) | 1 test fails                            |
+| 4   | `src/commercial-document/commercial-document.live-verify.spec.ts`        | skipped by design                                                                                                                       | 1 suite **skipped**                     |
 
 **A fourth anomaly, measured and dismissed.** The full run also reported 2 timeouts in
 `src/modules/correspondence/docx-text-extraction.spec.ts`. Because that suite belongs to the same module this phase
@@ -664,7 +664,7 @@ Tests:       27 passed, 27 total
 
 The failures were CPU contention from five Jest workers, ESLint and two `tsc` processes running at once against a
 5 000 ms per-test budget — an artefact of how this phase gathered evidence, not a regression. It is recorded here
-rather than omitted, and it is *not* claimed as green in the concurrent run.
+rather than omitted, and it is _not_ claimed as green in the concurrent run.
 
 ---
 
@@ -700,19 +700,19 @@ This phase **proved** they were pre-existing rather than assuming it: the commit
 (`git show HEAD:…`), run against the same cluster, and produced exactly those three failures out of 70 tests. Only
 then were they fixed.
 
-| Test | Why it broke | Fix |
-| --- | --- | --- |
-| `keeps ONE passage set per letter across every repeated lifecycle event, with no duplicates` | asserted `ids[i] === letterId#i` over **all** families; a sent letter now also has `#d`, which sorts after the body ids | assert contiguity over the **BODY** family, selected by `parseLetterPassageId(id).kind` |
-| `projects ONE extra passage per attachment…` | asserted `rows.length === bodyRows.length + 4`; the `#d` row made it 6 | assert the union of the **parsed** families, and that exactly one `DATE` row exists |
-| `normalizes a file name exactly as it normalizes a body…` | asserted the ZWNJ query returns **exactly** one letter; it now also reaches two other dated letters, a `#d` passage having introduced a second, older reason for a query containing `1405` to match | assert the attached letter **is** returned and matched **lexically**, and that no *other* result is lexically matched |
+| Test                                                                                         | Why it broke                                                                                                                                                                                        | Fix                                                                                                                   |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `keeps ONE passage set per letter across every repeated lifecycle event, with no duplicates` | asserted `ids[i] === letterId#i` over **all** families; a sent letter now also has `#d`, which sorts after the body ids                                                                             | assert contiguity over the **BODY** family, selected by `parseLetterPassageId(id).kind`                               |
+| `projects ONE extra passage per attachment…`                                                 | asserted `rows.length === bodyRows.length + 4`; the `#d` row made it 6                                                                                                                              | assert the union of the **parsed** families, and that exactly one `DATE` row exists                                   |
+| `normalizes a file name exactly as it normalizes a body…`                                    | asserted the ZWNJ query returns **exactly** one letter; it now also reaches two other dated letters, a `#d` passage having introduced a second, older reason for a query containing `1405` to match | assert the attached letter **is** returned and matched **lexically**, and that no _other_ result is lexically matched |
 
 ### I.5 Why that is not a weakening
 
 Each replacement is identity-based and, in two of the three cases, **strictly stronger** than what it replaced:
 
-* the contiguity check now also survives a *sixth* family being added, which the positional form never could;
-* the attachment count is still exact, and additionally pins "exactly one DATE row";
-* the file-name case previously smuggled in a global-exclusivity claim the hybrid pipeline never made; it now states
+- the contiguity check now also survives a _sixth_ family being added, which the positional form never could;
+- the attachment count is still exact, and additionally pins "exactly one DATE row";
+- the file-name case previously smuggled in a global-exclusivity claim the hybrid pipeline never made; it now states
   the property the test is named after — a folded **lexical** match — and bounds the rest by asserting that every
   other hit is non-lexical, which is a falsifiable statement about ranking behaviour rather than a relaxation.
 
