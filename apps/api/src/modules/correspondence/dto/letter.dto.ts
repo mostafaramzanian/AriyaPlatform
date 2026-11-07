@@ -513,16 +513,26 @@ export class CorrSearchQueryDto {
   @MaxLength(100)
   category?: string;
 
-  /** Inclusive lower bound (ISO instant). */
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-13 (§2.3): the OFFICIAL letter-date range, as Jalali
+   * `YYYY/MM/DD` keys (Latin digits) — the same wire shape `letterDate` and
+   * `scheduledAtDate` already use. Each key names a WHOLE Asia/Tehran day, so `dateFrom` is
+   * that day's 00:00 and `dateTo` includes every instant of the day it names.
+   *
+   * A DRAFT carries no `letterDate`, so a bounded search is a search among letters that
+   * STATE an official date — which is what «تاریخ نامه» means.
+   */
   @IsOptional()
-  @IsString()
-  @MaxLength(64)
+  @Matches(JALALI_DATE_KEY_PATTERN, {
+    message: 'dateFrom must be a YYYY/MM/DD Jalali date key',
+  })
   dateFrom?: string;
 
-  /** Inclusive upper bound (ISO instant). */
+  /** Inclusive upper bound, Jalali `YYYY/MM/DD` key — the whole named day is included. */
   @IsOptional()
-  @IsString()
-  @MaxLength(64)
+  @Matches(JALALI_DATE_KEY_PATTERN, {
+    message: 'dateTo must be a YYYY/MM/DD Jalali date key',
+  })
   dateTo?: string;
 
   @IsOptional()

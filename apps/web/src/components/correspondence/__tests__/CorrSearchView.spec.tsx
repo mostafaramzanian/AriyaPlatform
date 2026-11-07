@@ -179,7 +179,7 @@ describe('server-side filtering', () => {
     );
   });
 
-  it('converts a Jalali pick into ISO date bounds', async () => {
+  it('sends the picked Jalali day as the official-date bound key', async () => {
     const user = userEvent.setup();
     render(<CorrSearchView />);
     await waitFor(() => expect(searchMock).toHaveBeenCalled());
@@ -191,7 +191,7 @@ describe('server-side filtering', () => {
     // ۱۴۰۵/۰۷/۱۵ → ۲۰۲۶-۱۰-۰۷ start-of-day ISO bound
     await waitFor(() =>
       expect(searchMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ dateFrom: '2026-10-07T00:00:00.000Z' }),
+        expect.objectContaining({ dateFrom: '1405/07/15' }),
       ),
     );
   });

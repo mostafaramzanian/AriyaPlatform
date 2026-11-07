@@ -655,6 +655,8 @@ export interface CorrSearchItem extends CorrLetter {
 export interface CorrSearchResult extends CorrList<CorrSearchItem> {
   /** Server-measured query time in ms. */
   tookMs?: number;
+  /** PHASE SEARCH-CORRESPONDENCE-13 (§6.2): the TOTAL matches, not just this page's length. */
+  total?: number;
 }
 
 export async function searchLetters(query: CorrSearchQuery): Promise<CorrSearchResult> {

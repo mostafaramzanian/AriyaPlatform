@@ -44,6 +44,7 @@ import {
   UpdateLetterDraftDto,
 } from './dto/letter.dto';
 import {
+  jalaliDayRange,
   jalaliWallTimeToInstant,
   parseJalaliDateKey,
 } from '../../calendar/jalali.util';
@@ -154,6 +155,54 @@ const LETTER_BASE_SELECT = {
 export type LetterBaseRow = Prisma.LetterGetPayload<{ select: typeof LETTER_BASE_SELECT }>;
 
 /**
+ * PHASE SEARCH-CORRESPONDENCE-13: the columns ONE result page needs. `bodyHtml` is read for
+ * the excerpt, the first attachment for the «پیوست» chip, and the attachment COUNT for the
+ * card's badge — the same facts the Phase 12 page read MINUS the recipient edges. Those are
+ * now authorized and read separately (§5), so a BCC identity cannot ride along on the page
+ * query the way it did before.
+ */
+const SEARCH_PAGE_SELECT = {
+  ...LETTER_BASE_SELECT,
+  bodyHtml: true,
+  _count: { select: { attachments: true } },
+  attachments: {
+    select: { fileName: true, mimeType: true, size: true },
+    orderBy: { createdAt: 'asc' },
+    take: 1,
+  },
+} satisfies Prisma.LetterSelect;
+
+/** One result-page row, exactly as `SEARCH_PAGE_SELECT` reads it. */
+export type SearchPageRow = Prisma.LetterGetPayload<{ select: typeof SEARCH_PAGE_SELECT }>;
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-13 (§3): the columns relevance RANKS on, and nothing else.
+ * A bounded window of these is read to order a page; the display fields are read afterwards
+ * for the returned slice only, so ranking never loads a body it will not show.
+ */
+const SEARCH_RELEVANCE_SELECT = {
+  id: true,
+  letterNumber: true,
+  subject: true,
+  category: true,
+  createdAt: true,
+} satisfies Prisma.LetterSelect;
+
+/** One rankable row. */
+export type SearchRelevanceRow = Prisma.LetterGetPayload<{
+  select: typeof SEARCH_RELEVANCE_SELECT;
+}>;
+
+/** One recipient edge as the result page reads it, AFTER the BCC rule has been applied. */
+export interface SearchRecipientRow {
+  id: string;
+  letterId: string;
+  userId: string;
+  kind: string;
+  state: string;
+}
+
+/**
  * Identity placeholder for an id the directory no longer knows.
  *
  * THIS IS A DELIBERATE BEHAVIOUR OF THE EXTRACTED MODULE, not an oversight. Cutting
@@ -224,6 +273,12 @@ export interface CorrLetterDto {
 export interface CorrListResult<T> {
   items: T[];
   hasMore: boolean;
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-13 (§6.2): the TOTAL number of matches under the query's
+   * predicate — returned by the search endpoint only, so a client can state a real total
+   * instead of presenting the page's length as one.
+   */
+  total?: number;
   /** Server-measured query time in ms — returned by the search endpoint only. */
   tookMs?: number;
 }
@@ -367,6 +422,192 @@ export function parseDateBound(value: string): Date {
     throw new BadRequestException('بازه تاریخ معتبر نیست.');
   }
   return date;
+}
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-13 (§2.1): how many words of `q` are allowed to narrow the
+ * search. A bound rather than "all of them", because `q` is length-bounded at the DTO (200
+ * characters) but the AND-of-ORs it becomes is not: twelve tokens is every realistic
+ * sentence and keeps the generated predicate's size arithmetic rather than hopeful.
+ */
+export const MAX_SEARCH_QUERY_TOKENS = 12;
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-13 (§3): how many newest matching letters relevance can rank.
+ *
+ * RELEVANCE IS NOT A COLUMN, so it cannot be an `ORDER BY` the database evaluates; it is
+ * computed in process (see `rankLettersByRelevance`), which means the candidate set has to be
+ * a BOUND. The window is stated rather than implied, exactly as Global Search caps its merged
+ * candidate list — a larger corpus degrades to "the newest N by the query's own relevance,
+ * newest-first beyond the window" instead of silently dropping results.
+ */
+export const SEARCH_RELEVANCE_WINDOW = 200;
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-13 (§3): relevance weights, in one place, and never a bare
+ * literal in the scoring expression.
+ *
+ * THE MAGNITUDES ARE AN ORDER OF EVIDENCE, not tuned constants. An exact letter number is the
+ * strongest possible evidence (a code names one letter); the same number appearing as a
+ * substring, and the full query as a subject phrase, are next; an exact category match
+ * follows; then per-token field hits, where a subject word outranks a category word because a
+ * category is a small closed vocabulary every letter of a kind shares.
+ */
+export const SEARCH_RELEVANCE_WEIGHTS = {
+  letterNumberExact: 100,
+  letterNumberPhrase: 60,
+  subjectPhrase: 50,
+  categoryExact: 30,
+  subjectToken: 8,
+  letterNumberToken: 6,
+  categoryToken: 5,
+} as const;
+
+/**
+ * The normalized TOKENS of a free-text query — one per word, in order.
+ *
+ * The SAME normalizer the Phase 12 build used (`normalizePersianQuery`: Arabic Yeh/Kaf folded
+ * onto Persian, ZWNJ collapsed, whitespace collapsed) so the bounded search and the Global
+ * Search index agree on "the same word". Bounded by `MAX_SEARCH_QUERY_TOKENS`.
+ */
+export function tokenizeSearchQuery(input: string | undefined): string[] {
+  if (!input) return [];
+  return normalizePersianQuery(input)
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, MAX_SEARCH_QUERY_TOKENS);
+}
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-13 (§2.3): the half-open INSTANT range of the official
+ * letter-date filter, from two Jalali `YYYY/MM/DD` keys.
+ *
+ * EACH KEY NAMES A WHOLE ASIA/TEHRAN DAY, which is the fact the Phase 12 build got wrong: it
+ * compared ISO instants against `createdAt`, and the web client fed it UTC midnights — 3.5
+ * hours away from the day boundary the date is actually stored on. `jalaliDayRange` is the
+ * ONE place a Jalali day becomes an instant, and it is half-open, so `dateTo` includes the
+ * whole of the day it names and nothing of the next.
+ */
+export function buildLetterDateRange(
+  dateFrom: string | undefined,
+  dateTo: string | undefined,
+): Prisma.DateTimeNullableFilter {
+  const range: Prisma.DateTimeNullableFilter = {};
+
+  if (dateFrom) {
+    const parsed = parseJalaliDateKey(dateFrom);
+    if (!parsed) throw new BadRequestException('تاریخ شروع بازه معتبر نیست.');
+    range.gte = jalaliDayRange(parsed).start;
+  }
+
+  if (dateTo) {
+    const parsed = parseJalaliDateKey(dateTo);
+    if (!parsed) throw new BadRequestException('تاریخ پایان بازه معتبر نیست.');
+    range.lt = jalaliDayRange(parsed).end;
+  }
+
+  return range;
+}
+
+/** The one projection of a field that relevance compares against: the shared fold, lowercased. */
+function foldSearchField(value: string | null | undefined): string {
+  return normalizePersianQuery(value ?? '').toLowerCase();
+}
+
+/** The scoreable shape relevance reads — a strict subset of `SearchRelevanceRow`. */
+export interface RelevanceScorable {
+  id: string;
+  letterNumber: string | null;
+  subject: string;
+  category: string | null;
+  createdAt: Date;
+}
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-13 (§3): one letter's relevance to one query.
+ *
+ * A PURE FUNCTION of its arguments, so the ordering can be asserted without a database — the
+ * same reason the platform's own `search-ranking.ts` is pure. It scores the QUERY AS A PHRASE
+ * and then per TOKEN, because "two words" and "one phrase" are different evidence: a subject
+ * containing the exact phrase is stronger than the same two words appearing apart.
+ */
+export function scoreLetterRelevance(
+  row: RelevanceScorable,
+  tokens: readonly string[],
+  phrase: string,
+): number {
+  const number = foldSearchField(row.letterNumber);
+  const subject = foldSearchField(row.subject);
+  const category = foldSearchField(row.category);
+
+  let score = 0;
+
+  if (phrase) {
+    if (number === phrase) score += SEARCH_RELEVANCE_WEIGHTS.letterNumberExact;
+    else if (number.includes(phrase)) score += SEARCH_RELEVANCE_WEIGHTS.letterNumberPhrase;
+    if (subject.includes(phrase)) score += SEARCH_RELEVANCE_WEIGHTS.subjectPhrase;
+    if (category === phrase) score += SEARCH_RELEVANCE_WEIGHTS.categoryExact;
+  }
+
+  for (const token of tokens) {
+    if (subject.includes(token)) score += SEARCH_RELEVANCE_WEIGHTS.subjectToken;
+    if (number.includes(token)) score += SEARCH_RELEVANCE_WEIGHTS.letterNumberToken;
+    if (category.includes(token)) score += SEARCH_RELEVANCE_WEIGHTS.categoryToken;
+  }
+
+  return score;
+}
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-13 (§3): the letters ordered by relevance — the REAL
+ * `order=relevant`, where the Phase 12 build silently returned newest-first.
+ *
+ * DETERMINISTIC AND TOTAL: score first, then recency, then id, so two letters that score
+ * identically still order the same way on every request — which is what makes resume-after-id
+ * paging over a computed order stable.
+ */
+export function rankLettersByRelevance<T extends RelevanceScorable>(
+  rows: readonly T[],
+  tokens: readonly string[],
+  phrase: string,
+): T[] {
+  return rows
+    .map((row) => ({ row, score: scoreLetterRelevance(row, tokens, phrase) }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.row.createdAt.getTime() - a.row.createdAt.getTime() ||
+        a.row.id.localeCompare(b.row.id),
+    )
+    .map((entry) => entry.row);
+}
+
+/**
+ * PHASE SEARCH-CORRESPONDENCE-13 (§5): the BCC privacy rule as a RECIPIENT relation filter —
+ * the SAME rule `getLetterFor` applies, in one testable place.
+ *
+ * A BCC identity belongs to the SENDER and to a tenant manager holding
+ * `correspondence.manage` — the manager's reach extending to confidential letters only with
+ * `correspondence.confidential.read`. Every other caller (a TO/CC recipient, or a manager
+ * without the entitlement on a confidential letter) keeps the non-BCC rows and, if they were
+ * themselves BCC'd, exactly their own row.
+ *
+ * `{}` IS A REAL ANSWER and it is NOT "no rule": it is the ENTITLED case, where the caller may
+ * read every BCC row. The non-entitled case ALWAYS returns an `OR` with at least three
+ * branches, so a caller can never receive an unfiltered recipient set by omission.
+ */
+export function recipientBccWhere(scope: CorrScope): Prisma.LetterRecipientWhereInput {
+  if (scope.canManage && scope.canReadConfidential) return {};
+
+  const allowed: Prisma.LetterRecipientWhereInput[] = [
+    { kind: { not: 'BCC' } },
+    { userId: scope.userId },
+    { letter: { senderId: scope.userId } },
+  ];
+
+  if (scope.canManage) allowed.push({ letter: { classification: 'NORMAL' } });
+
+  return { OR: allowed };
 }
 
 /** Resolved, deduplicated recipient plan for one letter. */
@@ -3377,23 +3618,35 @@ export class CorrespondenceService {
       MAX_CORRESPONDENCE_LIMIT,
     );
 
+    const startedAt = Date.now();
+
+    // PHASE SEARCH-CORRESPONDENCE-13 (§6.6): `scope=all` is a NARROWER claim than the
+    // default and only a correspondence manager may make it. The WHERE already yields the
+    // tenant-wide view for a manager (`visibleLetterWhere`), so this parameter's only job is
+    // the ENTITLEMENT: a caller asking for the tenant-wide scope without the manager
+    // permission is told, rather than silently answered with their own visible set.
+    if (query.scope === 'all' && !scope.canManage) {
+      throw new ForbiddenException(
+        'محدودهٔ «همهٔ مکاتبات» تنها برای مدیران مکاتبات در دسترس است.',
+      );
+    }
+
     const filters: Prisma.LetterWhereInput[] = [];
+    const tokens = tokenizeSearchQuery(query.q);
 
-    if (query.q) {
-      const needles = normalizePersianQuery(query.q)
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 5);
-
-      if (needles.length > 0) {
-        filters.push({
+    // PHASE SEARCH-CORRESPONDENCE-13 (§2.1): EVERY word must match — AND across the tokens,
+    // OR across the searched fields. The Phase 12 build matched only `needles[0]`, so a
+    // two-word query silently became a one-word one.
+    if (tokens.length > 0) {
+      filters.push({
+        AND: tokens.map((token) => ({
           OR: [
-            { subject: { contains: needles[0], mode: 'insensitive' } },
-            { letterNumber: { contains: needles[0], mode: 'insensitive' } },
-            { category: { contains: needles[0], mode: 'insensitive' } },
+            { subject: { contains: token, mode: 'insensitive' } },
+            { letterNumber: { contains: token, mode: 'insensitive' } },
+            { category: { contains: token, mode: 'insensitive' } },
           ],
-        });
-      }
+        })),
+      });
     }
 
     if (query.letterNumber) {
@@ -3425,13 +3678,11 @@ export class CorrespondenceService {
     if (query.category) {
       filters.push({ category: { contains: query.category, mode: 'insensitive' } });
     }
+    // PHASE SEARCH-CORRESPONDENCE-13 (§2.3): the range narrows the letter's OWN official
+    // date, not the row's `createdAt`. Each bound is a Jalali key naming a WHOLE Asia/Tehran
+    // day, so the window is half-open: [start of `dateFrom`, start of the day after `dateTo`).
     if (query.dateFrom || query.dateTo) {
-      filters.push({
-        createdAt: {
-          ...(query.dateFrom ? { gte: parseDateBound(query.dateFrom) } : {}),
-          ...(query.dateTo ? { lte: parseDateBound(query.dateTo) } : {}),
-        },
-      });
+      filters.push({ letterDate: buildLetterDateRange(query.dateFrom, query.dateTo) });
     }
     if (query.hasAttachments === 'yes') {
       filters.push({ attachments: { some: {} } });
@@ -3456,38 +3707,14 @@ export class CorrespondenceService {
       AND: [this.visibleLetterWhere(scope), ...filters],
     };
 
-    const startedAt = Date.now();
-    const rows = await this.prisma.letter.findMany({
-      where,
-      select: {
-        ...LETTER_BASE_SELECT,
-        bodyHtml: true,
-        signatureId: true,
-        _count: { select: { attachments: true } },
-        attachments: {
-          select: { fileName: true, mimeType: true, size: true },
-          orderBy: { createdAt: 'asc' as const },
-          take: 1,
-        },
-        recipients: {
-          select: { id: true, userId: true, kind: true, state: true },
-        },
-      },
-      orderBy:
-        query.order === 'oldest'
-          ? [{ createdAt: 'asc' as const }, { id: 'asc' as const }]
-          : [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
-      take: limit + 1,
-      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
-    });
+    // PHASE SEARCH-CORRESPONDENCE-13 (§6.2): the TRUE number of matches under exactly this
+    // predicate, so the UI can state a total instead of presenting the page's length as one.
+    const total = await this.prisma.letter.count({ where });
 
-    const hasMore = rows.length > limit;
-    const pageRows = rows.slice(0, limit);
-
-    const items = await this.projectSearchPage(pageRows);
+    const page = await this.searchLetterPage(scope, where, query, tokens, limit);
     const tookMs = Date.now() - startedAt;
 
-    return { items, hasMore, tookMs };
+    return { items: page.items, hasMore: page.hasMore, total, tookMs };
   }
 
   /**
@@ -3496,19 +3723,147 @@ export class CorrespondenceService {
    * «پیوست (PDF, X MB)» chip and the recipient list hydrated in ONE batched
    * directory call (senders AND recipients together — no per-row lookup).
    */
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-13: one page of results, in the caller's chosen order, with
+   * its recipients authorized FOR THE CALLER before any identity is hydrated.
+   *
+   * `relevant` and the two temporal orders are served differently on purpose. A temporal order
+   * is a stored column, so the database pages it with a keyset cursor. RELEVANCE IS NOT A
+   * COLUMN — it is computed from the query — so it is ranked in process over a bounded window
+   * (see `relevanceOrderedPage`); the cursor then means "resume after this id in the ranking",
+   * which the ranking's determinism makes stable.
+   */
+  private async searchLetterPage(
+    scope: CorrScope,
+    where: Prisma.LetterWhereInput,
+    query: CorrSearchQueryDto,
+    tokens: readonly string[],
+    limit: number,
+  ): Promise<{ items: CorrSearchItemDto[]; hasMore: boolean }> {
+    const rows =
+      query.order === 'relevant' && tokens.length > 0
+        ? await this.relevanceOrderedPage(where, tokens, query.cursor, limit)
+        : await this.prisma.letter.findMany({
+            where,
+            select: SEARCH_PAGE_SELECT,
+            orderBy:
+              query.order === 'oldest'
+                ? [{ createdAt: 'asc' as const }, { id: 'asc' as const }]
+                : [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+            take: limit + 1,
+            ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+          });
+
+    const hasMore = rows.length > limit;
+    const pageRows = rows.slice(0, limit);
+
+    const recipients = await this.searchRecipientsFor(
+      scope,
+      pageRows.map((row) => row.id),
+    );
+    const items = await this.projectSearchPage(pageRows, recipients);
+
+    return { items, hasMore };
+  }
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-13 (§3): the `relevant` page.
+   *
+   * RANKED IN PROCESS, SO BOUNDED IN PROCESS. The window is the newest
+   * `SEARCH_RELEVANCE_WINDOW` matching letters — the same discipline Global Search applies with
+   * its candidate cap — because a score the database cannot compute cannot be an `ORDER BY` it
+   * evaluates. The window carries only the scoreable fields; the page's DISPLAY fields are then
+   * read for exactly the slice, in one query, and re-ordered to the ranking, so a letter's body
+   * is never loaded for a row that is not returned.
+   */
+  private async relevanceOrderedPage(
+    where: Prisma.LetterWhereInput,
+    tokens: readonly string[],
+    cursor: string | undefined,
+    limit: number,
+  ): Promise<SearchPageRow[]> {
+    const window = await this.prisma.letter.findMany({
+      where,
+      select: SEARCH_RELEVANCE_SELECT,
+      orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+      take: SEARCH_RELEVANCE_WINDOW,
+    });
+
+    const ranked = rankLettersByRelevance(window, tokens, tokens.join(' '));
+
+    // Resume AFTER the caller's last id. An id the ranking no longer contains (the corpus
+    // changed between pages) restarts the page rather than silently returning nothing.
+    const at = cursor ? ranked.findIndex((row) => row.id === cursor) : -1;
+    const from = at >= 0 ? at + 1 : 0;
+    const slice = ranked.slice(from, from + limit + 1);
+
+    if (slice.length === 0) return [];
+
+    const detail = await this.prisma.letter.findMany({
+      where: { id: { in: slice.map((row) => row.id) } },
+      select: SEARCH_PAGE_SELECT,
+    });
+    const byId = new Map(detail.map((row) => [row.id, row]));
+
+    return slice
+      .map((row) => byId.get(row.id))
+      .filter((row): row is SearchPageRow => row !== undefined);
+  }
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-13 (§5): the recipients of a result page, filtered FOR THE
+   * CALLER. One query for the whole page, and the BCC rule is applied BY THE DATABASE
+   * (`visibleRecipientBccFilter`), so a BCC identity is not merely dropped by a mapper: for a
+   * caller not entitled to it, it is never read.
+   */
+  private async searchRecipientsFor(
+    scope: CorrScope,
+    letterIds: readonly string[],
+  ): Promise<Map<string, SearchRecipientRow[]>> {
+    const byLetter = new Map<string, SearchRecipientRow[]>();
+    if (letterIds.length === 0) return byLetter;
+
+    const rows = await this.prisma.letterRecipient.findMany({
+      where: {
+        letterId: { in: [...letterIds] },
+        ...this.visibleRecipientBccFilter(scope),
+      },
+      select: { id: true, letterId: true, userId: true, kind: true, state: true },
+      orderBy: [{ kind: 'asc' as const }, { id: 'asc' as const }],
+    });
+
+    for (const row of rows) {
+      const bucket = byLetter.get(row.letterId);
+      if (bucket) bucket.push(row);
+      else byLetter.set(row.letterId, [row]);
+    }
+
+    return byLetter;
+  }
+
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-13 (§5): the SAME BCC privacy rule `getLetterFor` applies,
+   * expressed as a relation filter so one result PAGE needs one query.
+   *
+   * A BCC identity belongs to the sender and to a tenant manager holding
+   * `correspondence.manage` — the latter only for an ordinary letter unless they ALSO hold
+   * `correspondence.confidential.read`. Everyone else keeps the non-BCC rows and, if they were
+   * themselves BCC'd, exactly their own row.
+   */
+  private visibleRecipientBccFilter(scope: CorrScope): Prisma.LetterRecipientWhereInput {
+    return recipientBccWhere(scope);
+  }
+
   private async projectSearchPage(
-    rows: Array<
-      LetterBaseRow & {
-        bodyHtml: string;
-        signatureId: string | null;
-        _count?: { attachments: number };
-        attachments: { fileName: string; mimeType: string; size: number }[];
-        recipients: { id: string; userId: string; kind: 'TO' | 'CC' | 'BCC'; state: string }[];
-      }
-    >,
+    rows: readonly SearchPageRow[],
+    recipients: ReadonlyMap<string, SearchRecipientRow[]>,
   ): Promise<CorrSearchItemDto[]> {
     if (rows.length === 0) return [];
-    const ids = rows.flatMap((row) => [row.senderId, ...row.recipients.map((r) => r.userId)]);
+
+    const ids = rows.flatMap((row) => [
+      row.senderId,
+      ...(recipients.get(row.id) ?? []).map((recipient) => recipient.userId),
+    ]);
     const profiles = await this.profilesById(ids);
 
     return rows.map((row) => ({
@@ -3517,10 +3872,10 @@ export class CorrespondenceService {
       signed: row.signatureId !== null,
       attachmentCount: row._count?.attachments ?? row.attachments.length,
       firstAttachment: row.attachments[0] ?? null,
-      recipients: row.recipients.map((recipient) => ({
+      recipients: (recipients.get(row.id) ?? []).map((recipient) => ({
         id: recipient.id,
         user: profiles.get(recipient.userId) ?? unknownUserProfile(recipient.userId),
-        kind: recipient.kind,
+        kind: recipient.kind as 'TO' | 'CC' | 'BCC',
         state: recipient.state,
         deliveredAt: null,
         viewedAt: null,

@@ -26,7 +26,6 @@ import { cn } from '@/lib/utils';
 import { DropdownPanel } from '@/components/ui/dropdown-panel';
 import { CoreJalaliDatePicker } from '@/components/core/CoreJalaliDatePicker';
 import { useDismissableOverlay } from '@/hooks/use-dismissable-overlay';
-import { isoFromJalali } from '@/lib/jalali';
 import {
   getCalendarToday,
   parseDateKey,
@@ -69,7 +68,13 @@ interface SearchForm {
   classification: '' | LetterClassification;
   fromKey: string | null;
   toKey: string | null;
-  party: DirectoryMember | null;
+  /**
+   * PHASE SEARCH-CORRESPONDENCE-13 (§6.1): the party filter is kept as its ID plus a display
+   * label, NOT as a `DirectoryMember` object. A saved preset can then round-trip it — the
+   * Phase 12 form stored the member object, which never serialized back through a preset.
+   */
+  partyId: string | null;
+  partyLabel: string | null;
   onlyAttachments: boolean;
   onlySigned: boolean;
   order: 'relevant' | 'newest' | 'oldest';
@@ -85,7 +90,8 @@ const EMPTY_FORM: SearchForm = {
   classification: '',
   fromKey: null,
   toKey: null,
-  party: null,
+  partyId: null,
+  partyLabel: null,
   onlyAttachments: false,
   onlySigned: false,
   order: 'relevant',
@@ -120,17 +126,36 @@ function readPresets(): { name: string; form: Partial<SearchForm> }[] {
 
 /** Highlights `term` occurrences inside `text` — the design's «…highlight…» marks. */
 function highlight(text: string, term: string): React.ReactNode {
-  const needle = term.trim();
-  if (!needle) return text;
-  const index = text.toLowerCase().indexOf(needle.toLowerCase());
-  if (index === -1) return text;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark className="rounded bg-indigo-500/30 px-0.5 text-inherit">{text.slice(index, index + needle.length)}</mark>
-      {text.slice(index + needle.length)}
-    </>
+  const tokens = [...new Set(term.split(/\s+/).map((part) => part.trim()).filter(Boolean))].sort(
+    (a, b) => b.length - a.length,
   );
+  if (tokens.length === 0) return text;
+
+  // PHASE SEARCH-CORRESPONDENCE-13 (§6.4): mark EVERY occurrence of EVERY word, not just the
+  // first hit of the raw query. The Phase 12 build highlighted one `indexOf` of the whole
+  // query, so a multi-word query marked nothing and a repeated word was marked once.
+  const pattern = tokens
+    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  const matcher = new RegExp(pattern, 'gi');
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = matcher.exec(text)) !== null) {
+    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
+    nodes.push(
+      <mark key={`${match.index}-${match[0]}`} className="rounded bg-indigo-500/30 px-0.5 text-inherit">
+        {match[0]}
+      </mark>,
+    );
+    lastIndex = match.index + match[0].length;
+    if (match[0].length === 0) matcher.lastIndex += 1;
+  }
+
+  if (nodes.length === 0) return text;
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+  return <>{nodes}</>;
 }
 
 function formatSize(bytes: number): string {
@@ -163,6 +188,8 @@ export function CorrSearchView() {
   const [items, setItems] = React.useState<CorrSearchItem[]>([]);
   const [hasMore, setHasMore] = React.useState(false);
   const [tookMs, setTookMs] = React.useState<number | null>(null);
+  /** PHASE SEARCH-CORRESPONDENCE-13 (§6.2): the TRUE match count from the server. */
+  const [total, setTotal] = React.useState<number | null>(null);
   const [stats, setStats] = React.useState<CorrSearchStats | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -238,7 +265,7 @@ export function CorrSearchView() {
     if (applied.status) q.status = applied.status;
     if (applied.urgency) q.urgency = applied.urgency;
     if (applied.classification) q.classification = applied.classification;
-    if (applied.party) q.partyId = applied.party.id;
+    if (applied.partyId) q.partyId = applied.partyId;
     if (applied.onlyAttachments) q.hasAttachments = 'yes';
     if (applied.onlySigned) q.signed = 'yes';
     const cursor = cursorStack[cursorStack.length - 1];
@@ -248,18 +275,14 @@ export function CorrSearchView() {
 
   // The DATE range joins the query separately so opening the picker does not
   // trigger a fetch — only «اعمال فیلترها» does.
+  // PHASE SEARCH-CORRESPONDENCE-13 (§2.3): the range is sent as the Jalali date KEYS the
+  // picker already produced — the SERVER maps each to a whole Asia/Tehran day of the letter's
+  // OFFICIAL date. The Phase 12 build converted them to UTC midnights here, which both
+  // mis-bracketed the Tehran-stored date and applied to the wrong column (`createdAt`).
   const fullQuery = React.useMemo<CorrSearchQuery>(() => {
     const q = { ...query };
-    const fromIso = (() => {
-      const parsed = applied.fromKey ? parseDateKey(applied.fromKey) : null;
-      return parsed ? isoFromJalali(parsed.jy, parsed.jm, parsed.jd) : null;
-    })();
-    const toIso = (() => {
-      const parsed = applied.toKey ? parseDateKey(applied.toKey) : null;
-      return parsed ? isoFromJalali(parsed.jy, parsed.jm, parsed.jd) : null;
-    })();
-    if (fromIso) q.dateFrom = `${fromIso}T00:00:00.000Z`;
-    if (toIso) q.dateTo = `${toIso}T23:59:59.999Z`;
+    if (applied.fromKey) q.dateFrom = applied.fromKey;
+    if (applied.toKey) q.dateTo = applied.toKey;
     return q;
   }, [query, applied.fromKey, applied.toKey]);
 
@@ -271,6 +294,7 @@ export function CorrSearchView() {
         setItems(result.items);
         setHasMore(result.hasMore);
         setTookMs(result.tookMs ?? null);
+        setTotal(result.total ?? null);
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : 'جستجو ناموفق بود.');
@@ -291,7 +315,7 @@ export function CorrSearchView() {
     (applied.urgency ? 1 : 0) +
     (applied.classification ? 1 : 0) +
     (applied.fromKey || applied.toKey ? 1 : 0) +
-    (applied.party ? 1 : 0) +
+    (applied.partyId ? 1 : 0) +
     (applied.onlyAttachments ? 1 : 0) +
     (applied.onlySigned ? 1 : 0);
 
@@ -315,9 +339,11 @@ export function CorrSearchView() {
   const savePreset = () => {
     const name = presetName.trim();
     if (!name) return;
-    const { party, ...rest } = form;
+    // PHASE SEARCH-CORRESPONDENCE-13 (§6.1): the whole form is saved verbatim. `partyId` and
+    // `partyLabel` are plain scalars now, so a preset round-trips the party it captured instead
+    // of dropping it (the Phase 12 form stored a `DirectoryMember` object that never came back).
     const next = [
-      { name, form: { ...rest, partyId: party?.id ?? undefined } as Partial<SearchForm> },
+      { name, form: { ...form } as Partial<SearchForm> },
       ...presets.filter((preset) => preset.name !== name),
     ].slice(0, 10);
     window.localStorage.setItem(PRESETS_KEY, JSON.stringify(next));
@@ -328,7 +354,7 @@ export function CorrSearchView() {
   const loadPreset = (name: string) => {
     const preset = presets.find((item) => item.name === name);
     if (!preset) return;
-    setForm((current) => ({ ...EMPTY_FORM, ...current, ...preset.form, party: null }));
+    setForm((current) => ({ ...EMPTY_FORM, ...current, ...preset.form }));
   };
 
   const handleExport = () => {
@@ -342,7 +368,7 @@ export function CorrSearchView() {
         row.urgency,
         row.classification,
         row.status,
-        formatCorrDate(row.sentAt ?? row.createdAt),
+        formatCorrDate(row.letterDate ?? row.sentAt ?? row.createdAt),
         String(row.attachmentCount),
       ].join(','),
     );
@@ -514,7 +540,7 @@ export function CorrSearchView() {
               <h2 className="text-sm font-bold text-foreground">نتایج جستجو</h2>
               {!isLoading && (
                 <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
-                  {toPersianDigits(items.length)} مورد یافت شد
+                  {toPersianDigits(total ?? items.length)} مورد یافت شد
                 </span>
               )}
               {tookMs !== null && (
@@ -845,15 +871,15 @@ export function CorrSearchView() {
                 </h4>
                 <Field label="فرستنده / گیرنده سازمانی">
                   <div className="relative" data-corr-party-picker>
-                    {form.party ? (
+                    {form.partyId ? (
                       <div className="flex h-10 items-center justify-between rounded-xl border border-primary/40 bg-primary/5 px-3">
                         <span className="text-xs font-medium text-foreground">
-                          {directoryFullName(form.party) ?? form.party.email}
+                          {form.partyLabel ?? form.partyId}
                         </span>
                         <button
                           type="button"
                           aria-label="پاک کردن طرف مکاتبه"
-                          onClick={() => setForm((c) => ({ ...c, party: null }))}
+                          onClick={() => setForm((c) => ({ ...c, partyId: null, partyLabel: null }))}
                         >
                           <X className="size-3.5 text-muted-foreground hover:text-foreground" />
                         </button>
@@ -880,7 +906,11 @@ export function CorrSearchView() {
                               key={member.id}
                               type="button"
                               onClick={() => {
-                                setForm((c) => ({ ...c, party: member }));
+                                setForm((c) => ({
+                                  ...c,
+                                  partyId: member.id,
+                                  partyLabel: directoryFullName(member) ?? member.email,
+                                }));
                                 setPartyOpen(false);
                                 setPartyQuery('');
                               }}
