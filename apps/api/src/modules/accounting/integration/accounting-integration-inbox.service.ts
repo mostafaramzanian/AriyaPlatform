@@ -40,6 +40,7 @@ import {
 } from './accounting-integration-inbox.repository';
 import { AccountingInventoryService } from '../posting/accounting-inventory.service';
 import type { AccountingActor } from '../posting/accounting-posting.types';
+import { COMMERCE_PURCHASE_READ, type CommercePurchaseRead } from './accounting-commerce-read.port';
 
 /** The feed the consumer claims from — Inventory's source-owned facade. */
 export const INVENTORY_FINANCIAL_FEED = 'INVENTORY_FINANCIAL_FEED';
@@ -66,19 +67,14 @@ export interface InventoryFinancialFeed {
   history(tenantId: string, opts: { status?: string; limit?: number }): Promise<unknown[]>;
 }
 
-/** AC-INT-10 — the commerce-owned purchase read contract. */
-export const COMMERCE_PURCHASE_READ = 'COMMERCE_PURCHASE_READ';
-export interface CommercePurchaseRead {
-  receiptLineFact(
-    tenantId: string,
-    receiptLineId: string
-  ): Promise<{
-    quantity: string;
-    purchaseLineId: string;
-    purchaseDocumentId: string;
-    unitPrice: string | null;
-  } | null>;
-}
+/**
+ * AC-INT-10 / OD-03 — the port is DECLARED in its own file and re-exported here, so every
+ * importer of this service keeps one path while the neutral bridge can depend on the port
+ * WITHOUT pulling this service — and the Accounting Prisma client it imports — into its own
+ * module graph.
+ */
+export { COMMERCE_PURCHASE_READ };
+export type { CommercePurchaseRead };
 
 const SUPPORTED = new Set([
   'inventory.movement.receipt.v1',
