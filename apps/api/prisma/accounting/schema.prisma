@@ -1,0 +1,2919 @@
+// Phase STAGE-7 — ACCOUNTING FOUNDATION: the Accounting datasource's own Prisma project.
+//
+// WHY THIS FILE EXISTS
+// --------------------
+// `Accounting` owns `accounting_db`, reached only through `ACCOUNTING_DATABASE_URL`. This is
+// that owner's independent Prisma project: independent datasource, independent generator,
+// independent schema, independent generated client target (`src/generated/accounting-client`)
+// and independent migration history (`prisma/accounting/migrations/`).
+//
+// The sequence is the one `prisma/financial/schema.prisma` records and the one Production,
+// Commerce, Inventory and QC went through (ADR-0005 "Persistence source of truth"): the
+// datasource joins `runtime-datasources.ts` as a declared owner, the schema and the single
+// baseline migration land, the generated client lands, and the module's own Prisma
+// module/service binds `ACCOUNTING_PRISMA_CLIENT` — which is what makes `accounting_db`
+// reachable at all.
+//
+// THE 22 TABLES ARE THE SIGNED INVENTORY (`14` §F§2.1, `09` §B§3.1–§B§3.3). This file adds
+// no table, removes no table and renames no table. There is no chart-of-accounts table and
+// no dimension master: `accounting_account_reference` and `accounting_dimension_reference`
+// are refreshed PROJECTIONS of the `finance_db` chart and dimensions (`DC-12` statement 1).
+//
+// THE BOUNDARY THIS FILE DRAWS
+// ----------------------------
+//   * There is NO cross-database foreign key. `account_identity_id`, `level_identity_id`,
+//     `value_id` and `chart_version_id` are PLAIN OPAQUE columns: PostgreSQL cannot express a
+//     FK across databases and `DR-03` forbids the attempt.
+//   * No Finance, Core or other owner's Prisma client is ever imported by Accounting code.
+//   * Every ledger table is tenant-scoped and book-scoped (`14` §F§9). The tenant scope is
+//     `tenant_id`; company scope is expressed ONLY through `book_id` (`S-4`).
+//
+// R-A (`period_id` on `accounting_journal_line`) is applied here: the column is UUID NOT
+// NULL, a denormalised sibling of the already-denormalised `book_id`, copied from the parent
+// entry. The cross-row equality `INV-15` requires is a trusted service-level write assertion
+// with query-checkable drift — NOT a `CHECK` (an ordinary PostgreSQL `CHECK` cannot read
+// another row) and NOT a trigger. Stage 7 proves the column, its type, its nullability, its
+// Prisma mapping and both indexes that contain it.
+//
+// NUMERIC CONTRACT (`14` §F§7): every authoritative money value is `NUMERIC` read as
+// `Prisma.Decimal`; there is NO `Float`/`double` in any money position. Money is
+// `Decimal(20,4)`; exchange rates and rate snapshots are `Decimal(20,10)`.
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../../src/generated/accounting-client"
+  binaryTargets = ["native", "windows", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("ACCOUNTING_DATABASE_URL")
+}
+
+/// `09` §B§3.1 row 1 — `status ∈ {ACTIVE, INACTIVE}`.
+enum LegalEntityStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// `09` §B§3.1 row 2 — `status ∈ {DRAFT, ACTIVE, CLOSED}`.
+enum BookStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+/// `09` §B§3.1 row 3 — `status ∈ {OPEN, CLOSING, CLOSED}`.
+enum FiscalYearStatus {
+  OPEN
+  CLOSING
+  CLOSED
+}
+
+/// `09` §B§3.1 row 4 — `status ∈ {OPEN, CLOSED, LOCKED}`.
+enum PeriodStatus {
+  OPEN
+  CLOSED
+  LOCKED
+}
+
+/// `09` §B§3.2 row 9 — `status ∈ {DRAFT, SUBMITTED, APPROVED, POSTED, REVERSED, VOID}`.
+enum EntryStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  POSTED
+  REVERSED
+  VOID
+}
+
+/// `09` §B§3.2 row 9 — `type ∈ {MANUAL, SYSTEM, OPENING, CLOSING, REVERSAL, ADJUSTMENT}`.
+enum EntryType {
+  MANUAL
+  SYSTEM
+  OPENING
+  CLOSING
+  REVERSAL
+  ADJUSTMENT
+}
+
+/// `09` §B§3.2 row 12 — `kind ∈ {PORT_CALL, SWEEPER, OPENING, CLOSING, MANUAL_BULK}`.
+enum PostingBatchKind {
+  PORT_CALL
+  SWEEPER
+  OPENING
+  CLOSING
+  MANUAL_BULK
+}
+
+/// `09` §B§3.2 row 13 — `status ∈ {ACCEPTED, PENDING, REJECTED}`.
+enum PostingResultStatus {
+  ACCEPTED
+  PENDING
+  REJECTED
+}
+
+/// `09` §B§3.2 row 16 — `status ∈ {DRAFT, RECONCILED, APPROVED, POSTED}`.
+enum OpeningBalanceStatus {
+  DRAFT
+  RECONCILED
+  APPROVED
+  POSTED
+}
+
+/// `09` §B§3.3 row 21 — `subject_type ∈ {JOURNAL_ENTRY, OPENING_BALANCE, ADJUSTMENT, PERIOD_REOPEN}`.
+enum ApprovalSubjectType {
+  JOURNAL_ENTRY
+  OPENING_BALANCE
+  ADJUSTMENT
+  PERIOD_REOPEN
+  AP_INVOICE
+  AP_PAYMENT
+  AR_INVOICE
+  AR_RECEIPT
+  TREASURY_PAYMENT
+  TREASURY_RECEIPT
+  TREASURY_TRANSFER
+  TREASURY_RECONCILE
+  TREASURY_PETTY
+  TAX_POLICY
+  FA_EVENT
+  INV_POLICY
+  INV_VALUATION_RUN
+  FA_DEPRECIATION_RUN
+  LANDED_COST_POLICY
+  LANDED_COST_DOCUMENT
+  COST_ALLOCATION_POLICY
+  COST_ALLOCATION_RUN
+  BUDGET_VERSION
+  BUDGET_CONTROL_POLICY
+  BUDGET_TRANSFER
+  BUDGET_EXCEPTION
+}
+
+/// `09` §B§3.3 row 21 — `decision ∈ {APPROVED, REJECTED}`.
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+}
+
+/// `09` §B§3.1 row 1 · `accounting_db` table 1 of 22. U-20 = `(tenant_id, code)`.
+model LegalEntity {
+  id               String            @id @default(uuid()) @db.Uuid
+  tenantId         String            @map("tenant_id")
+  code             String
+  name             String
+  status           LegalEntityStatus
+  baseCurrencyCode String            @map("base_currency_code")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  books AccountingBook[]
+
+  @@unique([tenantId, code])
+  @@map("accounting_legal_entity")
+}
+
+/// `09` §B§3.1 row 2 · table 2 of 22. U-01 = `(tenant_id, legal_entity_id, framework)`.
+/// A Book IS `Legal Entity × Accounting Framework` (`S-2`). Chart and rounding-difference
+/// account ids are OPAQUE (`DR-03`, `DR-05`).
+model AccountingBook {
+  id                          String     @id @default(uuid()) @db.Uuid
+  tenantId                    String     @map("tenant_id")
+  legalEntityId               String     @map("legal_entity_id") @db.Uuid
+  framework                   String
+  status                      BookStatus
+  chartVersionId              String     @map("chart_version_id") @db.Uuid
+  roundingDifferenceAccountId String     @map("rounding_difference_account_id") @db.Uuid
+  functionalCurrencyCode      String     @map("functional_currency_code")
+  roundingPolicy              String     @map("rounding_policy")
+  createdAt                   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  legalEntity    LegalEntity    @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+  fiscalYears    FiscalYear[]
+  exchangeRates  ExchangeRate[]
+  journals       Journal[]
+  journalEntries JournalEntry[]
+
+  @@unique([tenantId, legalEntityId, framework])
+  @@map("accounting_book")
+}
+
+/// `09` §B§3.1 row 3 · table 3 of 22. U-02 = `(tenant_id, book_id, year_label)`.
+model FiscalYear {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @map("tenant_id")
+  bookId    String           @map("book_id") @db.Uuid
+  yearLabel String           @map("year_label")
+  startDate DateTime         @map("start_date") @db.Date
+  endDate   DateTime         @map("end_date") @db.Date
+  status    FiscalYearStatus
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  book    AccountingBook     @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  periods AccountingPeriod[]
+
+  @@unique([tenantId, bookId, yearLabel])
+  @@map("accounting_fiscal_year")
+}
+
+/// `09` §B§3.1 row 4 · table 4 of 22. U-03 = `(tenant_id, book_id, period_number)`.
+/// This row is the object of the `FOR UPDATE` in `C.2` step 1 (`L-1`).
+model AccountingPeriod {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id")
+  bookId         String       @map("book_id") @db.Uuid
+  fiscalYearId   String       @map("fiscal_year_id") @db.Uuid
+  periodNumber   Int          @map("period_number")
+  startDate      DateTime     @map("start_date") @db.Date
+  endDate        DateTime     @map("end_date") @db.Date
+  status         PeriodStatus
+  closedByUserId String?      @map("closed_by_user_id")
+  closedAt       DateTime?    @map("closed_at") @db.Timestamptz(6)
+  reopenReason   String?      @map("reopen_reason")
+  reopenCount    Int          @default(0) @map("reopen_count")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  fiscalYear     FiscalYear     @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict)
+  journalEntries JournalEntry[]
+
+  @@unique([tenantId, bookId, periodNumber])
+  @@map("accounting_period")
+}
+
+/// `09` §B§3.1 row 5 · table 5 of 22. U-04 = `(tenant_id, iso_code)`. `exponent` is DATA
+/// (`0` for IRR, `2` for USD/EUR) and is never a constant (`14` §F§7.2).
+model Currency {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id")
+  isoCode   String   @map("iso_code")
+  name      String
+  exponent  Int      @db.SmallInt
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, isoCode])
+  @@map("accounting_currency")
+}
+
+/// `09` §B§3.1 row 6 · table 6 of 22. U-05 = `(tenant_id, book_id, from_code, to_code,
+/// rate_type, effective_date)`. `rate` is `NUMERIC(20,10)` (`14` §F§7.2); append-only,
+/// effective-dated (`DR-08` shape).
+model ExchangeRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id")
+  bookId        String   @map("book_id") @db.Uuid
+  fromCode      String   @map("from_code")
+  toCode        String   @map("to_code")
+  rateType      String   @map("rate_type")
+  effectiveDate DateTime @map("effective_date") @db.Date
+  rate          Decimal  @db.Decimal(20, 10)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  book AccountingBook @relation(fields: [bookId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, bookId, fromCode, toCode, rateType, effectiveDate])
+  @@index([tenantId, bookId, fromCode, toCode, effectiveDate(sort: Desc)])
+  @@map("accounting_exchange_rate")
+}
+
+/// `09` §B§3.1 row 7 · table 7 of 22. U-06 = `(tenant_id, book_id, code)`. The NAMED
+/// register (`GENERAL`, `SALES`, `PURCHASES`, `CASH`, `BANK`, `OPENING`) — `DQ-02`.
+model Journal {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id")
+  bookId    String   @map("book_id") @db.Uuid
+  code      String
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  book             AccountingBook    @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  documentCounters DocumentCounter[]
+  journalEntries   JournalEntry[]
+
+  @@unique([tenantId, bookId, code])
+  @@map("accounting_journal")
+}
+
+/// `09` §B§3.1 row 8 · table 8 of 22. COMPOSITE PRIMARY KEY 1 of 3:
+/// `(tenant_id, book_id, journal_id, year_label)`. `last_number` is advanced by
+/// `UPDATE … RETURNING` inside the entry transaction (`CD-18`, `L-2`) — this is what makes
+/// gapless numbering a database fact rather than a hope.
+model DocumentCounter {
+  tenantId   String   @map("tenant_id")
+  bookId     String   @map("book_id") @db.Uuid
+  journalId  String   @map("journal_id") @db.Uuid
+  yearLabel  String   @map("year_label")
+  lastNumber BigInt   @map("last_number")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  journal Journal @relation(fields: [journalId], references: [id], onDelete: Restrict)
+
+  @@id([tenantId, bookId, journalId, yearLabel])
+  @@map("accounting_document_counter")
+}
+
+/// `09` §B§3.2 row 9 · table 9 of 22. U-07 = `(tenant_id, book_id, journal_id, entry_number)`
+/// and U-08 = `(tenant_id, book_id, idempotency_key)` — BOTH are required, and they are
+/// redundant ON PURPOSE: U-09 is the protocol guard, U-08 is the data guard that still holds
+/// if the protocol is bypassed (`14` §F§5). `batch_id` is nullable because an internal write
+/// need not come from a port call.
+model JournalEntry {
+  id              String      @id @default(uuid()) @db.Uuid
+  tenantId        String      @map("tenant_id")
+  bookId          String      @map("book_id") @db.Uuid
+  journalId       String      @map("journal_id") @db.Uuid
+  periodId        String      @map("period_id") @db.Uuid
+  batchId         String?     @map("batch_id") @db.Uuid
+  entryNumber     BigInt      @map("entry_number")
+  idempotencyKey  String      @map("idempotency_key")
+  entryType       EntryType   @map("entry_type")
+  status          EntryStatus
+  businessDate    DateTime    @map("business_date") @db.Date
+  description     String?
+  createdByUserId String      @map("created_by_user_id")
+  postedByUserId  String?     @map("posted_by_user_id")
+  postedAt        DateTime?   @map("posted_at") @db.Timestamptz(6)
+  sourceContext   String?     @map("source_context")
+  sourceType      String?     @map("source_type")
+  sourceId        String?     @map("source_id")
+  sourceState     String?     @map("source_state")
+  ruleVersion     String?     @map("rule_version")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  book                 AccountingBook   @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  journal              Journal          @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  period               AccountingPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  batch                PostingBatch?    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  lines                JournalLine[]
+  // R-10 and R-11 are 1:1 in the contract, and that IS enforced — by U-12
+  // `(tenant_id, book_id, reversed_entry_id)` and U-13 `(tenant_id, book_id, subject_entry_id,
+  // seq)`, the composite constraints the contract specifies. Prisma cannot express "unique on a
+  // composite that Prisma does not model" as a one-to-one relation, and adding a standalone
+  // `@unique` to the FK column would create an EXTRA database unique constraint the signed
+  // contract does not authorise. The relation is therefore declared many-to-one, which leaves
+  // the emitted FK and its `ON DELETE RESTRICT` action byte-identical.
+  reversalAsOriginal   Reversal[]       @relation("ReversalOriginal")
+  reversalAsReversal   Reversal[]       @relation("ReversalReversal")
+  adjustmentsAsSubject Adjustment[]     @relation("AdjustmentSubject")
+  adjustmentAsTarget   Adjustment[]     @relation("AdjustmentTarget")
+  postingResults       PostingResult[]
+  apInvoices           ApInvoice[]
+  apPayments           ApPayment[]
+  arInvoices           ArInvoice[]
+  arReceipts           ArReceipt[]
+
+  @@unique([tenantId, bookId, journalId, entryNumber])
+  @@unique([tenantId, bookId, idempotencyKey])
+  @@index([tenantId, bookId, businessDate])
+  @@index([tenantId, bookId, periodId, status])
+  @@index([tenantId, bookId, periodId])
+  @@map("accounting_journal_entry")
+}
+
+/// `09` §B§3.2 row 10 · table 10 of 22. U-10 = `(tenant_id, entry_id, line_no)`.
+///
+/// R-A: `period_id` is `UUID NOT NULL`, a DENORMALISED copy of the parent entry's period and
+/// the sibling of the already-denormalised `book_id`. `INV-15` requires `line.book_id =
+/// entry.book_id` AND `line.period_id = entry.period_id`; that cross-row equality is a
+/// trusted service-level write assertion with query-checkable drift, NOT a `CHECK` and NOT a
+/// trigger (`19` §P§13.6). `account_identity_id` is OPAQUE — no FK, no join, no second client.
+model JournalLine {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id")
+  bookId            String   @map("book_id") @db.Uuid
+  entryId           String   @map("entry_id") @db.Uuid
+  periodId          String   @map("period_id") @db.Uuid
+  accountIdentityId String   @map("account_identity_id") @db.Uuid
+  lineNo            Int      @map("line_no")
+  debit             Decimal  @default(0) @db.Decimal(20, 4)
+  credit            Decimal  @default(0) @db.Decimal(20, 4)
+  currencyCode      String?  @map("currency_code")
+  foreignAmount     Decimal? @map("foreign_amount") @db.Decimal(20, 4)
+  rate              Decimal? @db.Decimal(20, 10)
+  partyRef          String?  @map("party_ref")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  entry      JournalEntry           @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  dimensions JournalLineDimension[]
+
+  @@unique([tenantId, entryId, lineNo])
+  @@index([tenantId, bookId, accountIdentityId, periodId])
+  @@index([tenantId, periodId, accountIdentityId])
+  @@index([tenantId, entryId])
+  @@map("accounting_journal_line")
+}
+
+/// `09` §B§3.2 row 11 · table 11 of 22. U-11 = `(tenant_id, line_id, level_ordinal)`.
+/// A normalised side table, NOT a JSON blob, so per-dimension reports stay indexable (`CD-15`).
+model JournalLineDimension {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id")
+  bookId          String   @map("book_id") @db.Uuid
+  lineId          String   @map("line_id") @db.Uuid
+  levelIdentityId String   @map("level_identity_id") @db.Uuid
+  valueId         String   @map("value_id") @db.Uuid
+  levelOrdinal    Int      @map("level_ordinal")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  line JournalLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, lineId, levelOrdinal])
+  @@index([tenantId, levelIdentityId, valueId])
+  @@map("accounting_journal_line_dimension")
+}
+
+/// `09` §B§3.2 row 12 · table 12 of 22. U-16 = `(tenant_id, book_id, batch_key)` AND
+/// `(tenant_id, book_id, correlation_id)` — two separate uniqueness protections. The totals
+/// are ADVISORY ONLY and are never a balance authority.
+model PostingBatch {
+  id            String           @id @default(uuid()) @db.Uuid
+  tenantId      String           @map("tenant_id")
+  bookId        String           @map("book_id") @db.Uuid
+  batchKey      String           @map("batch_key")
+  correlationId String           @map("correlation_id")
+  kind          PostingBatchKind
+  lineCount     Int              @map("line_count")
+  totalDebit    Decimal          @map("total_debit") @db.Decimal(20, 4)
+  totalCredit   Decimal          @map("total_credit") @db.Decimal(20, 4)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  entries JournalEntry[]
+
+  @@unique([tenantId, bookId, batchKey])
+  @@unique([tenantId, bookId, correlationId])
+  @@map("accounting_posting_batch")
+}
+
+/// `09` §B§3.2 row 13 · table 13 of 22. U-09 = `(tenant_id, book_id, idempotency_key)`.
+/// The accounting-side record of ONE posting attempt: the C2/C3/C5 surface, NEVER deleted.
+/// `entry_id` is nullable until the result is `ACCEPTED` (`R-13`).
+model PostingResult {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenantId         String              @map("tenant_id")
+  bookId           String              @map("book_id") @db.Uuid
+  idempotencyKey   String              @map("idempotency_key")
+  status           PostingResultStatus
+  entryId          String?             @map("entry_id") @db.Uuid
+  errorCode        String?             @map("error_code")
+  attempts         Int                 @default(0)
+  lastAttemptAt    DateTime?           @map("last_attempt_at") @db.Timestamptz(6)
+  nextAttemptAt    DateTime?           @map("next_attempt_at") @db.Timestamptz(6)
+  sourceContext    String?             @map("source_context")
+  sourceDocumentId String?             @map("source_document_id")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  entry JournalEntry? @relation(fields: [entryId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, bookId, idempotencyKey])
+  @@map("accounting_posting_result")
+}
+
+/// `09` §B§3.2 row 14 · table 14 of 22. U-12 = `(tenant_id, book_id, reversed_entry_id)` —
+/// one reversal per entry. `INV-14`/`INV-L3`: the original becomes `REVERSED`, never edited.
+model Reversal {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id")
+  bookId           String   @map("book_id") @db.Uuid
+  reversedEntryId  String   @map("reversed_entry_id") @db.Uuid
+  reversalEntryId  String   @map("reversal_entry_id") @db.Uuid
+  reason           String
+  reversedByUserId String   @map("reversed_by_user_id")
+  reversedAt       DateTime @map("reversed_at") @db.Timestamptz(6)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  reversedEntry JournalEntry @relation("ReversalOriginal", fields: [reversedEntryId], references: [id], onDelete: Restrict)
+  reversalEntry JournalEntry @relation("ReversalReversal", fields: [reversalEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, bookId, reversedEntryId])
+  @@map("accounting_reversal")
+}
+
+/// `09` §B§3.2 row 15 · table 15 of 22. U-13 = `(tenant_id, book_id, subject_entry_id, seq)`.
+/// Adjustments are additive history; the correction is a NEW entry (`INV-L3`).
+model Adjustment {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id")
+  bookId            String   @map("book_id") @db.Uuid
+  subjectEntryId    String   @map("subject_entry_id") @db.Uuid
+  adjustmentEntryId String   @map("adjustment_entry_id") @db.Uuid
+  seq               Int
+  reason            String
+  approvalId        String?  @map("approval_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  subjectEntry    JournalEntry @relation("AdjustmentSubject", fields: [subjectEntryId], references: [id], onDelete: Restrict)
+  adjustmentEntry JournalEntry @relation("AdjustmentTarget", fields: [adjustmentEntryId], references: [id], onDelete: Restrict)
+  approval        Approval?    @relation(fields: [approvalId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, bookId, subjectEntryId, seq])
+  @@map("accounting_adjustment")
+}
+
+/// `09` §B§3.2 row 16 · table 16 of 22. U-14 = `(tenant_id, book_id, fiscal_year_id)` — one
+/// opening balance per book-year (`AC-LEDGER-11`). `reconciliation_difference` is
+/// `NUMERIC(20,4) NOT NULL` and MUST be zero or explicitly classified (`DR-09`).
+model OpeningBalanceDocument {
+  id                       String               @id @default(uuid()) @db.Uuid
+  tenantId                 String               @map("tenant_id")
+  bookId                   String               @map("book_id") @db.Uuid
+  fiscalYearId             String               @map("fiscal_year_id") @db.Uuid
+  status                   OpeningBalanceStatus
+  preparedByUserId         String               @map("prepared_by_user_id")
+  approvedByUserId         String?              @map("approved_by_user_id")
+  approvedAt               DateTime?            @map("approved_at") @db.Timestamptz(6)
+  reconciledAt             DateTime?            @map("reconciled_at") @db.Timestamptz(6)
+  reconciliationDifference Decimal              @map("reconciliation_difference") @db.Decimal(20, 4)
+  differenceClassification String?              @map("difference_classification")
+  createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  lines OpeningBalanceLine[]
+
+  @@unique([tenantId, bookId, fiscalYearId])
+  @@map("accounting_opening_balance_document")
+}
+
+/// `09` §B§3.3 row 17 · table 17 of 22. U-15 = `(tenant_id, document_id,
+/// account_identity_id, dimension_key)`. `dimension_key` is a canonical, order-independent
+/// serialisation of the line's dimension assignments. Same amount `CHECK`s as the journal line.
+model OpeningBalanceLine {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id")
+  bookId            String   @map("book_id") @db.Uuid
+  documentId        String   @map("document_id") @db.Uuid
+  accountIdentityId String   @map("account_identity_id") @db.Uuid
+  dimensionKey      String   @map("dimension_key")
+  debit             Decimal  @default(0) @db.Decimal(20, 4)
+  credit            Decimal  @default(0) @db.Decimal(20, 4)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  document OpeningBalanceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, documentId, accountIdentityId, dimensionKey])
+  @@map("accounting_opening_balance_line")
+}
+
+/// `09` §B§3.3 row 18 · table 18 of 22. COMPOSITE PRIMARY KEY 2 of 3:
+/// `(tenant_id, account_identity_id)` — `U-21`. A PROJECTION, not a source of truth: it is
+/// refreshed from the `finance_db` chart by the source-owned read contract and its
+/// disagreement with the source is a test failure (`AC-ARCH-03`). No FK, no join, no second
+/// client (`DR-03`); no chart-of-accounts table exists in `accounting_db` (`DC-12` stmt 1).
+model AccountReference {
+  tenantId          String   @map("tenant_id")
+  accountIdentityId String   @map("account_identity_id") @db.Uuid
+  chartVersionId    String   @map("chart_version_id") @db.Uuid
+  code              String
+  title             String
+  tierOrdinal       Int      @map("tier_ordinal")
+  isPostingCapable  Boolean  @map("is_posting_capable")
+  isControl         Boolean  @map("is_control")
+  normalBalance     String   @map("normal_balance")
+  refreshedAt       DateTime @map("refreshed_at") @db.Timestamptz(6)
+
+  @@id([tenantId, accountIdentityId])
+  @@index([tenantId, refreshedAt])
+  @@map("accounting_account_reference")
+}
+
+/// `09` §B§3.3 row 19 · table 19 of 22. COMPOSITE PRIMARY KEY 3 of 3:
+/// `(tenant_id, dimension_value_id)` — `U-22`. Same projection rules as the row above.
+/// `FORBIDDEN` combinations are NOT stored here; they are evaluated against the rule matrix at
+/// posting (`INV-19`).
+model DimensionReference {
+  tenantId         String   @map("tenant_id")
+  dimensionValueId String   @map("dimension_value_id") @db.Uuid
+  levelIdentityId  String   @map("level_identity_id") @db.Uuid
+  levelOrdinal     Int      @map("level_ordinal")
+  code             String
+  title            String
+  valueKind        String   @map("value_kind")
+  parentValueId    String?  @map("parent_value_id") @db.Uuid
+  refreshedAt      DateTime @map("refreshed_at") @db.Timestamptz(6)
+
+  @@id([tenantId, dimensionValueId])
+  @@map("accounting_dimension_reference")
+}
+
+/// `09` §B§3.3 row 20 · table 20 of 22. U-17 = `(tenant_id, book_id, period_id,
+/// account_identity_id, dimension_key)`. REBUILDABLE: the documented rebuild query re-derives
+/// every row from posted `accounting_journal_line` rows and must agree exactly (`INV-L9`).
+model LedgerBalanceProjection {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id")
+  bookId            String   @map("book_id") @db.Uuid
+  periodId          String   @map("period_id") @db.Uuid
+  accountIdentityId String   @map("account_identity_id") @db.Uuid
+  dimensionKey      String   @map("dimension_key")
+  debitTotal        Decimal  @map("debit_total") @db.Decimal(20, 4)
+  creditTotal       Decimal  @map("credit_total") @db.Decimal(20, 4)
+  lineCount         BigInt   @map("line_count")
+  rebuiltAt         DateTime @map("rebuilt_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, bookId, periodId, accountIdentityId, dimensionKey])
+  @@map("accounting_ledger_balance_projection")
+}
+
+/// `09` §B§3.3 row 21 · table 21 of 22. U-18 = `(tenant_id, subject_type, subject_id, seq)`.
+/// The maker-checker record `SOD-01` reads; `prepared_by_user_id IS DISTINCT FROM
+/// approver_user_id` is a database `CHECK`, so self-approval is IMPOSSIBLE, not discouraged.
+model Approval {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenantId         String              @map("tenant_id")
+  bookId           String?             @map("book_id") @db.Uuid
+  subjectType      ApprovalSubjectType @map("subject_type")
+  subjectId        String              @map("subject_id") @db.Uuid
+  seq              Int
+  decision         ApprovalDecision
+  preparedByUserId String              @map("prepared_by_user_id")
+  approverUserId   String              @map("approver_user_id")
+  decidedAt        DateTime            @map("decided_at") @db.Timestamptz(6)
+  reason           String?
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  adjustments Adjustment[]
+
+  @@unique([tenantId, subjectType, subjectId, seq])
+  @@map("accounting_approval")
+}
+
+/// `09` §B§3.3 row 22 · table 22 of 22. U-19 = `(tenant_id, audit_id)`. Mirrors the proven
+/// `AuditOutbox` shape but relays NON-FINANCIAL effects only (`CD-19`, `DR-07`) and is written
+/// IN THE TRANSACTION that writes the entry (the F-005 remedy). No FK (`R-15`).
+model Outbox {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id")
+  bookId    String?   @map("book_id") @db.Uuid
+  auditId   String    @map("audit_id") @db.Uuid
+  payload   Json
+  attempts  Int       @default(0)
+  nextAt    DateTime? @map("next_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, auditId])
+  @@map("accounting_outbox")
+}
+
+// ---------------------------------------------------------------------------
+// WP-05 STEP B — PARTY & ACCOUNTS PAYABLE (`FL-024`, `FL-025`)
+// ---------------------------------------------------------------------------
+// Party is BOOK-scoped: `INV-26` pins its control account to the book's pinned
+// chart, and a tenant-level row could name an account outside it. The external
+// link is the opaque `(source_type, source_id)` pair — never a cross-database
+// FK (`DR-03`). Posted documents carry name/ref snapshots; a party rename or
+// deactivation must never rewrite a posted document's identity.
+
+/// `FL-024` · `kind ∈ {CUSTOMER, SUPPLIER, OTHER}` (`03` A8).
+enum PartyKind {
+  CUSTOMER
+  SUPPLIER
+  OTHER
+}
+
+/// `FL-024` · `status ∈ {ACTIVE, INACTIVE}`; never deleted once referenced.
+enum PartyStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// `FL-024` · `status ∈ {DRAFT, SUBMITTED, APPROVED, POSTED, PARTIALLY_PAID, PAID, VOID}`.
+enum ApInvoiceStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  POSTED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+/// `FL-024` · `status ∈ {DRAFT, SUBMITTED, APPROVED, POSTED, VOID}`.
+enum ApPaymentStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  POSTED
+  VOID
+}
+
+/// `03` A12 · `method ∈ {CASH, TRANSFER, CHEQUE, CARD}`.
+enum ApPaymentMethod {
+  CASH
+  TRANSFER
+  CHEQUE
+  CARD
+}
+
+model AccountingParty {
+  id                       String      @id @default(uuid()) @db.Uuid
+  tenantId                 String      @map("tenant_id")
+  bookId                   String      @map("book_id") @db.Uuid
+  kind                     PartyKind
+  name                     String
+  status                   PartyStatus @default(ACTIVE)
+  sourceType               String?     @map("source_type")
+  sourceId                 String?     @map("source_id")
+  controlAccountIdentityId String      @map("control_account_identity_id") @db.Uuid
+  currencyCode             String?     @map("currency_code")
+  paymentTerms             String?     @map("payment_terms")
+  creditLimit              Decimal?    @map("credit_limit") @db.Decimal(20, 4)
+  createdAt                DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  apInvoices ApInvoice[]
+  apPayments ApPayment[]
+  arInvoices ArInvoice[]
+  arReceipts ArReceipt[]
+
+  @@unique([tenantId, bookId, kind, name])
+  @@unique([tenantId, sourceType, sourceId])
+  @@index([tenantId, bookId])
+  @@map("accounting_party")
+}
+
+model ApInvoice {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id")
+  bookId            String          @map("book_id") @db.Uuid
+  partyId           String          @map("party_id") @db.Uuid
+  journalId         String?         @map("journal_id") @db.Uuid
+  invoiceNumber     String          @map("invoice_number")
+  supplierRef       String?         @map("supplier_ref")
+  businessDate      DateTime        @map("business_date") @db.Date
+  dueDate           DateTime?       @map("due_date") @db.Date
+  currencyCode      String          @map("currency_code")
+  status            ApInvoiceStatus @default(DRAFT)
+  totalAmount       Decimal         @map("total_amount") @db.Decimal(20, 4)
+  /// P7 — the line `amount`s include tax when true (inclusive pricing).
+  pricesIncludeTax  Boolean         @default(false) @map("prices_include_tax")
+  /// P7 — computed input-tax total, stamped by the tax engine at submit.
+  taxTotal          Decimal         @default(0) @map("tax_total") @db.Decimal(20, 4)
+  partyNameSnapshot String          @map("party_name_snapshot")
+  partyRefSnapshot  String          @map("party_ref_snapshot")
+  createdByUserId   String          @map("created_by_user_id")
+  approvedByUserId  String?         @map("approved_by_user_id")
+  postedByUserId    String?         @map("posted_by_user_id")
+  postedEntryId     String?         @map("posted_entry_id") @db.Uuid
+  idempotencyKey    String?         @map("idempotency_key")
+  rejectionReason   String?         @map("rejection_reason")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  party       AccountingParty @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  postedEntry JournalEntry?   @relation(fields: [postedEntryId], references: [id], onDelete: Restrict)
+  lines       ApInvoiceLine[]
+  allocations ApAllocation[]
+
+  @@unique([tenantId, bookId, partyId, invoiceNumber])
+  @@index([tenantId, bookId, status])
+  @@index([tenantId, bookId, businessDate])
+  @@map("accounting_ap_invoice")
+}
+
+model ApInvoiceLine {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id")
+  invoiceId         String   @map("invoice_id") @db.Uuid
+  lineNo            Int      @map("line_no")
+  accountIdentityId String   @map("account_identity_id") @db.Uuid
+  description       String?
+  amount            Decimal  @db.Decimal(20, 4)
+  quantity          Decimal? @db.Decimal(20, 4)
+  unitPrice         Decimal? @map("unit_price") @db.Decimal(20, 4)
+  taxCode           String?  @map("tax_code")
+  /// AC-INT-10: opaque Commerce `PurchaseLine` id — when set, posting debits
+  /// the book's GRNI clearing account instead of the line expense account.
+  purchaseLineId    String?  @map("purchase_line_id") @db.Uuid
+  dimensions        Json?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  invoice ApInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, invoiceId, lineNo])
+  @@map("accounting_ap_invoice_line")
+}
+
+model ApPayment {
+  id                       String          @id @default(uuid()) @db.Uuid
+  tenantId                 String          @map("tenant_id")
+  bookId                   String          @map("book_id") @db.Uuid
+  partyId                  String          @map("party_id") @db.Uuid
+  journalId                String?         @map("journal_id") @db.Uuid
+  method                   ApPaymentMethod
+  businessDate             DateTime        @map("business_date") @db.Date
+  amount                   Decimal         @db.Decimal(20, 4)
+  currencyCode             String          @map("currency_code")
+  counterAccountIdentityId String          @map("counter_account_identity_id") @db.Uuid
+  reference                String?
+  status                   ApPaymentStatus @default(DRAFT)
+  partyNameSnapshot        String          @map("party_name_snapshot")
+  partyRefSnapshot         String          @map("party_ref_snapshot")
+  createdByUserId          String          @map("created_by_user_id")
+  approvedByUserId         String?         @map("approved_by_user_id")
+  postedByUserId           String?         @map("posted_by_user_id")
+  postedEntryId            String?         @map("posted_entry_id") @db.Uuid
+  idempotencyKey           String?         @map("idempotency_key")
+  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  party       AccountingParty @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  postedEntry JournalEntry?   @relation(fields: [postedEntryId], references: [id], onDelete: Restrict)
+  allocations ApAllocation[]
+
+  @@index([tenantId, bookId, status])
+  @@map("accounting_ap_payment")
+}
+
+model ApAllocation {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id")
+  paymentId String   @map("payment_id") @db.Uuid
+  invoiceId String   @map("invoice_id") @db.Uuid
+  amount    Decimal  @db.Decimal(20, 4)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  payment ApPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  invoice ApInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, invoiceId])
+  @@index([tenantId, invoiceId])
+  @@map("accounting_ap_allocation")
+}
+
+/// `FL-027` · `status ∈ {DRAFT, SUBMITTED, APPROVED, POSTED, PARTIALLY_PAID, PAID, VOID}`.
+enum ArInvoiceStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  POSTED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+/// `FL-027` · `status ∈ {DRAFT, SUBMITTED, APPROVED, POSTED, VOID}`.
+enum ArReceiptStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  POSTED
+  VOID
+}
+
+/// `03` A12 · `method ∈ {CASH, TRANSFER, CHEQUE, CARD}`.
+enum ArReceiptMethod {
+  CASH
+  TRANSFER
+  CHEQUE
+  CARD
+}
+
+model ArInvoice {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id")
+  bookId            String          @map("book_id") @db.Uuid
+  partyId           String          @map("party_id") @db.Uuid
+  journalId         String?         @map("journal_id") @db.Uuid
+  invoiceNumber     String          @map("invoice_number")
+  customerRef       String?         @map("customer_ref")
+  businessDate      DateTime        @map("business_date") @db.Date
+  dueDate           DateTime?       @map("due_date") @db.Date
+  currencyCode      String          @map("currency_code")
+  status            ArInvoiceStatus @default(DRAFT)
+  totalAmount       Decimal         @map("total_amount") @db.Decimal(20, 4)
+  /// P7 — the line `amount`s include tax when true (inclusive pricing).
+  pricesIncludeTax  Boolean         @default(false) @map("prices_include_tax")
+  /// P7 — computed output-tax total, stamped by the tax engine at submit.
+  taxTotal          Decimal         @default(0) @map("tax_total") @db.Decimal(20, 4)
+  partyNameSnapshot String          @map("party_name_snapshot")
+  partyRefSnapshot  String          @map("party_ref_snapshot")
+  createdByUserId   String          @map("created_by_user_id")
+  approvedByUserId  String?         @map("approved_by_user_id")
+  postedByUserId    String?         @map("posted_by_user_id")
+  postedEntryId     String?         @map("posted_entry_id") @db.Uuid
+  idempotencyKey    String?         @map("idempotency_key")
+  rejectionReason   String?         @map("rejection_reason")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  party       AccountingParty @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  postedEntry JournalEntry?   @relation(fields: [postedEntryId], references: [id], onDelete: Restrict)
+  lines       ArInvoiceLine[]
+  allocations ArAllocation[]
+
+  @@unique([tenantId, bookId, partyId, invoiceNumber])
+  @@index([tenantId, bookId, status])
+  @@index([tenantId, bookId, businessDate])
+  @@map("accounting_ar_invoice")
+}
+
+model ArInvoiceLine {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id")
+  invoiceId         String   @map("invoice_id") @db.Uuid
+  lineNo            Int      @map("line_no")
+  accountIdentityId String   @map("account_identity_id") @db.Uuid
+  description       String?
+  amount            Decimal  @db.Decimal(20, 4)
+  quantity          Decimal? @db.Decimal(20, 4)
+  unitPrice         Decimal? @map("unit_price") @db.Decimal(20, 4)
+  taxCode           String?  @map("tax_code")
+  dimensions        Json?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  invoice ArInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, invoiceId, lineNo])
+  @@map("accounting_ar_invoice_line")
+}
+
+model ArReceipt {
+  id                       String          @id @default(uuid()) @db.Uuid
+  tenantId                 String          @map("tenant_id")
+  bookId                   String          @map("book_id") @db.Uuid
+  partyId                  String          @map("party_id") @db.Uuid
+  journalId                String?         @map("journal_id") @db.Uuid
+  method                   ArReceiptMethod
+  businessDate             DateTime        @map("business_date") @db.Date
+  amount                   Decimal         @db.Decimal(20, 4)
+  currencyCode             String          @map("currency_code")
+  counterAccountIdentityId String          @map("counter_account_identity_id") @db.Uuid
+  reference                String?
+  status                   ArReceiptStatus @default(DRAFT)
+  partyNameSnapshot        String          @map("party_name_snapshot")
+  partyRefSnapshot         String          @map("party_ref_snapshot")
+  createdByUserId          String          @map("created_by_user_id")
+  approvedByUserId         String?         @map("approved_by_user_id")
+  postedByUserId           String?         @map("posted_by_user_id")
+  postedEntryId            String?         @map("posted_entry_id") @db.Uuid
+  idempotencyKey           String?         @map("idempotency_key")
+  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  party       AccountingParty @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  postedEntry JournalEntry?   @relation(fields: [postedEntryId], references: [id], onDelete: Restrict)
+  allocations ArAllocation[]
+
+  @@index([tenantId, bookId, status])
+  @@map("accounting_ar_receipt")
+}
+
+model ArAllocation {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id")
+  receiptId String   @map("receipt_id") @db.Uuid
+  invoiceId String   @map("invoice_id") @db.Uuid
+  amount    Decimal  @db.Decimal(20, 4)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  receipt ArReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  invoice ArInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([receiptId, invoiceId])
+  @@index([tenantId, invoiceId])
+  @@map("accounting_ar_allocation")
+}
+
+/// WP-05 STEP E — VERSIONED ADVANCE-CLASSIFICATION POLICY. Per-book mapping that classifies
+/// derived subledger advances for balance-sheet reporting: unapplied CUSTOMER receipts to a
+/// customer-advances liability account, unapplied SUPPLIER payments to a supplier-advances
+/// asset account. REPORTING CLASSIFICATION ONLY — it writes no posting, rewrites no history;
+/// the journal facts (control-account debits/credits) stay exactly as accepted in Steps B/C,
+/// and `FL-029` records why. The effective policy for a book is its greatest `version`.
+model AdvanceClassificationPolicy {
+  id                       String   @id @default(uuid()) @db.Uuid
+  tenantId                 String   @map("tenant_id")
+  bookId                   String   @map("book_id") @db.Uuid
+  version                  Int
+  customerAdvanceAccountId String   @map("customer_advance_account_id") @db.Uuid
+  supplierAdvanceAccountId String   @map("supplier_advance_account_id") @db.Uuid
+  createdBy                String   @map("created_by")
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, bookId, version])
+  @@index([tenantId, bookId])
+  @@map("accounting_advance_classification_policy")
+}
+
+// ============================ PHASE 6 — TREASURY ============================
+// Accounting-owned treasury subledger (domain model §2.4, A11–A14, INV-35…41).
+// Every fact is tenant+book scoped; GL effects flow through the sole posting
+// writer — nothing here posts directly.
+
+enum TreasuryAccountKind {
+  CASH
+  BANK
+}
+
+enum TreasuryAccountStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TreasuryMethod {
+  CASH
+  TRANSFER
+  CHEQUE
+  CARD
+}
+
+enum TreasuryDocStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  EXECUTED
+  CANCELLED
+}
+
+enum TreasuryCheckDirection {
+  ISSUED
+  RECEIVED
+}
+
+enum TreasuryCheckStatus {
+  ISSUED
+  DELIVERED
+  DEPOSITED
+  CLEARED
+  RETURNED
+  CANCELLED
+}
+
+enum StatementLineState {
+  UNMATCHED
+  MATCHED
+  CLASSIFIED
+  REJECTED
+}
+
+enum ReconciliationStatus {
+  OPEN
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum PettyFundStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum PettyVoucherKind {
+  EXPENSE
+  REPLENISHMENT
+  VARIANCE
+}
+
+enum PettyVoucherStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  POSTED
+  REJECTED
+}
+
+/// A11 — a book-owned bank or cash account. Its GL balance is DERIVED from posted
+/// ledger lines on `glAccountIdentityId`; statement/cleared balances are separate
+/// facts (statement imports), never written here.
+model TreasuryAccount {
+  id                  String                @id @default(uuid()) @db.Uuid
+  tenantId            String                @map("tenant_id")
+  bookId              String                @map("book_id") @db.Uuid
+  kind                TreasuryAccountKind
+  name                String
+  bankName            String?               @map("bank_name")
+  branch              String?
+  iban                String?
+  accountNumber       String?               @map("account_number")
+  cardNumber          String?               @map("card_number")
+  externalRef         String?               @map("external_ref")
+  currency            String
+  glAccountIdentityId String                @map("gl_account_identity_id") @db.Uuid
+  overdraftLimit      Decimal               @default(0) @map("overdraft_limit") @db.Decimal(20, 4)
+  status              TreasuryAccountStatus @default(ACTIVE)
+  createdBy           String                @map("created_by")
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  payments     TreasuryPayment[]
+  receipts     TreasuryReceipt[]
+  checks       TreasuryCheck[]
+  statements   BankStatement[]
+  transfersOut TreasuryTransfer[] @relation("transferSource")
+  transfersIn  TreasuryTransfer[] @relation("transferDest")
+  pettyFunds   PettyFund[]
+
+  @@unique([tenantId, bookId, name])
+  @@index([tenantId, bookId])
+  @@map("accounting_treasury_account")
+}
+
+/// Operational payment order. `apPaymentId` links to an existing AP obligation —
+/// execution then means the AP document posts through its own path (GL once); a
+/// standalone payment posts a new journal via the writer with the same contract.
+model TreasuryPayment {
+  id                    String            @id @default(uuid()) @db.Uuid
+  tenantId              String            @map("tenant_id")
+  bookId                String            @map("book_id") @db.Uuid
+  treasuryAccountId     String            @map("treasury_account_id") @db.Uuid
+  method                TreasuryMethod
+  amount                Decimal           @db.Decimal(20, 4)
+  businessDate          DateTime          @map("business_date") @db.Date
+  paymentDate           DateTime?         @map("payment_date") @db.Date
+  reference             String?
+  beneficiaryName       String?           @map("beneficiary_name")
+  partyId               String?           @map("party_id") @db.Uuid
+  apPaymentId           String?           @map("ap_payment_id") @db.Uuid
+  counterpartyAccountId String?           @map("counterparty_account_id") @db.Uuid
+  status                TreasuryDocStatus @default(DRAFT)
+  journalEntryId        String?           @map("journal_entry_id") @db.Uuid
+  idempotencyKey        String?           @map("idempotency_key")
+  createdBy             String            @map("created_by")
+  submittedBy           String?           @map("submitted_by")
+  approvedBy            String?           @map("approved_by")
+  executedBy            String?           @map("executed_by")
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  treasuryAccount TreasuryAccount @relation(fields: [treasuryAccountId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, bookId, status])
+  @@index([tenantId, bookId, treasuryAccountId])
+  @@map("accounting_treasury_payment")
+}
+
+/// Collection-side mirror of TreasuryPayment — links to an existing AR receipt
+/// (`arReceiptId`) or stands alone against a counterparty account.
+model TreasuryReceipt {
+  id                    String            @id @default(uuid()) @db.Uuid
+  tenantId              String            @map("tenant_id")
+  bookId                String            @map("book_id") @db.Uuid
+  treasuryAccountId     String            @map("treasury_account_id") @db.Uuid
+  method                TreasuryMethod
+  amount                Decimal           @db.Decimal(20, 4)
+  businessDate          DateTime          @map("business_date") @db.Date
+  receiptDate           DateTime?         @map("receipt_date") @db.Date
+  reference             String?
+  payerName             String?           @map("payer_name")
+  partyId               String?           @map("party_id") @db.Uuid
+  arReceiptId           String?           @map("ar_receipt_id") @db.Uuid
+  counterpartyAccountId String?           @map("counterparty_account_id") @db.Uuid
+  status                TreasuryDocStatus @default(DRAFT)
+  journalEntryId        String?           @map("journal_entry_id") @db.Uuid
+  idempotencyKey        String?           @map("idempotency_key")
+  createdBy             String            @map("created_by")
+  submittedBy           String?           @map("submitted_by")
+  approvedBy            String?           @map("approved_by")
+  executedBy            String?           @map("executed_by")
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  treasuryAccount TreasuryAccount @relation(fields: [treasuryAccountId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, bookId, status])
+  @@index([tenantId, bookId, treasuryAccountId])
+  @@map("accounting_treasury_receipt")
+}
+
+/// Same-book, same-currency movement between two treasury accounts. Execution
+/// posts Dr destination-GL / Cr source-GL through the writer.
+model TreasuryTransfer {
+  id                   String            @id @default(uuid()) @db.Uuid
+  tenantId             String            @map("tenant_id")
+  bookId               String            @map("book_id") @db.Uuid
+  sourceAccountId      String            @map("source_account_id") @db.Uuid
+  destinationAccountId String            @map("destination_account_id") @db.Uuid
+  amount               Decimal           @db.Decimal(20, 4)
+  businessDate         DateTime          @map("business_date") @db.Date
+  reference            String?
+  feeAmount            Decimal?          @map("fee_amount") @db.Decimal(20, 4)
+  feeAccountIdentityId String?           @map("fee_account_identity_id") @db.Uuid
+  status               TreasuryDocStatus @default(DRAFT)
+  journalEntryId       String?           @map("journal_entry_id") @db.Uuid
+  idempotencyKey       String?           @map("idempotency_key")
+  createdBy            String            @map("created_by")
+  submittedBy          String?           @map("submitted_by")
+  approvedBy           String?           @map("approved_by")
+  executedBy           String?           @map("executed_by")
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sourceAccount      TreasuryAccount @relation("transferSource", fields: [sourceAccountId], references: [id], onDelete: Restrict)
+  destinationAccount TreasuryAccount @relation("transferDest", fields: [destinationAccountId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, bookId, status])
+  @@map("accounting_treasury_transfer")
+}
+
+/// Cheque register — the document; its history lives ONLY in
+/// `TreasuryCheckEvent` (append-only, INV-37). A returned cheque never edits the
+/// original — it is a compensating event + posting (INV-38).
+model TreasuryCheck {
+  id                String                 @id @default(uuid()) @db.Uuid
+  tenantId          String                 @map("tenant_id")
+  bookId            String                 @map("book_id") @db.Uuid
+  treasuryAccountId String                 @map("treasury_account_id") @db.Uuid
+  direction         TreasuryCheckDirection
+  series            String?
+  number            String
+  beneficiary       String
+  amount            Decimal                @db.Decimal(20, 4)
+  currency          String
+  issueDate         DateTime               @map("issue_date") @db.Date
+  dueDate           DateTime?              @map("due_date") @db.Date
+  status            TreasuryCheckStatus
+  checkRequestId    String?                @map("check_request_id")
+  createdBy         String                 @map("created_by")
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  treasuryAccount TreasuryAccount      @relation(fields: [treasuryAccountId], references: [id], onDelete: Restrict)
+  events          TreasuryCheckEvent[]
+
+  @@unique([tenantId, bookId, direction, number])
+  @@index([tenantId, bookId, status])
+  @@map("accounting_treasury_check")
+}
+
+model TreasuryCheckEvent {
+  id             String              @id @default(uuid()) @db.Uuid
+  tenantId       String              @map("tenant_id")
+  bookId         String              @map("book_id") @db.Uuid
+  checkId        String              @map("check_id") @db.Uuid
+  sequence       Int
+  status         TreasuryCheckStatus
+  actorUserId    String              @map("actor_user_id")
+  note           String?
+  journalEntryId String?             @map("journal_entry_id") @db.Uuid
+  idempotencyKey String              @map("idempotency_key")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  check TreasuryCheck @relation(fields: [checkId], references: [id], onDelete: Restrict)
+
+  @@unique([idempotencyKey])
+  @@unique([checkId, sequence])
+  @@index([tenantId, bookId])
+  @@map("accounting_treasury_check_event")
+}
+
+/// A13 — a versioned statement import header + its lines. `dedupKey` on each line
+/// is stable across re-imports of the same account (duplicate protection).
+model BankStatement {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id")
+  bookId            String   @map("book_id") @db.Uuid
+  treasuryAccountId String   @map("treasury_account_id") @db.Uuid
+  periodStart       DateTime @map("period_start") @db.Date
+  periodEnd         DateTime @map("period_end") @db.Date
+  openingBalance    Decimal  @map("opening_balance") @db.Decimal(20, 4)
+  closingBalance    Decimal  @map("closing_balance") @db.Decimal(20, 4)
+  formatVersion     String   @map("format_version")
+  fileName          String?  @map("file_name")
+  importedBy        String   @map("imported_by")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  treasuryAccount TreasuryAccount      @relation(fields: [treasuryAccountId], references: [id], onDelete: Restrict)
+  lines           BankStatementLine[]
+  reconciliations BankReconciliation[]
+
+  @@index([tenantId, bookId, treasuryAccountId])
+  @@map("accounting_bank_statement")
+}
+
+model BankStatementLine {
+  id                   String             @id @default(uuid()) @db.Uuid
+  tenantId             String             @map("tenant_id")
+  bookId               String             @map("book_id") @db.Uuid
+  statementId          String             @map("statement_id") @db.Uuid
+  treasuryAccountId    String             @map("treasury_account_id") @db.Uuid
+  rowNo                Int                @map("row_no")
+  transactionDate      DateTime           @map("transaction_date") @db.Date
+  valueDate            DateTime?          @map("value_date") @db.Date
+  amount               Decimal            @db.Decimal(20, 4)
+  direction            String // 'DEBIT' | 'CREDIT' — closed set validated in service
+  reference            String?
+  description          String?
+  dedupKey             String             @map("dedup_key")
+  state                StatementLineState @default(UNMATCHED)
+  matchedJournalLineId String?            @map("matched_journal_line_id") @db.Uuid
+  classification       String?
+  classifiedReason     String?            @map("classified_reason")
+  classifiedBy         String?            @map("classified_by")
+  journalEntryId       String?            @map("journal_entry_id") @db.Uuid
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  statement BankStatement @relation(fields: [statementId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, treasuryAccountId, dedupKey])
+  @@index([tenantId, bookId, statementId, state])
+  @@map("accounting_bank_statement_line")
+}
+
+/// The sign-off run: a snapshot of the four-way comparison, gated on every
+/// statement line being matched or explicitly classified/rejected (INV-40).
+model BankReconciliation {
+  id                    String               @id @default(uuid()) @db.Uuid
+  tenantId              String               @map("tenant_id")
+  bookId                String               @map("book_id") @db.Uuid
+  treasuryAccountId     String               @map("treasury_account_id") @db.Uuid
+  statementId           String               @map("statement_id") @db.Uuid
+  bankStatementBalance  Decimal              @map("bank_statement_balance") @db.Decimal(20, 4)
+  glBalance             Decimal              @map("gl_balance") @db.Decimal(20, 4)
+  outstandingPayments   Decimal              @map("outstanding_payments") @db.Decimal(20, 4)
+  depositsInTransit     Decimal              @map("deposits_in_transit") @db.Decimal(20, 4)
+  classifiedDifferences Decimal              @map("classified_differences") @db.Decimal(20, 4)
+  computedDifference    Decimal              @map("computed_difference") @db.Decimal(20, 4)
+  status                ReconciliationStatus @default(OPEN)
+  createdBy             String               @map("created_by")
+  submittedBy           String?              @map("submitted_by")
+  approvedBy            String?              @map("approved_by")
+  approvedAt            DateTime?            @map("approved_at") @db.Timestamptz(6)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  statement BankStatement @relation(fields: [statementId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, bookId, treasuryAccountId])
+  @@map("accounting_bank_reconciliation")
+}
+
+/// Petty cash: an approved fund on a CASH treasury account; vouchers post
+/// expense/replenishment/variance through the writer with independent approval.
+model PettyFund {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id")
+  bookId            String          @map("book_id") @db.Uuid
+  name              String
+  custodianUserId   String          @map("custodian_user_id")
+  treasuryAccountId String          @map("treasury_account_id") @db.Uuid
+  floatAmount       Decimal         @map("float_amount") @db.Decimal(20, 4)
+  status            PettyFundStatus @default(ACTIVE)
+  createdBy         String          @map("created_by")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  treasuryAccount TreasuryAccount @relation(fields: [treasuryAccountId], references: [id], onDelete: Restrict)
+  vouchers        PettyVoucher[]
+
+  @@unique([tenantId, bookId, name])
+  @@map("accounting_petty_fund")
+}
+
+model PettyVoucher {
+  id                String             @id @default(uuid()) @db.Uuid
+  tenantId          String             @map("tenant_id")
+  bookId            String             @map("book_id") @db.Uuid
+  fundId            String             @map("fund_id") @db.Uuid
+  kind              PettyVoucherKind
+  description       String
+  amount            Decimal            @db.Decimal(20, 4)
+  businessDate      DateTime           @map("business_date") @db.Date
+  accountIdentityId String?            @map("account_identity_id") @db.Uuid
+  sourceAccountId   String?            @map("source_account_id") @db.Uuid
+  status            PettyVoucherStatus @default(DRAFT)
+  journalEntryId    String?            @map("journal_entry_id") @db.Uuid
+  idempotencyKey    String?            @map("idempotency_key")
+  createdBy         String             @map("created_by")
+  submittedBy       String?            @map("submitted_by")
+  approvedBy        String?            @map("approved_by")
+  postedBy          String?            @map("posted_by")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  fund PettyFund @relation(fields: [fundId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, bookId, fundId, status])
+  @@map("accounting_petty_voucher")
+}
+
+// ============================ PHASE 7A — TAX ENGINE ============================
+// Accounting-owned, per-Book versioned tax policy (FL-032): a Book pins one
+// accepted chart, the tax accounts are chart identities, and AP/AR posting runs
+// inside this context — so the policy lives beside the AdvanceClassification
+// precedent, read without any cross-database hop. Calculation snapshots are
+// stamped on invoice lines at submit; posting adds the tax journal lines from
+// the stored snapshot, never a recomputed guess.
+
+/// `FL-032` · versioned tax policy lifecycle — DRAFT → VALIDATED → APPROVED →
+/// PUBLISHED → ARCHIVED. Only PUBLISHED governs; a new version never rewrites a
+/// snapshot already stored on an invoice (snapshots pin `policyVersionId`).
+enum TaxPolicyStatus {
+  DRAFT
+  VALIDATED
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+/// Which invoice side a code may be used on: INPUT (AP purchases), OUTPUT (AR
+/// sales) or BOTH (e.g. a symmetric zero-rated class).
+enum TaxCodeSide {
+  INPUT
+  OUTPUT
+  BOTH
+}
+
+/// The computational class of a code. `STANDARD`/`REDUCED` apply `rate`;
+/// `ZERO_RATED` and `EXEMPT` keep a reporting trail with a zero amount;
+/// `OUTSIDE_SCOPE` never reaches the tax accounts; `WITHHOLDING` reduces the
+/// supplier liability instead of adding tax (AP INPUT side only).
+enum TaxCodeKind {
+  STANDARD
+  REDUCED
+  ZERO_RATED
+  EXEMPT
+  OUTSIDE_SCOPE
+  WITHHOLDING
+}
+
+model TaxPolicy {
+  id            String          @id @default(uuid()) @db.Uuid
+  tenantId      String          @map("tenant_id")
+  bookId        String          @map("book_id") @db.Uuid
+  version       Int
+  status        TaxPolicyStatus @default(DRAFT)
+  /// Half-open effective window; `effectiveTo` may be open-ended.
+  effectiveFrom DateTime        @map("effective_from") @db.Date
+  effectiveTo   DateTime?       @map("effective_to") @db.Date
+  /// Free-form jurisdiction label — a reporting tag, never a legal rate source.
+  jurisdiction  String?
+  notes         String?
+  createdBy     String          @map("created_by")
+  validatedBy   String?         @map("validated_by")
+  approvedBy    String?         @map("approved_by")
+  publishedBy   String?         @map("published_by")
+  publishedAt   DateTime?       @map("published_at") @db.Timestamptz(6)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  codes TaxCode[]
+
+  @@unique([tenantId, bookId, version])
+  @@unique([tenantId, id])
+  @@index([tenantId, bookId, status, effectiveFrom])
+  @@map("accounting_tax_policy")
+}
+
+model TaxCode {
+  id                   String      @id @default(uuid()) @db.Uuid
+  tenantId             String      @map("tenant_id")
+  policyId             String      @map("policy_id") @db.Uuid
+  code                 String
+  title                String?
+  side                 TaxCodeSide
+  kind                 TaxCodeKind
+  /// Fraction (0.09 = 9%), not percent. Zero for EXEMPT/ZERO_RATED/OUTSIDE_SCOPE.
+  rate                 Decimal     @db.Decimal(10, 6)
+  /// INPUT-side recoverability: non-recoverable input tax folds into the
+  /// expense line (no separate tax posting), the snapshot still records it.
+  recoverable          Boolean     @default(true)
+  /// The tax posting account — required whenever kind posts money.
+  accountIdentityId    String?     @map("account_identity_id") @db.Uuid
+  /// WITHHOLDING-only: the liability account the withheld amount credits.
+  withholdingAccountId String?     @map("withholding_account_id") @db.Uuid
+  /// Report bucket: OUTPUT_TAX, INPUT_TAX, EXEMPT_OUTPUT, EXEMPT_INPUT,
+  /// ZERO_OUTPUT, OUT_OF_SCOPE, WITHHOLDING_PAYABLE.
+  reportingClass       String      @map("reporting_class")
+  lineNo               Int         @map("line_no")
+
+  policy TaxPolicy @relation(fields: [tenantId, policyId], references: [tenantId, id], onDelete: Cascade, map: "accounting_tax_code_policy_fkey")
+
+  @@unique([tenantId, policyId, code])
+  @@unique([tenantId, id])
+  @@index([tenantId, policyId])
+  @@map("accounting_tax_code")
+}
+
+/// Computed tax snapshot stamped on one AP invoice line at submit. Immutable
+/// once the invoice leaves DRAFT — the posted journal derives from THIS row.
+model ApInvoiceLineTax {
+  id                   String      @id @default(uuid()) @db.Uuid
+  tenantId             String      @map("tenant_id")
+  invoiceId            String      @map("invoice_id") @db.Uuid
+  lineId               String      @map("line_id") @db.Uuid
+  taxCode              String      @map("tax_code")
+  kind                 TaxCodeKind
+  rateApplied          Decimal     @map("rate_applied") @db.Decimal(10, 6)
+  baseAmount           Decimal     @map("base_amount") @db.Decimal(20, 4)
+  taxAmount            Decimal     @map("tax_amount") @db.Decimal(20, 4)
+  pricesInclusive      Boolean     @map("prices_inclusive")
+  recoverable          Boolean
+  accountIdentityId    String?     @map("account_identity_id") @db.Uuid
+  withholdingAccountId String?     @map("withholding_account_id") @db.Uuid
+  reportingClass       String      @map("reporting_class")
+  policyVersionId      String      @map("policy_version_id") @db.Uuid
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, lineId])
+  @@index([tenantId, invoiceId])
+  @@index([tenantId, reportingClass])
+  @@map("accounting_ap_invoice_line_tax")
+}
+
+/// The AR mirror — same semantics on the OUTPUT side.
+model ArInvoiceLineTax {
+  id                   String      @id @default(uuid()) @db.Uuid
+  tenantId             String      @map("tenant_id")
+  invoiceId            String      @map("invoice_id") @db.Uuid
+  lineId               String      @map("line_id") @db.Uuid
+  taxCode              String      @map("tax_code")
+  kind                 TaxCodeKind
+  rateApplied          Decimal     @map("rate_applied") @db.Decimal(10, 6)
+  baseAmount           Decimal     @map("base_amount") @db.Decimal(20, 4)
+  taxAmount            Decimal     @map("tax_amount") @db.Decimal(20, 4)
+  pricesInclusive      Boolean     @map("prices_inclusive")
+  recoverable          Boolean
+  accountIdentityId    String?     @map("account_identity_id") @db.Uuid
+  withholdingAccountId String?     @map("withholding_account_id") @db.Uuid
+  reportingClass       String      @map("reporting_class")
+  policyVersionId      String      @map("policy_version_id") @db.Uuid
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, lineId])
+  @@index([tenantId, invoiceId])
+  @@index([tenantId, reportingClass])
+  @@map("accounting_ar_invoice_line_tax")
+}
+
+// =============================================================================
+// PHASE 7B — FIXED ASSETS (FL-033, Accounting-owned subledger).
+// The physical asset identity (`FixedAsset`) is tenant-scoped and never holds a
+// monetary figure; every valuation/depreciation fact lives on `FixedAssetBook`,
+// one row per (asset, book) — the same asset may legitimately carry different
+// values under different books/frameworks. Posting events (ACQUISITION,
+// IMPAIRMENT, REVALUATION, DISPOSAL) travel through `FixedAssetEvent`
+// DRAFT → APPROVED → POSTED, four-eyes enforced in the service; every journal
+// effect is written only by `AccountingPostingWriter` (AC-ARCH-05).
+// =============================================================================
+
+enum FixedAssetStatus {
+  REGISTERED
+  IN_SERVICE
+  DISPOSED
+}
+
+enum FixedAssetBookStatus {
+  /// Valuation configured; acquisition not yet posted.
+  DRAFT
+  /// Acquisition journal posted; eligible for depreciation from inServiceDate.
+  CAPITALIZED
+  DEPRECIATING
+  FULLY_DEPRECIATED
+  DISPOSED
+}
+
+enum DepreciationMethod {
+  STRAIGHT_LINE
+  /// Declining balance with a per-book factor (2 = double-declining). A NBV
+  /// method — never depreciates below the permitted residual.
+  DECLINING_BALANCE
+}
+
+enum DepreciationRunStatus {
+  DRAFT
+  CALCULATED
+  VALIDATED
+  APPROVED
+  POSTED
+  /// Reversed by a compensating journal; the run's own rows stay immutable.
+  REVERSED
+}
+
+enum FixedAssetEventKind {
+  ACQUISITION
+  TRANSFER
+  IMPAIRMENT
+  REVALUATION
+  DISPOSAL
+}
+
+enum FixedAssetEventStatus {
+  /// Prepared, awaiting independent approval (posting kinds only).
+  DRAFT
+  APPROVED
+  /// Journal posted through the writer (posting kinds).
+  POSTED
+  /// Non-posting kinds land here immediately (TRANSFER).
+  RECORDED
+  CANCELLED
+}
+
+model FixedAssetCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id")
+  code      String
+  title     String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  assets FixedAsset[]
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, id])
+  @@map("accounting_fixed_asset_category")
+}
+
+/// The physical identity — one row per real asset in the tenant. No money here:
+/// values are per-book on `FixedAssetBook` (FL-033).
+model FixedAsset {
+  id                String           @id @default(uuid()) @db.Uuid
+  tenantId          String           @map("tenant_id")
+  assetNumber       String           @map("asset_number")
+  name              String
+  description       String?
+  categoryId        String?          @map("category_id") @db.Uuid
+  serialNumber      String?          @map("serial_number")
+  location          String?
+  custodianRef      String?          @map("custodian_ref")
+  /// Optional analytical dimension value (cost centre) stamped on
+  /// depreciation expense lines.
+  costCenterValueId String?          @map("cost_center_value_id") @db.Uuid
+  status            FixedAssetStatus @default(REGISTERED)
+  inServiceDate     DateTime?        @map("in_service_date") @db.Date
+  createdBy         String           @map("created_by")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category FixedAssetCategory? @relation(fields: [categoryId], references: [id])
+  books    FixedAssetBook[]
+  events   FixedAssetEvent[]
+
+  @@unique([tenantId, assetNumber])
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@map("accounting_fixed_asset")
+}
+
+/// The BOOK-side valuation and depreciation state of one asset. A single
+/// physical asset may carry different accounting values across books — never
+/// assume identical carrying amounts (FL-033).
+model FixedAssetBook {
+  id                      String               @id @default(uuid()) @db.Uuid
+  tenantId                String               @map("tenant_id")
+  assetId                 String               @map("asset_id") @db.Uuid
+  bookId                  String               @map("book_id") @db.Uuid
+  status                  FixedAssetBookStatus @default(DRAFT)
+  /// Posting accounts — certified against the book's accepted chart.
+  assetAccountId          String               @map("asset_account_id") @db.Uuid
+  accumDepAccountId       String               @map("accum_dep_account_id") @db.Uuid
+  depExpenseAccountId     String               @map("dep_expense_account_id") @db.Uuid
+  /// Acquisition credit leg (clearing / payable / cash-out account).
+  clearingAccountId       String               @map("clearing_account_id") @db.Uuid
+  /// Provenance only — a POSTED AP invoice id when capitalization follows a
+  /// supplier invoice; never a second liability.
+  sourceApInvoiceId       String?              @map("source_ap_invoice_id") @db.Uuid
+  acquisitionCost         Decimal              @map("acquisition_cost") @db.Decimal(20, 4)
+  residualValue           Decimal              @map("residual_value") @db.Decimal(20, 4)
+  usefulLifeMonths        Int                  @map("useful_life_months")
+  method                  DepreciationMethod   @default(STRAIGHT_LINE)
+  /// Factor for DECLINING_BALANCE (e.g. 2 = double-declining). Ignored otherwise.
+  decliningFactor         Decimal              @default(2) @map("declining_factor") @db.Decimal(6, 4)
+  inServiceDate           DateTime             @map("in_service_date") @db.Date
+  accumulatedDepreciation Decimal              @default(0) @map("accumulated_depreciation") @db.Decimal(20, 4)
+  impairmentTotal         Decimal              @default(0) @map("impairment_total") @db.Decimal(20, 4)
+  revaluationTotal        Decimal              @default(0) @map("revaluation_total") @db.Decimal(20, 4)
+  acquisitionEntryId      String?              @map("acquisition_entry_id") @db.Uuid
+  disposedAt              DateTime?            @map("disposed_at") @db.Timestamptz(6)
+  createdBy               String               @map("created_by")
+  createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  asset             FixedAsset                   @relation(fields: [assetId], references: [id])
+  depreciationLines FixedAssetDepreciationLine[]
+
+  @@unique([tenantId, assetId, bookId])
+  @@unique([tenantId, id])
+  @@index([tenantId, bookId, status])
+  @@map("accounting_fixed_asset_book")
+}
+
+/// One controlled period-end depreciation batch per (book, period):
+/// CALCULATED → VALIDATED → APPROVED → POSTED (REVERSED terminal via a
+/// compensating journal). Unique (book, period) makes retry idempotent.
+model FixedAssetDepreciationRun {
+  id              String                @id @default(uuid()) @db.Uuid
+  tenantId        String                @map("tenant_id")
+  bookId          String                @map("book_id") @db.Uuid
+  periodId        String                @map("period_id") @db.Uuid
+  /// Posting business date — the period's end date, snapshotted at calculate.
+  businessDate    DateTime              @map("business_date") @db.Date
+  status          DepreciationRunStatus @default(DRAFT)
+  totalAmount     Decimal               @default(0) @map("total_amount") @db.Decimal(20, 4)
+  idempotencyKey  String?               @map("idempotency_key")
+  journalId       String?               @map("journal_id") @db.Uuid
+  postedEntryId   String?               @map("posted_entry_id") @db.Uuid
+  reversalEntryId String?               @map("reversal_entry_id") @db.Uuid
+  calculatedBy    String?               @map("calculated_by")
+  validatedBy     String?               @map("validated_by")
+  approvedBy      String?               @map("approved_by")
+  postedBy        String?               @map("posted_by")
+  reversedBy      String?               @map("reversed_by")
+  createdBy       String                @map("created_by")
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  lines FixedAssetDepreciationLine[]
+
+  @@unique([tenantId, bookId, periodId])
+  @@unique([tenantId, id])
+  @@index([tenantId, bookId, status])
+  @@map("accounting_fixed_asset_depreciation_run")
+}
+
+/// The per-asset computed row of a run. Written at calculate, immutable after;
+/// the posted journal derives from these rows exactly.
+model FixedAssetDepreciationLine {
+  id             String             @id @default(uuid()) @db.Uuid
+  tenantId       String             @map("tenant_id")
+  runId          String             @map("run_id") @db.Uuid
+  assetBookId    String             @map("asset_book_id") @db.Uuid
+  assetNumber    String             @map("asset_number")
+  method         DepreciationMethod
+  amount         Decimal            @db.Decimal(20, 4)
+  basisBefore    Decimal            @map("basis_before") @db.Decimal(20, 4)
+  accumBefore    Decimal            @map("accum_before") @db.Decimal(20, 4)
+  accumAfter     Decimal            @map("accum_after") @db.Decimal(20, 4)
+  /// Remaining depreciable headroom after this line (basis − accumAfter − residual).
+  remainingAfter Decimal            @map("remaining_after") @db.Decimal(20, 4)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  run       FixedAssetDepreciationRun @relation(fields: [tenantId, runId], references: [tenantId, id], onDelete: Cascade, map: "accounting_fa_dep_line_run_fkey")
+  assetBook FixedAssetBook            @relation(fields: [assetBookId], references: [id])
+
+  @@unique([tenantId, runId, assetBookId])
+  @@index([tenantId, assetBookId])
+  @@map("accounting_fixed_asset_depreciation_line")
+}
+
+/// Append-only event stream for adjustments. Posting kinds
+/// (ACQUISITION/IMPAIRMENT/REVALUATION/DISPOSAL) carry the maker-checker
+/// DRAFT → APPROVED → POSTED lifecycle; TRANSFER is a RECORDED fact.
+model FixedAssetEvent {
+  id             String                @id @default(uuid()) @db.Uuid
+  tenantId       String                @map("tenant_id")
+  assetId        String                @map("asset_id") @db.Uuid
+  /// Posting kinds are per-book (bookId set); TRANSFER is asset-level (null).
+  bookId         String?               @map("book_id") @db.Uuid
+  assetBookId    String?               @map("asset_book_id") @db.Uuid
+  kind           FixedAssetEventKind
+  status         FixedAssetEventStatus @default(DRAFT)
+  /// Kind-specific numeric/config fields:
+  ///   ACQUISITION  {sourceApInvoiceId}
+  ///   TRANSFER     {toLocation, toCostCenterValueId, toCustodianRef}
+  ///   IMPAIRMENT   {amount, lossAccountId}
+  ///   REVALUATION  {amount, surplusAccountId}
+  ///   DISPOSAL     {fraction, proceeds, proceedsAccountId, gainAccountId, lossAccountId}
+  payload        Json?
+  idempotencyKey String?               @map("idempotency_key")
+  postedEntryId  String?               @map("posted_entry_id") @db.Uuid
+  preparedBy     String                @map("prepared_by")
+  approvedBy     String?               @map("approved_by")
+  postedBy       String?               @map("posted_by")
+  reason         String?
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  asset FixedAsset @relation(fields: [assetId], references: [id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, assetId])
+  @@index([tenantId, bookId, status])
+  @@map("accounting_fixed_asset_event")
+}
+
+// =============================================================================
+// PHASE 8 — INVENTORY VALUATION & COST ACCOUNTING (FL-034)
+// Accounting-owned valuation over the quantity-only physical stock ledger:
+// versioned per-book valuation policy, periodic valuation runs (the
+// depreciation-run precedent), FIFO cost layers, weighted-average balances,
+// layer-consumption audit, and the GRNI clearing register (AC-INT-10).
+// All ids naming inventory_db / commerce_db rows are OPAQUE — no cross-DB FK.
+// =============================================================================
+
+enum InventoryValuationMethod {
+  FIFO
+  WEIGHTED_AVERAGE
+}
+
+enum AccountingInventoryPolicyStatus {
+  DRAFT
+  VALIDATED
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum InventoryValuationRunStatus {
+  DRAFT
+  CALCULATED
+  VALIDATED
+  APPROVED
+  POSTED
+  REVERSED
+}
+
+/// How a run line's unit cost was resolved — audit fact, never re-derived.
+enum InventoryCostSource {
+  /// Priced purchase line resolved through the commerce read port.
+  COMMERCE_PRICE
+  /// Operator-stated cost for a movement with no resolvable price.
+  MANUAL_OVERRIDE
+  /// Issue/return lines are priced BY the valuation rule, not resolved.
+  RULE_COMPUTED
+}
+
+enum GrniAccrualStatus {
+  /// Dr Inventory / Cr GRNI posted by a valuation run; awaiting invoice match.
+  ACCRUED
+  /// One or more posted invoice lines matched a PART of the received quantity;
+  /// the remainder is still open (matchedQuantity < quantity).
+  PARTIALLY_MATCHED
+  /// The full received quantity is matched; GRNI residual is zero.
+  CLEARED
+  /// The received quantity was entirely returned to the supplier before any
+  /// invoice matched; GRNI residual is zero and the receipt never bills.
+  RETURNED
+}
+
+model AccountingInventoryPolicy {
+  id                        String                          @id @default(uuid()) @db.Uuid
+  tenantId                  String
+  bookId                    String                          @db.Uuid
+  versionNumber             Int
+  status                    AccountingInventoryPolicyStatus @default(DRAFT)
+  effectiveFrom             DateTime                        @db.Date
+  effectiveTo               DateTime?                       @db.Date
+  method                    InventoryValuationMethod
+  /// Chart-account identities — all must certify posting-capable in the
+  /// book's accepted chart at validate/publish time.
+  inventoryAccountId        String                          @db.Uuid
+  grniAccountId             String                          @db.Uuid
+  cogsAccountId             String                          @db.Uuid
+  writeOffAccountId         String                          @db.Uuid
+  /// Optional; when absent, a nonzero invoice-vs-accrual difference is a
+  /// fail-closed ACCOUNTING_CONFIGURATION_REQUIRED at invoice post.
+  purchaseVarianceAccountId String?                         @db.Uuid
+  /// Optional; goods-value claim against the supplier for an invoiced return
+  /// whose credit note has not arrived (Dr claim / Cr Inventory). When absent,
+  /// a return on a cleared accrual without a credit note is a fail-closed
+  /// ACCOUNTING_CONFIGURATION_REQUIRED.
+  supplierClaimAccountId    String?                         @db.Uuid
+  createdBy                 String
+  validatedBy               String?
+  approvedBy                String?
+  publishedBy               String?
+  publishedAt               DateTime?                       @db.Timestamptz(6)
+  changeReason              String?
+  createdAt                 DateTime                        @default(now()) @db.Timestamptz(6)
+  updatedAt                 DateTime                        @updatedAt @db.Timestamptz(6)
+
+  @@unique([tenantId, bookId, versionNumber])
+  @@index([tenantId, bookId, status, effectiveFrom])
+  @@map("accounting_inventory_policy")
+}
+
+model InventoryValuationRun {
+  id              String                      @id @default(uuid()) @db.Uuid
+  tenantId        String
+  bookId          String                      @db.Uuid
+  periodId        String                      @db.Uuid
+  businessDate    DateTime                    @db.Date
+  status          InventoryValuationRunStatus @default(DRAFT)
+  movementCount   Int                         @default(0)
+  totalValue      Decimal                     @default(0) @db.Decimal(20, 4)
+  journalId       String?                     @db.Uuid
+  postedEntryId   String?                     @map("posted_entry_id") @db.Uuid
+  reversalEntryId String?                     @db.Uuid
+  reversalReason  String?
+  idempotencyKey  String?                     @map("idempotency_key")
+  createdBy       String
+  calculatedBy    String?
+  validatedBy     String?
+  approvedBy      String?
+  postedBy        String?
+  reversedBy      String?
+  createdAt       DateTime                    @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime                    @updatedAt @db.Timestamptz(6)
+
+  lines InventoryValuationRunLine[]
+
+  @@index([tenantId, bookId, status])
+  @@index([tenantId, bookId, periodId])
+  @@map("accounting_inventory_valuation_run")
+}
+
+model InventoryValuationRunLine {
+  id            String              @id @default(uuid()) @db.Uuid
+  tenantId      String
+  runId         String              @db.Uuid
+  bookId        String              @db.Uuid
+  /// Opaque inventory_db movement id — the valuation fact's source identity.
+  movementId    String?             @db.Uuid
+  /// Mirror of StockMovementKind at valuation time (audit; opaque kind text).
+  kind          String              @db.VarChar(32)
+  sourceType    String              @db.VarChar(64)
+  sourceId      String              @db.VarChar(64)
+  itemId        String              @db.Uuid
+  warehouseId   String              @db.Uuid
+  baseQuantity  Decimal             @db.Decimal(18, 4)
+  unitCost      Decimal             @db.Decimal(20, 4)
+  totalCost     Decimal             @db.Decimal(20, 4)
+  costSource    InventoryCostSource
+  /// When the resolved price could not be determined the line is NOT posted —
+  /// it stays in the run as an explicit UNPRICED fact (visible, never zero).
+  priced        Boolean             @default(true)
+  layerId       String?             @db.Uuid
+  grniAccrualId String?             @db.Uuid
+  createdAt     DateTime            @default(now()) @db.Timestamptz(6)
+
+  run InventoryValuationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  /// A movement is valued AT MOST ONCE per book — the idempotency wall.
+  @@unique([tenantId, bookId, movementId])
+  @@index([tenantId, bookId, itemId])
+  @@map("accounting_inventory_valuation_run_line")
+}
+
+model InventoryCostLayer {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String
+  bookId            String   @db.Uuid
+  itemId            String   @db.Uuid
+  warehouseId       String   @db.Uuid
+  /// The receipt-side movement that created this layer (unique per book).
+  sourceMovementId  String   @db.Uuid
+  sourceType        String   @db.VarChar(64)
+  sourceId          String   @db.VarChar(64)
+  quantityReceived  Decimal  @db.Decimal(18, 4)
+  quantityRemaining Decimal  @db.Decimal(18, 4)
+  unitCost          Decimal  @db.Decimal(20, 4)
+  businessDate      DateTime @db.Date
+  /// The run that snapshotted this layer — null until a run captures it.
+  runId             String?  @db.Uuid
+  /// The policy version whose method created this layer — audit.
+  policyVersionId   String   @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+
+  consumptions InventoryCostLayerConsumption[]
+
+  @@unique([tenantId, bookId, sourceMovementId])
+  @@index([tenantId, bookId, itemId, warehouseId, businessDate, createdAt], map: "accounting_inventory_cost_layer_fifo_idx")
+  @@index([tenantId, bookId, itemId, warehouseId, quantityRemaining], map: "accounting_inventory_cost_layer_open_idx")
+  @@map("accounting_inventory_cost_layer")
+}
+
+/// One issue-movement draw against one layer — the FIFO audit trail.
+model InventoryCostLayerConsumption {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String
+  layerId         String   @db.Uuid
+  /// The issue-side movement that consumed (unique per layer? No — a movement
+  /// may draw several layers, but each (layer, movement) pair draws once).
+  issueMovementId String   @db.Uuid
+  quantity        Decimal  @db.Decimal(18, 4)
+  unitCost        Decimal  @db.Decimal(20, 4)
+  totalCost       Decimal  @db.Decimal(20, 4)
+  runId           String?  @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+
+  layer InventoryCostLayer @relation(fields: [layerId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, layerId, issueMovementId])
+  @@index([tenantId, issueMovementId])
+  @@map("accounting_inventory_cost_consumption")
+}
+
+/// Running quantity+value per (book, item, warehouse) — the weighted-average
+/// state AND the register side of inventory-to-GL reconciliation.
+model InventoryValuationBalance {
+  tenantId    String
+  bookId      String   @db.Uuid
+  itemId      String   @db.Uuid
+  warehouseId String   @db.Uuid
+  quantity    Decimal  @default(0) @db.Decimal(18, 4)
+  value       Decimal  @default(0) @db.Decimal(20, 4)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  @@id([tenantId, bookId, itemId, warehouseId])
+  @@map("accounting_inventory_valuation_balance")
+}
+
+/// AC-INT-10: the GRNI clearing register — one row per valued receipt line
+/// whose price is resolvable. Cleared by a posted AP invoice line that names
+/// the same `purchaseLineId`.
+model GrniAccrual {
+  id                     String                @id @default(uuid()) @db.Uuid
+  tenantId               String
+  bookId                 String                @db.Uuid
+  receiptLineId          String                @db.Uuid
+  purchaseLineId         String                @db.Uuid
+  purchaseDocumentId     String                @db.Uuid
+  itemId                 String                @db.Uuid
+  warehouseId            String?               @db.Uuid
+  supplierRef            String?
+  quantity               Decimal               @db.Decimal(18, 4)
+  unitCost               Decimal               @db.Decimal(20, 4)
+  accruedAmount          Decimal               @db.Decimal(20, 4)
+  /// Phase 8A cumulative matching: received quantity already claimed by posted
+  /// AP invoice lines, and the invoice-side amount allocated against it.
+  matchedQuantity        Decimal               @default(0) @db.Decimal(18, 4)
+  matchedInvoiceAmount   Decimal               @default(0) @db.Decimal(20, 4)
+  /// Phase 8A purchase returns: received quantity sent back to the supplier
+  /// and the accrual-side value it extinguished. `quantity` is immutable;
+  /// eligible remainder = quantity − matchedQuantity − returnedQuantity.
+  returnedQuantity       Decimal               @default(0) @db.Decimal(18, 4)
+  returnedAmount         Decimal               @default(0) @db.Decimal(20, 4)
+  status                 GrniAccrualStatus     @default(ACCRUED)
+  /// The run that accrued this row — null until a run captures it.
+  accrualRunId           String?               @db.Uuid
+  accrualEntryId         String?               @db.Uuid
+  clearedByInvoiceId     String?               @db.Uuid
+  clearedByInvoiceLineId String?               @db.Uuid
+  clearedEntryId         String?               @db.Uuid
+  clearedAt              DateTime?             @db.Timestamptz(6)
+  clearedAmount          Decimal?              @db.Decimal(20, 4)
+  priceVarianceAmount    Decimal?              @db.Decimal(20, 4)
+  createdAt              DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime              @updatedAt @db.Timestamptz(6)
+  matches                GrniMatchAllocation[]
+
+  @@unique([tenantId, bookId, receiptLineId])
+  @@index([tenantId, bookId, status])
+  @@index([tenantId, bookId, purchaseLineId])
+  @@index([tenantId, bookId, purchaseDocumentId])
+  @@map("accounting_grni_accrual")
+}
+
+/// Phase 8A — one invoice-line draw against one accrual: the cumulative,
+/// auditable counterpart of `matchedQuantity`. A pair may allocate once;
+/// partial invoices allocate against several accruals and an accrual may be
+/// drawn by several invoice lines — never the same pair twice.
+model GrniMatchAllocation {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String
+  bookId          String   @db.Uuid
+  grniAccrualId   String   @db.Uuid
+  apInvoiceId     String   @db.Uuid
+  apInvoiceLineId String   @db.Uuid
+  /// Received quantity this allocation consumes from the accrual.
+  quantity        Decimal  @db.Decimal(18, 4)
+  /// Invoice-side amount allocated (net-of-recoverable-tax goods value).
+  invoiceAmount   Decimal  @db.Decimal(20, 4)
+  /// unitCost × quantity — the accrual-side value this draw extinguishes.
+  accrualAmount   Decimal  @db.Decimal(20, 4)
+  /// invoiceAmount − accrualAmount; nonzero posts to the policy variance account.
+  varianceAmount  Decimal  @db.Decimal(20, 4)
+  varianceEntryId String?  @db.Uuid
+  matchedBy       String
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+
+  accrual GrniAccrual @relation(fields: [grniAccrualId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, bookId, apInvoiceLineId, grniAccrualId])
+  @@index([tenantId, bookId, grniAccrualId])
+  @@index([tenantId, bookId, apInvoiceId])
+  @@map("accounting_grni_match")
+}
+
+/// Phase 8A — the financial effect of one dispatched supplier return, per
+/// book. `sourceMovementId` (the Inventory SUPPLIER_RETURN movement) is the
+/// idempotency anchor: at-least-once delivery and replays resolve to this row
+/// before any second posting can happen.
+model AccountingPurchaseReturn {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String
+  bookId            String   @db.Uuid
+  /// The Inventory SUPPLIER_RETURN movement — the physical dispatch fact.
+  sourceMovementId  String   @db.Uuid
+  /// The original RECEIPT movement when the event carried the provenance.
+  receiptMovementId String?  @db.Uuid
+  itemId            String   @db.Uuid
+  warehouseId       String?  @db.Uuid
+  quantity          Decimal  @db.Decimal(18, 4)
+  unitCost          Decimal  @db.Decimal(20, 4)
+  /// The cost-side value this return removed from Inventory.
+  amount            Decimal  @db.Decimal(20, 4)
+  grniAccrualId     String?  @db.Uuid
+  /// Invoiced path: the posted AP invoice/line the return settles against.
+  apInvoiceId       String?  @db.Uuid
+  apInvoiceLineId   String?  @db.Uuid
+  creditNoteId      String?  @db.Uuid
+  /// UNBILLED_REVERSED | INVOICED_PENDING (claim posted, awaiting credit
+  /// note) | INVOICED_SETTLED (credit note posted).
+  status            String
+  /// The posting entry that created the financial effect.
+  entryId           String?  @db.Uuid
+  supplierRef       String?
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([tenantId, bookId, sourceMovementId])
+  @@index([tenantId, bookId, grniAccrualId])
+  @@index([tenantId, bookId, apInvoiceId])
+  @@map("accounting_purchase_return")
+}
+
+/// Phase 8A — a supplier credit note registered against an invoiced return.
+/// Posting Dr AP-control / Cr supplier-claim (or the configured contra leg)
+/// settles the pending return; the original invoice and its journal are
+/// never rewritten.
+model ApCreditNote {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String
+  bookId           String   @db.Uuid
+  apInvoiceId      String   @db.Uuid
+  apInvoiceLineId  String   @db.Uuid
+  /// The pending invoiced return this note settles (nullable: a note may be
+  /// booked without a dispatched return when policy requires the document
+  /// first — the link is still auditable).
+  purchaseReturnId String?  @db.Uuid
+  /// The return movement for replay anchoring; unique per book when present.
+  returnMovementId String?  @db.Uuid
+  amount           Decimal  @db.Decimal(20, 4)
+  status           String   @default("POSTED")
+  postedEntryId    String?  @db.Uuid
+  supplierRef      String?
+  receivedBy       String
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([tenantId, bookId, returnMovementId])
+  @@index([tenantId, bookId, apInvoiceId])
+  @@map("accounting_ap_credit_note")
+}
+
+// ---------------------------------------------------------------------------
+// PHASE 8A — AC-INT-08: the durable integration INBOX. Inventory's committed
+// `inventory.movement.*` outbox events land here BEFORE any financial effect;
+// the row is the deduplication, ordering, retry and provenance record, so a
+// replayed delivery can never produce a second journal.
+// ---------------------------------------------------------------------------
+
+/// `status ∈ {RECEIVED, PROCESSING, PROCESSED, UNVALUED, FAILED, DEAD_LETTER}` —
+/// VARCHAR like every lifecycle column in this schema: the vocabulary is the
+/// consumer's contract and a stored row must stay readable if a ninth state
+/// ever joins.
+model AccountingIntegrationInbox {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id")
+  /// The producer's immutable event id (`inventory_outbox.id`) — the
+  /// delivery's global deduplication key.
+  sourceEventId    String    @map("source_event_id") @db.Uuid
+  eventType        String    @map("event_type") @db.VarChar(80)
+  schemaVersion    String    @map("schema_version") @db.VarChar(16)
+  /// The physical movement the event reports — opaque, no cross-database FK.
+  sourceMovementId String    @map("source_movement_id") @db.Uuid
+  /// The movement's own (sourceType, sourceId) provenance pair, restated.
+  sourceType       String    @map("source_type") @db.VarChar(64)
+  sourceId         String    @map("source_id") @db.VarChar(64)
+  /// The valuation stream key — ordering is enforced within it.
+  itemId           String    @map("item_id") @db.Uuid
+  warehouseId      String    @map("warehouse_id") @db.Uuid
+  occurredAt       DateTime  @map("occurred_at") @db.Timestamptz(6)
+  payload          Json
+  payloadDigest    String?   @map("payload_digest") @db.VarChar(128)
+  correlationId    String?   @map("correlation_id")
+  /// The book(s) the effect posted into — bookkeeping, not routing: every
+  /// published-policy book of the tenant receives the movement.
+  bookId           String?   @map("book_id") @db.Uuid
+  journalEntryId   String?   @map("journal_entry_id") @db.Uuid
+  /// RECEIVED / PROCESSING / PROCESSED / UNVALUED / FAILED / DEAD_LETTER.
+  status           String    @default("RECEIVED") @db.VarChar(24)
+  /// Machine-readable refusal/failure class (e.g. MISSING_POLICY,
+  /// UNRESOLVED_SOURCE, UNSUPPORTED_EVENT, POSTING_ERROR).
+  failureCode      String?   @map("failure_code") @db.VarChar(64)
+  attempts         Int       @default(0)
+  lastError        String?   @map("last_error")
+  nextRetryAt      DateTime? @map("next_retry_at") @db.Timestamptz(6)
+  /// The lease token a processor stamped the row with — a stale claim can
+  /// never mark another processor's outcome.
+  claimToken       String?   @map("claim_token")
+  claimedAt        DateTime? @map("claimed_at") @db.Timestamptz(6)
+  processedAt      DateTime? @map("processed_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  bookDeliveries AccountingIntegrationInboxBook[]
+
+  @@unique([tenantId, sourceEventId], map: "accounting_integration_inbox_event_key")
+  @@index([tenantId, status, nextRetryAt], map: "accounting_integration_inbox_status_idx")
+  @@index([tenantId, itemId, warehouseId, occurredAt], map: "accounting_integration_inbox_stream_idx")
+  @@map("accounting_integration_inbox")
+}
+
+/// PHASE 8A — PER-BOOK DELIVERY RECORD for one inbox event. The recipient set
+/// is frozen the first time the event is processed: every tenant book that
+/// held a PUBLISHED inventory valuation policy at that moment gets exactly one
+/// row carrying the policy id/version, valuation method and book chart version
+/// in force. A later-published policy therefore never retro-joins a historical
+/// event's recipient set. `status` is the AUTHORITATIVE financial-completion
+/// state for (event, book): an event is PROCESSED only when every frozen
+/// delivery is PROCESSED; one failed book can never be hidden by another
+/// book's success, and a retry never replays a book that already posted —
+/// the posting idempotency key stays stable per logical event anyway.
+model AccountingIntegrationInboxBook {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @map("tenant_id")
+  inboxId         String    @map("inbox_id") @db.Uuid
+  sourceEventId   String    @map("source_event_id") @db.Uuid
+  bookId          String    @map("book_id") @db.Uuid
+  /// Frozen recipient context — the policy and chart in force at freeze time.
+  policyId        String    @map("policy_id") @db.Uuid
+  policyVersion   Int       @map("policy_version")
+  method          String    @map("method") @db.VarChar(24)
+  chartVersionId  String?   @map("chart_version_id") @db.Uuid
+  /// PENDING / PROCESSING / PROCESSED / RETRY_WAIT / BLOCKED / QUARANTINED /
+  /// DEAD_LETTER.
+  status          String    @default("PENDING") @db.VarChar(24)
+  /// TRANSIENT (retry) / CONFIGURATION (blocked until repair) / VALIDATION
+  /// (terminal) — drives the retry engine's classification.
+  failureCategory String?   @map("failure_category") @db.VarChar(24)
+  failureCode     String?   @map("failure_code") @db.VarChar(64)
+  attempts        Int       @default(0)
+  lastError       String?   @map("last_error")
+  nextRetryAt     DateTime? @map("next_retry_at") @db.Timestamptz(6)
+  claimToken      String?   @map("claim_token")
+  claimedAt       DateTime? @map("claimed_at") @db.Timestamptz(6)
+  journalEntryId  String?   @map("journal_entry_id") @db.Uuid
+  /// Manual replay audit — who released this delivery and why.
+  replayCount     Int       @default(0) @map("replay_count")
+  replayedBy      String?   @map("replayed_by")
+  replayedAt      DateTime? @map("replayed_at") @db.Timestamptz(6)
+  replayReason    String?   @map("replay_reason")
+  processedAt     DateTime? @map("processed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  inbox AccountingIntegrationInbox @relation(fields: [inboxId], references: [id], onDelete: Restrict)
+
+  @@unique([inboxId, bookId], map: "accounting_inbox_book_unique")
+  @@index([tenantId, status, nextRetryAt], map: "accounting_inbox_book_status_idx")
+  @@index([tenantId, sourceEventId], map: "accounting_inbox_book_event_idx")
+  @@map("accounting_integration_inbox_book")
+}
+
+/// Phase 8B (`AC-COST-01`) — LANDED COST. Additional eligible acquisition
+/// costs (freight, insurance, customs, handling) attributable to accepted
+/// purchase receipts, allocated deterministically onto cost layers / valuation
+/// balances — and, for already-consumed stock, onto the configured COGS or
+/// expense treatment. The category catalogue is tenant-scoped; the clearing
+/// and consumed-share treatment is a book-scoped, versioned, effective-dated
+/// policy with the same DRAFT→VALIDATED→APPROVED→PUBLISHED lifecycle as the
+/// inventory valuation policy. A document may never post without the PUBLISHED
+/// policy version it was frozen against.
+enum LandedCostPolicyStatus {
+  DRAFT
+  VALIDATED
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum LandedCostDocumentStatus {
+  DRAFT
+  SUBMITTED
+  VALIDATED
+  APPROVED
+  POSTED
+  CANCELLED
+}
+
+/// The allocation basis a cost line uses. DIRECT_ALLOCATION carries an
+/// explicit per-receipt weight (the operator assigns the share); the others
+/// derive the weight from the receipt line's verified basis data.
+enum LandedCostMethod {
+  QUANTITY
+  WEIGHT
+  VOLUME
+  PURCHASE_VALUE
+  DIRECT_ALLOCATION
+}
+
+/// How the line's tax portion is treated: NONE (no tax component),
+/// RECOVERABLE (excluded from capitalization, held separately),
+/// NON_RECOVERABLE (capitalizable under the category's eligibility).
+enum LandedCostTaxTreatment {
+  NONE
+  RECOVERABLE
+  NON_RECOVERABLE
+}
+
+/// Tenant catalogue of landed-cost categories. A category's eligibility is
+/// the ceiling: a NON-capitalizable category can never capitalize, regardless
+/// of the document's intent. The expense account is chart-scoped and must
+/// certify posting-capable in the document's book at validate/post time.
+model AccountingLandedCostCategory {
+  id               String                 @id @default(uuid()) @db.Uuid
+  tenantId         String
+  code             String                 @db.VarChar(40)
+  title            String                 @db.VarChar(200)
+  capitalizable    Boolean
+  defaultMethod    LandedCostMethod
+  /// Account identity for non-capitalizable lines — required only when
+  /// `capitalizable` is false; validated against the book's accepted chart.
+  expenseAccountId String?                @db.Uuid
+  taxTreatment     LandedCostTaxTreatment @default(NONE)
+  active           Boolean                @default(true)
+  createdBy        String
+  createdAt        DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime               @updatedAt @db.Timestamptz(6)
+
+  lines AccountingLandedCostLine[]
+
+  @@unique([tenantId, code])
+  @@map("accounting_landed_cost_category")
+}
+
+/// Book-scoped versioned landed-cost policy. `clearingAccountId` is the
+/// required bridge: the supplier's cost invoice is booked through AP against
+/// the clearing account (Dr clearing / Cr AP), and the landed-cost post moves
+/// it onward (Dr inventory/COGS/expense / Cr clearing) — so a cost invoice can
+/// never create a second AP liability through this path.
+model AccountingLandedCostPolicy {
+  id                      String                 @id @default(uuid()) @db.Uuid
+  tenantId                String
+  bookId                  String                 @db.Uuid
+  versionNumber           Int
+  status                  LandedCostPolicyStatus @default(DRAFT)
+  effectiveFrom           DateTime               @db.Date
+  effectiveTo             DateTime?              @db.Date
+  clearingAccountId       String                 @db.Uuid
+  /// Optional override for the consumed-stock share; when null the inventory
+  /// policy's `cogsAccountId` is used.
+  cogsAdjustmentAccountId String?                @db.Uuid
+  createdBy               String
+  validatedBy             String?
+  approvedBy              String?
+  publishedBy             String?
+  publishedAt             DateTime?              @db.Timestamptz(6)
+  changeReason            String?
+  createdAt               DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime               @updatedAt @db.Timestamptz(6)
+
+  @@unique([tenantId, bookId, versionNumber])
+  @@index([tenantId, bookId, status, effectiveFrom])
+  @@map("accounting_landed_cost_policy")
+}
+
+/// One landed-cost document: a set of cost lines (one per category/invoice
+/// component) distributed across selected receipt movements. The financial
+/// effect posts once — `postedEntryId` is the idempotency anchor; replay of an
+/// already-posted document resolves to it, never a second journal.
+model AccountingLandedCostDocument {
+  id                  String                   @id @default(uuid()) @db.Uuid
+  tenantId            String
+  bookId              String                   @db.Uuid
+  documentNumber      String                   @db.VarChar(60)
+  supplierRef         String?
+  apInvoiceId         String?                  @db.Uuid
+  apInvoiceLineId     String?                  @db.Uuid
+  purchaseDocumentId  String?                  @db.Uuid
+  businessDate        DateTime                 @db.Date
+  currencyCode        String                   @db.VarChar(8)
+  status              LandedCostDocumentStatus @default(DRAFT)
+  /// The PUBLISHED policy version frozen at validate time.
+  policyVersionId     String?                  @db.Uuid
+  policyVersionNumber Int?
+  /// The receipt set this document distributes across: [{receiptMovementId,
+  /// basisValue?}] — basisValue carries the verified weight/volume or the
+  /// explicit DIRECT_ALLOCATION share; quantity/value methods derive it from
+  /// the cost layer instead.
+  receiptTargets      Json?
+  totalAmount         Decimal                  @default(0) @db.Decimal(20, 4)
+  capitalizableAmount Decimal                  @default(0) @db.Decimal(20, 4)
+  expenseAmount       Decimal                  @default(0) @db.Decimal(20, 4)
+  postedEntryId       String?                  @db.Uuid
+  createdBy           String
+  submittedBy         String?
+  submittedAt         DateTime?                @db.Timestamptz(6)
+  validatedBy         String?
+  validatedAt         DateTime?                @db.Timestamptz(6)
+  approvedBy          String?
+  approvedAt          DateTime?                @db.Timestamptz(6)
+  postedBy            String?
+  postedAt            DateTime?                @db.Timestamptz(6)
+  createdAt           DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime                 @updatedAt @db.Timestamptz(6)
+
+  lines       AccountingLandedCostLine[]
+  allocations AccountingLandedCostAllocation[]
+  reversals   AccountingLandedCostReversal[]
+
+  @@unique([tenantId, bookId, documentNumber])
+  @@index([tenantId, bookId, status])
+  @@map("accounting_landed_cost_document")
+}
+
+/// One cost component of a document — amount + category + allocation method,
+/// resolved to its capitalization eligibility at document creation.
+model AccountingLandedCostLine {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String
+  documentId       String           @db.Uuid
+  categoryId       String           @db.Uuid
+  categoryCode     String           @db.VarChar(40)
+  description      String?
+  amount           Decimal          @db.Decimal(20, 4)
+  capitalizable    Boolean
+  method           LandedCostMethod
+  /// The account the amount posts to when `capitalizable` is false (snapshot
+  /// of the category at creation).
+  expenseAccountId String?          @db.Uuid
+
+  document    AccountingLandedCostDocument     @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  category    AccountingLandedCostCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  allocations AccountingLandedCostAllocation[]
+
+  @@index([tenantId, documentId])
+  @@map("accounting_landed_cost_line")
+}
+
+/// The deterministic distribution of one line across receipt movements.
+/// `basis ÷ denominator` is the documented weight; `allocatedAmount` is the
+/// line share after the rounding rule (largest-remainder, residual to the
+/// greatest weight). `inventoryAmount` + `cogsAmount` = `allocatedAmount`
+/// exactly — the partially-consumed split. `reversedAmount` accumulates
+/// purchase-return reversals against this allocation's original provenance.
+model AccountingLandedCostAllocation {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String
+  documentId        String   @db.Uuid
+  lineId            String   @db.Uuid
+  bookId            String   @db.Uuid
+  /// The receipt movement this share lands on (cost-layer provenance).
+  receiptMovementId String   @db.Uuid
+  /// The FIFO layer adjusted (null under WEIGHTED_AVERAGE — the balance row is
+  /// the valuation state).
+  layerId           String?  @db.Uuid
+  itemId            String   @db.Uuid
+  warehouseId       String   @db.Uuid
+  basis             Decimal  @db.Decimal(20, 6)
+  denominator       Decimal  @db.Decimal(20, 6)
+  allocatedAmount   Decimal  @db.Decimal(20, 4)
+  inventoryAmount   Decimal  @db.Decimal(20, 4)
+  cogsAmount        Decimal  @db.Decimal(20, 4)
+  reversedAmount    Decimal  @default(0) @db.Decimal(20, 4)
+  journalEntryId    String?  @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+
+  document  AccountingLandedCostDocument   @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  line      AccountingLandedCostLine       @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  reversals AccountingLandedCostReversal[]
+
+  @@unique([tenantId, lineId, receiptMovementId])
+  @@index([tenantId, bookId])
+  @@index([tenantId, receiptMovementId])
+  @@map("accounting_landed_cost_allocation")
+}
+
+/// One purchase-return draw against one allocation — never more than the
+/// amount originally attributed to the returned quantity.
+model AccountingLandedCostReversal {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String
+  bookId           String   @db.Uuid
+  allocationId     String   @db.Uuid
+  documentId       String   @db.Uuid
+  /// The SUPPLIER_RETURN movement — idempotency anchor.
+  returnMovementId String   @db.Uuid
+  quantity         Decimal  @db.Decimal(18, 4)
+  amount           Decimal  @db.Decimal(20, 4)
+  journalEntryId   String?  @db.Uuid
+  createdBy        String
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+
+  allocation AccountingLandedCostAllocation @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  document   AccountingLandedCostDocument   @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, allocationId, returnMovementId])
+  @@index([tenantId, bookId])
+  @@map("accounting_landed_cost_reversal")
+}
+
+// ---------------------------------------------------------------------------
+// PHASE 8C — COST ALLOCATION (ADR-0009 D2/D3/D6). Accounting-owned, Book-scoped.
+// A policy states WHICH posted expense lines of WHICH accounts may be
+// redistributed to WHICH dimension values; a run is the controlled lifecycle
+// that claims eligible posted lines once and posts ONE balanced journal
+// through the sole AccountingPostingWriter.
+// ---------------------------------------------------------------------------
+
+/// How a run distributes its pool across targets. `FIXED_PERCENTAGE` reads its
+/// weights from the policy targets; `EXPLICIT_WEIGHT` reads driver quantities
+/// supplied per target at calculate time (a missing/zero total fails closed).
+enum CostAllocationDriver {
+  FIXED_PERCENTAGE
+  EXPLICIT_WEIGHT
+}
+
+enum CostAllocationPolicyStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum CostAllocationRunStatus {
+  DRAFT
+  CALCULATED
+  VALIDATED
+  APPROVED
+  POSTED
+  REVERSED
+}
+
+/// Book-scoped allocation policy (ADR-0009 D2). `sourceAccounts` are account
+/// identity ids resolved against the account reference projection at validate
+/// time — stored as an identity list, never as codes.
+model AccountingCostAllocationPolicy {
+  id                    String                     @id @default(uuid()) @db.Uuid
+  tenantId              String
+  bookId                String                     @db.Uuid
+  name                  String                     @db.VarChar(200)
+  /// The journal register the allocation entry posts into (per-book code).
+  journalCode           String                     @map("journal_code") @db.VarChar(32)
+  /// Account identity ids whose posted expense lines form the pool.
+  sourceAccounts        String[]                   @map("source_accounts")
+  /// Dimension level the pool is read through (e.g. the COST_CENTER level identity).
+  sourceLevelIdentityId String                     @map("source_level_identity_id") @db.Uuid
+  /// The pool's dimension value; NULL = lines carrying NO value on the source level
+  /// (the unallocated overhead pool).
+  sourceValueId         String?                    @map("source_value_id") @db.Uuid
+  /// Level the allocation writes onto (usually the same identity as source).
+  targetLevelIdentityId String                     @map("target_level_identity_id") @db.Uuid
+  driver                CostAllocationDriver
+  status                CostAllocationPolicyStatus @default(DRAFT)
+  version               Int                        @default(1)
+  notes                 String?                    @db.VarChar(500)
+  preparedByUserId      String                     @map("prepared_by_user_id")
+  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  targets AccountingCostAllocationPolicyTarget[]
+  runs    AccountingCostAllocationRun[]
+
+  @@unique([tenantId, bookId, name, version])
+  @@index([tenantId, bookId, status])
+  @@map("accounting_cost_allocation_policy")
+}
+
+/// One distribution target of one policy. `weight` is a percentage share for
+/// `FIXED_PERCENTAGE`; for `EXPLICIT_WEIGHT` it is the declared driver quantity
+/// ceiling the run's supplied weights are checked against (0 = open).
+model AccountingCostAllocationPolicyTarget {
+  id            String  @id @default(uuid()) @db.Uuid
+  tenantId      String
+  policyId      String  @db.Uuid
+  targetValueId String  @map("target_value_id") @db.Uuid
+  weight        Decimal @db.Decimal(20, 6)
+
+  policy AccountingCostAllocationPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, policyId, targetValueId])
+  @@map("accounting_cost_allocation_policy_target")
+}
+
+/// One controlled allocation run (ADR-0009 D3). `journalEntryId` is the balanced
+/// redistribution entry; `reversalOfRunId`/`reversalEntryId` carry the compensating
+/// linkage — a posted run is immutable, never edited.
+model AccountingCostAllocationRun {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  tenantId           String
+  bookId             String                  @db.Uuid
+  policyId           String                  @db.Uuid
+  periodId           String                  @db.Uuid
+  businessDate       DateTime                @map("business_date") @db.Date
+  status             CostAllocationRunStatus @default(DRAFT)
+  /// The claimed pool total — set at CALCULATED, immutable afterwards.
+  poolAmount         Decimal?                @map("pool_amount") @db.Decimal(20, 4)
+  journalEntryId     String?                 @map("journal_entry_id") @db.Uuid
+  reversalEntryId    String?                 @map("reversal_entry_id") @db.Uuid
+  reversalOfRunId    String?                 @map("reversal_of_run_id") @db.Uuid
+  reversalReason     String?                 @map("reversal_reason") @db.VarChar(500)
+  calculatedByUserId String?                 @map("calculated_by_user_id")
+  approvedByUserId   String?                 @map("approved_by_user_id")
+  postedByUserId     String?                 @map("posted_by_user_id")
+  postedAt           DateTime?               @map("posted_at") @db.Timestamptz(6)
+  createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  policy AccountingCostAllocationPolicy     @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  claims AccountingCostAllocationRunClaim[]
+  lines  AccountingCostAllocationRunLine[]
+
+  @@index([tenantId, bookId, status])
+  @@index([tenantId, reversalOfRunId])
+  @@map("accounting_cost_allocation_run")
+}
+
+/// THE CLAIM (ADR-0009 D6): one row per source line per pool. The hand-written
+/// migration adds the partial unique `WHERE NOT released` — a live claim is
+/// unique, a reversal flips `released` and frees the line for a corrective run.
+model AccountingCostAllocationRunClaim {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String
+  runId        String   @map("run_id") @db.Uuid
+  /// `= policyId` — the pool this claim belongs to.
+  poolKey      String   @map("pool_key") @db.Uuid
+  sourceLineId String   @map("source_line_id") @db.Uuid
+  /// Signed pool contribution of this line (debit-positive on expense lines).
+  amount       Decimal  @db.Decimal(20, 4)
+  released     Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  run AccountingCostAllocationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, runId])
+  @@map("accounting_cost_allocation_run_claim")
+}
+
+/// One target share of one claimed source line.
+model AccountingCostAllocationRunLine {
+  id                String  @id @default(uuid()) @db.Uuid
+  tenantId          String
+  runId             String  @map("run_id") @db.Uuid
+  sourceLineId      String  @map("source_line_id") @db.Uuid
+  accountIdentityId String  @map("account_identity_id") @db.Uuid
+  targetValueId     String  @map("target_value_id") @db.Uuid
+  weight            Decimal @db.Decimal(20, 6)
+  /// Positive = the share this target receives of this source line.
+  amount            Decimal @db.Decimal(20, 4)
+
+  run AccountingCostAllocationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, runId, sourceLineId, targetValueId])
+  @@index([tenantId, runId])
+  @@map("accounting_cost_allocation_run_line")
+}
+
+// ============================================================================
+// WP-09 / Phase 8D — BUDGET & COMMITMENT CONTROLS (ADR-0010)
+// Accounting-owned: Book-scoped budget plans, versioned lines, period
+// allocations, control policies, commitments, exceptions and transfers.
+// D2: none of these tables is a journal — the only posting writer is
+// AccountingPostingWriter. D7: availability is reserved atomically with
+// `SELECT ... FOR UPDATE` on the budget line row.
+// ============================================================================
+
+/// One budget plan for one Book + fiscal year. `currentVersionId` pins the
+/// PUBLISHED version in force; history stays readable on the version rows.
+model AccountingBudgetPlan {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String
+  bookId           String   @map("book_id") @db.Uuid
+  fiscalYearId     String   @map("fiscal_year_id") @db.Uuid
+  name             String   @db.VarChar(200)
+  status           String   @default("DRAFT") @db.VarChar(24)
+  /// The PUBLISHED version in force — a read pointer, the versions own history.
+  currentVersionId String?  @map("current_version_id") @db.Uuid
+  currencyCode     String   @map("currency_code") @db.VarChar(3)
+  preparedByUserId String   @map("prepared_by_user_id")
+  approvedByUserId String?  @map("approved_by_user_id")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  versions AccountingBudgetVersion[]
+  lines    AccountingBudgetLine[]
+
+  @@unique([tenantId, bookId, fiscalYearId, name])
+  @@index([tenantId, bookId, fiscalYearId])
+  @@map("accounting_budget_plan")
+}
+
+/// One revision of one plan. Lifecycle DRAFT → VALIDATED → APPROVED →
+/// PUBLISHED → SUPERSEDED. Published rows are never rewritten (D3).
+model AccountingBudgetVersion {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String
+  planId           String    @map("plan_id") @db.Uuid
+  revisionNumber   Int       @map("revision_number")
+  predecessorId    String?   @map("predecessor_id") @db.Uuid
+  status           String    @default("DRAFT") @db.VarChar(24)
+  reason           String?   @db.VarChar(500)
+  preparedByUserId String    @map("prepared_by_user_id")
+  approvedByUserId String?   @map("approved_by_user_id")
+  publishedAt      DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  plan  AccountingBudgetPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  lines AccountingBudgetLine[]
+
+  @@unique([tenantId, planId, revisionNumber])
+  @@map("accounting_budget_version")
+}
+
+/// One authorized amount over one account + dimension scope in one version.
+/// `scopeKey` is the canonical sorted `levelIdentityId:valueId` pairing —
+/// the overlap guard: one (account, scope) pair per version.
+model AccountingBudgetLine {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String
+  planId            String   @map("plan_id") @db.Uuid
+  versionId         String   @map("version_id") @db.Uuid
+  accountIdentityId String   @map("account_identity_id") @db.Uuid
+  /// Sorted canonical scope key — '' means the account total scope.
+  scopeKey          String   @map("scope_key") @db.VarChar(500)
+  annualAmount      Decimal  @map("annual_amount") @db.Decimal(20, 4)
+  currency          String   @db.VarChar(3)
+  notes             String?  @db.VarChar(500)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  plan        AccountingBudgetPlan               @relation(fields: [planId], references: [id], onDelete: Cascade)
+  version     AccountingBudgetVersion            @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  dimensions  AccountingBudgetLineDimension[]
+  allocations AccountingBudgetPeriodAllocation[]
+
+  @@unique([tenantId, versionId, accountIdentityId, scopeKey])
+  @@index([tenantId, versionId])
+  @@map("accounting_budget_line")
+}
+
+/// Normalized dimension assignment of a budget line — mirrors
+/// JournalLineDimension semantics, never a JSON blob (D1/ADR-0009).
+model AccountingBudgetLineDimension {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String
+  lineId          String @map("line_id") @db.Uuid
+  levelIdentityId String @map("level_identity_id") @db.Uuid
+  valueId         String @map("value_id") @db.Uuid
+  levelOrdinal    Int    @map("level_ordinal")
+
+  line AccountingBudgetLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, lineId, levelOrdinal])
+  @@map("accounting_budget_line_dimension")
+}
+
+/// One period's share of a line. Σ allocations == line.annualAmount (D4).
+model AccountingBudgetPeriodAllocation {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String
+  lineId   String  @map("line_id") @db.Uuid
+  periodId String  @map("period_id") @db.Uuid
+  amount   Decimal @db.Decimal(20, 4)
+
+  line AccountingBudgetLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, lineId, periodId])
+  @@map("accounting_budget_period_allocation")
+}
+
+/// Versioned Book-scoped control policy (D5). Mode BLOCK|WARN|OFF.
+/// Missing applicable policy on a controlled account ≠ OFF.
+model AccountingBudgetControlPolicy {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String
+  bookId           String    @map("book_id") @db.Uuid
+  version          Int
+  status           String    @default("DRAFT") @db.VarChar(24)
+  mode             String    @db.VarChar(8)
+  /// Which posted event settles a commitment: AP_INVOICE | EXPENSE_POSTING.
+  settlementBasis  String    @map("settlement_basis") @db.VarChar(24)
+  planId           String?   @map("plan_id") @db.Uuid
+  effectiveFrom    DateTime  @map("effective_from") @db.Timestamptz(6)
+  preparedByUserId String    @map("prepared_by_user_id")
+  approvedByUserId String?   @map("approved_by_user_id")
+  publishedAt      DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  accounts AccountingBudgetControlAccount[]
+
+  @@unique([tenantId, bookId, version])
+  @@map("accounting_budget_control_policy")
+}
+
+/// The posting accounts a policy controls.
+model AccountingBudgetControlAccount {
+  id                String @id @default(uuid()) @db.Uuid
+  tenantId          String
+  policyId          String @map("policy_id") @db.Uuid
+  accountIdentityId String @map("account_identity_id") @db.Uuid
+
+  policy AccountingBudgetControlPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, policyId, accountIdentityId])
+  @@map("accounting_budget_control_account")
+}
+
+/// One budget reservation against one line+period for one genuine source.
+/// open = originalAmount − matchedActual − releasedAmount (D8 conservation).
+/// `(tenantId, bookId, idempotencyKey)` unique — replay returns the same row.
+model AccountingBudgetCommitment {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String
+  bookId           String   @map("book_id") @db.Uuid
+  planId           String   @map("plan_id") @db.Uuid
+  budgetLineId     String   @map("budget_line_id") @db.Uuid
+  periodId         String   @map("period_id") @db.Uuid
+  sourceType       String   @map("source_type") @db.VarChar(32)
+  sourceDocumentId String   @map("source_document_id") @db.VarChar(64)
+  sourceLineId     String?  @map("source_line_id") @db.VarChar(64)
+  originalAmount   Decimal  @map("original_amount") @db.Decimal(20, 4)
+  matchedActual    Decimal  @default(0) @map("matched_actual") @db.Decimal(20, 4)
+  releasedAmount   Decimal  @default(0) @map("released_amount") @db.Decimal(20, 4)
+  currency         String   @db.VarChar(3)
+  businessDate     DateTime @map("business_date") @db.Date
+  status           String   @default("COMMITTED") @db.VarChar(24)
+  policyId         String?  @map("policy_id") @db.Uuid
+  policyVersion    Int?     @map("policy_version")
+  exceptionId      String?  @map("exception_id") @db.Uuid
+  idempotencyKey   String   @map("idempotency_key") @db.VarChar(128)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  dimensions AccountingBudgetCommitmentDimension[]
+  events     AccountingBudgetCommitmentEvent[]
+
+  @@unique([tenantId, bookId, idempotencyKey])
+  @@index([tenantId, sourceType, sourceDocumentId])
+  @@index([tenantId, budgetLineId, status])
+  @@map("accounting_budget_commitment")
+}
+
+/// Normalized dimension scope of a commitment — the budget line it matches.
+model AccountingBudgetCommitmentDimension {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String
+  commitmentId    String @map("commitment_id") @db.Uuid
+  levelIdentityId String @map("level_identity_id") @db.Uuid
+  valueId         String @map("value_id") @db.Uuid
+  levelOrdinal    Int    @map("level_ordinal")
+
+  commitment AccountingBudgetCommitment @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, commitmentId, levelOrdinal])
+  @@map("accounting_budget_commitment_dimension")
+}
+
+/// Append-only event register — the audit trail of every reservation,
+/// consumption, release and cancellation (D6/D8).
+model AccountingBudgetCommitmentEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String
+  commitmentId   String   @map("commitment_id") @db.Uuid
+  kind           String   @db.VarChar(24)
+  amount         Decimal  @db.Decimal(20, 4)
+  journalEntryId String?  @map("journal_entry_id") @db.Uuid
+  actorUserId    String?  @map("actor_user_id")
+  note           String?  @db.VarChar(500)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  commitment AccountingBudgetCommitment @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, commitmentId])
+  @@map("accounting_budget_commitment_event")
+}
+
+/// An authorized over-budget exception (D7): dedicated capability, mandatory
+/// reason, independent approver, immutable audit.
+model AccountingBudgetException {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String
+  bookId            String   @map("book_id") @db.Uuid
+  budgetLineId      String   @map("budget_line_id") @db.Uuid
+  periodId          String   @map("period_id") @db.Uuid
+  amount            Decimal  @db.Decimal(20, 4)
+  reason            String   @db.VarChar(500)
+  status            String   @default("REQUESTED") @db.VarChar(24)
+  requestedByUserId String   @map("requested_by_user_id")
+  approvedByUserId  String?  @map("approved_by_user_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId, bookId])
+  @@map("accounting_budget_exception")
+}
+
+/// A controlled transfer between eligible lines/periods (D3): conserves the
+/// approved total, keeps immutable history.
+model AccountingBudgetTransfer {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String
+  versionId        String   @map("version_id") @db.Uuid
+  fromLineId       String   @map("from_line_id") @db.Uuid
+  toLineId         String   @map("to_line_id") @db.Uuid
+  fromPeriodId     String   @map("from_period_id") @db.Uuid
+  toPeriodId       String   @map("to_period_id") @db.Uuid
+  amount           Decimal  @db.Decimal(20, 4)
+  reason           String   @db.VarChar(500)
+  status           String   @default("DRAFT") @db.VarChar(24)
+  preparedByUserId String   @map("prepared_by_user_id")
+  approvedByUserId String?  @map("approved_by_user_id")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId, versionId])
+  @@map("accounting_budget_transfer")
+}
