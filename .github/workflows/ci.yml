@@ -226,6 +226,19 @@ jobs:
       #
       # IT IS ALSO WHAT MAKES THE SKIP MODE UNREACHABLE. Whatever the opt-in variable is called, a
       # suite that skips writes nothing, and this step refuses to let that pass.
+      # DEF-R253-2 — WHY `include-hidden-files: true` IS REQUIRED FOR THIS STEP TO EVER PASS.
+      #
+      # The path below is a directory whose name BEGINS WITH A DOT, and `upload-artifact` excludes
+      # hidden files by default ("Hidden files are defined as any file beginning with `.` or files
+      # within folders beginning with `.`" — its own README, v4.6.2, the version pinned here). So the
+      # first real execution of this job uploaded NOTHING on any of the three runners: the render step
+      # PASSED on macOS and Windows and this step still failed, because the glob it was given cannot
+      # see `.tmp-pdf-verify/`. The fail-closed gate was right in intent and blind in path — a green
+      # render could not be turned into retrievable evidence.
+      #
+      # The version pinned here is v4.6.2 (commit ea165f8d, 2025-03-19), and `include-hidden-files`
+      # has existed since v4.4.0, so this is the documented fix rather than a workaround. `error` is
+      # UNCHANGED: a render that produced nothing still fails the job.
       - name: Upload the rendered artifacts (fails when nothing was rendered)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -235,6 +248,8 @@ jobs:
           # from `src/commercial-documents/`. `.tmp-*` is gitignored, so this never reaches a commit.
           path: apps/api/.tmp-pdf-verify/**
           if-no-files-found: error
+          # Without this the dot-directory above matches no file, on every runner, every time.
+          include-hidden-files: true
 
   # Phase B1 — Real-E2E Release Gate.
   #
