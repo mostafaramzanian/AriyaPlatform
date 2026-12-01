@@ -14,10 +14,49 @@ out/
 .next/
 .nuxt/
 
+# Adjacent build outputs (lab / staging / alternate dist dirs). All are
+# regenerable from source (`npm run build`, `npm run prisma:generate`,
+# `node scripts/build-staging.cjs`) and must never be committed or packed.
+apps/api/dist-lab/
+apps/api/dist.old/
+apps/api/dist-staging/
+apps/web/.next-lab/
+apps/web/.next-fl015/
+apps/web/*-shots/
+
+# Per-workstream build output. Every workstream compiles into its OWN directory
+# beside the source - `apps/api/dist-w226`, `apps/web/.next-w226` (see
+# `NEXT_DIST_DIR` in apps/web/next.config.mjs) - so one full build directory
+# accumulates per workstream and nothing ever cleans it up. `dist/` and
+# `.next/` above match those two exact names only; these siblings stayed
+# untracked-but-listed, showed up in `git status`, and were the bulk of the
+# Repomix pack (`E:\Run-Repomix-ERP.ps1`) bloat. Regenerable: `npm run build`.
+apps/api/dist-w*/
+apps/web/.next-w*/
+# The same rule for the R-series acceptance artifacts (R2.3.1's `dist-r231`, R2.5.1's `dist-r251`).
+# They are compiled output beside the source, regenerable with `tsc -p tsconfig.r*.json`, and were
+# showing up as untracked paths only because the `-w` patterns above did not spell `-r`.
+apps/api/dist-r*/
+apps/web/.next-r*/
+
+# Next.js SWC cache and the raw visual-QA evidence directory the responsive and
+# financial reports reference by path (kept on disk, never part of the product).
+apps/web/.swc/
+docs/reports/evidence/
+
 # Environment variables
 .env
 .env.local
 .env.*.local
+# P1.6 (`AC-AR-02`) E2E harness configuration: names the disposable P1.6 lab and
+# carries its synthetic local credentials. Environment material, never committed.
+apps/api/.env.p16.e2e
+# R2.5.2: the R2.3.1-era live-E2E configuration file — the same kind of material (it carries
+# CORE_DATABASE_URL and the other owner connection strings). It was the only `.env.*.e2e` file in the
+# `apps/api/` tree without a rule, so a `git add .` in that directory would have committed local
+# credentials. Same convention as the entry above: name the file that exists, do not pattern-match a
+# directory and risk hiding a file that is legitimately source.
+apps/api/.env.r231.e2e
 
 # IDEs
 .vscode/
@@ -155,3 +194,9 @@ apps/web/.next-staging/
 # up, which makes it deployment material of exactly the same kind as `infrastructure/staging/env/`.
 # The committed template is `access-policy.example.yml`, beside it, by the same convention used there.
 infrastructure/staging/ngrok/
+
+# W2.27H.4 - the browser acceptance harness's own artefacts (traces, screenshots, HTML report).
+# The SUITE is source and is committed; what it PRODUCES is not.
+apps/web/e2e/.artifacts/
+apps/web/e2e/.report/
+apps/web/e2e/.auth/

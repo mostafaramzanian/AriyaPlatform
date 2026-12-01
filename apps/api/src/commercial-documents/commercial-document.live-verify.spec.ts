@@ -548,33 +548,88 @@ pdfLive('PHASE 8.4.1 live PDF — the real renderer, a real browser, a real file
     expect(persianCodePointsInToUnicodeMaps(bytes)).toBeGreaterThan(20);
   });
 
-  it('fails closed with PDF_RENDERER_UNAVAILABLE when there is no browser at all', async () => {
+  /**
+   * R2.5.2 (DEF-R252-3) — THIS TEST FAILED ON EVERY HOST THAT HAS A BROWSER INSTALLED, AND ITS
+   * FAILURE ALSO HUNG THE RUN.
+   *
+   * The claim is "a deployment with no browser fails closed". The old form poisoned the three
+   * ENVIRONMENT sources and then required the render to reject — but the candidate list has a third
+   * source that no environment variable can empty: the platform's own locations. On the first host
+   * this suite was ever executed on outside the workstation that wrote it (a `windows-latest` runner;
+   * the same is true of `ubuntu-latest` and `macos-latest`, which all ship Chrome) the renderer
+   * resolved `C:\Program Files\Google\Chrome\Application\chrome.exe` — outcome `PLATFORM_CANDIDATE` —
+   * and returned a real `%PDF-1.4` Buffer, so `rejects` failed with "Received promise resolved
+   * instead of rejected". The renderer was right; the premise was wrong.
+   *
+   * AND THE FAILURE LEAKED A BROWSER. `onModuleDestroy()` sat AFTER the assertion, so the throw
+   * skipped it, the launched Chromium stayed alive, jest could not exit ("Jest did not exit one
+   * second after the test run has completed") and the CI job would have hung to its timeout instead
+   * of reporting a red result. The destroy is now in a `finally`: a browser this test launched is
+   * this test's to close, whatever happens next.
+   *
+   * SO THE TEST ASKS THE TWO ANSWERABLE QUESTIONS SEPARATELY:
+   *
+   *   1. THE RENDER, ON THIS HOST. If this host has no browser at all, the renderer must reject with
+   *      `PDF_RENDERER_UNAVAILABLE` — that is the real state of a `node:20-alpine` image without
+   *      Chromium (§18.1) and it is asserted. If the host DOES have one, the honest assertion is the
+   *      other half of the SAME policy: a configured path pointing at nothing must not make a working
+   *      host unable to render, because R2.3.1's rule cuts both ways — an operator's stale path must
+   *      not disable discovery any more than discovery may override an operator.
+   *   2. THE DECISION ITSELF, ON EVERY HOST INCLUDING ONE THAT HAS A BROWSER, is pinned hermetically
+   *      in `puppeteer-pdf-renderer.cross-platform.spec.ts`, where `resolveExecutableDetailed` is
+   *      called with an explicit environment and platform so "no candidate exists" is deterministic
+   *      everywhere. That is the hermetic half of the claim; this is the live half.
+   */
+  it('fails closed on a host with no browser, and still renders on a host that has one', async () => {
     const previousPath = process.env.COMMERCIAL_PDF_BROWSER_PATH;
     const previousCache = process.env.PUPPETEER_CACHE_DIR;
     const previousExecutable = process.env.PUPPETEER_EXECUTABLE_PATH;
 
-    // DETERMINISTIC ABSENCE, rather than "this machine happens not to have Chrome": a cache
-    // directory that is empty and an executable path that does not exist are the two remaining ways
-    // Puppeteer could still have found a browser, and both are poisoned here. This is the same
-    // state a `node:20-alpine` image WITHOUT Chromium is in, which is §18.1's packaging requirement.
+    // EVERY SOURCE THAT CAN BE POISONED, POISONED: the configured variable, Puppeteer's cache
+    // directory and its explicit executable path. The one source left is the platform's candidate
+    // list — which is why the branch below OBSERVES this host instead of assuming what it is.
     process.env.COMMERCIAL_PDF_BROWSER_PATH = join(ARTIFACTS, 'no-such-browser', 'chrome.exe');
     process.env.PUPPETEER_CACHE_DIR = join(ARTIFACTS, 'empty-cache');
     process.env.PUPPETEER_EXECUTABLE_PATH = join(ARTIFACTS, 'no-such-browser', 'chrome.exe');
 
-    try {
-      const template = buildCommercialDocumentTemplate(view({ lines: [line(1)], seller: SELLER }));
-      const withoutBrowser = new PuppeteerPdfRenderer();
+    const template = buildCommercialDocumentTemplate(view({ lines: [line(1)], seller: SELLER }));
+    // The host's own answer, from the SAME function the renderer's launch path calls, read AFTER the
+    // poisoning so it describes the environment this test actually created.
+    const hostBrowser = resolvedBrowser();
+    const rendererWithoutBrowser = new PuppeteerPdfRenderer();
 
-      await expect(
-        withoutBrowser.render({
+    try {
+      if (hostBrowser === null) {
+        await expect(
+          rendererWithoutBrowser.render({
+            html: template.html,
+            footerHtml: template.footerHtml,
+            fontWoff2Path: resolvedFontPath(),
+          })
+        ).rejects.toMatchObject({ code: 'PDF_RENDERER_UNAVAILABLE' });
+      } else {
+        process.stdout.write(
+          `${JSON.stringify(
+            {
+              stage: 'commercial.pdf.live.no-browser-fallback',
+              poisonedConfiguredPath: process.env.COMMERCIAL_PDF_BROWSER_PATH,
+              platformCandidate: hostBrowser,
+              expected: "the renderer discovers this host's browser and renders anyway",
+            },
+            null,
+            2
+          )}\n`
+        );
+
+        const bytes = await rendererWithoutBrowser.render({
           html: template.html,
           footerHtml: template.footerHtml,
           fontWoff2Path: resolvedFontPath(),
-        })
-      ).rejects.toMatchObject({ code: 'PDF_RENDERER_UNAVAILABLE' });
-
-      await withoutBrowser.onModuleDestroy();
+        });
+        expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      }
     } finally {
+      await rendererWithoutBrowser.onModuleDestroy();
       restore('COMMERCIAL_PDF_BROWSER_PATH', previousPath);
       restore('PUPPETEER_CACHE_DIR', previousCache);
       restore('PUPPETEER_EXECUTABLE_PATH', previousExecutable);

@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "outDir": "./dist-r231",
+    "incremental": false,
+    "tsBuildInfoFile": "./dist-r231/.tsbuildinfo"
+  },
+  "exclude": ["node_modules", "dist", "dist-*", "test", "**/*spec.ts", "**/*.spec.ts"]
+}

@@ -3,6 +3,14 @@ name: ci
 on:
   push:
   pull_request:
+  # R2.5.2 — THE macOS LEG IS THE REASON THIS TRIGGER EXISTS.
+  #
+  # Gate G of R2.5.1 was "the job is defined, and no macOS runner has ever executed it", and a
+  # definition is not evidence: the only thing that can produce macOS rendering evidence is a run on a
+  # macOS runner. `push` and `pull_request` are kept EXACTLY as they were — this adds a third way in
+  # for an operator who must execute the matrix without pushing a commit first. It dispatches the
+  # whole workflow, not a special-cased job: the same jobs, the same steps, the same evidence.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -117,12 +125,30 @@ jobs:
   # repaired in R2.4). A renderer that has only ever run on one operating system is a renderer whose
   # cross-platform claim is untested, whatever the code says.
   #
-  # WHAT MAKES IT A REAL TEST AND NOT A SMOKE TEST. It runs `dossier-export.pdf.live-verify.spec.ts`
-  # with `PROJECT_DOSSIER_PDF_E2E=1`, which launches an actual Chromium through the SAME
-  # `PuppeteerPdfRenderer` the API binds, renders a multi-page Persian document, writes the file, and
-  # reads the project codes back out of the produced PDF with this repository's own text extractor.
-  # The spec's model is a fixture, so NO database, Redis or object storage is needed here — which is
-  # what makes a three-OS matrix affordable.
+  # WHAT MAKES IT A REAL TEST AND NOT A SMOKE TEST. It runs the COMMITTED live acceptance suite
+  # (`src/commercial-documents/commercial-document.live-verify.spec.ts`, tracked) with
+  # `COMMERCIAL_PDF_E2E=1`. That suite launches an actual Chromium through the SAME
+  # `PuppeteerPdfRenderer` the API binds, renders a multi-page Persian document from the real template
+  # builder, writes the bytes to disk, and then reads the FILE back: `/Type /Page` objects against the
+  # page tree's `/Count`, the `/MediaBox` in millimetres, the embedded `FontFile2`/`FontFile3`, the
+  # `ToUnicode` CMap, and the count of Arabic-script code points that CMap maps. Its model is a
+  # fixture, so NO database, Redis or object storage is needed here — which is what makes a three-OS
+  # matrix affordable.
+  #
+  # R2.5.2 (DEF-R252-1, DEF-R252-2) — WHAT WAS WRONG WITH THE FIRST VERSION OF THIS JOB.
+  #
+  # It pointed at `src/modules/project/dossier/dossier-export.pdf.live-verify.spec.ts` and set
+  # `PROJECT_DOSSIER_PDF_E2E=1`, because that is the spec R2.4 happened to run by hand on the
+  # workstation. Neither half survives a checkout. That path has NO TRACKED FILES — the whole
+  # `src/modules/project/dossier/` tree is uncommitted work in progress — so `npx jest <that path>`
+  # matches no test file and fails on all three runners, on the first step that mattered. And the
+  # variable it set was read by nothing in the repository.
+  #
+  # THE SECOND HALF IS THE DANGEROUS ONE, and it is worth stating plainly: an opt-in variable the
+  # suite does not read does not fail the job. The live describes report as SKIPPED, jest exits 0, and
+  # the job is GREEN having rendered nothing at all. That is precisely the state this job exists to
+  # eliminate, so the fix is not only the corrected path and variable: the artifact step below is
+  # `if-no-files-found: error`, which makes a green run of this job REQUIRE a PDF on disk.
   #
   # WHY PUPPETEER INSTALLS ITS OWN BROWSER. `browser-actions/setup-chrome` and the distribution
   # packages all disagree about where Chrome lands per OS (`/usr/bin/chromium-browser`, a snap shim,
@@ -141,9 +167,12 @@ jobs:
       CI: "true"
       SKIP_PRISMA_VERSION_CHECK: "1"
       NODE_OPTIONS: "--experimental-vm-modules"
-      # The opt-in the live suite requires. Without it the spec reports as SKIPPED, and a skipped
-      # render is exactly the state this job exists to eliminate.
-      PROJECT_DOSSIER_PDF_E2E: "1"
+      # The opt-in the live suite ACTUALLY reads (`commercial-document.live-verify.spec.ts` line: the
+      # `PDF_E2E` constant). Without it every test in the PDF describe reports as SKIPPED — and a
+      # skipped render is exactly the state this job exists to eliminate. DEF-R252-2 is what a wrong
+      # name costs here: the first version of this job set `PROJECT_DOSSIER_PDF_E2E`, which nothing
+      # reads, and would have reported success without rendering.
+      COMMERCIAL_PDF_E2E: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
@@ -171,19 +200,41 @@ jobs:
           node -e "console.log('node', process.version, process.platform, process.arch)"
           node -e "console.log('puppeteer chrome:', require('puppeteer').executablePath())"
 
-      - name: Live PDF render (real Chromium, real bytes, text read back)
+      # THE COMMITTED SUITE, BY ITS TRACKED PATH — and the same relative path `npm run test
+      # --workspace=apps/api` resolves, because jest's `rootDir` is `apps/api/src`. One definition of
+      # "the PDF acceptance", not a CI-only one.
+      #
+      # `--forceExit` IS A CI-HYGIENE FLAG, NOT A RESULT FLAG. It cannot turn a failing run green —
+      # the exit code still carries the outcome — but it bounds the OTHER failure mode this job
+      # demonstrated when it was first executed outside the workstation that wrote it: a browser a
+      # failing test left running keeps jest alive ("Jest did not exit one second after the test run
+      # has completed"), and a job that hangs produces no diagnosis at all until it is cancelled. The
+      # test that leaked it now closes it in a `finally` (DEF-R252-3); this makes any future leak a
+      # red job with an artifact instead of a timeout.
+      - name: Live PDF render (real Chromium, real bytes, read back from the file)
         working-directory: apps/api
         run: >-
-          npx jest --runInBand
-          src/modules/project/dossier/dossier-export.pdf.live-verify.spec.ts
+          npx jest --runInBand --forceExit
+          src/commercial-documents/commercial-document.live-verify.spec.ts
 
-      - name: Upload the rendered artifacts
+      # THE POSITIVE CONTROL, AND THE REASON THE FIRST VERSION OF THIS JOB COULD LIE.
+      #
+      # `warn` (the R2.5.1 form) means a run that produced NO PDF still reports success — upload-artifact
+      # says "no files were found" and the job stays green. `error` means that same run FAILS. The suite
+      # writes `pro-forma-multipage.pdf` plus its screenshots only when it really rendered, so a green
+      # run here is now evidence that a file exists on the runner's disk, on THAT operating system.
+      #
+      # IT IS ALSO WHAT MAKES THE SKIP MODE UNREACHABLE. Whatever the opt-in variable is called, a
+      # suite that skips writes nothing, and this step refuses to let that pass.
+      - name: Upload the rendered artifacts (fails when nothing was rendered)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pdf-render-${{ matrix.os }}
-          path: .tmp-dossier-pdf-verify/**
-          if-no-files-found: warn
+          # The live suite's own artifact directory: `resolve(__dirname, '..', '..', '.tmp-pdf-verify')`
+          # from `src/commercial-documents/`. `.tmp-*` is gitignored, so this never reaches a commit.
+          path: apps/api/.tmp-pdf-verify/**
+          if-no-files-found: error
 
   # Phase B1 — Real-E2E Release Gate.
   #
