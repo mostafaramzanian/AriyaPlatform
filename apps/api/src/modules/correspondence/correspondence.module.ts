@@ -5,6 +5,9 @@ import { StorageModule } from '../../storage/storage.module';
 import { UserDirectoryModule } from '../../platform/user-directory/user-directory.module';
 import { PlatformSearchSourceModule } from '../../platform/search-source/platform-search-source.module';
 import { CorrespondencePrismaModule } from './database/correspondence-prisma.module';
+import { CorrespondencePrismaService } from './database/correspondence-prisma.service';
+import { SEARCH_SOURCE_PORT, type SearchSourcePort } from '../../platform/search-source/search-source.contract';
+import { createOwnerSearchDeliveryRelay } from '../../platform/search-source/owner-search-delivery';
 import { CorrespondenceService } from './correspondence.service';
 import { TrashModule } from '../../trash/trash.module';
 import { CorrespondenceInboxSource } from './correspondence-inbox.source';
@@ -14,6 +17,12 @@ import { CorrespondenceSignatureService } from './correspondence-signature.servi
 import { LetterNumberService } from './letter-number.service';
 import { LetterSearchSourceService } from './letter-search-source.service';
 import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher';
+
+const correspondenceSearchDeliveryRelay = {
+  provide: 'CORRESPONDENCE_SEARCH_DELIVERY_RELAY',
+  inject: [CorrespondencePrismaService, SEARCH_SOURCE_PORT],
+  useFactory: (client: CorrespondencePrismaService, port: SearchSourcePort) => createOwnerSearchDeliveryRelay(client, port),
+};
 
 /**
  * Phase 50-MOD-CORR: Official Correspondence / مکاتبات اداری — now an INDEPENDENT
@@ -91,6 +100,7 @@ import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher
   ],
   controllers: [CorrespondenceController],
   providers: [
+    correspondenceSearchDeliveryRelay,
     CorrespondenceService,
     CorrespondenceAttachmentService,
     CorrespondenceSignatureService,
@@ -103,6 +113,29 @@ import { ScheduledSendDispatcherService } from './jobs/scheduled-send.dispatcher
     ScheduledSendDispatcherService,
     CorrespondenceInboxSource,
   ],
-  exports: [CorrespondenceService],
+  /**
+   * R2.5.1 — `CorrespondenceAttachmentService` IS EXPORTED HERE, AND IT WAS NOT.
+   *
+   * The R2.4 attachment port is bound in `src/bridges/project-correspondence`, which imports this
+   * module and INJECTS this service into `PROJECT_CORRESPONDENCE_ATTACHMENTS_READ`. A Nest provider
+   * that is not exported by its own module is invisible to every importer, so the bridge's factory
+   * could not be constructed and the WHOLE APPLICATION failed to boot:
+   *
+   *     Nest can't resolve dependencies of the PROJECT_CORRESPONDENCE_ATTACHMENTS_READ (?).
+   *     Please make sure that the argument CorrespondenceAttachmentService at index [0] is available
+   *     in the ProjectCorrespondenceModule context.
+   *
+   * Nothing caught it because the failure is not a type error and no unit spec boots the container
+   * for this pair; the API was last started from an artifact built BEFORE the port existed. The
+   * regression guard is `src/bridges/project-correspondence/project-correspondence.module.spec.ts`,
+   * which asserts that everything that bridge injects is exported here.
+   *
+   * WHY EXPORTING IT IS THE RIGHT FIX RATHER THAN CHANGING THE BRIDGE. The bridge must reach the
+   * DOMAIN service — that is the whole point of the port (attach visibility is re-checked through the
+   * same `visiblePredicateFor` the download uses). Re-binding it to `CorrespondencePrismaService`
+   * would put a second reader on `correspondence_db` and quietly bypass that predicate, which is the
+   * defect the port exists to prevent.
+   */
+  exports: [CorrespondenceService, CorrespondenceAttachmentService],
 })
 export class CorrespondenceModule {}
