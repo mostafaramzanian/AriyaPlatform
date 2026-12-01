@@ -37,6 +37,24 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
         working-directory: apps/api
 
+      # D-24: the platform's own registers are a gate, and they run EARLY — the cheapest,
+      # most fundamental check in this job. Both guards run their `--self-test` first (a
+      # guard that lost the power to detect drift must fail before its green measurement is
+      # trusted), then measure:
+      #   * `check-owner-register-consistency.cjs` — every register that claims to describe
+      #     the database-owner set must agree with the `DatasourceOwner` union (13 registers:
+      #     the bootstrap, compose, `.env.example`, both package.json files, the `db:migrate`
+      #     chain and the prose counts in the files a human reads first);
+      #   * `check-datasource-declaration-surface.cjs` — every implemented owner must be
+      #     declared at all 16 graded sites. `accounting` measured 0/16 NOT STARTED before
+      #     Stage 7 and measures 16/16 COMPLETE after it: the atomic landing is the only
+      #     state this guard accepts for an owner that is implemented, and a half-declared
+      #     datasource (`PARTIAL`) fails this job.
+      # `verify:drift` runs this very script as its FIRST stage, so CI and a developer run one
+      # definition rather than two that can disagree.
+      - name: Platform owner registers (D-19) and datasource declaration surface (D-20)
+        run: npm run verify:platform-registers --workspace=apps/api
+
       - name: API unit tests
         run: npm run test --workspace=apps/api -- --runInBand
 
@@ -91,9 +109,85 @@ jobs:
           NEXT_PUBLIC_API_URL: http://localhost:3001/api
           NEXT_PUBLIC_APP_URL: http://localhost:3000
 
+  # R2.5.1 (§4.2 / Gate 2) — REAL PDF RENDERING ON LINUX, macOS AND WINDOWS.
+  #
+  # WHY THIS JOB EXISTS. R2.5 recorded "real Linux and macOS PDF rendering" as an OPEN gate: every
+  # live PDF acceptance in this repository (R2.1..R2.5) ran on Windows, because that is the workstation
+  # the missions ran on, and `browserCandidatePaths()` used to offer only Linux paths (DEF-R241-1,
+  # repaired in R2.4). A renderer that has only ever run on one operating system is a renderer whose
+  # cross-platform claim is untested, whatever the code says.
+  #
+  # WHAT MAKES IT A REAL TEST AND NOT A SMOKE TEST. It runs `dossier-export.pdf.live-verify.spec.ts`
+  # with `PROJECT_DOSSIER_PDF_E2E=1`, which launches an actual Chromium through the SAME
+  # `PuppeteerPdfRenderer` the API binds, renders a multi-page Persian document, writes the file, and
+  # reads the project codes back out of the produced PDF with this repository's own text extractor.
+  # The spec's model is a fixture, so NO database, Redis or object storage is needed here — which is
+  # what makes a three-OS matrix affordable.
+  #
+  # WHY PUPPETEER INSTALLS ITS OWN BROWSER. `browser-actions/setup-chrome` and the distribution
+  # packages all disagree about where Chrome lands per OS (`/usr/bin/chromium-browser`, a snap shim,
+  # `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, `%PROGRAMFILES%\...`).
+  # `npx puppeteer browsers install chrome` puts the binary where `puppeteer.executablePath()` reports
+  # it, and `resolveExecutable` already consults exactly that — so the same two commands work on all
+  # three runners and the resolution logic under test is the production one, not a special case.
+  pdf-render-matrix:
+    name: pdf-render (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      CI: "true"
+      SKIP_PRISMA_VERSION_CHECK: "1"
+      NODE_OPTIONS: "--experimental-vm-modules"
+      # The opt-in the live suite requires. Without it the spec reports as SKIPPED, and a skipped
+      # render is exactly the state this job exists to eliminate.
+      PROJECT_DOSSIER_PDF_E2E: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The spec imports the real `ProjectDossierExportService`, whose module graph reaches the
+      # Project Prisma client. Generating the clients keeps that import resolvable on every OS.
+      - name: Generate Prisma clients (all owners)
+        run: npm run prisma:generate --workspace=apps/api
+
+      - name: Install the Chromium the renderer will actually launch
+        run: npx puppeteer browsers install chrome
+
+      - name: Record which platform and browser are being measured
+        shell: bash
+        run: |
+          echo "runner.os = ${{ runner.os }}"
+          echo "runner.arch = ${{ runner.arch }}"
+          node -e "console.log('node', process.version, process.platform, process.arch)"
+          node -e "console.log('puppeteer chrome:', require('puppeteer').executablePath())"
+
+      - name: Live PDF render (real Chromium, real bytes, text read back)
+        working-directory: apps/api
+        run: >-
+          npx jest --runInBand
+          src/modules/project/dossier/dossier-export.pdf.live-verify.spec.ts
+
+      - name: Upload the rendered artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pdf-render-${{ matrix.os }}
+          path: .tmp-dossier-pdf-verify/**
+          if-no-files-found: warn
+
   # Phase B1 — Real-E2E Release Gate.
   #
-  # This job provisions a real PostgreSQL instance with all eight owned databases,
+  # This job provisions a real PostgreSQL instance with all thirteen owned databases,
   # a real Redis instance, runs all Prisma migrations, seeds the bootstrap data,
   # boots the production-style NestJS application, and executes the E2E suite
   # against it. A failure here FAILS the CI run — it is not continue-on-error.
@@ -174,12 +268,29 @@ jobs:
       - name: Generate Prisma clients (all owners)
         run: npm run prisma:generate --workspace=apps/api
 
-      # Create the eight owned databases. The GHA postgres service starts with
+      # Create the THIRTEEN owned databases. The GHA postgres service starts with
       # only `aria_erp`; the per-owner databases must be created before
       # migrations can target them.
+      #
+      # D-24: `qc_db` was missing from this list, so the all-owner `db:migrate`
+      # chain and the QC migrations had no target in CI, while the combined runtime
+      # already marked QC `required`.
+      # STAGE-7: `accounting_db` joins in the same change that declared the owner, so CI
+      # never sees the state D-24 repaired — the list, the file it mirrors and the
+      # `db:migrate` chain move together or the register guard fails this job.
+      # M4-P1 (W2.27H.10.3): `payroll_db` joins the loop in the same change that gives the
+      # three write-producing steps its connection string. Payroll was declared a first-class
+      # datasource owner (schema + migrations + client + module all exist) and `db:migrate`
+      # ends with `prisma:migrate:payroll`, so a loop without `payroll_db` could not run the
+      # orchestration this job invokes. This is CI infrastructure only: no payroll business
+      # data, statutory rule, rate or posting is introduced here, and `prisma/seed.ts` writes
+      # no payroll row, so `payroll_db` is deliberately absent from `E2E_SEED_ALLOWED_DBS`.
+      # This loop is the CI twin of `infrastructure/postgres/initdb/01-create-databases.sql`
+      # and is kept in the same order as that file; `scripts/check-owner-register-consistency.cjs`
+      # fails the API job when the two disagree with the canonical owner set.
       - name: Create owned databases
         run: |
-          for db in core_db cms_db correspondence_db hr_db commerce_db production_db finance_db observability_db inventory_db; do
+          for db in core_db cms_db correspondence_db hr_db commerce_db production_db finance_db inventory_db observability_db qc_db accounting_db payroll_db project_db; do
             psql -h localhost -U aria_user -d aria_erp -c "SELECT 'CREATE DATABASE ${db} OWNER aria_user' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${db}')" | grep -q 'CREATE DATABASE' && \
               psql -h localhost -U aria_user -d aria_erp -c "CREATE DATABASE ${db} OWNER aria_user" || true
           done
@@ -216,6 +327,14 @@ jobs:
           FINANCE_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/finance_db
           OBSERVABILITY_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/observability_db
           INVENTORY_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/inventory_db
+          QC_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/qc_db
+          ACCOUNTING_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/accounting_db
+          # W2.27H.10.3: `db:migrate` ends with `prisma:migrate:payroll`, whose schema resolves
+          # this variable with `env("PAYROLL_DATABASE_URL")`. It is an EPHEMERAL CI service
+          # database, created by the loop above — never a real payroll store, and nothing is
+          # seeded into it.
+          PAYROLL_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/payroll_db
+          PROJECT_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/project_db
 
       - name: Seed test data
         run: npm run db:seed --workspace=apps/api
@@ -229,10 +348,21 @@ jobs:
           FINANCE_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/finance_db
           OBSERVABILITY_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/observability_db
           INVENTORY_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/inventory_db
+          QC_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/qc_db
+          ACCOUNTING_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/accounting_db
+          PAYROLL_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/payroll_db
+          PROJECT_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/project_db
           # Stage 5.1 seed contract guard: only this CI harness may seed, and
           # only against the E2E databases/hosts declared by this workflow.
           E2E_SEED_OPT_IN: '1'
           E2E_SEED_ALLOWED_HOSTS: localhost
+          # D-24: this list is the SEED's write allow-list, not the owner set — it names
+          # exactly the databases `prisma/seed.ts` writes to. QC's schema has no bootstrap
+          # row (the seed touches no qc table), so `qc_db` is deliberately absent here even
+          # though it IS provisioned and migrated above. `inventory_db` is absent for the
+          # same reason it always was, and STAGE-7's `accounting_db` is absent for the same
+          # reason once more: the ledger has no seed row, and a seed that wrote one would be
+          # the un-reviewed second writer `accounting-posting-writer.spec.ts` forbids.
           E2E_SEED_ALLOWED_DBS: core_db,cms_db,correspondence_db,hr_db,commerce_db,production_db,finance_db,observability_db
 
       # The E2E suite boots the real NestJS application (setup.ts), polls
@@ -282,12 +412,17 @@ jobs:
       - name: Run E2E suite
         run: |
           trap 'rm -f .env.e2e' EXIT
-          node -e "const fs=require('fs');const keys=['CORE_DATABASE_URL','CMS_DATABASE_URL','CORRESPONDENCE_DATABASE_URL','HR_DATABASE_URL','COMMERCE_DATABASE_URL','PRODUCTION_DATABASE_URL','FINANCE_DATABASE_URL','OBSERVABILITY_DATABASE_URL','INVENTORY_DATABASE_URL','REDIS_URL','JWT_SECRET','JWT_EXPIRATION_HOURS','JWT_REFRESH_SECRET','JWT_REFRESH_EXPIRATION_DAYS','API_BASE_URL','API_PORT','LOG_LEVEL','MINIO_HOST','MINIO_PORT','MINIO_BUCKET','MINIO_ACCESS_KEY','MINIO_SECRET_KEY','MINIO_REGION'];const missing=keys.filter(k=>!process.env[k]);if(missing.length){console.error('Missing required CI variables: '+missing.join(', '));process.exit(1);}fs.writeFileSync('.env.e2e',keys.map(k=>k+'='+process.env[k]).join('\n')+'\n',{mode:0o600});console.log('Generated .env.e2e with '+keys.length+' keys (values not printed)');"
+          node -e "const fs=require('fs');const keys=['CORE_DATABASE_URL','CMS_DATABASE_URL','CORRESPONDENCE_DATABASE_URL','HR_DATABASE_URL','COMMERCE_DATABASE_URL','PRODUCTION_DATABASE_URL','FINANCE_DATABASE_URL','OBSERVABILITY_DATABASE_URL','INVENTORY_DATABASE_URL','QC_DATABASE_URL','ACCOUNTING_DATABASE_URL','PAYROLL_DATABASE_URL','PROJECT_DATABASE_URL','REDIS_URL','JWT_SECRET','JWT_EXPIRATION_HOURS','JWT_REFRESH_SECRET','JWT_REFRESH_EXPIRATION_DAYS','API_BASE_URL','API_PORT','LOG_LEVEL','MINIO_HOST','MINIO_PORT','MINIO_BUCKET','MINIO_ACCESS_KEY','MINIO_SECRET_KEY','MINIO_REGION'];const missing=keys.filter(k=>!process.env[k]);if(missing.length){console.error('Missing required CI variables: '+missing.join(', '));process.exit(1);}fs.writeFileSync('.env.e2e',keys.map(k=>k+'='+process.env[k]).join('\n')+'\n',{mode:0o600});console.log('Generated .env.e2e with '+keys.length+' keys (values not printed)');"
           npm run test:e2e:ci
         working-directory: apps/api
         env:
           NODE_ENV: test
           CI: "true"
+          # W2.27H.10.1 (D): the isolation guard refuses to migrate, seed or tear down unless the
+          # target is ACKNOWLEDGED as isolated AND its cluster identity is attested. The identity
+          # comes from the "Attest the CI PostgreSQL cluster identity" step above; this line is the
+          # acknowledgement, stated in the environment rather than inferred from it.
+          E2E_ISOLATED_TARGET_ACK: "1"
           CORE_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/core_db
           CMS_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/cms_db
           CORRESPONDENCE_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/correspondence_db
@@ -297,6 +432,10 @@ jobs:
           FINANCE_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/finance_db
           OBSERVABILITY_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/observability_db
           INVENTORY_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/inventory_db
+          QC_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/qc_db
+          ACCOUNTING_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/accounting_db
+          PAYROLL_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/payroll_db
+          PROJECT_DATABASE_URL: postgresql://aria_user:aria_password@localhost:5432/project_db
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: ci-test-secret-key-for-e2e
           JWT_EXPIRATION_HOURS: "24"
