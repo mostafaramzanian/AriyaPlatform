@@ -10,3 +10,19 @@
 # `20261025170000_leave_attachment/migration.sql` recorded in `hr_db._prisma_migrations`
 # equals the SHA-256 of the LF file on disk.)
 *.sql text eol=lf
+
+# R2.5.1 — THE SAME ARGUMENT APPLIES TO SHELL SCRIPTS, AND IT FAILED ALREADY.
+#
+# `apps/api/scripts/r251-linux-render.sh` is not read by a Windows program: it is piped into a Linux
+# `bash` inside a Debian container by `docker run ... bash /work/apps/api/scripts/r251-linux-render.sh`.
+# `core.autocrlf=true` rewrites LF to CRLF on checkout, and bash then reports
+#     $'\r': command not found
+# on the script's own comments and blank lines — the failure is not near the mistake, it IS the
+# mistake. That happened during this mission (the harness was normalised by hand as a workaround), and
+# hand-normalising a file is not a fix: the next checkout undoes it. Pinning `*.sh` to LF makes the
+# committed bytes and the checked-out bytes the same bytes, on every platform.
+#
+# Measured, not assumed: with this rule in place,
+#     git ls-files --eol -- apps/api/scripts/r251-linux-render.sh
+# reports `i/lf  w/lf  attr/text eol=lf`.
+*.sh text eol=lf
